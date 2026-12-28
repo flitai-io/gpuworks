@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io"
 	"io/fs"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"time"
@@ -20,6 +21,7 @@ type OfflineConfig struct {
 	Directory string
 	ReadOnly  bool // a cluster generation may only read already replicated streams
 	Now       func() time.Time
+	Log       *slog.Logger
 }
 
 // OpenOffline reads an operator-provisioned directory. No endpoint or key
@@ -47,6 +49,7 @@ func OpenOffline(ctx context.Context, db PreviewStore, inventory Inventory, opts
 	if opts.Now != nil {
 		catalog.now = opts.Now
 	}
+	catalog.log = opts.Log
 	// Replaying an unchanged file at startup must not advance the displayed
 	// last verification time. Persisted withdrawals survive file removal.
 	rows, err := db.CommunityStreams(ctx, hub.ID)

@@ -254,8 +254,8 @@ var nodeAndOpsAuditCases = map[string][]auditCase{
 			n := addAuditNode(t, rig.st, "term-node")
 			rig.deps.Online = func(string) bool { return true }
 			rig.deps.NodeCaps = func(string) []string { return []string{proto.CapWebterm} }
-			rig.deps.Terminal = webterm.New(rig.st.WebTermRepo())
-			rig.deps.OpenTerminal = func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+			rig.deps.Terminal.Sessions = webterm.New(rig.st.WebTermRepo())
+			rig.deps.Terminal.Open = func(string, string, string, uint16, uint16, int) (net.Conn, error) {
 				s, c := net.Pipe()
 				_ = c.Close()
 				return s, nil
@@ -549,8 +549,8 @@ func TestTerminalAuditRecordsProxyAddrsWhileSessionKeepsSocketPeer(t *testing.T)
 	rig := newTokenRigOn(t, st, func(d *Deps) {
 		d.Online = func(string) bool { return true }
 		d.NodeCaps = func(string) []string { return []string{proto.CapWebterm} }
-		d.Terminal = webterm.New(st.WebTermRepo())
-		d.OpenTerminal = func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+		d.Terminal.Sessions = webterm.New(st.WebTermRepo())
+		d.Terminal.Open = func(string, string, string, uint16, uint16, int) (net.Conn, error) {
 			s, c := net.Pipe()
 			_ = c.Close()
 			return s, nil

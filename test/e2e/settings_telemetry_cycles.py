@@ -58,7 +58,7 @@ def _save(page, card, base, save_name, body):
 def exercise_telemetry_minimum(page, card, telemetry, base, save_name, category):
     """Save the untouched defaults. No optional field is filled."""
     label = re.compile("^" + _accessible(save_name) + "$")
-    expect(card.locator("button.ant-btn-primary").filter(has_text=label)).to_have_count(1)
+    expect(card.get_by_role("button", name=label, exact=True)).to_have_count(1)
     switch = card.get_by_role("switch", name=telemetry["enabled"], exact=True)
     endpoint = card.get_by_label(telemetry["endpoint"], exact=True)
     ratio = card.get_by_label(telemetry["sampleRatio"], exact=True)

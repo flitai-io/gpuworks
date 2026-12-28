@@ -265,8 +265,8 @@ func newOpsClusterWith(t *testing.T, ctx context.Context, databases []*cluster.D
 		business.ha = m.runtime
 		deps := api.Deps{
 			Store: st, Bus: st.Bus, AuthSigner: signer, AgentConnect: h.ServeWS,
-			Online: h.Online, CallNode: h.CallNode, OpenTerminal: h.OpenTerminal, NodeCaps: h.NodeCaps,
-			Terminal: webterm.New(st.WebTermRepo()), NodeStreams: peerTransferStreams{h}, ProxyV1: px.Handler(),
+			Online: h.Online, CallNode: h.CallNode, NodeCaps: h.NodeCaps,
+			Terminal: api.TerminalHooks{Open: h.OpenTerminal, Sessions: webterm.New(st.WebTermRepo())}, NodeStreams: peerTransferStreams{h}, ProxyV1: px.Handler(),
 		}
 		if extend != nil {
 			extend(id, business, &deps)

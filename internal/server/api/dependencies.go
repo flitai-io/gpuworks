@@ -187,15 +187,14 @@ type Deps struct {
 	ServerDialAgent func(ctx context.Context, addr, secret string) error
 	NodeStreams     NodeStreams
 
-	// Web terminal. OpenTerminal mirrors NodeStreams.OpenLogtail: the api layer
-	// stays unaware of hub and yamux. Terminal owns admission and audit;
-	// NodeCaps lets the handler refuse agents that predate webterm with a clear
-	// message.
-	OpenTerminal func(nodeUUID, target, ref string, rows, cols uint16, graceSec int) (net.Conn, error)
-	NodeCaps     func(nodeUUID string) []string
-	Terminal     *webterm.Manager
-	ProxyV1      http.Handler // /v1/* data plane: models, the OpenAI-compatible files and batches, and the model requests
-	PlaygroundV1 http.Handler // authenticated internal proxy, no platform API key
+	// NodeCaps is what a connected node's agent can do, nil for a node that is
+	// not connected.
+	NodeCaps func(nodeUUID string) []string
+	Terminal TerminalHooks
+	// Compute containers is the compute containers.
+	ComputeContainers ComputeContainers
+	ProxyV1           http.Handler // /v1/* data plane: models, the OpenAI-compatible files and batches, and the model requests
+	PlaygroundV1      http.Handler // authenticated internal proxy, no platform API key
 	// Batches is the Batch API's console side (batches.go); nil answers 404.
 	Batches       BatchService
 	NodePrecheck  provision.Prechecker
@@ -273,6 +272,14 @@ type Deps struct {
 	AuthSigner  *auth.TokenSigner
 	AISecretbox *auth.Secretbox
 	Benchmarks  BenchmarkHooks
+}
+
+// TerminalHooks are the web terminal: Sessions owns admission and audit, Open
+// opens the pty on a node and mirrors NodeStreams.OpenLogtail (the api layer
+// stays unaware of hub and yamux).
+type TerminalHooks struct {
+	Open     func(nodeUUID, target, ref string, rows, cols uint16, graceSec int) (net.Conn, error)
+	Sessions *webterm.Manager
 }
 
 // BenchmarkHooks are what the benchmark routes use besides the store.

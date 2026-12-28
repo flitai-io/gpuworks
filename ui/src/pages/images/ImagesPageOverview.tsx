@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { ImageSeries } from "../../api";
 import PageHeader from "../../components/PageHeader";
 import { Button } from "../../components/ui/button";
-import { Tabs, TabsList, TabItem } from "../../components/ui/tabs";
+import { HelpTip } from "../../ui-kit/HelpTip";
+import { Tabs, TabsList, TabItem } from "../../ui-kit/Tabs";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { Notice } from "../../ui-kit/Notice";
 import ImageSeriesTable from "./ImageSeriesTable";
@@ -69,7 +70,6 @@ export default function ImagesPageOverview({
     <>
       <PageHeader
         title={t("page.title")}
-        description={t("page.description")}
         extra={
           <Button
             variant="secondary"
@@ -133,7 +133,7 @@ export default function ImagesPageOverview({
             {t("page.catalog.upload")}
           </Button>
           <span className="text-label text-fg-muted">
-            {catalogVersion ? t("page.catalog.version", { version: catalogVersion }) : t("page.catalog.hint")}
+            {catalogVersion ? t("page.catalog.version", { version: catalogVersion }) : <>{t("page.catalog.hint")} <HelpTip content={t("page.catalog.hintHelp")} /></>}
           </span>
         </div>
       )}

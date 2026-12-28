@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -85,7 +86,7 @@ await i18n
 
 const { cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
-const { Form } = await import("antd");
+const { DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployResourceStep = (
   await import("../src/pages/deploy/DeployResourceStep.tsx")
 ).default;
@@ -116,9 +117,9 @@ function PreflightHost({
 }) {
   return (
     <I18nextProvider i18n={i18n}>
-      <Form layout="vertical" initialValues={{ nnodes: 2 }}>
+      <DeploymentForm form={createDeployForm({ nnodes: 2 })}>
         <DeployResourceStep nodes={[]} preflight={preflight} result={null} />
-      </Form>
+      </DeploymentForm>
     </I18nextProvider>
   );
 }

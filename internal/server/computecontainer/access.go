@@ -1,0 +1,95 @@
+package computecontainer
+
+import (
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
+)
+
+// Caller is who asks, and the writes of the request. What a request changes
+// goes through them alone, so none is left out of the audit.
+type Caller struct {
+	TenantID uint
+	UserID   uint
+	// TenantAdmin administers the caller's tenant, PlatformAdmin the site.
+	TenantAdmin   bool
+	PlatformAdmin bool
+
+	Writes func(tenantID uint) TenantWrites
+	Site   SiteWrites
+}
+
+func (c Caller) administers(tenantID uint) bool {
+	return c.PlatformAdmin || (c.TenantAdmin && c.TenantID == tenantID)
+}
+
+// Action is something a caller does to a compute container. The console shows a
+// button exactly when Actions offers it.
+type Action string
+
+// The actions.
+const (
+	ActionStart    Action = "start"
+	ActionStop     Action = "stop"
+	ActionRestart  Action = "restart"
+	ActionDelete   Action = "delete"
+	ActionSave     Action = "save_image"
+	ActionPorts    Action = "edit_ports"
+	ActionKeep     Action = "keep"
+	ActionConnect  Action = "connect"
+	ActionLogs     Action = "logs"
+	ActionOpenPort Action = "open_port"
+)
+
+// allowed are the actions cc's state allows. The store checks again in the
+// transaction that changes it.
+func allowed(cc ccrow.ComputeContainer) []Action {
+	if cc.Desired == proto.ComputeContainerDesiredDeleted {
+		return nil
+	}
+	saving := cc.Snapshot.State == proto.ComputeContainerSnapshotRunning
+	lost := cc.Code == proto.ErrorComputeContainerLost || cc.Code == proto.ErrorComputeContainerNodeLost
+	out := []Action{ActionDelete, ActionPorts}
+	if cc.Created && !lost {
+		out = append(out, ActionLogs)
+	}
+	switch cc.State {
+	case proto.ComputeContainerStopped, proto.ComputeContainerFailed:
+		if !lost && !saving {
+			out = append(out, ActionStart)
+		}
+	case proto.ComputeContainerWaiting, proto.ComputeContainerPending, proto.ComputeContainerPulling, proto.ComputeContainerStarting, proto.ComputeContainerSnapshotting:
+		out = append(out, ActionStop)
+	case proto.ComputeContainerRunning:
+		out = append(out, ActionStop, ActionConnect, ActionOpenPort)
+		if !saving {
+			out = append(out, ActionRestart)
+		}
+		if cc.IdleSince != nil {
+			out = append(out, ActionKeep)
+		}
+	}
+	if cc.Created && !lost && !saving && (cc.State == proto.ComputeContainerRunning || cc.State == proto.ComputeContainerStopped) {
+		out = append(out, ActionSave)
+	}
+	return out
+}
+
+// owns reports whether cc is c's own.
+func (c Caller) owns(cc ccrow.ComputeContainer) bool {
+	return c.UserID == cc.UserID && c.TenantID == cc.TenantID
+}
+
+// Reaches reports whether c may see and use a compute container: its owner, and the
+// administrators of its tenant and of the site, who may do everything its
+// owner may. The SSH gateway, the terminal and private ports ask the same.
+func (c Caller) Reaches(cc ccrow.ComputeContainer) bool {
+	return c.owns(cc) || c.administers(cc.TenantID)
+}
+
+// Actions are what c may do to cc now.
+func Actions(c Caller, cc ccrow.ComputeContainer) []Action {
+	if !c.Reaches(cc) {
+		return nil
+	}
+	return allowed(cc)
+}

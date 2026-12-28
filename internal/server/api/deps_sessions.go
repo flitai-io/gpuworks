@@ -102,6 +102,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"CatalogPackages.Prune":                    memberNone,
 	"CatalogPackages.PruneReceived":            memberNone,
 	"CatalogPackages.PruneUnreferenced":        memberNone,
+	"CatalogPackages.PublishedAt":              memberNone,
 	"CatalogPackages.Put":                      memberNone,
 	"CatalogPackages.PutArchive":               memberNone,
 	"CatalogPackages.PutLoaded":                memberNone,
@@ -284,7 +285,6 @@ var depsMemberGroups = map[string]memberGroup{
 	"Notices.MarkRead":                         memberNone,
 	"Notices.Refresh":                          memberNone,
 	"Online":                                   memberRead,
-	"OpenTerminal":                             memberCall,
 	"Orders.BeginTerm":                         memberNone,
 	"Orders.ConsumePlacementHint":              memberNone,
 	"Orders.EndTerm":                           memberNone,
@@ -399,11 +399,43 @@ var depsMemberGroups = map[string]memberGroup{
 	"Telemetry.Export":                         memberNone,
 	"Telemetry.TestExport":                     memberNone,
 	"Telemetry.UpdateExport":                   memberNone,
-	"Terminal.Active":                          memberNone, // store only: admission and audit
-	"Terminal.Begin":                           memberNone, // store only: admission and audit
+	"Terminal.Open":                            memberCall,
+	"Terminal.Sessions.Active":                 memberNone, // store only: admission and audit
+	"Terminal.Sessions.Begin":                  memberNone, // store only: admission and audit
 	"UIHandler.ServeHTTP":                      memberNone,
 	"UsageReport.Counters":                     memberNone,
 	"UsageReport.Preview":                      memberRead, // the report counts online nodes from the session count
 	"UsageReport.SetEnabled":                   memberNone,
 	"UsageReport.Status":                       memberNone,
+	"ComputeContainers.AddKey":                 memberNone,
+	"ComputeContainers.AddPort":                memberNone,
+	"ComputeContainers.Allow":                  memberNone,
+	"ComputeContainers.Create":                 memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.CreateVolume":           memberNone,
+	"ComputeContainers.Delete":                 memberNone,
+	"ComputeContainers.DeleteSharedDir":        memberNone,
+	"ComputeContainers.DeleteVolume":           memberNone,
+	"ComputeContainers.RestoreVolume":          memberNone,
+	"ComputeContainers.Find":                   memberNone,
+	"ComputeContainers.Keep":                   memberNone,
+	"ComputeContainers.Keys":                   memberNone,
+	"ComputeContainers.List":                   memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.Offers":                 memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.Policy":                 memberNone,
+	"ComputeContainers.Quota":                  memberNone,
+	"ComputeContainers.RemoveKey":              memberNone,
+	"ComputeContainers.RemovePort":             memberNone,
+	"ComputeContainers.ResizeVolume":           memberNone,
+	"ComputeContainers.Restart":                memberNone,
+	"ComputeContainers.Save":                   memberNone,
+	"ComputeContainers.SaveSharedDir":          memberNone,
+	"ComputeContainers.SetPolicy":              memberNone,
+	"ComputeContainers.SetPortVisibility":      memberNone,
+	"ComputeContainers.SetQuota":               memberNone,
+	"ComputeContainers.SharedDirs":             memberNone,
+	"ComputeContainers.Show":                   memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.ShowVolumes":            memberNone,
+	"ComputeContainers.Start":                  memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.Stop":                   memberNone,
+	"ComputeContainers.Volumes":                memberNone,
 }

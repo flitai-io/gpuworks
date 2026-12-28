@@ -31,7 +31,11 @@ const meta = {
 	agentic_defaults: { preset: "agentic-80k-v1", turns: 13, subsequent_turn_input_tokens: 753, output_tokens: 220, seed: 42, concurrency: [1, 2, 4, 8], sessions_per_point: { "1": 4, "2": 8, "4": 8, "8": 16 }, sessions_per_concurrency: 2, min_sessions_per_point: 4 },
 } as BenchmarkMeta;
 
-const { Form } = await import("antd");
+import { FormProvider, useForm } from "react-hook-form";
+function Form({ initialValues, children }: { initialValues: Record<string, unknown>; children: React.ReactNode }) {
+	const form = useForm({ defaultValues: initialValues });
+	return <FormProvider {...form}>{children}</FormProvider>;
+}
 const { cleanup, render, screen } = await import("@testing-library/react");
 const { default: AgenticLoadSummary } = await import("../src/pages/evaluations/AgenticLoadSummary.tsx");
 

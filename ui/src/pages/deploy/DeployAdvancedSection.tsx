@@ -1,7 +1,10 @@
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { Badge } from "../../components/ui/badge";
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "../../components/ui/accordion";
+import { DeployField } from "../../ui-kit/form/DeployForm";
 // Advanced/expert parameter fold: dictionary fields not on the quick
 // surface, the custom-args textarea, and the selected spec's residual
 // template arguments (read-only).
-import { Collapse, Form, Input, Tag, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { EngineParamSpec } from "../../api";
 import DeployParamField from "./DeployParamField";
@@ -20,15 +23,9 @@ export default function DeployAdvancedSection({
 }: Props) {
   const { t } = useTranslation("deploy");
   return (
-    <Collapse
-      className="deploy-advanced-collapse"
-      ghost
-      items={[
-        {
-          key: "advanced",
-          label: t("workbench.advanced.title"),
-          forceRender: true,
-          children: (
+    <Accordion type="multiple" className="deploy-advanced-collapse"><AccordionItem value="advanced">
+          <AccordionTrigger className="deploy-advanced-trigger">{t("workbench.advanced.title")}</AccordionTrigger>
+          <AccordionContent>
             <div className="deploy-advanced-content">
               {advancedSpecs.length > 0 && (
                 <div className="deploy-resource-grid">
@@ -37,35 +34,30 @@ export default function DeployAdvancedSection({
                   ))}
                 </div>
               )}
-              <Form.Item
+              <DeployField
                 label={t("advanced.customArgs")}
                 name="extra_args"
                 extra={<span className="inline-flex items-center gap-1">{t("launchConfig.extraArgsLine")}<HelpTip content={t("launchConfig.extraArgsHelp")} /></span>}
               >
-                <Input.TextArea
-                  autoSize={{ minRows: 2, maxRows: 8 }}
-                  disabled={manualCommand}
-                />
-              </Form.Item>
+                <AutoTextarea disabled={manualCommand} minRows={2} maxRows={8} />
+              </DeployField>
               {templateArgs.length > 0 && (
                 <div className="deploy-template-args">
-                  <Typography.Text strong>
+                  <strong>
                     {t("launchConfig.templateArgs")}
-                  </Typography.Text>
+                  </strong>
                   <div className="deploy-template-args-list">
                     {templateArgs.map((arg, index) => (
-                      <Tag key={`${index}-${arg}`}>{arg}</Tag>
+                      <Badge key={`${index}-${arg}`} size="sm">{arg}</Badge>
                     ))}
                   </div>
-                  <Typography.Text type="secondary">
+                  <span className="text-fg-muted">
                     {t("launchConfig.templateArgsHint")}
-                  </Typography.Text>
+                  </span>
                 </div>
               )}
             </div>
-          ),
-        },
-      ]}
-    />
+          </AccordionContent>
+        </AccordionItem></Accordion>
   );
 }

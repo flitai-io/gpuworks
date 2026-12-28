@@ -10,7 +10,8 @@ import { SpecDetailRow, SpecDetailTable } from "./SpecDetailTable";
 import { DetailList, DetailListItem, DetailListLabel, DetailListSection, DetailListSectionLabel, DetailListSeparator, DetailListValue } from "../../components/ui/detail-list";
 import { PageActions, PageAside, PageBody, PageColumns, PageDescription, PageHeader, PageHeaderContent, PageLayout, PagePrimary, PageTitle } from "../../components/ui/page-layout";
 import { Tabs, TabsList, TabItem, TabPanel } from "../../components/ui/tabs";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import EmptyState from "../../components/EmptyState";
 import { Notice } from "../../ui-kit/Notice";
 import { Spinner } from "../../ui-kit/Spinner";
@@ -180,12 +181,12 @@ export function useTemplateServices(id: number, specs: Pick<InferenceSpec, "name
   return { key: "services", title: t("flow.services"), count: services?.length, body:
     error ? <Notice tone="warning" title={error.message} action={<Button variant="ghost" onClick={() => void refetch()}>{t("flat.retry")}</Button>} /> :
     !services ? <Spinner label={t("page.loading")} /> : !services.length ? <EmptyState compact description={t("record.noServices")} /> :
-    <Table variant="bordered" containerClassName="max-w-full overflow-x-auto">
+    <FramedTable>
       <TableHeader><TableRow><TableHead>{t("flow.services")}</TableHead><TableHead>{t("market.spec")}</TableHead><TableHead>{t("record.replicas")}</TableHead></TableRow></TableHeader>
       <TableBody>{services.map(service => <TableRow key={service.id}>
         <TableCell><Link className="text-fg-brand hover:underline" to={"/deployments?deployment=" + service.id}>{service.name}</Link></TableCell>
         <TableCell>{service.template_spec_name}</TableCell>
         <TableCell>{t("flow.ready", { ready: service.ready_replicas ?? 0, total: service.replicas })}</TableCell>
       </TableRow>)}</TableBody>
-    </Table> } satisfies DetailSection;
+    </FramedTable> } satisfies DetailSection;
 }

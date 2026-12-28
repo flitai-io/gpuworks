@@ -136,6 +136,12 @@ type NamedVolumeDriver interface {
 	NamedVolumes() bool
 }
 
+// VolumeRemover deletes a volume the runtime owns; one that is not there is
+// no error.
+type VolumeRemover interface {
+	RemoveVolume(ctx context.Context, name string) error
+}
+
 // SupportsNamedVolumes reports whether driver runs Volume mounts.
 func SupportsNamedVolumes(driver Driver) bool {
 	named, ok := driver.(NamedVolumeDriver)
@@ -170,6 +176,16 @@ type WorkloadSpec struct {
 	// is none. Only a driver whose entry says ResourceLimits renders them.
 	Resources ResourceLimits
 	Ports     []int // published ports (ignored under host network)
+	// Network is the container network to join instead of the runtime's
+	// default (ignored under host network); Hostname overrides the
+	// container's. Empty keeps the default. Only docker and nerdctl render
+	// them (ContainerArgs).
+	Network  Network
+	Hostname string
+	// KeepStdin leaves the main process's input open with nobody at it: a
+	// shell, the default command of most base images, waits instead of
+	// exiting. nerdctl refuses that for a detached container and ignores it.
+	KeepStdin bool
 	// PreparationNotes are factual host/runtime changes or checks performed
 	// while constructing the workload. The engine reports them before launch so
 	// persistent mutations such as Ascend device-share remain in the instance
@@ -239,6 +255,8 @@ type WorkloadInspection struct {
 
 	ContainerID string
 	ImageID     string
+	// Labels are the container's labels.
+	Labels      map[string]string
 	Entrypoint  []string
 	Cmd         []string
 	Path        string
@@ -251,7 +269,9 @@ type WorkloadInspection struct {
 }
 
 type InspectedMount struct {
-	Type        string
+	Type string
+	// Name is a volume's name.
+	Name        string
 	Source      string
 	Destination string
 	ReadOnly    bool

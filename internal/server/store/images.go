@@ -382,6 +382,9 @@ func (s *Store) DeleteImage(id uint) error {
 		if err := tx.Where("image_version_id = ?", id).Delete(&ImageNode{}).Error; err != nil {
 			return err
 		}
+		if err := deleteSavedImagesTx(tx, []uint{id}); err != nil {
+			return err
+		}
 		if err := tx.Delete(&Image{}, id).Error; err != nil {
 			return err
 		}
@@ -432,6 +435,9 @@ func (s *Store) DeleteImageSeries(id uint) error {
 	if err := s.db.Transaction(func(tx *gorm.DB) error {
 		if len(ids) > 0 {
 			if err := tx.Where("image_version_id IN ?", ids).Delete(&ImageNode{}).Error; err != nil {
+				return err
+			}
+			if err := deleteSavedImagesTx(tx, ids); err != nil {
 				return err
 			}
 			if err := tx.Where("series_id = ?", id).Delete(&Image{}).Error; err != nil {

@@ -127,7 +127,7 @@ func newRemountFlow(t *testing.T) *remountFlow {
 	r.storage.manager = storagemount.New(storagemount.Options{
 		Runner: host.run, MountinfoPath: host.infoPath, Statfs: host.statfs, IsRoot: func() bool { return true },
 		MountTimeout: 5 * time.Second, ProbeDir: filepath.Join(t.TempDir(), "probe"), Logger: log,
-		Busy: mountBusy(func() *engine.Engine { return r.engine }), InUse: r.storage.inUse,
+		Busy: mountBusy(func() *engine.Engine { return r.engine }, nil), InUse: r.storage.inUse,
 	})
 	root := filepath.Join(t.TempDir(), "share")
 	if err := os.MkdirAll(root, 0o755); err != nil {

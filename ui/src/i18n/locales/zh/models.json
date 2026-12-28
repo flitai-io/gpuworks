@@ -70,7 +70,6 @@
   },
   "page": {
     "title": "模型仓库",
-    "description": "浏览、筛选并管理用于推理服务的模型资源",
     "platformBreadcrumb": "AI 算力平台"
   },
   "type": {
@@ -131,9 +130,7 @@
   "filter": {
     "typeAria": "按模型类型筛选",
     "operationAria": "按能力筛选",
-    "aria": "筛选模型",
     "searchPlaceholder": "搜索名称或来源 ID",
-    "searchAria": "搜索模型",
     "sourceAria": "按来源筛选",
     "allSources": "全部来源"
   },
@@ -351,6 +348,7 @@
     "hoursMinutes": "剩余约 {{hours}} 小时 {{minutes}} 分钟"
   },
   "files": {
+    "noIdentifier": "缺少文件 ID",
     "completed": "已完成",
     "fromNode": "来自 {{node}}",
     "fromHost": "来自 {{host}}",

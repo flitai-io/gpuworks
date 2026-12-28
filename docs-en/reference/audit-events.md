@@ -89,6 +89,7 @@ The actor is the administrator and the object is the account that was changed. T
 | `users.revoke_api_keys` | All API keys of the account were revoked: one event, however many there were. Nothing is recorded when there was none to revoke |
 | `users.set_display_name` | The display name of the account changed. Nothing is recorded when it is the same as before |
 | `users.link_identity`, `users.unlink_identity` | An external identity was linked or unlinked |
+| `users.set_compute_container_quota`, `users.reset_compute_container_quota` | The account was given a compute container quota of its own, or went back to the site default |
 
 - These names are for audit only: who is allowed is still decided by the action `users.manage` ([ADR 0101](../adr/0101-action-authorization.md)).
 - Disabling, locking, resetting the password and removing the second factors end every session of the account. That is part of the same event; no sign-out is recorded.
@@ -294,7 +295,7 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 46de8032dab8c5f2cea70a69c12bc0eedd5884cb5fe400c528ca394b0c572c55 ## What users change of their own account -->
 
-<!-- translation-source-sha256: c47fee0cddcd3c8e1b792997b8ad4d863277075d7fc8091265131eac9cae7ffd ## What administrators change of accounts -->
+<!-- translation-source-sha256: c7e1ac62e8e8a1db88b51b98cf0c610a7adf927fad433d76be3aff011f9e8bfc ## What administrators change of accounts -->
 
 <!-- translation-source-sha256: 8cd8f6f191cbda5231f4c4498b9f3aa0808e397263dffc80403de3a9889943fc ## External identities and directory sync -->
 

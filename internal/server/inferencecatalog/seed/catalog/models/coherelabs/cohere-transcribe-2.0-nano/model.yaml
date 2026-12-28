@@ -1,0 +1,42 @@
+model_id: coherelabs/cohere-transcribe-2.0-nano
+source: upstream
+display_title: Cohere Transcribe 2.0 Nano
+parameter_count: 0.46B
+architecture: dense
+release_date: '2026-12-04'
+specs:
+# Apple silicon (macOS 15+, M1-M5) through mlx-audio.
+- name: mlx8-mlx-audio-apple
+  display_name_zh_cn: Apple 芯片 · MLX 8bit
+  display_name_en: Apple silicon · MLX 8bit
+  scenario: balanced
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2
+  weights:
+    quantization: mlx-8bit
+    sources:
+    - modelscope:
+        repo_id: mlx-community/cohere-transcribe-2.0-nano-8bit
+        revision: ffa3c5df5020818940ff0fea8b187beff235aa49
+    - huggingface:
+        repo_id: mlx-community/cohere-transcribe-2.0-nano-8bit
+        revision: a672c2ff33b580749bd81473b4526a1a0b021e9f
+  weight_bytes: 568353821
+  gpus:
+    vendor: apple
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  entrypoint:
+  - gpuworks-mlx-audio
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.transcribe
+      endpoint: /v1/audio/transcriptions
+      mode: sync
+input_modalities: [audio]

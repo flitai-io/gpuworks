@@ -21,6 +21,7 @@ import (
 type fakeBatches struct {
 	caller   BatchCaller
 	states   []string
+	search   string
 	page     int
 	pageSize int
 	id       string
@@ -40,8 +41,8 @@ func (f *fakeBatches) Dictionary(BatchCaller) (dto.BatchDictionary, error) {
 	return f.dictionary, nil
 }
 
-func (f *fakeBatches) List(c BatchCaller, states []string, page, pageSize int) (dto.BatchPage, error) {
-	f.caller, f.states, f.page, f.pageSize = c, states, page, pageSize
+func (f *fakeBatches) List(c BatchCaller, states []string, search string, page, pageSize int) (dto.BatchPage, error) {
+	f.caller, f.states, f.search, f.page, f.pageSize = c, states, search, page, pageSize
 	if f.err != nil {
 		return dto.BatchPage{}, f.err
 	}
@@ -189,9 +190,9 @@ func TestBatchListWireQueryAndScope(t *testing.T) {
 	if !r.fake.caller.All || r.fake.caller.UserID == 0 || len(r.fake.states) != 0 {
 		t.Fatalf("an administrator's list = %+v", r.fake)
 	}
-	rec = r.do(r.session, "GET", "/api/v1/batches?page=2&page_size=10&state=completed,failed", "")
-	if rec.Code != http.StatusOK || r.fake.page != 2 || r.fake.pageSize != 10 || strings.Join(r.fake.states, ",") != "completed,failed" {
-		t.Fatalf("filters: page=%d size=%d states=%v (%d)", r.fake.page, r.fake.pageSize, r.fake.states, rec.Code)
+	rec = r.do(r.session, "GET", "/api/v1/batches?page=2&page_size=10&state=completed,failed&q=%20Qwen%20", "")
+	if rec.Code != http.StatusOK || r.fake.page != 2 || r.fake.pageSize != 10 || strings.Join(r.fake.states, ",") != "completed,failed" || r.fake.search != "qwen" {
+		t.Fatalf("filters: page=%d size=%d states=%v search=%q (%d)", r.fake.page, r.fake.pageSize, r.fake.states, r.fake.search, rec.Code)
 	}
 	adminID := r.fake.caller.UserID
 	if rec = r.do(r.user, "GET", "/api/v1/batches", ""); rec.Code != http.StatusOK || r.fake.caller.All || r.fake.caller.UserID == 0 || r.fake.caller.UserID == adminID {
@@ -201,7 +202,6 @@ func TestBatchListWireQueryAndScope(t *testing.T) {
 		"/api/v1/batches?page=0":         "LIST_PAGE_INVALID",
 		"/api/v1/batches?page_size=500":  "LIST_PAGE_INVALID",
 		"/api/v1/batches?state=sleeping": "LIST_FILTER_INVALID",
-		"/api/v1/batches?q=foo":          "LIST_FILTER_INVALID",
 	} {
 		rec := r.do(r.session, "GET", path, "")
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"`+code+`"`) {

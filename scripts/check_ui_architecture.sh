@@ -39,4 +39,30 @@ if ! check_max ee_ui_internal_imports "$count"; then
   printf '%s\n' "$imports" >&2
   exit 1
 fi
+if ! check_max ui_raw_color "$(node scripts/ui_style_audit.mjs colors)"; then
+  node scripts/ui_style_audit.mjs colors --list >&2
+  echo "A colour was written as a value: use a token (var(--fg-muted), bg-surface-raised) so that a theme change reaches it" >&2
+  exit 1
+fi
+if ! check_max ui_raw_radius "$(node scripts/ui_style_audit.mjs radii)"; then
+  node scripts/ui_style_audit.mjs radii --list >&2
+  echo "A corner radius was written as a value: use a token (var(--radius-md), rounded-lg)" >&2
+  exit 1
+fi
+if ! check_max ui_old_tables "$(node scripts/ui_style_audit.mjs oldtables)"; then
+  node scripts/ui_style_audit.mjs oldtables --list >&2
+  echo "A table was drawn by hand: use ResourceTable (docs/dev/ui.md)" >&2
+  exit 1
+fi
+if ! check_max ui_antd_sites "$(node scripts/ui_antd_inventory.mjs --count sites)"; then
+  echo "    antd is forbidden; per file: node scripts/ui_antd_inventory.mjs --check" >&2
+  exit 1
+fi
+if ! check_max ui_antd_css_rules "$(node scripts/ui_antd_inventory.mjs --count antRules)"; then
+  echo "    .ant-* rules are forbidden; per file: node scripts/ui_antd_inventory.mjs --check" >&2
+  exit 1
+fi
 node scripts/ui_antd_inventory.mjs --check
+node scripts/ui_style_audit.mjs tables
+node scripts/ui_style_audit.mjs managed
+node scripts/ui_style_audit.mjs vars

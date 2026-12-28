@@ -6,7 +6,7 @@ from platform_token_read_revoke import check
 
 def _item(control):
     return control.locator(
-        "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
+        "..")
 
 
 def exercise_local_inventory(modal, storage, common, posts):

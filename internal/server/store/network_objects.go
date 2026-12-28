@@ -8,6 +8,14 @@ import (
 	"gorm.io/gorm"
 )
 
+const (
+	// managementNetworkName is the built-in management network (id 0), which
+	// has no row in networks and must not be shadowed by a declared network.
+	managementNetworkName = "management"
+	// sqliteConstraintUnique is SQLite's extended result code SQLITE_CONSTRAINT_UNIQUE.
+	sqliteConstraintUnique = 2067
+)
+
 var (
 	// ErrNetworkNameTaken reports a duplicate network name.
 	ErrNetworkNameTaken = errors.New("network name already exists")
@@ -37,10 +45,13 @@ func EncodeStringList(values []string) string {
 
 // CreateNetwork persists a network whose fields the caller has validated.
 func (s *Store) CreateNetwork(n *Network) (*Network, error) {
-	if err := s.networkNameFree(n.Name, 0); err != nil {
-		return nil, err
-	}
-	if err := s.db.Create(n).Error; err != nil {
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := networkNameFreeTx(tx, n.Name, 0); err != nil {
+			return err
+		}
+		return networkWriteError(tx.Create(n).Error)
+	})
+	if err != nil {
 		return nil, err
 	}
 	s.Bus.PublishChange("network", uintKey(n.ID), "created")
@@ -49,32 +60,62 @@ func (s *Store) CreateNetwork(n *Network) (*Network, error) {
 
 // UpdateNetwork replaces the editable fields of a network.
 func (s *Store) UpdateNetwork(n *Network) (*Network, error) {
-	if _, err := s.GetNetwork(n.ID); err != nil {
-		return nil, err
-	}
-	if err := s.networkNameFree(n.Name, n.ID); err != nil {
-		return nil, err
-	}
-	updates := map[string]any{
-		"name": n.Name, "description": n.Description, "roles": n.Roles, "type": n.Type,
-		"cidr": n.CIDR, "interface": n.Interface,
-	}
-	if err := s.db.Model(&Network{}).Where("id = ?", n.ID).Updates(updates).Error; err != nil {
+	var updated Network
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var existing Network
+		if err := tx.First(&existing, n.ID).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if err := networkNameFreeTx(tx, n.Name, n.ID); err != nil {
+			return err
+		}
+		updates := map[string]any{
+			"name": n.Name, "description": n.Description, "roles": n.Roles, "type": n.Type,
+			"cidr": n.CIDR, "interface": n.Interface,
+		}
+		if err := tx.Model(&Network{}).Where("id = ?", n.ID).Updates(updates).Error; err != nil {
+			return networkWriteError(err)
+		}
+		return tx.First(&updated, n.ID).Error
+	})
+	if err != nil {
 		return nil, err
 	}
 	s.Bus.PublishChange("network", uintKey(n.ID), "updated")
-	return s.GetNetwork(n.ID)
+	return &updated, nil
 }
 
-func (s *Store) networkNameFree(name string, self uint) error {
+func networkNameFreeTx(tx *gorm.DB, name string, self uint) error {
+	if strings.EqualFold(strings.TrimSpace(name), managementNetworkName) {
+		return ErrNetworkNameTaken
+	}
 	var count int64
-	if err := s.db.Model(&Network{}).Where("lower(name) = lower(?) AND id <> ?", name, self).Count(&count).Error; err != nil {
+	if err := tx.Model(&Network{}).Where("lower(name) = lower(?) AND id <> ?", name, self).Count(&count).Error; err != nil {
 		return err
 	}
 	if count > 0 {
 		return ErrNetworkNameTaken
 	}
 	return nil
+}
+
+// networkWriteError maps the unique name index on networks to
+// ErrNetworkNameTaken when a concurrent writer races past networkNameFreeTx.
+func networkWriteError(err error) error {
+	if err == nil {
+		return nil
+	}
+	if errors.Is(err, gorm.ErrDuplicatedKey) || isDqliteUniqueConstraint(err) {
+		return ErrNetworkNameTaken
+	}
+	var coded interface{ Code() int }
+	if errors.As(err, &coded) && coded.Code() == sqliteConstraintUnique {
+		return ErrNetworkNameTaken
+	}
+	return err
 }
 
 // GetNetwork loads a network by id.

@@ -364,6 +364,8 @@ func (s *Session) handle(env proto.Envelope) {
 		s.handleModelFileStatus(env.D)
 	case proto.TStatusStorage:
 		s.handleStorageStatus(env.D)
+	case proto.TStatusComputeContainer:
+		s.handleComputeContainerStatus(env.D)
 	case proto.TStatusBenchmark:
 		s.handleBenchmarkStatus(env.D)
 	case proto.TInstanceLogFollow:

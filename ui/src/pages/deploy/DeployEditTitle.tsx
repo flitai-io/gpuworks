@@ -1,4 +1,4 @@
-import { Badge, Space } from "antd";
+import { Badge } from "../../pages/DeploymentControls";
 import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
@@ -18,10 +18,10 @@ export function DeployEditTitle({ opened, compact = false }: { opened: OpenedDep
   const title = t(opened.mode === "edit" ? "edit.title" : "edit.cloneTitle", { name });
   if (compact) return title;
   return (
-    <Space size={12} wrap>
+    <span className="inline-flex items-center flex-wrap gap-[12px]">
       <span>{title}</span>
       {opened.mode === "edit" && state && <Badge status={state.status} text={state.text} />}
-    </Space>
+    </span>
   );
 }
 

@@ -17,9 +17,10 @@ const maxOutputTailBytes = 2048
 var (
 	// Any prefix before the credential's name counts, as sensitiveName reads
 	// an argv: --hf-token and --admin-api-key are credentials too.
-	sensitiveFlag = regexp.MustCompile(`(?i)(--(?:[a-z0-9]+[-_.])*(?:token|password|secret|api[-_]key|access[-_]key|private[-_]key(?:[-_]pem)?)(?:=|\s+))(?:'[^']*'|"[^"]*"|[^\s]+)`)
+	sensitiveFlag = regexp.MustCompile(`(?i)(--(?:[a-z0-9]+[-_.])*(?:token|password|secret|api[-_]key|access[-_]key|private[-_]key(?:[-_]pem)?))(=|[ \t]+)('[^'\n]*'|"[^"\n]*"|[^\s;&|()<>'"]+)`)
 	// unprefixedFlag is sensitiveFlag for the bare names only (RedactOwnScript).
-	unprefixedFlag = regexp.MustCompile(`(?i)(--(?:token|password|secret|api[-_]key|access[-_]key|private[-_]key(?:[-_]pem)?)(?:=|\s+))(?:'[^']*'|"[^"]*"|[^\s]+)`)
+	unprefixedFlag = regexp.MustCompile(`(?i)(--(?:token|password|secret|api[-_]key|access[-_]key|private[-_]key(?:[-_]pem)?))(=|[ \t]+)('[^'\n]*'|"[^"\n]*"|[^\s;&|()<>'"]+)`)
+	flagNextValue  = regexp.MustCompile(`^([ \t]+)('[^'\n]*'|"[^"\n]*"|[^\s;&|()<>'"]+)`)
 	sensitiveEnv   = regexp.MustCompile(`(?i)(\b[A-Z0-9_]*(?:TOKEN|PASSWORD|SECRET|API_KEY|ACCESS_KEY|PRIVATE_KEY)=)(?:'[^']*'|"[^"]*"|[^\s]+)`)
 	sensitiveURL   = regexp.MustCompile(`(?i)([?&](?:token|password|secret|api[-_]key|access[-_]key)=)[^&\s'"]+`)
 	urlUserinfo    = regexp.MustCompile(`(?i)(https?://)[^/@\s]+@`)
@@ -80,7 +81,7 @@ func redactText(command string, flag *regexp.Regexp) string {
 	command = redactNamed(quotedKeyValue, command)
 	command = redactNamed(namedListValue, command)
 	command = knownTokenShape.ReplaceAllString(command, redactedValue)
-	command = flag.ReplaceAllString(command, `${1}<redacted>`)
+	command = redactFlagValues(command, flag)
 	command = sensitiveEnv.ReplaceAllStringFunc(command, func(match string) string {
 		name, value, _ := strings.Cut(match, "=")
 		if strings.HasPrefix(value, redactedValue) {
@@ -91,6 +92,93 @@ func redactText(command string, flag *regexp.Regexp) string {
 	command = sensitiveURL.ReplaceAllString(command, `${1}<redacted>`)
 	command = urlUserinfo.ReplaceAllString(command, `${1}<redacted>@`)
 	return authHeader.ReplaceAllString(command, `${1}<redacted>`)
+}
+
+// redactFlagValues replaces every value of a credential flag in command text.
+// A "=" binds one value; horizontal whitespace may introduce several values
+// (vLLM reads --api-key KEY1 KEY2) up to the next flag or shell delimiter.
+func redactFlagValues(command string, flag *regexp.Regexp) string {
+	var b strings.Builder
+	cursor := 0
+	for cursor < len(command) {
+		loc := flag.FindStringSubmatchIndex(command[cursor:])
+		if loc == nil {
+			if cursor == 0 {
+				return command
+			}
+			b.WriteString(command[cursor:])
+			break
+		}
+		matchStart := cursor + loc[0]
+		flagEnd := cursor + loc[3]
+		sepStart, sepEnd := cursor+loc[4], cursor+loc[5]
+		valStart, valEnd := cursor+loc[6], cursor+loc[7]
+		sep := command[sepStart:sepEnd]
+		val := command[valStart:valEnd]
+
+		b.WriteString(command[cursor:matchStart])
+		if sep != "=" && strings.HasPrefix(val, "--") {
+			b.WriteString(command[matchStart:sepEnd])
+			cursor = valStart
+			continue
+		}
+		b.WriteString(command[matchStart:flagEnd])
+		b.WriteString(sep)
+		b.WriteString(redactedValue)
+		cursor = valEnd
+		if sep == "=" {
+			continue
+		}
+		for cursor < len(command) {
+			next := flagNextValue.FindStringSubmatchIndex(command[cursor:])
+			if next == nil {
+				break
+			}
+			nextVal := command[cursor+next[4] : cursor+next[5]]
+			if strings.HasPrefix(nextVal, "-") {
+				break
+			}
+			b.WriteString(command[cursor+next[2] : cursor+next[3]])
+			b.WriteString(redactedValue)
+			cursor += next[1]
+		}
+	}
+	return b.String()
+}
+
+// forEachFlagValue calls fn with every value of a credential flag in text,
+// using the same flag-and-continuation boundaries as redactFlagValues.
+func forEachFlagValue(text string, flag *regexp.Regexp, fn func(string)) {
+	for cursor := 0; cursor < len(text); {
+		loc := flag.FindStringSubmatchIndex(text[cursor:])
+		if loc == nil {
+			return
+		}
+		sep := text[cursor+loc[4] : cursor+loc[5]]
+		valStart, valEnd := cursor+loc[6], cursor+loc[7]
+		val := text[valStart:valEnd]
+		if sep != "=" && strings.HasPrefix(val, "--") {
+			cursor = valStart
+			continue
+		}
+		fn(val)
+		cursor = valEnd
+		if sep == "=" {
+			continue
+		}
+		for cursor < len(text) {
+			next := flagNextValue.FindStringSubmatchIndex(text[cursor:])
+			if next == nil {
+				break
+			}
+			nextVal := text[cursor+next[4] : cursor+next[5]]
+			if strings.HasPrefix(nextVal, "-") {
+				break
+			}
+			fn(nextVal)
+			cursor += next[1]
+		}
+	}
 }
 
 // plainWord reports whether no pattern of this package can match text: each
@@ -135,9 +223,12 @@ func redactArgv(argv []string, flag *regexp.Regexp) []string {
 	redactScriptNext := false
 	for i, token := range argv {
 		if redactNext {
-			out[i] = redactedValue
+			if !strings.HasPrefix(token, "--") {
+				out[i] = redactedValue
+				redactNext = false
+				continue
+			}
 			redactNext = false
-			continue
 		}
 		if redactScriptNext {
 			out[i] = redactScript(token, flag)
@@ -185,8 +276,7 @@ func redactArgv(argv []string, flag *regexp.Regexp) []string {
 func RedactLaunchArgv(argv []string) []string {
 	out := RedactArgv(argv)
 	for i := 0; i+1 < len(argv); i++ {
-		// A script after -c is redacted whole too, and is one word.
-		if !strings.HasPrefix(argv[i], "-") || argv[i] == "-c" || out[i] != argv[i] || out[i+1] != redactedValue {
+		if !strings.HasPrefix(argv[i], "-") || strings.Contains(argv[i], "=") || !sensitiveName(strings.TrimLeft(argv[i], "-")) || out[i+1] != redactedValue {
 			continue
 		}
 		for i += 2; i < len(argv) && !strings.HasPrefix(argv[i], "-"); i++ {

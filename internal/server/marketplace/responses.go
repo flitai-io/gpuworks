@@ -129,6 +129,8 @@ func previewError(err error) error {
 		return messages.NewProductError(messages.ErrorCommunityInvalid, "invalid signed file", nil)
 	case errors.Is(err, marketstate.ErrConflict):
 		return messages.NewProductError(messages.ErrorCommunityChanged, "local catalog changed", nil)
+	case errors.Is(err, context.DeadlineExceeded):
+		return messages.NewProductError(messages.ErrorCommunityUnavailable, "template marketplace request timed out", map[string]any{"reason": "timeout"})
 	default:
 		return messages.NewProductError(messages.ErrorCommunityUnavailable, "template marketplace unavailable", nil)
 	}

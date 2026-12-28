@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -60,7 +61,7 @@ func (s *sweepReached) unreached() []string {
 func wireRecordingDeps(t *testing.T, d *Deps, st *store.Store) *sweepReached {
 	t.Helper()
 	reached := &sweepReached{n: map[string]int{}}
-	for _, field := range []string{"AI", "AgentUpgrades.Errors", "Diagnostics", "LogsContext", "LogsHistogram", "LogsSearch", "MetricsQuery", "Monitor", "Notices", "RecentRejects", "UsageReport"} {
+	for _, field := range []string{"AI", "AgentUpgrades.Errors", "Diagnostics", "LogsContext", "LogsHistogram", "LogsSearch", "MetricsQuery", "Monitor", "NodeStreams", "Notices", "RecentRejects", "UsageReport"} {
 		reached.n[field] = 0
 	}
 	// The assistant is the token rig's fake (ai_test.go): no endpoint is
@@ -74,6 +75,12 @@ func wireRecordingDeps(t *testing.T, d *Deps, st *store.Store) *sweepReached {
 		Diagnostics: diagnostics.NewManager(t.TempDir(), debuglog.New(slog.NewTextHandler(io.Discard, nil)), offlineNodes{}, testScope{st}, slog.New(slog.DiscardHandler)),
 		reached:     reached,
 	}
+	d.NodeStreams = &logtailStreams{open: func(string, string) (net.Conn, error) {
+		reached.reach("NodeStreams")
+		server, node := net.Pipe()
+		go func() { _, _ = io.WriteString(node, "ready\n"); _ = node.Close() }()
+		return server, nil
+	}}
 	d.LogsSearch = func(context.Context, LogsFilter) (LogsPage, error) {
 		reached.reach("LogsSearch")
 		return LogsPage{Items: []LogEntry{}}, nil

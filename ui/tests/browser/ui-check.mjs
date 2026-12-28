@@ -2,18 +2,24 @@
 // ui-check walks the console in a real browser and fails on layout faults a
 // person would see: text covered by another element, two texts drawn on top
 // of each other, a control stretched far past its content, a page or dialog
-// that scrolls sideways, and console errors. It discovers the states to look
-// at itself, so a new page, drawer, tab or header dialog is covered without
+// that scrolls sideways, a control with two focus marks, form labels of mixed
+// size or off their control's edge, a control that is out of reach, cut off or
+// covered, a dialog taller than 80% of the window or whose buttons leave it,
+// failed requests and console errors. It discovers the states to look at itself, so a new page, drawer, tab or header dialog is covered without
 // registering it: every menu page (or the pages given), the first row's
 // detail drawer and each of its tabs, and each dialog the page header opens.
 // With --compare it also photographs the same states on a second build (the
 // target branch) and reports the ones that look different, for a person to
-// confirm; that part never fails the run.
+// confirm; that part never fails the run. The report starts with those changes
+// merged per component (style-diff.mjs), so one change is confirmed once. What
+// does fail it: a state or a control the second build has and this one does not,
+// and a control that shrank below 24px. A change that was meant to do so names
+// the finding's id in accepted-changes.json, or in the file given by --accepted.
 //
 //   node tests/browser/ui-check.mjs --base http://127.0.0.1:5210 \
 //     --password-file /path/pw [--compare http://127.0.0.1:5216] \
 //     [--routes /nodes,/gpus | --affected routes.json] [--widths 1440,1024] \
-//     [--locales zh] [--out ui-check-report]
+//     [--locales zh] [--accepted ids.json] [--out ui-check-report]
 //
 // The server must be a disposable one (`gpuworks experience`): the checker
 // opens create dialogs and closes them, but never submits. Exit 1 on a hard
@@ -22,7 +28,11 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { chromium } from "playwright-core";
 import { tableLinkFindings } from "./table-link-rules.mjs";
-import { states, observePageNetwork } from "./page-states.mjs";
+import { compareControls, controlFindings, SELECTORS } from "./control-rules.mjs";
+import { formFindings } from "./form-rules.mjs";
+import { checkRules } from "./rule-fixtures.mjs";
+import { compareStyles, explainedBoxes, groupChanges, groupsHtml, readStyles } from "./style-diff.mjs";
+import { login, states, observePageNetwork } from "./page-states.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, index, all) => {
   if (arg.startsWith("--")) pairs.push([arg.slice(2), all[index + 1]?.startsWith("--") || all[index + 1] == null ? "1" : all[index + 1]]);
@@ -35,6 +45,8 @@ const widths = (args.widths ?? "1440,1024").split(",").map(Number);
 const locales = (args.locales ?? "zh").split(",");
 const user = args.user ?? "admin";
 const password = args["password-file"] ? readFileSync(args["password-file"], "utf8").trim() : process.env.GPUWORKS_UI_CHECK_PASSWORD;
+// Ids of component changes a person has confirmed (groups.json lists them).
+const accepted = new Set([new URL("./accepted-changes.json", import.meta.url), ...(args.accepted ? [args.accepted] : [])].flatMap((file) => JSON.parse(readFileSync(file, "utf8"))));
 if (!password) throw new Error("give --password-file or GPUWORKS_UI_CHECK_PASSWORD");
 
 // Pages from the menu (ui/src/navigation.tsx keys) plus the ones reached from them.
@@ -46,15 +58,28 @@ if (args.affected) {
   if (!affected.includes("*")) routes = routes.filter((route) => affected.some((page) => route === page || route.startsWith(`${page}/`)));
 }
 
-// Errors the environment produces on its own (no update source, no listener
-// management in experience mode), not the UI.
-const ignoredConsole = [/Failed to load resource: the server responded with a status of (401|403|404)/, /\[antd: .*\] .* is deprecated/i, /Static function can not consume context/];
+// Requests that fail on their own in the disposable environment, not because of
+// the UI: name the path and the status, never a status alone.
+const expectedFailures = [
+  { status: 401, path: /^\/api\/v1\/auth\/me$/ }, // asked before signing in
+  // The experience environment refuses these (EXPERIENCE_UNSUPPORTED), and its cloud account is made up.
+  { status: 403, path: /^\/api\/v1\/(updates(\/prefetch)?|ssh-key|users)$/ },
+  { status: 424, path: /^\/api\/v1\/providers\/\d+\/(hpc-)?clusters$/ },
+];
+function consoleFault(message) {
+  if (message.type() !== "error") return null;
+  const text = message.text(), status = Number(/the server responded with a status of (\d+)/.exec(text)?.[1]);
+  if (!status) return text.slice(0, 200);
+  let path = message.location().url;
+  try { path = new URL(path).pathname; } catch {}
+  return expectedFailures.some((one) => one.status === status && one.path.test(path)) ? null : `${status} ${path}`;
+}
 
-const ruleScript = () => {
+const ruleScript = ({ transient: transientSelector, dialogs: dialogSelector }) => {
   const visible = (el) => { const r = el.getBoundingClientRect(); const s = getComputedStyle(el); return r.width > 0 && r.height > 0 && s.visibility !== "hidden" && Number(s.opacity) > 0.05; };
-  const dialogs = [...document.querySelectorAll("[role=dialog], .ant-drawer-open .ant-drawer-content, .ant-modal-wrap:not([style*='display: none']) .ant-modal-content")].filter(visible);
+  const dialogs = [...document.querySelectorAll(dialogSelector)].filter(visible);
   const root = dialogs.at(-1) ?? document.querySelector(".app-shell") ?? document.body;
-  const transient = (el) => el.closest("[role=tooltip], [data-slot=popover-content], .ant-tooltip, .ant-popover, .ant-message, [data-slot=toast]");
+  const transient = (el) => el.closest(transientSelector);
   const name = (el) => {
     const text = (el.innerText || el.getAttribute("aria-label") || "").trim().replace(/\s+/g, " ").slice(0, 40);
     return `${el.tagName.toLowerCase()}${el.id ? `#${el.id}` : ""}${typeof el.className === "string" && el.className ? "." + el.className.trim().split(/\s+/).slice(0, 2).join(".") : ""} "${text}"`;
@@ -100,7 +125,7 @@ const ruleScript = () => {
     if (el.closest("svg")) return false; // a chart's own shapes around its labels
     return (s.backgroundColor !== "rgba(0, 0, 0, 0)" && s.backgroundColor !== "transparent") || s.backgroundImage !== "none" || /^(IMG|CANVAS|VIDEO)$/.test(el.tagName);
   };
-  const formOverlay = (el) => /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName) || el.closest(".ant-select-selector, .ant-picker");
+  const formOverlay = (el) => /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName);
   // 1. Covered text: what is drawn at the text's own points must be the text, not a filled element above it.
   const coveredSeen = new Set();
   for (const { el, r } of pieces) {
@@ -115,17 +140,6 @@ const ruleScript = () => {
       add("covered-text", el, `covered by ${name(hit)}`); coveredSeen.add(el); break;
     }
   }
-  // 1b. A control an invisible layer sits on: it looks fine but does not take the click.
-  for (const el of root.querySelectorAll("button, a[href], [role=button], [role=tab], [role=switch], input:not([type=hidden])")) {
-    if (!visible(el) || transient(el)) continue;
-    const r = el.getBoundingClientRect();
-    const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
-    if (x < 0 || y < 0 || x > innerWidth || y > innerHeight || clipped(el, x, y)) continue;
-    const hit = document.elementFromPoint(x, y);
-    if (!hit || hit === el || el.contains(hit) || hit.contains(el) || transient(hit) || sticky(hit) || formOverlay(hit)) continue;
-    if (getComputedStyle(hit).pointerEvents === "none") continue;
-    add("blocked-control", el, `click lands on ${name(hit)}`);
-  }
   // 2. Two texts drawn over each other.
   const overlapSeen = new Set();
   for (let i = 0; i < pieces.length; i++) for (let j = i + 1; j < pieces.length; j++) {
@@ -138,10 +152,10 @@ const ruleScript = () => {
     if ((w * h) / area > 0.3 && !overlapSeen.has(key)) { overlapSeen.add(key); add("text-overlap", a.el, `over ${name(b.el)}`); }
   }
   // 3. A control stretched far past its content (a switch or a short button as wide as its row).
-  for (const el of root.querySelectorAll("[role=switch], button, .ant-btn, [role=button]")) {
-    if (!visible(el) || transient(el) || el.closest("[data-ui-check-allow=wide]") || /\bw-full\b|ant-btn-block/.test(el.className)) continue;
+  for (const el of root.querySelectorAll("[role=switch], button, [role=button]")) {
+    if (!visible(el) || transient(el) || el.closest("[data-ui-check-allow=wide]") || /\bw-full\b/.test(el.className)) continue;
     const r = el.getBoundingClientRect();
-    if (el.getAttribute("role") === "switch" || el.classList.contains("ant-switch")) { if (r.width > 120) add("stretched-control", el, `switch ${Math.round(r.width)}px wide`); continue; }
+    if (el.getAttribute("role") === "switch") { if (r.width > 120) add("stretched-control", el, `switch ${Math.round(r.width)}px wide`); continue; }
     const label = (el.innerText || "").trim();
     if (!label || label.length > 12) continue;
     const range = document.createRange(); range.selectNodeContents(el);
@@ -170,21 +184,20 @@ const ruleScript = () => {
 const safe = (value) => value.replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, "").slice(0, 80) || "root";
 // States come in this order on both builds; a base state of a later kind waits for its turn.
 const kindOrder = { page: 0, "detail-page": 1, drawer: 2, "drawer-tab": 3, dialog: 4 };
-
-async function login(page, origin) {
-  await page.goto(`${origin}/login`);
-  await page.locator("input").first().waitFor();
-  await page.locator("input:not([type=password])").first().fill(user);
-  await page.locator("input[type=password]").fill(password);
-  await page.keyboard.press("Enter");
-  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 20000 });
-}
-
+// An expanded row follows the state it is in: one of another state, or a
+// different state altogether, is past the row, and a row of an earlier state is before it.
+const rowOf = (state) => state.kind === "expanded-row" ? state.id.split(" · expanded row ") : null;
+const comesLater = (candidate, state) => {
+  const row = rowOf(candidate), now = rowOf(state);
+  if (!now) return !row && kindOrder[candidate.kind] > kindOrder[state.kind];
+  return !row || row[0] !== now[0] || Number(row[1]) > Number(now[1]);
+};
 
 async function run() {
   mkdirSync(join(out, "shots"), { recursive: true });
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: process.env.CI ? undefined : "chrome" });
-  const results = [];
+  console.log(`${await checkRules(browser)} rule samples behave`);
+  const results = [], checked = { controls: 0, pressed: 0, centred: 0, footers: 0 };
   for (const locale of locales) for (const width of widths) {
     const make = async (origin) => {
       const context = await browser.newContext({ viewport: { width, height: width >= 1280 ? 900 : 768 }, locale: locale === "en" ? "en-US" : "zh-CN" });
@@ -192,9 +205,9 @@ async function run() {
       const page = await context.newPage();
       await observePageNetwork(page);
       const errors = [];
-      page.on("console", (m) => { if (m.type() === "error" && !ignoredConsole.some((re) => re.test(m.text()))) errors.push(m.text().slice(0, 200)); });
+      page.on("console", (m) => { const fault = consoleFault(m); if (fault) errors.push(fault); });
       page.on("pageerror", (e) => errors.push(`pageerror: ${String(e).slice(0, 200)}`));
-      await login(page, origin);
+      await login(page, origin, user, password);
       return { context, page, errors };
     };
     const head = await make(base);
@@ -205,6 +218,13 @@ async function run() {
       const headStates = states(head.page, base, route);
       const refStates = ref ? states(ref.page, compare, route) : null;
       let pending = null;
+      // Base states this build did not show when they came up. One may still come later.
+      const passed = [], shown = new Set();
+      const pass = async (state) => {
+        const file = `${locale}-${width}-${safe(state.id)}.base-only.png`;
+        await ref.page.screenshot({ path: join(out, "shots", file) });
+        passed.push({ ...state, file });
+      };
       // The base build's next state, already on its way. The handler keeps a
       // failure from being reported before the loop gets to await it.
       const advance = () => { const next = refStates.next(); next.catch(() => {}); return next; };
@@ -216,14 +236,31 @@ async function run() {
       };
       for (let step = await headStates.next(); !step.done; step = await headStates.next()) {
         const state = step.value;
-        head.errors.length = 0;
+        shown.add(state.id);
+        // Everything since the last state: a page fails while it loads, before it is looked at.
+        const errors = head.errors.splice(0);
         await head.page.mouse.move(0, 0);
-        const check = await head.page.evaluate(ruleScript);
+        const check = await head.page.evaluate(ruleScript, SELECTORS);
         check.findings.push(...await head.page.evaluate(tableLinkFindings));
         let file = `${locale}-${width}-${safe(state.id)}`;
         for (let n = 2; results.some((entry) => entry.file === file); n++) file = `${locale}-${width}-${safe(state.id)}-${n}`;
         await head.page.screenshot({ path: join(out, "shots", `${file}.png`) });
-        const entry = { ...state, locale, width, file, findings: check.findings, sizes: check.sizes, errors: [...head.errors] };
+        const styles = refStates ? await head.page.evaluate(readStyles) : null;
+        // After the screenshot: these scroll, resize the window and move the focus.
+        const reach = await head.page.evaluate(controlFindings, SELECTORS);
+        check.findings.push(...reach.findings);
+        for (const name of Object.keys(checked)) checked[name] += reach.checked[name];
+        if (reach.checked.centred || reach.checked.footers) {
+          const size = head.page.viewportSize();
+          await head.page.setViewportSize({ width: size.width, height: 560 });
+          await head.page.waitForTimeout(150);
+          const low = (await head.page.evaluate(controlFindings, SELECTORS)).findings.filter((one) => one.rule.startsWith("dialog-"));
+          check.findings.push(...low.map((one) => ({ ...one, detail: `${one.detail}, in a window 560px high` })));
+          await head.page.setViewportSize(size);
+          await head.page.waitForTimeout(150);
+        }
+        check.findings.push(...await head.page.evaluate(formFindings, SELECTORS));
+        const entry = { ...state, locale, width, file, findings: check.findings, sizes: check.sizes, errors: [...errors, ...head.errors.splice(0)] };
         for (const error of entry.errors) entry.findings.push({ rule: "console-error", element: "", detail: error });
         if (refStates) {
           // Walk the base build to the same state; one missing there must not
@@ -231,9 +268,19 @@ async function run() {
           let match;
           for (let candidate = await nextRefState(); candidate; candidate = await nextRefState()) {
             if (candidate.id === state.id) { match = candidate; break; }
-            if (kindOrder[candidate.kind] > kindOrder[state.kind]) { pending = candidate; break; }
+            if (comesLater(candidate, state)) { pending = candidate; break; }
+            await pass(candidate);
           }
-          if (match) { await ref.page.mouse.move(0, 0); await ref.page.screenshot({ path: join(out, "shots", `${file}.base.png`) }); entry.base = `${file}.base.png`; }
+          if (match) {
+            await ref.page.mouse.move(0, 0);
+            entry.base = `${file}.base.png`;
+            await ref.page.screenshot({ path: join(out, "shots", entry.base) });
+            const before = await ref.page.evaluate(readStyles);
+            entry.styles = compareStyles(before, styles);
+            entry.explained = explainedBoxes(entry.styles, before, styles);
+            const old = await ref.page.evaluate(controlFindings, SELECTORS);
+            entry.findings.push(...compareControls(old.controls, reach.controls).filter((one) => !accepted.has(one.id)));
+          }
           // A base state held back for a later head state stays where it is.
           if (!pending) ahead = advance();
         }
@@ -242,44 +289,69 @@ async function run() {
       }
       // The base build may still be on its way to a state this build does not
       // have. Let that step end before the next page drives the same tab.
-      if (ahead) await ahead.catch(() => {});
+      if (refStates) {
+        for (let left = await nextRefState(); left; left = await nextRefState()) await pass(left);
+        for (const state of passed) {
+          const id = `missing-state ${state.id}`;
+          if (shown.has(state.id) || accepted.has(id)) continue;
+          results.push({ ...state, file: null, base: state.file, locale, width, sizes: {}, errors: [], findings: [{ rule: "missing-state", element: state.id, detail: "opens on the target branch only", id }] });
+          process.stdout.write(`✗ ${locale} ${width} ${state.id}  missing-state\n`);
+        }
+      }
     }
     await head.context.close(); if (ref) await ref.context.close();
   }
   // Visual difference against the base build, measured in the browser.
   if (compare) {
     const page = await browser.newPage();
-    for (const entry of results.filter((e) => e.base)) {
-      entry.diff = await page.evaluate(async ([a, b]) => {
+    for (const entry of results.filter((e) => e.base && e.file)) {
+      [entry.diff, entry.beyond] = await page.evaluate(async ([a, b, boxes]) => {
         const load = (src) => new Promise((ok, fail) => { const img = new Image(); img.onload = () => ok(img); img.onerror = fail; img.src = src; });
         const [x, y] = await Promise.all([load(a), load(b)]);
         const w = Math.min(x.width, y.width), h = Math.min(x.height, y.height);
         const draw = (img) => { const c = new OffscreenCanvas(w, h); const g = c.getContext("2d"); g.drawImage(img, 0, 0); return g.getImageData(0, 0, w, h).data; };
-        const p = draw(x), q = draw(y); let changed = 0;
-        for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 48) changed++;
-        return changed / (w * h);
-      }, [`data:image/png;base64,${readFileSync(join(out, "shots", `${entry.file}.png`)).toString("base64")}`, `data:image/png;base64,${readFileSync(join(out, "shots", entry.base)).toString("base64")}`]);
+        const p = draw(x), q = draw(y); let changed = 0, beyond = 0;
+        // A shadow or a focus ring reaches a little outside its component's box.
+        const known = new Uint8Array(w * h);
+        for (const box of boxes) for (let row = Math.max(0, box.y - 4); row < Math.min(h, box.y + box.h + 4); row++) known.fill(1, row * w + Math.min(w, Math.max(0, box.x - 4)), row * w + Math.min(w, Math.max(0, box.x + box.w + 4)));
+        for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - q[i]) + Math.abs(p[i + 1] - q[i + 1]) + Math.abs(p[i + 2] - q[i + 2]) > 48) { changed++; if (!known[i / 4]) beyond++; }
+        return [changed / (w * h), beyond / (w * h)];
+      }, [`data:image/png;base64,${readFileSync(join(out, "shots", `${entry.file}.png`)).toString("base64")}`, `data:image/png;base64,${readFileSync(join(out, "shots", entry.base)).toString("base64")}`, entry.explained]);
     }
     await page.close();
   }
   await browser.close();
   report(results);
+  console.log(`looked at ${checked.controls} controls, pressed ${checked.pressed}, ${checked.centred} centred dialogs, ${checked.footers} with a row of buttons`);
+  if (compare) {
+    const alone = results.filter((e) => e.file && !e.base);
+    if (alone.length) console.log(`${alone.length} states were not compared: ${[...new Set(alone.map((e) => e.id))].join(", ")}`);
+  }
+  // A rule that no longer finds what it is about has not passed.
+  if (!checked.pressed || (checked.centred >= 5 && !checked.footers)) throw new Error("the control rules matched nothing; their selectors no longer fit the page");
   const failing = results.filter((e) => e.findings.length);
   console.log(`\n${results.length} states, ${failing.length} with findings, report: ${join(out, "index.html")}`);
   process.exit(failing.length ? 1 : 0);
 }
 
 function report(results) {
+  const compared = results.filter((e) => e.styles);
+  const groups = groupChanges(compared.map((e) => ({ place: `${e.locale} ${e.width} ${e.id}`, changes: e.styles.changes })));
+  if (compared.length) writeFileSync(join(out, "groups.json"), JSON.stringify(groups, null, 1));
+  // What needs a look at the picture: something differs outside the components with a listed change.
+  for (const e of compared) e.unexplained = e.beyond > 0.001;
+  for (const e of results) { delete e.styles; delete e.explained; }
   writeFileSync(join(out, "results.json"), JSON.stringify(results, null, 1));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
   const changed = results.filter((e) => e.diff != null && e.diff > 0.01).sort((a, b) => b.diff - a.diff);
   const row = (e) => `<section><h3>${e.findings.length ? "✗" : "✓"} ${esc(e.locale)} · ${e.width} · ${esc(e.id)}${e.diff != null ? ` · 与目标分支差异 ${(e.diff * 100).toFixed(1)}%` : ""}</h3>
-    ${e.findings.length ? `<ul>${e.findings.map((f) => `<li><b>${esc(f.rule)}</b> ${esc(f.element)} — ${esc(f.detail)}</li>`).join("")}</ul>` : ""}
-    <div class="shots">${e.base ? `<figure><img loading="lazy" src="shots/${esc(e.base)}"><figcaption>目标分支</figcaption></figure>` : ""}<figure><img loading="lazy" src="shots/${esc(e.file)}.png"><figcaption>本分支</figcaption></figure></div></section>`;
+    ${e.findings.length ? `<ul>${e.findings.map((f) => `<li><b>${esc(f.rule)}</b> ${esc(f.element)} — ${esc(f.detail)}${f.id ? `（有意改动时登记：<code>${esc(f.id)}</code>）` : ""}</li>`).join("")}</ul>` : ""}
+    <div class="shots">${e.base ? `<figure><img loading="lazy" src="shots/${esc(e.base)}"><figcaption>目标分支</figcaption></figure>` : ""}${e.file ? `<figure><img loading="lazy" src="shots/${esc(e.file)}.png"><figcaption>本分支</figcaption></figure>` : ""}</div></section>`;
   writeFileSync(join(out, "index.html"), `<!doctype html><meta charset="utf-8"><title>UI check</title>
-<style>body{font:14px -apple-system,"PingFang SC",sans-serif;margin:24px;color:#00030a}h2{margin-top:32px}section{border-top:1px solid #e5e7eb;padding:12px 0}h3{font-size:14px;margin:0 0 6px}ul{margin:4px 0 8px;color:#a74a00}.shots{display:flex;gap:12px}figure{margin:0;flex:1}img{width:100%;border:1px solid #e5e7eb}figcaption{font-size:12px;color:#555}</style>
+<style>body{font:14px -apple-system,"PingFang SC",sans-serif;margin:24px;color:#00030a}h2{margin-top:32px}section{border-top:1px solid #e5e7eb;padding:12px 0}h3{font-size:14px;margin:0 0 6px}ul{margin:4px 0 8px;color:#a74a00}.shots{display:flex;gap:12px}figure{margin:0;flex:1}img{width:100%;border:1px solid #e5e7eb}figcaption{font-size:12px;color:#555}table{border-collapse:collapse;width:100%}th,td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left}td i{display:inline-block;width:12px;height:12px;border:1px solid #ccc;margin-right:6px;vertical-align:-2px}</style>
 <h1>UI check</h1><p>${results.length} 个状态；${results.filter((e) => e.findings.length).length} 个有问题；${changed.length} 个与目标分支有明显差异（需人工确认）。</p>
 <h2>有问题的状态</h2>${results.filter((e) => e.findings.length).map(row).join("") || "<p>无</p>"}
+${compared.length ? `<h2>按组件合并的变化</h2>${groupsHtml(groups, accepted)}<h2>有差异不在上面的变化里，需要看图</h2>${results.filter((e) => e.unexplained).sort((a, b) => b.beyond - a.beyond).map(row).join("") || "<p>无</p>"}` : ""}
 <h2>与目标分支有差异的状态</h2>${changed.map(row).join("") || "<p>无</p>"}
 <h2>全部状态</h2>${results.filter((e) => !e.findings.length && !changed.includes(e)).map(row).join("")}`);
 }

@@ -12,24 +12,22 @@ import subprocess
 import unittest
 
 from playwright.sync_api import expect, sync_playwright
-from reduced_motion import BUILD, UI
+from reduced_motion import production_css, BUILD, UI
 
 FIXTURE = """
 const React = require('react');
 const {createRoot} = require('react-dom/client');
-const {ConfigProvider, Layout} = require('antd');
 const {I18nextProvider, useTranslation} = require('react-i18next');
 const Detector = require('i18next-browser-languagedetector').default;
 const i18n = require('i18next').createInstance();
 const Switcher = require('./src/components/LanguageSwitcher').default;
-const {themeConfig} = require('./src/theme/tokens');
 const h = React.createElement;
 const header = new URL(location.href).searchParams.has('header');
 function App() {
   const {t} = useTranslation();
   const button = h(Switcher, {light: header});
-  return h(ConfigProvider, {theme: themeConfig},
-    header ? h(Layout.Header, {className: 'app-header'}, 'GPUWorks', button)
+  return h(React.Fragment, null,
+    header ? h('header', {className: 'app-header'}, 'GPUWorks', button)
       : h('main', {className: 'auth-page'}, h('div', {className: 'auth-language-switcher'}, button)),
     h('output', {'data-testid': 'translated'}, t('language.switch')));
 }
@@ -49,7 +47,7 @@ class LanguageMenu(unittest.TestCase):
             ["node", "-e", BUILD, str(UI / "node_modules/esbuild"), FIXTURE, str(UI)],
             check=True, capture_output=True, text=True,
         ).stdout
-        cls.css = (UI / "src/styles.css").read_text()
+        cls.css = production_css()
         cls.playwright = sync_playwright().start()
         cls.browser = cls.playwright.chromium.launch(executable_path=shutil.which("google-chrome"))
 
@@ -75,7 +73,7 @@ class LanguageMenu(unittest.TestCase):
                     trigger.press("Enter")
                 else:
                     trigger.hover()
-                    # Deliberately hold the pointer through Ant Design's
+                    # Deliberately hold the pointer through the
                     # hover-enter delay and animation before opening. This
                     # reproduces the user gesture, independent of tooltip type.
                     page.wait_for_timeout(400)
@@ -87,7 +85,7 @@ class LanguageMenu(unittest.TestCase):
                     page.screenshot(path=str(Path(directory) / f"{'header' if header else 'login'}-{'keyboard' if keyboard else 'pointer'}-{language}.png"))
                 if keyboard:
                     # Opening from the keyboard moves focus straight onto the
-                    # first item (Zeron/Base UI menu button; antd needed a Tab).
+                    # first item.
                     expect(page.get_by_role("menuitemradio", name="English", exact=True)).to_be_focused()
                     if option == "简体中文":
                         page.keyboard.press("ArrowDown")

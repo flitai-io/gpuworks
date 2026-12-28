@@ -81,3 +81,10 @@ plugins.read platform admin
 plugins.manage platform admin
 audit.verify platform admin
 audit.retention_set platform admin
+compute_containers.read tenant member
+compute_containers.create tenant member
+compute_containers.operate tenant member
+compute_containers.delete tenant member
+compute_containers.manage_all tenant admin
+compute_containers.configure platform admin
+ssh_keys.manage tenant member

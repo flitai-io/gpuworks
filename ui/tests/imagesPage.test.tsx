@@ -297,7 +297,6 @@ test("check for updates over an uploaded catalog asks before the channel's catal
   await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "改用渠道的系统镜像目录？" }), null));
   assert.deepEqual(syncs(), ["/api/v1/images/sync"]);
 
-  // antd keeps the button's finished loading icon in the DOM under jsdom (no transition end), in its name.
   await user.click(screen.getByRole("button", { name: /检查更新/ }));
   dialog = await screen.findByRole("dialog", { name: "改用渠道的系统镜像目录？" });
   await expectNewToast(RESULT_TOAST, () => user.click(within(dialog).getByRole("button", { name: "改用渠道目录" })));

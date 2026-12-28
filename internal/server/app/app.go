@@ -32,6 +32,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/batch/consoleapi"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
+	"gpuworks.ai/gpuworks/internal/server/computecontainer"
 	"gpuworks.ai/gpuworks/internal/server/controller"
 	"gpuworks.ai/gpuworks/internal/server/countlimit"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
@@ -93,12 +94,13 @@ type App struct {
 	proxyTrust *auth.ProxyTrust
 	// proxyAcct is proxy request accounting (see accounting.go in the proxy
 	// package).
-	proxyAcct *proxy.Accountant
-	proxy     *proxy.Proxy
-	health    *healthcheck.Checker // the deployments' health checks
-	cards     *cardHealth          // each card's checks and their failure records
-	batches   *batch.Service       // the Batch API's executor and files
-	telemetry *telemetryService    // the request trace export
+	proxyAcct         *proxy.Accountant
+	proxy             *proxy.Proxy
+	health            *healthcheck.Checker      // the deployments' health checks
+	cards             *cardHealth               // each card's checks and their failure records
+	computeContainers *computecontainer.Service // the compute containers
+	batches           *batch.Service            // the Batch API's executor and files
+	telemetry         *telemetryService         // the request trace export
 	// bundles reaches the diagnostics collections the other members of a
 	// control-plane cluster keep (diagnostics.PeerRouter).
 	bundles *diagnostics.PeerRouter
@@ -338,7 +340,6 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	if err := a.openRequestSinks(readPrivateHosts); err != nil {
 		return nil, err
 	}
-	ops, telemetry := a.ops, a.telemetry
 
 	ai := newAIService(st, obs, box, h.Online)
 	ai.log = log
@@ -450,9 +451,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		},
 		ServerDialAgent:    h.DialAgentWithSecret,
 		NodeStreams:        peerTransferStreams{h},
-		OpenTerminal:       h.OpenTerminal,
 		NodeCaps:           h.NodeCaps,
-		Terminal:           webterm.New(st.WebTermRepo()),
+		Terminal:           api.TerminalHooks{Open: h.OpenTerminal, Sessions: webterm.New(st.WebTermRepo())},
 		Gateway:            api.GatewayState{WakeHeld: wakeHeldBy(px), PlaygroundFilter: storeplane.PlaygroundFilter(px.PlaygroundFilter)},
 		ProxyV1:            dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(consoleapi.GatewayAuth(px, store.ClassifyBatchAuthError, a.ActionRestrictions)), px.Handler()),
 		Batches:            consoleapi.New(batches),
@@ -468,8 +468,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		LogsContext:        obs.contextLogs,
 		LogsHistogram:      obs.histogramLogs,
 		Monitor:            monitorService{monSvc},
-		Telemetry:          telemetry,
-		Analytics:          newAnalyticsAPI(ops, st, obs, cfg.DataDir),
+		Telemetry:          a.telemetry,
+		Analytics:          newAnalyticsAPI(a.ops, st, obs, cfg.DataDir),
 		SchedulingActivity: a.sched,
 		CardHealth:         a.cards,
 		Experience:         memberExperience(cfg, ha, log),
@@ -482,6 +482,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Benchmarks:         api.BenchmarkHooks{ArtifactDir: artifactDir, Tokenizers: tokenizers, Executions: a.benchmarks, FetchDetail: benchmarkDetailFetcher(materials)},
 		Recovery:           recoveryProbe{recoverer},
 		Diagnostics:        diag,
+		ComputeContainers:  a.newComputeContainers(st),
 	}
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err
@@ -493,7 +494,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	handler := a.apiRouter(apiDeps, cfg.sessionPolicy(proxies))
 	// Only the automation, a leader-only worker, scales through this.
 	a.scaleReplicas = planning.Scaling{Store: a.termStore, Resolve: termNetworks.Resolve, Online: h.Online, UCXNetlinkHang: h.UCXNetlinkHang, Scheduling: true}.ScaleScheduled
-	handler = businessChain(proxies, log, cfg.DataDir, cfg.experienceGuard(handler))
+	handler = businessChain(proxies, log, cfg.DataDir, cfg.experienceGuard(handler), a.lifetime.forcedClose.Load)
 	handler = publicHandler(handler, a.memberHandler, notServedAnswer(proxies, log, cfg.DataDir), generation)
 
 	// No read/write timeouts: the agent WS and SSE are long-lived. The WS
@@ -594,6 +595,6 @@ func (a *App) Run(ctx context.Context) error {
 	case err = <-errc:
 	}
 	a.lifetime.stop()
-	a.stopRun(lns, waitRequests, workers)
+	a.stopRun(lns, waitRequests, workers, err == nil)
 	return err
 }

@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Tooltip } from "@/components/ui/tooltip";
-import { fromAntd } from "../ui-kit/antdIcon";
-import { CloudDownloadOutlined } from "@ant-design/icons";
+import CloudDownload from "@hugeicons/core-free-icons/CloudDownloadIcon";
+import { createHugeIcon } from "@/lib/huge-icon";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { api, type UpdateStatus } from "../api";
 
-const DownloadIcon = fromAntd(CloudDownloadOutlined);
+const DownloadIcon = createHugeIcon(CloudDownload);
 
 // How often one browser asks the server whether updates exist. The server
 // itself reuses its last check of the distribution channel for an hour, so this

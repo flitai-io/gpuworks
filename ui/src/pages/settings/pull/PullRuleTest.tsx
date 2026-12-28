@@ -1,10 +1,17 @@
-import { useRef, useState } from "react";
-import { Alert, Button, Form, Input, Space, Table, Tag, Tooltip, Typography } from "antd";
+import { useId, useRef, useState, type ReactElement } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type Node, type SourceProbeOutcome } from "../../../api";
 import { APIError } from "../../../apiError";
 import { nodeDisplayName } from "../../../nodeDisplay";
 import NodePicker from "../../../nodes/NodePicker";
+import { Badge } from "../../../components/ui/badge";
+import { Button } from "../../../components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "../../../components/ui/field";
+import { Input } from "../../../components/ui/input";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../../components/ui/table";
+import { Tooltip } from "../../../components/ui/tooltip";
+import { FramedTable } from "../../../ui-kit/FramedTable";
+import { Notice } from "../../../ui-kit/Notice";
 import { pullErrorText } from "./pullFormat";
 
 /** The repository asked about when the operator does not name one (the server's own default). */
@@ -38,25 +45,23 @@ function rowsOf(answers: NodeAnswer[]): Row[] {
   });
 }
 
+/** An outcome whose reason is read on hover or by keyboard. */
+function Explained({ reason, children }: { reason?: string; children: ReactElement }) {
+  if (!reason) return children;
+  return <Tooltip content={<div className="max-w-80 [overflow-wrap:anywhere]">{reason}</div>}><span tabIndex={0} className="inline-flex rounded-sm">{children}</span></Tooltip>;
+}
+
 function StatusCell({ outcome }: { outcome: SourceProbeOutcome }) {
   const { t } = useTranslation("settings");
   switch (outcome.status) {
     case "ok":
-      return <Tag color="green">{t("pull.rules.test.ok")}</Tag>;
+      return <Badge size="sm" status="success">{t("pull.rules.test.ok")}</Badge>;
     case "auth_required":
-      return (
-        <Tooltip title={t("pull.rules.test.authHelp", { code: outcome.code ?? "" })}>
-          <Tag color="orange">{t("pull.rules.test.authRequired")}</Tag>
-        </Tooltip>
-      );
+      return <Explained reason={t("pull.rules.test.authHelp", { code: outcome.code ?? "" })}><Badge size="sm" status="warning">{t("pull.rules.test.authRequired")}</Badge></Explained>;
     case "http_error":
-      return <Tag color="red">{t("pull.rules.test.httpError", { code: outcome.code ?? "" })}</Tag>;
+      return <Badge size="sm" status="danger">{t("pull.rules.test.httpError", { code: outcome.code ?? "" })}</Badge>;
     default:
-      return (
-        <Tooltip title={outcome.error || undefined}>
-          <Tag color="red">{t("pull.rules.test.unreachable")}</Tag>
-        </Tooltip>
-      );
+      return <Explained reason={outcome.error}><Badge size="sm" status="danger">{t("pull.rules.test.unreachable")}</Badge></Explained>;
   }
 }
 
@@ -79,6 +84,7 @@ export default function PullRuleTest({
 }) {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
+  const id = useId();
   const [nodes, setNodes] = useState<Node[]>([]);
   const [repo, setRepo] = useState(DEFAULT_TEST_REPO);
   const [answers, setAnswers] = useState<NodeAnswer[] | null>(null);
@@ -87,12 +93,12 @@ export default function PullRuleTest({
   const runID = useRef(0);
 
   const run = async () => {
-    const id = ++runID.current;
+    const runId = ++runID.current;
     const asked = nodes.map((node): NodeAnswer => ({ uuid: node.uuid, name: nodeDisplayName(node) || node.uuid, pending: true, outcomes: [] }));
     setError("");
     setAnswers(asked);
     const settle = (uuid: string, update: Partial<NodeAnswer>) => {
-      if (runID.current !== id) return;
+      if (runID.current !== runId) return;
       setAnswers((current) => current?.map((answer) => (answer.uuid === uuid ? { ...answer, ...update, pending: false } : answer)) ?? null);
     };
     const body = {
@@ -109,7 +115,7 @@ export default function PullRuleTest({
         } catch (err) {
           // A rejected draft is the rule's problem, not the node's: say it once.
           if (err instanceof APIError && err.status === 400) {
-            if (runID.current === id) {
+            if (runID.current === runId) {
               setAnswers(null);
               setError(pullErrorText(t, tCommon, err));
             }
@@ -124,61 +130,63 @@ export default function PullRuleTest({
   const running = answers?.some((answer) => answer.pending) ?? false;
   const rows = answers ? rowsOf(answers) : [];
   return (
-    <section aria-label={t("pull.rules.test.title")} style={{ marginBottom: 16 }}>
-      <Typography.Title level={5}>{t("pull.rules.test.title")}</Typography.Title>
-      <Typography.Paragraph type="secondary">{t("pull.rules.test.help")}</Typography.Paragraph>
-      <Form layout="vertical" component={false}>
-        <Form.Item label={t("pull.rules.test.nodes")} extra={t("pull.rules.test.nodesHelp", { max: MAX_TEST_NODES })}>
-          <NodePicker
-            mode="multiple"
-            value={nodes.map((node) => node.uuid)}
-            onChange={(_, picked) => setNodes(picked)}
-            filter={{ state: ["online"] }}
-            maxCount={MAX_TEST_NODES}
-            placeholder={t("pull.rules.test.nodesPlaceholder")}
-            notFoundContent={t("pull.rules.test.noOnlineNodes")}
-            aria-label={t("pull.rules.test.nodes")}
-            style={{ width: "100%" }}
-          />
-        </Form.Item>
-        <Form.Item label={t("pull.rules.test.repo")} htmlFor="pull-rule-test-repo" extra={t("pull.rules.test.repoHelp")}>
-          <Input id="pull-rule-test-repo" autoComplete="off" value={repo} onChange={(event) => setRepo(event.target.value)} />
-        </Form.Item>
-        <Space>
-          <Button loading={running} disabled={nodes.length === 0 || !match.trim()} onClick={() => void run()}>
-            {t("pull.rules.test.run")}
-          </Button>
-        </Space>
-      </Form>
-      {error && <Alert style={{ marginTop: 8 }} role="alert" type="error" showIcon message={error} />}
-      {answers && (
-        <Table<Row>
-          style={{ marginTop: 12 }}
-          size="small"
-          rowKey="key"
-          pagination={false}
-          dataSource={rows}
-          locale={{ emptyText: t("pull.rules.test.empty") }}
-          aria-label={t("pull.rules.test.resultLabel")}
-          columns={[
-            { title: t("pull.rules.test.node"), dataIndex: "node" },
-            {
-              title: t("pull.rules.test.address"),
-              key: "address",
-              render: (_, row) => {
-                if (row.outcome) return row.outcome.base;
-                if (row.pending) return <Typography.Text type="secondary">{t("pull.rules.test.pending")}</Typography.Text>;
-                return <Typography.Text type="danger">{row.nodeError || t("pull.rules.test.noAnswer")}</Typography.Text>;
-              },
-            },
-            { title: t("pull.rules.test.result"), key: "result", render: (_, row) => (row.outcome ? <StatusCell outcome={row.outcome} /> : null) },
-            {
-              title: t("pull.rules.test.latency"),
-              key: "latency",
-              render: (_, row) => (row.outcome && row.outcome.latency_ms > 0 ? t("pull.rules.test.ms", { ms: row.outcome.latency_ms }) : ""),
-            },
-          ]}
+    <section aria-label={t("pull.rules.test.title")} className="flex flex-col gap-3">
+      <div className="flex flex-col gap-1">
+        <h3 className="text-body font-semibold text-fg-default">{t("pull.rules.test.title")}</h3>
+        <p className="text-body text-fg-muted">{t("pull.rules.test.help")}</p>
+      </div>
+      <Field>
+        <FieldLabel className="w-fit max-w-full" htmlFor={`${id}-nodes`}>{t("pull.rules.test.nodes")}</FieldLabel>
+        <NodePicker
+          id={`${id}-nodes`}
+          mode="multiple"
+          value={nodes.map((node) => node.uuid)}
+          onChange={(_, picked) => setNodes(picked)}
+          filter={{ state: ["online"] }}
+          maxCount={MAX_TEST_NODES}
+          placeholder={t("pull.rules.test.nodesPlaceholder")}
+          notFoundContent={t("pull.rules.test.noOnlineNodes")}
+          aria-label={t("pull.rules.test.nodes")}
+          aria-describedby={`${id}-nodes-help`}
+          style={{ width: "100%" }}
         />
+        <FieldDescription id={`${id}-nodes-help`}>{t("pull.rules.test.nodesHelp", { max: MAX_TEST_NODES })}</FieldDescription>
+      </Field>
+      <Field>
+        <FieldLabel className="w-fit max-w-full" htmlFor={`${id}-repo`}>{t("pull.rules.test.repo")}</FieldLabel>
+        <Input id={`${id}-repo`} autoComplete="off" value={repo} aria-describedby={`${id}-repo-help`} onChange={(event) => setRepo(event.target.value)} />
+        <FieldDescription id={`${id}-repo-help`}>{t("pull.rules.test.repoHelp")}</FieldDescription>
+      </Field>
+      <Button variant="tertiary" className="self-start" loading={running} disabled={nodes.length === 0 || !match.trim()} onClick={() => void run()}>
+        {t("pull.rules.test.run")}
+      </Button>
+      {error && <Notice tone="danger" title={error} />}
+      {answers && (
+        <FramedTable aria-label={t("pull.rules.test.resultLabel")}>
+          <TableHeader>
+            <TableRow>
+              <TableHead>{t("pull.rules.test.node")}</TableHead>
+              <TableHead>{t("pull.rules.test.address")}</TableHead>
+              <TableHead>{t("pull.rules.test.result")}</TableHead>
+              <TableHead>{t("pull.rules.test.latency")}</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.length === 0 && <TableRow><TableCell colSpan={4} className="text-fg-muted">{t("pull.rules.test.empty")}</TableCell></TableRow>}
+            {rows.map((row) => (
+              <TableRow key={row.key}>
+                <TableCell className="[overflow-wrap:anywhere]">{row.node}</TableCell>
+                <TableCell className="[overflow-wrap:anywhere]">
+                  {row.outcome ? row.outcome.base
+                    : row.pending ? <span className="text-fg-muted">{t("pull.rules.test.pending")}</span>
+                    : <span className="text-fg-danger">{row.nodeError || t("pull.rules.test.noAnswer")}</span>}
+                </TableCell>
+                <TableCell className="whitespace-nowrap">{row.outcome && <StatusCell outcome={row.outcome} />}</TableCell>
+                <TableCell className="whitespace-nowrap">{row.outcome && row.outcome.latency_ms > 0 ? t("pull.rules.test.ms", { ms: row.outcome.latency_ms }) : ""}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </FramedTable>
       )}
     </section>
   );

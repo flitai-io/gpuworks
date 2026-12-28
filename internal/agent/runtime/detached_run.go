@@ -60,7 +60,7 @@ func RunDetached(ctx context.Context, r DetachedRun) (string, error) {
 	if timeout <= 0 {
 		timeout = DefaultRunTimeout
 	}
-	loggedArgs := commandlog.RedactArgv(r.Args)
+	loggedArgs := commandlog.RedactLaunchArgv(r.Args)
 	slog.Info("runtime command", "runtime", r.CLI, "args", commandlog.Argv(loggedArgs))
 	cmd := exec.Command(r.CLI, r.Args...)
 	var stdout, stderr lockedBuffer

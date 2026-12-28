@@ -1,5 +1,15 @@
+import { message } from "../../ui-kit/feedback";
+import { FramedTable } from "../../ui-kit/FramedTable";
+import { DisabledScope } from "../../ui-kit/DisabledScope";
+import { MultiSelect } from "../../ui-kit/MultiSelect";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Notice } from "../../ui-kit/Notice";
+import { Facts } from "../../ui-kit/Facts";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { TableHeader, TableHead, TableBody, TableRow, TableCell } from "../../components/ui/table";
 import { useState } from "react";
-import { Alert, Button, Descriptions, Form, InputNumber, Popconfirm, Select, Space, Table, Tag, Typography, message } from "antd";
 import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
 import { api, usePolling } from "../../api";
@@ -11,7 +21,6 @@ import type { DebugSession, DebugSessionNode } from "../../diagnosticsApi";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import SettingsSection from "./SettingsSection";
 
-const { Paragraph, Text } = Typography;
 
 const GiB = 1 << 30;
 
@@ -23,8 +32,8 @@ function when(iso?: string): string {
 }
 
 function nodeStateTag(t: (k: string) => string, node: DebugSessionNode) {
-  const color = node.state === "collecting" ? "processing" : node.state === "failed" ? "error" : "default";
-  return <Tag color={color}>{t(`diagnostics.debug.nodeState.${node.state}`)}</Tag>;
+  const color = node.state === "collecting" ? "info" : node.state === "failed" ? "danger" : "neutral";
+  return <Badge status={color}>{t(`diagnostics.debug.nodeState.${node.state}`)}</Badge>;
 }
 
 /**
@@ -82,103 +91,101 @@ export default function DebugSessionCard() {
   };
 
   const summary = (s: DebugSession) => (
-    <Descriptions size="small" column={2} bordered>
-      <Descriptions.Item label={t("diagnostics.debug.startedAt")}>{when(s.started_at)} · {s.started_by || "—"}</Descriptions.Item>
-      <Descriptions.Item label={s.open ? t("diagnostics.debug.until") : t("diagnostics.debug.endedAt")}>
-        {s.open ? when(s.until) : `${when(s.ended_at)} · ${t(`diagnostics.debug.ended.${s.ended ?? "stopped"}`)}`}
-      </Descriptions.Item>
-      <Descriptions.Item label={t("diagnostics.debug.used")}>
-        {formatBytes(s.server_log_bytes + s.request_bytes)} / {formatBytes(s.max_bytes)}
-      </Descriptions.Item>
-      <Descriptions.Item label={t("diagnostics.debug.requests")}>{s.requests}</Descriptions.Item>
-    </Descriptions>
+    <Facts columns={2}  items={[
+      { key: "startedAt", label: t("diagnostics.debug.startedAt"), value: <>{when(s.started_at)} · {s.started_by || "—"}</> },
+      { key: "until", label: s.open ? t("diagnostics.debug.until") : t("diagnostics.debug.endedAt"), value: <>{s.open ? when(s.until) : `${when(s.ended_at)} · ${t(`diagnostics.debug.ended.${s.ended ?? "stopped"}`)}`}</> },
+      { key: "used", label: t("diagnostics.debug.used"), value: <>{formatBytes(s.server_log_bytes + s.request_bytes)} / {formatBytes(s.max_bytes)}</> },
+      { key: "requests", label: t("diagnostics.debug.requests"), value: <>{s.requests}</> },
+    ]} />
   );
 
   return (
     <div id={DIAGNOSTICS_ANCHOR}>
-      <SettingsSection title={t("diagnostics.debug.title")} extra={open ? <Tag color="processing">{t("diagnostics.debug.collecting")}</Tag> : null}>
-        <Paragraph type="secondary">{t("diagnostics.debug.description")} <HelpTip content={t("diagnostics.debug.descriptionHelp")} /></Paragraph>
-        {state.error && <Alert type="error" showIcon message={apiErrorText(tCommon, state.error)} style={{ marginBottom: 12 }} />}
-        {!isAdmin && <Alert type="info" showIcon message={t("diagnostics.adminOnly")} style={{ marginBottom: 12 }} />}
+      <SettingsSection title={t("diagnostics.debug.title")} extra={open ? <Badge status="info">{t("diagnostics.debug.collecting")}</Badge> : null}>
+        <p className="text-fg-muted">{t("diagnostics.debug.description")} <HelpTip content={t("diagnostics.debug.descriptionHelp")} /></p>
+        {state.error && <Notice tone="danger" title={apiErrorText(tCommon, state.error)} className="mb-3" />}
+        {!isAdmin && <Notice tone="info" title={t("diagnostics.adminOnly")} className="mb-3" />}
         {session && (
-          <Space direction="vertical" size={12} style={{ width: "100%", marginBottom: 16 }}>
-            {!open && <Text strong>{t("diagnostics.debug.last")}</Text>}
+          <div className="flex flex-col gap-3" style={{ width: "100%", marginBottom: 16 }}>
+            {!open && <span className="font-semibold">{t("diagnostics.debug.last")}</span>}
             {summary(session)}
             {session.nodes.length > 0 && (
-              <Table<DebugSessionNode>
-                size="small"
-                rowKey="uuid"
-                pagination={false}
-                dataSource={session.nodes}
-                columns={[
-                  { title: t("diagnostics.debug.node"), dataIndex: "name" },
-                  { title: t("diagnostics.debug.nodeStateTitle"), render: (_, n) => nodeStateTag(t, n) },
-                  { title: t("diagnostics.debug.reason"), render: (_, n) => (n.reason ? t(`diagnostics.debug.nodeReason.${n.reason}`, { defaultValue: n.reason }) : "—") },
-                ]}
-              />
+              <FramedTable>
+                <TableHeader><TableRow>
+                  <TableHead>{t("diagnostics.debug.node")}</TableHead>
+                  <TableHead>{t("diagnostics.debug.nodeStateTitle")}</TableHead>
+                  <TableHead>{t("diagnostics.debug.reason")}</TableHead>
+                </TableRow></TableHeader>
+                <TableBody>{session.nodes.map((n) => <TableRow key={n.uuid}>
+                  <TableCell>{n.name}</TableCell>
+                  <TableCell>{nodeStateTag(t, n)}</TableCell>
+                  <TableCell>{n.reason ? t(`diagnostics.debug.nodeReason.${n.reason}`, { defaultValue: n.reason }) : "—"}</TableCell>
+                </TableRow>)}</TableBody>
+              </FramedTable>
             )}
-          </Space>
+          </div>
         )}
         {open ? (
           isAdmin && (
-            <Popconfirm title={t("diagnostics.debug.stopConfirm")} onConfirm={stop} okButtonProps={{ loading: busy }}>
-              <Button danger loading={busy}>{t("diagnostics.debug.stop")}</Button>
-            </Popconfirm>
+            <ConfirmPopover title={t("diagnostics.debug.stopConfirm")} onConfirm={stop} trigger={
+              <Button variant="destructive" loading={busy}>{t("diagnostics.debug.stop")}</Button>
+            } />
           )
         ) : (
-          <Form layout="vertical" disabled={!isAdmin || !limits}>
-            <Alert type="warning" showIcon message={t("diagnostics.debug.contentWarning", { days: limits?.keep_days ?? 7 })} style={{ marginBottom: 12 }} />
-            <Space wrap size={16}>
-              <Form.Item
-                label={t("diagnostics.debug.duration")}
-                extra={limits && t("diagnostics.debug.durationHelp", { max: limits.max_duration_seconds / 60 })}
-              >
-                <InputNumber
+          <DisabledScope disabled={!isAdmin || !limits}><div className="flex flex-col gap-4">
+            <Notice tone="warning" title={t("diagnostics.debug.contentWarning", { days: limits?.keep_days ?? 7 })} className="mb-3" />
+            <div className="flex items-center flex-wrap gap-4">
+              <div className="flex flex-col gap-1.5">
+                <span className="text-body">{t("diagnostics.debug.duration")}</span>
+                <NumberInput
                   aria-label={t("diagnostics.debug.duration")}
                   min={limits ? limits.min_duration_seconds / 60 : 1}
                   max={limits ? limits.max_duration_seconds / 60 : 60}
                   value={minutes ?? (limits ? limits.default_duration_seconds / 60 : null)}
                   onChange={setMinutes}
-                  suffix={t("diagnostics.debug.minutes")}
+                  unit={t("diagnostics.debug.minutes")}
                   style={{ width: 160 }}
                 />
-              </Form.Item>
-              <Form.Item label={t("diagnostics.debug.size")} extra={limits && t("diagnostics.debug.sizeHelp", { max: limits.max_max_bytes / GiB, node: formatBytes(limits.node_max_bytes), request: formatBytes(limits.request_max_bytes) })}>
-                <InputNumber
+                <span className="text-label text-fg-muted">{limits && t("diagnostics.debug.durationHelp", { max: limits.max_duration_seconds / 60 })}</span>
+              </div>
+              <div className="flex flex-col gap-1.5">
+                <span className="text-body">{t("diagnostics.debug.size")}</span>
+                <NumberInput
                   aria-label={t("diagnostics.debug.size")}
                   min={1}
                   max={limits ? limits.max_max_bytes / GiB : 50}
                   value={gib ?? (limits ? limits.default_max_bytes / GiB : null)}
                   onChange={setGib}
-                  suffix="GiB"
+                  unit="GiB"
                   style={{ width: 160 }}
                 />
-              </Form.Item>
-            </Space>
-            <Form.Item label={t("diagnostics.debug.deployments")} extra={t("diagnostics.debug.deploymentsHelp")}>
-              <Select
-                mode="multiple"
+                <span className="text-label text-fg-muted">{limits && t("diagnostics.debug.sizeHelp", { max: limits.max_max_bytes / GiB, node: formatBytes(limits.node_max_bytes), request: formatBytes(limits.request_max_bytes) })}</span>
+              </div>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-body">{t("diagnostics.debug.deployments")}</span>
+              <MultiSelect
                 aria-label={t("diagnostics.debug.deployments")}
-                value={deploymentIDs}
-                onChange={setDeploymentIDs}
-                optionFilterProp="label"
-                options={(deployments.data?.items ?? []).map((d) => ({ value: d.id, label: d.name }))}
+                value={deploymentIDs.map(String)}
+                onChange={(ids) => setDeploymentIDs(ids.map(Number))}
+                options={(deployments.data?.items ?? []).map((d) => ({ value: String(d.id), label: d.name }))}
               />
-            </Form.Item>
-            <Form.Item label={t("diagnostics.debug.nodes")} extra={t("diagnostics.debug.nodesHelp")}>
-              <Select
-                mode="multiple"
+              <span className="text-label text-fg-muted">{t("diagnostics.debug.deploymentsHelp")}</span>
+            </div>
+            <div className="flex flex-col gap-1.5">
+              <span className="text-body">{t("diagnostics.debug.nodes")}</span>
+              <MultiSelect
                 aria-label={t("diagnostics.debug.nodes")}
                 value={nodeUUIDs}
                 onChange={setNodeUUIDs}
-                optionFilterProp="label"
                 options={(nodes.data?.items ?? []).map((n) => ({ value: n.uuid, label: nodeDisplayName(n) }))}
               />
-            </Form.Item>
-            <Popconfirm title={t("diagnostics.debug.startConfirm")} onConfirm={start} okButtonProps={{ loading: busy }} disabled={!isAdmin || !limits}>
-              <Button type="primary" loading={busy}>{t("diagnostics.debug.start")}</Button>
-            </Popconfirm>
-          </Form>
+              <span className="text-label text-fg-muted">{t("diagnostics.debug.nodesHelp")}</span>
+            </div>
+            <ConfirmPopover title={t("diagnostics.debug.startConfirm")} onConfirm={start} trigger={
+              <Button aria-live="polite" className="self-start" disabled={!isAdmin || !limits} loading={busy}>{t("diagnostics.debug.start")}</Button>
+            } />
+          </div></DisabledScope>
         )}
       </SettingsSection>
     </div>

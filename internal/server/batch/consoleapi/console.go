@@ -56,8 +56,8 @@ func consoleOwner(c api.BatchCaller) batch.Owner {
 	}
 }
 
-func (c Console) List(caller api.BatchCaller, states []string, page, pageSize int) (dto.BatchPage, error) {
-	rows, total, err := c.svc.ListBatchesPage(consoleOwner(caller), states, (page-1)*pageSize, pageSize)
+func (c Console) List(caller api.BatchCaller, states []string, search string, page, pageSize int) (dto.BatchPage, error) {
+	rows, total, err := c.svc.ListBatchesPage(consoleOwner(caller), states, search, (page-1)*pageSize, pageSize)
 	if err != nil {
 		return dto.BatchPage{}, MapError(err)
 	}

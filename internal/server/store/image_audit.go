@@ -43,6 +43,9 @@ func (s *Store) DeleteImageAudited(ctx context.Context, by Audit, id uint) error
 		if err := tx.Where("image_version_id = ?", id).Delete(&ImageNode{}).Error; err != nil {
 			return err
 		}
+		if err := deleteSavedImagesTx(tx, []uint{id}); err != nil {
+			return err
+		}
 		if err := tx.Delete(&Image{}, id).Error; err != nil {
 			return err
 		}
@@ -94,6 +97,9 @@ func (s *Store) DeleteImageSeriesAudited(ctx context.Context, by Audit, id uint)
 		}
 		if len(ids) > 0 {
 			if err := tx.Where("image_version_id IN ?", ids).Delete(&ImageNode{}).Error; err != nil {
+				return err
+			}
+			if err := deleteSavedImagesTx(tx, ids); err != nil {
 				return err
 			}
 			if err := tx.Where("series_id = ?", id).Delete(&Image{}).Error; err != nil {

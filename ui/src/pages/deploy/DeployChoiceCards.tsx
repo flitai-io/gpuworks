@@ -1,6 +1,6 @@
+import { useDeployFormInstance, useDeployWatch } from "../../ui-kit/form/DeployForm";
 import { formatGPUCapacity } from "../../gpuMemory";
 import type { ReactNode } from "react";
-import { Form, Typography } from "antd";
 import type { Node } from "../../api";
 import { useTranslation } from "react-i18next";
 import { gpuHealthStatus, gpuStateReason } from "../../components/GPUHealth";
@@ -18,10 +18,10 @@ export function GPUGrid({
 }) {
   const { t } = useTranslation("deploy");
   const { t: tc } = useTranslation("common");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const nodeMode =
-    Form.useWatch("node_selection_mode", { form, preserve: true }) || "auto";
-  const selected = (Form.useWatch("gpu_indexes", { form, preserve: true }) ||
+    useDeployWatch("node_selection_mode", { form, preserve: true }) || "auto";
+  const selected = (useDeployWatch("gpu_indexes", { form, preserve: true }) ||
     []) as number[];
   // The last answer stays on screen while the next one is computed and may be
   // about another node, whose card numbers mean nothing here.
@@ -32,9 +32,9 @@ export function GPUGrid({
   const picked = nodeMode === "auto" || autoPreview ? automatic || [] : selected;
   if (!node?.gpus?.length)
     return (
-      <Typography.Text type="secondary">
+      <span className="text-fg-muted">
         {t("workbench.gpu.notReported")}
-      </Typography.Text>
+      </span>
     );
   return (
     <div

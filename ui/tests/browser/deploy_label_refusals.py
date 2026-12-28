@@ -9,16 +9,14 @@ import subprocess
 import unittest
 from pathlib import Path
 from playwright.sync_api import expect, sync_playwright
-from reduced_motion import BUILD
+from reduced_motion import production_css, BUILD
 
 UI = Path(__file__).resolve().parents[2]
 FIXTURE = """
 const React = require('react');
 const {createRoot} = require('react-dom/client');
-const {ConfigProvider, Form} = require('antd');
 const {I18nextProvider} = require('react-i18next');
 const i18n = require('./src/i18n').default;
-const {themeConfig} = require('./src/theme/tokens');
 const NodeSection = require('./src/pages/deploy/DeployNodeSection').default;
 const {nodes, evaluation} = require('./tests/helpers/refusedLabels');
 const {installFleet} = require('./tests/helpers/fakeFleet');
@@ -33,11 +31,12 @@ const h = React.createElement;
 i18n.addResourceBundle('zh', 'deploy', require('./src/i18n/locales/zh/deploy.json'), true, true);
 i18n.addResourceBundle('zh', 'nodes', require('./src/i18n/locales/zh/nodes.json'), true, true);
 function App({fleet}) {
- const [form] = Form.useForm();
- return h(I18nextProvider,{i18n},h(ConfigProvider,{theme:themeConfig},
+ const {DeployForm, useDeployForm} = require('./src/ui-kit/form/DeployForm');
+ const form = useDeployForm({node_selection_mode:'auto',target_vendor:'nvidia',node_labels:{runtime_type:'sandbox'}});
+ return h(I18nextProvider,{i18n},
  h('main',{className:'deploy-workbench',style:{margin:32,maxWidth:1100}},
- h(Form,{form,initialValues:{node_selection_mode:'auto',target_vendor:'nvidia',node_labels:{runtime_type:'sandbox'}}},
- h(NodeSection,{fleet,knownNodes:new Map(),eligibleNodes:evaluation.eligible_nodes,modelReady:true,result:evaluation,loading:false,onNodeMode:()=>{}})))));
+ h(DeployForm,{form},
+ h(NodeSection,{fleet,knownNodes:new Map(),eligibleNodes:evaluation.eligible_nodes,modelReady:true,result:evaluation,loading:false,onNodeMode:()=>{}}))));
 }
 Promise.all([i18n.changeLanguage('zh'),fake.nodeFacets({state:['online']})]).then(([,fleet])=>createRoot(document.getElementById('root')).render(h(App,{fleet})));
 """
@@ -57,9 +56,10 @@ class LabelRefusals(unittest.TestCase):
             errors=[]
             page.on('pageerror',lambda error: errors.append(str(error)))
             page.set_content('<!doctype html><div id="root"></div>')
-            page.add_style_tag(content=(UI/'src/styles.css').read_text())
-            for css in ['deployWizard.css','deployRuntimePreview.css','deployWizardResponsive.css','deployLayout.css']:
-                page.add_style_tag(content=(UI/'src/pages/deploy'/css).read_text())
+            page.add_style_tag(content=production_css(
+                "src/pages/deploy/deployWizard.css", "src/pages/deploy/deployRuntimePreview.css",
+                "src/pages/deploy/deployWizardResponsive.css", "src/pages/deploy/deployLayout.css",
+            ))
             page.evaluate('(scenario) => { globalThis.GWKS117_SCENARIO = scenario; }', scenario)
             page.add_script_tag(content=bundle)
             expect(page.locator('.deploy-node-refusals li').first).to_be_visible()

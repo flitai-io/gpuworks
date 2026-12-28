@@ -115,6 +115,7 @@
 - [dGPU 的语义与边界](explanation/dgpu.md)
 - [出让策略：几个部署怎样共用一批 GPU](explanation/service-levels.md)
 - [请求优先级](explanation/request-priority.md)
+- [算力容器](explanation/compute-containers.md)
 - [部署启动配置的语义](explanation/launch-config.md)
 - [runveil 与 udocker：无 docker 节点的容器运行时](explanation/runveil-and-udocker.md)
 - [安全模型与信任边界](explanation/security-model.md)

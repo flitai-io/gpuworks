@@ -70,10 +70,10 @@ func (r *ModelRegistrar) Repository(ctx context.Context, req RepositoryModel) (*
 	if err := modelNameRefusal(req.Name); err != nil {
 		return nil, err
 	}
+	req.Source = strings.ToLower(strings.TrimSpace(req.Source))
 	if req.Source == "" {
 		req.Source = "huggingface"
 	}
-	req.Source = strings.ToLower(strings.TrimSpace(req.Source))
 	req.SourceID = strings.TrimSpace(req.SourceID)
 	req.Revision = sourceRevision(req.Source, strings.TrimSpace(req.Revision))
 	if req.SourceID == "" {
@@ -85,6 +85,16 @@ func (r *ModelRegistrar) Repository(ctx context.Context, req RepositoryModel) (*
 	if req.Source == modelmeta.SourceURL {
 		return nil, invalid(productError(messages.ErrorModelSourceURLRequired,
 			"register a model served from an HTTP directory through the directory URL", map[string]any{"source": req.Source}))
+	}
+	if req.Source != "huggingface" && req.Source != "modelscope" {
+		return nil, invalid(productError(messages.ErrorFieldInvalid,
+			"source must be huggingface or modelscope",
+			map[string]any{"field": "source", "detail": "source must be huggingface or modelscope"}))
+	}
+	if req.Browser != nil && req.Browser.WeightBytes < 0 {
+		return nil, invalid(productError(messages.ErrorFieldInvalid,
+			"weight_bytes must be non-negative",
+			map[string]any{"field": "weight_bytes", "detail": "weight_bytes must be non-negative"}))
 	}
 	if req.Name == "" {
 		req.Name = req.SourceID

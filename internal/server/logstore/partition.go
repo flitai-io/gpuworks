@@ -2,6 +2,7 @@ package logstore
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -104,6 +105,28 @@ func ensurePartition(e txExec, tsMS int64) error {
 		}
 	}
 	return nil
+}
+
+// rowQuerier is the subset of *sql.DB and *sql.Tx used for single-row lookups.
+type rowQuerier interface {
+	QueryRow(query string, args ...any) *sql.Row
+}
+
+// partitionExists reports whether a day's partition table is present.
+func partitionExists(q rowQuerier, day string) (bool, error) {
+	var one int
+	err := q.QueryRow(fmt.Sprintf(
+		`SELECT 1 FROM sqlite_master WHERE type='table' AND name = ? AND name GLOB '%s[0-9][0-9][0-9][0-9][0-9][0-9][0-9][0-9]'`,
+		partitionPrefix),
+		partitionPrefix+day,
+	).Scan(&one)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // listPartitions returns partition day names, newest first.

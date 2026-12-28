@@ -31,7 +31,7 @@ The **Scheduling policy** card in deployment details keeps these settings in one
 
 Open **Scheduling Analysis** from the “Overview” group of the left menu (`/scheduling`, right below “Usage analytics”). The upper half shows the whole cluster, the lower half the queues and the history:
 
-- **Summary strip**: the total number of cards in the cluster; how many are in use, asleep, free, held by a process outside the platform, faulty, or on an offline node (six disjoint classes that add up to the total); and contention - wakes waiting for room, requests the gateway holds for a wake right now, yields in the last hour - plus the deployments waiting for placement and the schedule actions in the next 24 hours. These figures are computed by the server for the whole cluster and do not change with the filters below.
+- **Summary strip**: the total number of cards in the cluster; how many are in use, asleep, free, held by a compute container, held by a process outside the platform, faulty, or on an offline node (seven disjoint classes that add up to the total); and contention - wakes waiting for room, requests the gateway holds for a wake right now, yields in the last hour - plus the deployments waiting for placement and the schedule actions in the next 24 hours. These figures are computed by the server for the whole cluster and do not change with the filters below.
 - **GPU heatmap**: one small cell (about 12 px) per card, grouped by node; 1000 nodes of 8 cards fit on one or two screens. The colour is the card's state, with the legend at the top right of the card:
 
   | Colour | Meaning |
@@ -39,12 +39,13 @@ Open **Scheduling Analysis** from the “Overview” group of the left menu (`/s
   | Blue, deeper = more claimed | In use. An instance has claimed memory, including during startup. Darker cells indicate a larger share claimed. |
   | Purple | Asleep: only the residue of sleepers is on the card |
   | Light green with a green border | Free |
+  | Amber | Held by a compute container |
   | Orange | Held by a process outside the platform |
   | Red | Faulty, or unusable because of its ownership or health |
   | Grey, hatched | Its node is offline (as last reported, so possibly stale) |
   | Black inner outline | An instance on the card is starting, going to sleep, waking or draining |
 
-  A card has exactly one state, which the server derives in a fixed order (its node is offline, faulty, held by a process outside the platform with no active claim by a platform instance, in use, asleep, free: the first that holds; a card where a memory-limited partition shares the card with processes outside the platform counts as in use); the summary, the heatmap colours and the card states in the node drawer all use that one result, and the page only maps a state to its colour and words.
+  A card has exactly one state, which the server derives in a fixed order (its node is offline, faulty, held by a compute container, held by a process outside the platform with no active claim by a platform instance, in use, asleep, free: the first that holds; a card where a memory-limited partition shares the card with processes outside the platform counts as in use); the summary, the heatmap colours and the card states in the node drawer all use that one result, and the page only maps a state to its colour and words.
 
   Hover or keyboard-focus a cell to see the card's details: node, card index, model, memory, the shares that are in use, asleep and free, and its occupants (deployment, yield policy, in use or asleep). The heatmap itself carries no occupant detail, so even a thousand-card fleet costs one read of about 290 KB (about 25 KB gzipped).
 - **Filters and view**: filter by GPU model (several allowed), node label (`key=value`) and node state (has free cards, has sleepers, has cards held outside, offline); type a part of a deployment name in "Find a deployment" and the cards it occupies get a red ring while the rest fade, with a count of the occupied cards. Group by node (the default), by GPU model, or by the value of a node label; sort by name, by free capacity (the unclaimed memory of the cards, not counting offline, faulty or externally held cards) or by contention (sleepers waiting to wake, plus the requests held for deployments asleep on the node, plus the yields of deployments that have cards on it). **Clear filters and view** returns to the default.
@@ -89,7 +90,7 @@ The overview's structure is in the [API reference](../reference/api.md#调度总
 }
 ```
 
-The real `free_bytes` and the other sizes are integer bytes, and the values above are only illustrative; `residue_bytes` appears only on sleeping occupants. The `state` of each card takes the same values as the overview (`offline`, `unhealthy`, `held_outside`, `awake`, `asleep`, `free`), and `switching` says an instance on the card is starting, going to sleep, waking or draining. The board no longer carries `recent` (the latest automation events); read the scheduling history below for those.
+The real `free_bytes` and the other sizes are integer bytes, and the values above are only illustrative; `residue_bytes` appears only on sleeping occupants. The `state` of each card takes the same values as the overview (`offline`, `unhealthy`, `compute_container`, `held_outside`, `awake`, `asleep`, `free`), and `switching` says an instance on the card is starting, going to sleep, waking or draining. The board no longer carries `recent` (the latest automation events); read the scheduling history below for those.
 
 ### Residency Timeline
 
@@ -465,7 +466,7 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 
 <!-- translation-source-sha256: 500b04554c12cb8a4e7ef325340c3f601fcd51e757e700c8cf739af4b1d3b1e3 ## What Scheduling Analysis Does -->
 
-<!-- translation-source-sha256: 4ab952ccc321b93cb639308e8d8cbcd64924b49365268891aac6fe0daff01693 ## Scheduling Board -->
+<!-- translation-source-sha256: 68e5f6c445112f738a1912cb60749f4ff27cf729899c9c3e21176efc8d907dbe ## Scheduling Board -->
 
 <!-- translation-source-sha256: fbd5603cb0bd46bee2871c20ec703c42ab0f6428683b0834a1f07859ee15c2a8 ### Residency Timeline -->
 

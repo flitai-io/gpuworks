@@ -118,12 +118,25 @@ func (r *Repository) discoverPending(ctx context.Context, v *sourceView) error {
 	if err != nil {
 		return err
 	}
+	if expires := earliestStreamExpiry(change.Material); !expires.IsZero() {
+		next.preview.markFresh(cfg.Hub, expires)
+	}
 	r.update.Lock()
 	defer r.update.Unlock()
 	if r.current.Load() != v {
 		return ErrOffline
 	}
 	return r.commit(ctx, v, next, cfg, change, nil)
+}
+
+func earliestStreamExpiry(streams []marketstate.Stream) time.Time {
+	var earliest time.Time
+	for _, row := range streams {
+		if !row.ExpiresAt.IsZero() && (earliest.IsZero() || row.ExpiresAt.Before(earliest)) {
+			earliest = row.ExpiresAt
+		}
+	}
+	return earliest
 }
 
 // Bind both directions: a new address may mirror a publisher only with the
@@ -180,32 +193,39 @@ func (r *Repository) discover(ctx context.Context, c *repositoryConfig, change *
 	if tr == nil || !validOrigin(c.Endpoint) {
 		return ErrHub
 	}
-	ctx, cancel := context.WithTimeout(ctx, 15*time.Second)
+	started := time.Now()
+	ctx, cancel := context.WithTimeout(ctx, discoveryTimeout)
 	defer cancel()
 	probe := &Service{client: catalogClient(tr), enabled: func() bool { return true }}
 	target := Hub{Endpoint: marketAPIOrigin(c.Endpoint)}
 	raw, err := probe.get(ctx, target, "catalog/trust.json")
 	if err != nil {
+		logCatalogFailure(r.opts.Log, "marketplace discovery failed", "mode", c.Mode, c.Endpoint, err, started)
 		return err
 	}
 	var trust repositoryTrust
 	if strictJSON(raw, &trust) != nil || !idPattern.MatchString(trust.Hub) || bound != "" && bound != trust.Hub {
+		logCatalogFailure(r.opts.Log, "marketplace discovery failed", "mode", c.Mode, c.Endpoint, ErrUntrusted, started)
 		return ErrUntrusted
 	}
 	// Only FlitAI's own site can introduce the FlitAI identity. A mirror of it
 	// has to present the keys that are already pinned.
 	if c.Mode != flitai && trust.Hub == flitai && !c.pinned(flitai) {
+		logCatalogFailure(r.opts.Log, "marketplace discovery failed", "mode", c.Mode, c.Endpoint, ErrUntrusted, started)
 		return ErrUntrusted
 	}
 	if err = c.pin(trust); err != nil {
+		logCatalogFailure(r.opts.Log, "marketplace discovery failed", "mode", c.Mode, c.Endpoint, err, started)
 		return err
 	}
 	h, err := trust.hub()
 	if err != nil {
+		logCatalogFailure(r.opts.Log, "marketplace discovery failed", "mode", c.Mode, c.Endpoint, ErrUntrusted, started)
 		return ErrUntrusted
 	}
 	s, err := New(r.db, []Hub{h}, nil, nil)
 	if err != nil {
+		logCatalogFailure(r.opts.Log, "marketplace discovery failed", "mode", c.Mode, c.Endpoint, ErrUntrusted, started)
 		return ErrUntrusted
 	}
 	if r.opts.Now != nil {
@@ -216,6 +236,7 @@ func (r *Repository) discover(ctx context.Context, c *repositoryConfig, change *
 		return probe.get(ctx, target, "catalog/"+name)
 	})
 	if err != nil {
+		logCatalogFailure(r.opts.Log, "marketplace discovery failed", "mode", c.Mode, c.Endpoint, err, started)
 		return err
 	}
 	c.Hub = h.ID

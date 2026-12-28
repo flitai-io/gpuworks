@@ -103,7 +103,6 @@ const common = locale.common;
 const { act, cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, RouterProvider, createMemoryRouter } = await import("react-router-dom");
-const { ConfigProvider } = await import("antd");
 const { default: App } = await import("../src/App.tsx");
 const { navGroups } = await import("../src/navigation.tsx");
 const { resetBrandingForTest } = await import("../src/branding.tsx");
@@ -176,9 +175,7 @@ after(() => closeChannels());
 async function mountApp(path: string) {
   const view = render(
     <I18nextProvider i18n={i18n}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={[path]}><App /></MemoryRouter>
-      </ConfigProvider>
     </I18nextProvider>,
   );
   await screen.findByRole("complementary", { name: common.header.navigation });
@@ -340,13 +337,13 @@ test("a configured console title follows the logo in the top bar", async () => {
 test("a menu page has no breadcrumb; a page below one names its section, parent and current page", async () => {
   await mountApp("/apikeys");
   assert.ok(await screen.findByRole("heading", { level: 2, name: locale.apikeys.title }));
-  assert.ok(screen.queryByRole("navigation", { name: "breadcrumb" }) === null);
+  assert.ok(screen.queryByRole("navigation", { name: locale.controls.breadcrumb }) === null);
   // The page inside the frame asked for its own data and shows the server's refusal.
   assert.ok(unexpected.includes("/api/v1/apikeys"), `requests: ${unexpected.join(", ")}`);
   await waitFor(() => assert.ok(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("no stub for /api/v1/apikeys"))));
   cleanup();
   await mountApp("/evaluations/compare");
-  const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
+  const trail = await screen.findByRole("navigation", { name: locale.controls.breadcrumb });
   assert.deepEqual(within(trail).getAllByRole("listitem").map((item) => item.textContent), [common.navigation.groups.inference, locale.evaluations.list.breadcrumb.evaluations, locale.evaluations.compare.title]);
   assert.equal(within(trail).getByRole("link", { name: locale.evaluations.list.breadcrumb.evaluations }).getAttribute("href"), "/evaluations");
   assert.equal(within(menu()).getByRole("link", { name: common.navigation.evaluations }).getAttribute("aria-current"), "page");
@@ -399,7 +396,7 @@ test("the old private cloud address opens the external platforms page on the pri
 test("going back from the old private cloud address returns to the page before it, not to the old address", async () => {
   serve(platforms);
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: ["/apikeys", "/zstack"], initialIndex: 1 });
-  render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><RouterProvider router={router} /></ConfigProvider></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>);
   await screen.findByRole("heading", { level: 2, name: locale.providers.platforms.title });
   assert.equal(router.state.location.pathname + router.state.location.search, "/providers?category=private_cloud");
   await act(() => router.navigate(-1));
@@ -423,7 +420,7 @@ test("the old Kubernetes address opens the external platforms page on what conne
 test("going back from the old Kubernetes address returns to the page before it, not to the old address", async () => {
   serve(platforms);
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: ["/apikeys", "/kubernetes"], initialIndex: 1 });
-  render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><RouterProvider router={router} /></ConfigProvider></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>);
   await screen.findByRole("heading", { level: 2, name: locale.providers.platforms.title });
   assert.equal(router.state.location.pathname + router.state.location.search, "/providers?resource=kubernetes");
   await act(() => router.navigate(-1));
@@ -465,7 +462,7 @@ test("a successful password change keeps its notice visible after the shell sign
 /** The shell under a memory router whose address the test reads, signed in as /auth/me answers. */
 async function mountAt(path: string) {
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [path] });
-  render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><RouterProvider router={router} /></ConfigProvider></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>);
   await screen.findByRole("complementary", { name: common.header.navigation });
   return router;
 }

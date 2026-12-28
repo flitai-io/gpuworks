@@ -391,7 +391,7 @@ A platform administrator creates tenants here, reads them, renames them, and dis
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/tenants` | Every tenant in id order (the default tenant first): `{items:[tenant], total, actions:{can_create}, create_refusal}`. With `page` or `page_size` (1 to 200 a page, 50 by default) only that page: `{items, page, page_size, total, actions, create_refusal}`; `q` and `state` are not taken (`400 LIST_FILTER_INVALID`) | Administrator login session |
+| GET | `/api/v1/tenants` | Every tenant in id order (the default tenant first): `{items:[tenant], total, actions:{can_create}, create_refusal}`. With `page` or `page_size` (1 to 200 a page, 50 by default) only that page: `{items, page, page_size, total, actions, create_refusal}`; `q` finds the tenants whose name or slug contains the text, ignoring case, and `total` is then the number that match, while `actions` and `create_refusal` still depend on every tenant; `state` is not taken (`400 LIST_FILTER_INVALID`) | Administrator login session |
 | POST | `/api/v1/tenants` | Create a tenant: `{slug, name, admin?: {username, password?, display_name?}}`. With `admin`, the same transaction creates that account by the rules of `POST /api/v1/users` and makes it the new tenant's administrator; when any step is refused, nothing is created. Returns 201 with the tenant and `admin` (the account created, with the fields of the account list; `null` when none was asked for) | Administrator login session |
 | GET | `/api/v1/tenants/{id}` | Read one tenant | Administrator login session |
 | PATCH | `/api/v1/tenants/{id}` | Rename a tenant: `{name}`. Only `name` changes; `slug` never does once the tenant exists. The same name writes nothing. Returns the tenant as it is now | Administrator login session |
@@ -505,7 +505,7 @@ A disabled tenant refuses every credential of its accounts and starts no new wor
 | PUT | `/api/v1/nodes/{uuid}/server-dial-address` | Change the address of a node the server dials, see [below](#修改-server-发起连接节点的地址) | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/recovery/probe` | Manually trigger one recovery probe for an offline node; when it does nothing, `skipped_code` (`RECOVERY_SKIPPED_*`) says why, and on failure `error_code` is the same code recorded on the node; `skipped_reason` and `error` are the English text | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/token/regenerate` | Regenerate the node token (disconnects the current connection) | JWT(admin) |
-| DELETE | `/api/v1/nodes/{uuid}` | By default, uninstall the agent using saved SSH credentials (Kubernetes nodes are not uninstalled: the agent belongs to the cluster's DaemonSet and re-enrolls as long as the DaemonSet still selects the node), delete the record after confirming completion, and return `{"status":"deleted","agent_uninstalled":true}`. If no SSH credentials are saved, return 409 `NODE_DELETE_SSH_REQUIRED`, retain the node, and suggest configuring SSH and retrying, or manually uninstalling the agent before using `?force=true`. If uninstallation is not confirmed, return 409 `NODE_UNINSTALL_UNCONFIRMED`, retain the node and SSH credentials, and suggest fixing SSH and retrying, or manually uninstalling before force removal. Explicitly specifying `?force=true` skips uninstallation, deletes only the record, and returns `agent_uninstalled:false`. When deployments use the node (an instance on it, or the node among their nodes), both modes return 409 `NODE_IN_USE` before uninstalling anything; `params.deployments` lists each `{id, name, state, instances}`, and `count` is how many of them are the caller's tenant's (the list holds at most 20); nodes are shared by every tenant, so only the caller's tenant's deployments are named, and other tenants' deployments that use the node are only counted, in `other_tenants` (absent when there are none), and `deployment_count` is how many there are in every tenant (the params are described in [Refusals of Something Still in Use](api-conventions.md#仍被使用的拒绝)). `deletable_with_deployments` tells whether the caller may delete them together with the node: they are all stopped with no instance record left, and all in the caller's tenant or the caller is a platform administrator; then `?delete_stopped_deployments=true` deletes those deployments (other tenants' included) and the node in one transaction, and any still running, or other tenants' deployments the caller may not delete, refuse the whole deletion, deleting nothing; instances on the node that belong to no deployment return 409 `NODE_DELETE_HAS_INSTANCES` (`instance_count`); the node's own instance rows only waiting to be removed are not counted (they go with the node). A refusal that comes only after the SSH uninstall finished, because a deployment named the node meanwhile, also carries `agent_uninstalled: true`; the node stays, and a retry with `force=true` removes it. A non-boolean force value or repeated parameter returns 400; a nonexistent node returns 404 | JWT |
+| DELETE | `/api/v1/nodes/{uuid}` | By default, uninstall the agent using saved SSH credentials (Kubernetes nodes are not uninstalled: the agent belongs to the cluster's DaemonSet and re-enrolls as long as the DaemonSet still selects the node), delete the record after confirming completion, and return `{"status":"deleted","agent_uninstalled":true}`. If no SSH credentials are saved, return 409 `NODE_DELETE_SSH_REQUIRED`, retain the node, and suggest configuring SSH and retrying, or manually uninstalling the agent before using `?force=true`. If uninstallation is not confirmed, return 409 `NODE_UNINSTALL_UNCONFIRMED`, retain the node and SSH credentials, and suggest fixing SSH and retrying, or manually uninstalling before force removal. Explicitly specifying `?force=true` skips uninstallation, deletes only the record, and returns `agent_uninstalled:false`. When deployments use the node (an instance on it, or the node among their nodes), both modes return 409 `NODE_IN_USE` before uninstalling anything; `params.deployments` lists each `{id, name, state, instances}`, and `count` is how many of them are the caller's tenant's (the list holds at most 20); nodes are shared by every tenant, so only the caller's tenant's deployments are named, and other tenants' deployments that use the node are only counted, in `other_tenants` (absent when there are none), and `deployment_count` is how many there are in every tenant (the params are described in [Refusals of Something Still in Use](api-conventions.md#仍被使用的拒绝)). `deletable_with_deployments` tells whether the caller may delete them together with the node: they are all stopped with no instance record left, and all in the caller's tenant or the caller is a platform administrator; then `?delete_stopped_deployments=true` deletes those deployments (other tenants' included) and the node in one transaction, and any still running, or other tenants' deployments the caller may not delete, refuse the whole deletion, deleting nothing; instances on the node that belong to no deployment return 409 `NODE_DELETE_HAS_INSTANCES` (`instance_count`); the node's own instance rows only waiting to be removed are not counted (they go with the node). A node with compute containers or local data volumes returns 409 `NODE_DELETE_HAS_COMPUTE_CONTAINERS`; only a platform administrator deleting an offline node with `?force=true` gives them up, and the containers are marked lost (`NODE_LOST`). A refusal that comes only after the SSH uninstall finished, because a deployment named the node meanwhile, also carries `agent_uninstalled: true`; the node stays, and a retry with `force=true` removes it. A non-boolean force value or repeated parameter returns 400; a nonexistent node returns 404 | JWT |
 | GET | `/api/v1/events` | SSE change event stream (during a cluster leadership term, the initial `node` `connected` frame carries `since` and `since_reason: "leader_change"`, and for a platform administrator the reason `leader_change`, omitted on a single server) | JWT |
 
 ### Bulk Agent Upgrades
@@ -572,7 +572,7 @@ Every count in `GET /api/v1/dashboard/summary` is computed by the server; the da
 | `current_metrics.vram_used_bytes`, `current_metrics.vram_total_bytes` | VRAM used and total of the online nodes' own cards, summed only over cards with a sample of both in the last two minutes, so their ratio is the VRAM utilization; both are `null` when no card has both |
 | `deployments.running`, `warming`, `sleeping`, `pending`, `other` | Deployments bucketed by effective state; each deployment is in exactly one bucket and they add up to `total`. `warming` is pulling an image or starting, `sleeping` is asleep or going to sleep as a whole, `pending` is waiting for a placement, and `other` includes partially ready (`partial`) PD deployments as well as stopped, failed, or offline deployments |
 | `cards` | The same card state counts as the `summary` of `GET /api/v1/scheduling/overview`, plus `allocated`; `null` when the scheduling overview cannot be built, meaning unknown rather than no cards |
-| `cards.allocated` | Cards held by deployments, i.e. `awake + asleep`: a sleeping deployment's cards stay reserved for its wake and count as allocated; cards held outside the platform, unhealthy or offline do not. `allocated / cards` is the allocation rate |
+| `cards.allocated` | Cards held by deployments and compute containers, i.e. `awake + asleep + compute_container`: a sleeping deployment's cards stay reserved for its wake and count as allocated; cards held outside the platform, unhealthy or offline do not. `allocated / cards` is the allocation rate |
 | `tasks.batches` | Batches the caller may see (every user's for an administrator, otherwise the caller's own): `active` are in progress or finalizing, `waiting` are validating their input; `null` when the Batch API is not served or the count failed |
 | `tasks.benchmarks` | Evaluation runs admitted and waiting to start, or running, of every user (evaluation runs are not owned per user) |
 | `tasks.benchmarks_queued` | Evaluation runs waiting in the queue and not admitted yet, also of every user; counted apart from `tasks.benchmarks` |
@@ -876,7 +876,7 @@ An empty `path` returns 400; a missing target model returns 404. A directory tha
 | Method | Path | Description | Authentication |
 |---|---|---|---|
 | GET | `/api/v1/images` | List image series | JWT |
-| GET | `/api/v1/images/versions` | List image version rows; each row includes `present_nodes`/`total_nodes` and `reference_count`, without per-node rows (see series details for node rows) | JWT |
+| GET | `/api/v1/images/versions` | List image version rows; each row includes `present_nodes`/`total_nodes` and `reference_count`, without per-node rows (see series details for node rows). An image saved from a compute container is listed only to its user, the administrators of its tenant and the platform administrators | JWT |
 | GET | `/api/v1/images/engines` | Get the engine dictionary `[{"name","label"}]` for image forms, in display order: all deployment engines plus the catalog-only `vllm-omni` | JWT |
 | GET | `/api/v1/images/community/repos` | Get community image repository cards (the six built-in categories merged with the `image_community_catalog` setting, without tags) | JWT |
 | GET | `/api/v1/images/community/browse` | Use `?repo=` to list all upstream tags for the repository (any repository is allowed, with no semver filtering; cached in memory for 1 hour). An empty or malformed repository name returns 400; an upstream report that the repository does not exist returns 404 | JWT |
@@ -1096,7 +1096,7 @@ Confirmation requires `templates.manage`. For an online preview, send the `metad
 
 `intent=deploy_only` returns `next=deploy_only`, `template_id` and `local_spec_name` without advancing the visible copy. A new staging lease returns a `stage_id` scoped to this tenant, account and release for 15 minutes. Include the same `stage_id` in the JSON bodies for evaluation and creation. Each tab uses its own lease. Creation consumes it once in the transaction. A cancelled, expired or missing lease cannot authorize a launch from an earlier evaluation. Omit it when reusing the current visible release. Copy responses always include a boolean `can_deploy`. Hide the launch action when older responses omit it.
 
-An ordinary dependency failure returns 500 `COMMUNITY_UNAVAILABLE`. Only an explicit control plane refusal establishing that no work ran returns 503. After 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`, read the result back before retrying the original request with its original idempotency key.
+An ordinary dependency failure returns 500 `COMMUNITY_UNAVAILABLE` (with `params.reason="timeout"` when the request times out). Only an explicit control plane refusal establishing that no work ran returns 503. After 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`, read the result back before retrying the original request with its original idempotency key.
 
 Online confirmation follows the verification path bound to the ticket. Catalog imports require all three signed streams. Direct imports recheck keys, revocations and the current signed details before and after a transfer without requiring the index. The transaction checks the release digest, signed stream heads and local copy revision without advancing catalog verification time. Catalog sync reuses the same release and stops on conflicting evidence. The server obtains a single-use grant when needed, enforces the size limit and verifies the complete artifact. A matching installation reuses the verified local file. After a lost response or interrupted transfer, retry the same request with its original key. A committed result returns directly. An incomplete transfer needs a fresh grant. Preview again if the release or changes differ. Only the first save of a new copy can send an anonymous receipt. Receipt failures do not undo the import.
 
@@ -1673,7 +1673,7 @@ Each occurrence runs once; after a server outage only the newest missed occurren
 
 | Field | Meaning |
 |---|---|
-| `nodes` | A paged object (`items`, `page`, `page_size`, `total`) with nodes sorted by name; `q` matches part of the name, hostname or UUID (case-insensitively, as the node list does). Each node has `uuid`, `name`, `online`, and `gpus[]`: `index`, `name`, `memory_bytes`, `awake_bytes`, `sleeping_bytes`, `free_bytes`, `state` (the card's state, with the values of `states` in the [Scheduling Overview](#调度总览): `offline`, `unhealthy`, `held_outside`, `awake`, `asleep`, `free`, derived by the server), `held_outside`, `switching` (an instance on the card is starting, going to sleep, waking or draining), and `occupants[]` (`deployment_id`, `deployment`, `yield_policy`, `instance`, `state`: `awake` or `asleep`, `sleep_level`, `claim_bytes`, `residue_bytes`) |
+| `nodes` | A paged object (`items`, `page`, `page_size`, `total`) with nodes sorted by name; `q` matches part of the name, hostname or UUID (case-insensitively, as the node list does). Each node has `uuid`, `name`, `online`, and `gpus[]`: `index`, `name`, `memory_bytes`, `awake_bytes`, `sleeping_bytes`, `free_bytes`, `state` (the card's state, with the values of `states` in the [Scheduling Overview](#调度总览): `offline`, `unhealthy`, `compute_container`, `held_outside`, `awake`, `asleep`, `free`, derived by the server), `held_outside`, `switching` (an instance on the card is starting, going to sleep, waking or draining), and `occupants[]` (`deployment_id`, `deployment`, `yield_policy`, `instance`, `state`: `awake` or `asleep`, `sleep_level`, `claim_bytes`, `residue_bytes`) |
 | `pending` | Active deployments refused by the scheduler in the last 30 minutes: `deployment_id`, `deployment`, `reason{code,params}`, `at` |
 | `waiting_wakes` | Wakes waiting for room: `deployment_id`, `deployment`, `instances`, `since` |
 | `upcoming` | Schedule actions in the next 24 hours: `deployment_id`, `deployment`, `schedule_id`, `action`, `sleep_level`, `replicas` (only for a `replicas` action, 0 included), `role` (a `replicas` action of a PD role), `at` |
@@ -1690,24 +1690,24 @@ For timeline event codes see [Use Scheduling Analysis](../how-to/scheduling-cent
 {
   "summary": {
     "nodes": 3, "online_nodes": 2, "cards": 6,
-    "awake": 2, "asleep": 1, "free": 1, "held_outside": 1, "unhealthy": 0, "offline": 1,
+    "awake": 2, "asleep": 1, "free": 1, "compute_container": 0, "held_outside": 1, "unhealthy": 0, "offline": 1,
     "contention": {"waiting_wakes": 1, "held_requests": 3, "yields_last_hour": 1}
   },
-  "states": ["offline", "unhealthy", "held_outside", "awake", "asleep", "free"],
+  "states": ["offline", "unhealthy", "compute_container", "held_outside", "awake", "asleep", "free"],
   "models": ["L20", "H100"],
   "deployments": [{"id": 7, "name": "qwen", "yield_policy": "never"}, {"id": 9, "name": "night", "yield_policy": "idle"}],
   "nodes": [{
     "uuid": "…", "name": "gpu-a", "online": true, "labels": {"zone": "a"}, "contention": 5,
-    "cards": [[0, 0, 49152, 100, 0, 3, 0, [0]], [1, 0, 49152, 25, 4, 3, 1, [2, 1]]]
+    "cards": [[0, 0, 49152, 100, 0, 4, 0, [0]], [1, 0, 49152, 25, 4, 4, 1, [2, 1]]]
   }]
 }
 ```
 
 | Field | Meaning |
 |---|---|
-| `summary` | The card counts of the whole cluster. A card is counted once, in the first bucket that holds, in this order: `offline` (its node is not online), `unhealthy` (the card is faulty or unusable because of ownership or health), `held_outside` (a process outside the platform uses it), `awake` (an instance holds memory on it), `asleep` (only sleepers' residue is on it), `free`; the six buckets add up to `cards` |
+| `summary` | The card counts of the whole cluster. A card is counted once, in the first bucket that holds, in this order: `offline` (its node is not online), `unhealthy` (the card is faulty or unusable because of ownership or health), `compute_container` (a compute container holds it), `held_outside` (a process outside the platform uses it), `awake` (an instance holds memory on it), `asleep` (only sleepers' residue is on it), `free`; the seven buckets add up to `cards` |
 | `summary.contention` | `waiting_wakes`: deployments with a sleeping instance waiting for room to wake; `held_requests`: requests the gateway holds for a wake right now; `yields_last_hour`: sleeps in the last hour that made room for another deployment. A yield is counted one way: the residency arbiter's preemption (`AUTO_SLEEP` with `trigger` `preempt`) and an operator's yielding wake (`YIELDED_FOR_WAKE`) both count, and the timeline's `yielded` and `yielded_to` count the same events; a yielding wake records `for_deployment` too |
-| `states` | The names of the card states, in the order of the disjoint buckets above: `offline`, `unhealthy`, `held_outside`, `awake`, `asleep`, `free`; a card refers to one by its index. Which state a card is in is decided by the server (the board's `gpus[].state` is the same result); a client only maps it to colour and words and does not work it out again |
+| `states` | The names of the card states, in the order of the disjoint buckets above: `offline`, `unhealthy`, `compute_container`, `held_outside`, `awake`, `asleep`, `free`; a card refers to one by its index. Which state a card is in is decided by the server (the board's `gpus[].state` is the same result); a client only maps it to colour and words and does not work it out again |
 | `models`, `deployments` | The dictionaries the cards refer to: GPU model names, and the deployments that occupy a card (`id`, `name`, `yield_policy`: `never`, `idle`, `timeslice`, or `anytime`), each in order of first appearance |
 | `nodes[]` | Sorted by name. `labels` are the node labels an operator wrote (omitted when none); `contention` is the number of the node's sleepers waiting to wake, plus the requests held for deployments asleep on it, plus the yields of the deployments that have cards on it (omitted when 0) |
 | `nodes[].cards[]` | The array `[index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants]`: `index` is the card's device index on the node; `model` an index into `models`; `memory_mib` the memory in MiB; `awake_pct` / `sleeping_pct` the shares of the memory claimed by awake instances and kept by sleepers (0 to 100, a non-zero share is never rounded to 0, and the two never add up to more than 100); `state` an index into `states`; `switching` 1 when an instance on the card is switching (starting, going to sleep, waking, draining), otherwise 0 (it replaces the old `flags` bits); `occupants` is left out when empty (the array then has only 7 elements), otherwise a list of integers `index * 2` (`+ 1` when asleep) where the index is into `deployments` |
@@ -2168,7 +2168,7 @@ Scripts and third-party clients cannot directly reuse vLLM parameters for SGLang
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/benchmarks` | List benchmark tasks, newest first, always as the paged structure `{items,page,page_size,total}`: without `page` and `page_size` it is page 1 of 50 per page (`page_size` is 1–200), `total` counts every task the filter matches, and reading the whole history means reading it page by page. `state` is one of the statuses in the benchmark dictionary's `statuses`; separate several values with commas; an invalid value returns 400 `LIST_FILTER_INVALID` and invalid page parameters return 400 `LIST_PAGE_INVALID`; `q` is not supported and also returns 400 `LIST_FILTER_INVALID`. List items do not include `points`. Queueing, admission and the actions a run allows are described in [Benchmark conflicts and the queue](#评测冲突与排队) | JWT |
+| GET | `/api/v1/benchmarks` | List benchmark tasks, newest first, always as the paged structure `{items,page,page_size,total}`: without `page` and `page_size` it is page 1 of 50 per page (`page_size` is 1–200), `total` counts every task the filter matches, and reading the whole history means reading it page by page. `state` is one of the statuses in the benchmark dictionary's `statuses`; separate several values with commas; an invalid value returns 400 `LIST_FILTER_INVALID` and invalid page parameters return 400 `LIST_PAGE_INVALID`; `q` finds the tasks whose name or target (the deployment's name, an external endpoint's address) contains the text, ignoring case; an unnamed task is matched as `Run #<id>`. List items do not include `points`. Queueing, admission and the actions a run allows are described in [Benchmark conflicts and the queue](#评测冲突与排队) | JWT |
 | GET | `/api/v1/benchmarks/meta` | Benchmark dictionary (dataset/metric metadata); also `queue_max_wait_s` (the longest a run may wait in the queue on this site, in seconds) and `conflict_kinds` (the kinds of conflict, with a name and description per language); `statuses` includes `queued`; `server_origin_only: true` when the caller may start benchmarks from the server only | JWT |
 | POST | `/api/v1/benchmarks` | Create a benchmark task; the optional `priority_class` is the request priority class every request asks the gateway for (not case-sensitive), allowed only for a managed deployment measured from the server, otherwise 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`, 400 `PRIORITY_CLASS_NOT_FOUND` for a class that does not exist and 403 when the caller is not an administrator; the task object returns it (omitted when none), and the per-request detail's `priority_class` is the class the gateway ran the request at; when `tokenizer_ref` names a file, a run sent from the server takes only the `artifact://` reference `tokenizers/import` answered (fetched from a cluster member that holds it when this member does not have the file yet) or an uploaded file already in this server's benchmark artifact directory, and a run sent from a node only an absolute path on that node, otherwise 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`; an `artifact://` reference for a run sent from a node answers 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE` (parameter `tokenizer_ref` for both); a `search` without `request_rates` (concurrency load) that sets `burstiness`, `max_in_flight` or `point_duration_s`, which only arrival-rate load reads, returns 400 `BENCHMARK_LOAD_FIELD_NOT_APPLICABLE` (parameters `field`, `load_model`) and writes nothing; a conflict with a run not yet finished is handled by `conflict_policy`, see [Benchmark conflicts and the queue](#评测冲突与排队); accounts outside the default tenant send load from the server only, see [Load origin](#发压位置) | JWT |
 | POST | `/api/v1/benchmarks/probe` | Probe an external benchmark target (connectivity/authentication), sent from the node `node_uuid` names; for accounts outside the default tenant the server sends it, see [Load origin](#发压位置) | JWT |
@@ -2427,6 +2427,44 @@ Installation failures return 424 `{error}`, with reasons requiring action, such 
 | GET | `/api/v1/nodes/{uuid}/terminal/settings` | Terminal capabilities and limits for this node (kill switch, concurrency limit, etc.) | JWT(admin) |
 | GET | `/api/v1/terminal/sessions` | Terminal session audit records (metadata only; terminal content is not retained) | JWT(admin) |
 
+## Compute containers
+
+A compute container is one person's development container with whole cards of its own ([ADR 0173](../adr/0173-native-compute-containers.md)). A member sees only their own containers and data volumes; somebody else's answers 404 `COMPUTE_CONTAINER_NOT_FOUND`. A tenant administrator has every right of the owner over those of the tenant, a platform administrator over those of every tenant. The `actions[]` of a container are what the caller can do with it now (`start`, `stop`, `restart`, `delete`, `save_image`, `edit_ports`, `keep`, `connect`, `logs`).
+
+| Method | Path | Description | Authentication |
+|---|---|---|---|
+| GET | `/api/v1/compute-containers` | The containers, newest first: `items[]`, `page`, `page_size`, `total`. Takes `page`, `page_size`, `state` (one state) and `mine=true` (an administrator's own only). Each has its `state`, the `code` of a failure or a stop, `gpu` (the model and count asked for; `indexes` are the cards held now), `volume`, `ports[]`, `snapshot`, `ssh_command`, `queue_ahead` and `wait_deadline` while it waits, and `idle_since`, `idle_stop_at` and `idle_stop_soon` while it is idle | JWT |
+| POST | `/api/v1/compute-containers` | Create and start one: `{"name":"train","image":"…","gpu":{"vendor":"nvidia","model":"H200","count":2},"volume":{"name":"data","storage_id":1},"ports":[{"port":8888}],"wait":true}`. `gpu.node_uuid` and `gpu.gpu_indexes` name the node and cards; without them the platform chooses. A port's `protocol` is `http` and its `visibility` `public` unless given. `web_password` is the login of the template's web page (8 to 128 bytes), stored only as a hash. Answers 201. With no free cards and no `wait`, 409 `COMPUTE_CONTAINER_NO_FREE_CARDS`, with what could start at once in `start_options[]`; with `wait` it becomes `waiting`. Over the quota 409 `COMPUTE_CONTAINER_QUOTA_EXCEEDED`, no node able to run it 409 `COMPUTE_CONTAINER_NO_NODE` (`params.reason`), an invalid field 400 `COMPUTE_CONTAINER_REQUEST_INVALID` (`params.field`, `params.reason`) | JWT |
+| GET | `/api/v1/compute-containers/offers` | The cards to choose from: `items[]` has the free and total number by vendor and model, and each node's free cards | JWT |
+| GET | `/api/v1/compute-containers/{id}` | One container | JWT |
+| DELETE | `/api/v1/compute-containers/{id}` | Delete a container and its system disk; the data volume stays. 204 when no node has the container, else 202: it disappears once the node has removed it | JWT |
+| POST | `/api/v1/compute-containers/{id}/start` | Start a stopped container, with other cards (`gpu`) or in the queue (`wait`) if asked; refused as creation is | JWT |
+| POST | `/api/v1/compute-containers/{id}/stop` | Stop it and give its cards back; the system disk and data volume stay. A waiting container leaves the queue | JWT |
+| POST | `/api/v1/compute-containers/{id}/restart` | Restart it in place with the same cards | JWT |
+| POST | `/api/v1/compute-containers/{id}/images` | Save the container as an image `{"name":"…"}`; the container's `snapshot` shows the progress | JWT |
+| POST | `/api/v1/compute-containers/{id}/keep` | Put the idle stop off `{"hours":12}`, at most the policy's `max_keep_hours` | JWT |
+| POST | `/api/v1/compute-containers/{id}/ports` | Declare a port `{"port":8888,"name":"Jupyter","protocol":"http","visibility":"private"}`; no restart is needed | JWT |
+| PATCH | `/api/v1/compute-containers/{id}/ports/{port}` | Change its visibility `{"visibility":"public"}`; 403 `COMPUTE_CONTAINER_PUBLIC_PORTS_OFF` when the site allows no public ports | JWT |
+| DELETE | `/api/v1/compute-containers/{id}/ports/{port}` | Withdraw a port | JWT |
+| GET | `/api/v1/compute-containers/{id}/logs` | The container's log stream (SSE), as an instance's | JWT |
+| GET | `/api/v1/compute-container-volumes` | The data volumes `items[]`, with `mine=true` the caller's own; `enforced` says the storage enforces `limit_bytes`, `compute_container_id` is the container that mounts it. `state` is `active`, `trashing` or `trashed` (in the trash, erased at `purge_at`), `restoring` or `deleting`; `actions[]` is what can be done with it now (`resize`, `delete`, `restore`, `purge`) | JWT |
+| POST | `/api/v1/compute-container-volumes` | Create a data volume `{"name":"data","storage_id":1,"limit_bytes":0}`; without `limit_bytes` it gets the site's default | JWT |
+| PATCH | `/api/v1/compute-container-volumes/{id}` | Change its size limit `{"limit_bytes":107374182400}` | JWT |
+| DELETE | `/api/v1/compute-container-volumes/{id}` | Put a data volume into the trash, answers 202; the policy's `volume_trash_hours` says how long it is kept, and with 0 it is deleted for good. `?permanent=true` deletes it for good at once, also out of the trash. 409 `COMPUTE_CONTAINER_VOLUME_IN_USE` while a container mounts it, 409 `COMPUTE_CONTAINER_STATE_CONFLICT` when it is in the trash already | JWT |
+| POST | `/api/v1/compute-container-volumes/{id}/restore` | Take it out of the trash with the body `{}`, answers 202; 409 `COMPUTE_CONTAINER_NAME_TAKEN` when its name was taken meanwhile, `{"name":"data-2"}` restores it under another. Once it is being erased it cannot be restored: 409 `COMPUTE_CONTAINER_STATE_CONFLICT` | JWT |
+| GET | `/api/v1/compute-container-policy` | The site's policy: which nodes are open, quotas, the idle stop, how long the trash is kept, whether public ports are allowed and which internal networks containers may not reach and the network of their own | JWT(admin) |
+| PUT | `/api/v1/compute-container-policy` | Change the policy; a field left out stays as it is. Connected nodes are told of a change of `deny_networks` within 15 seconds. `container_network` (`100.96.0.0/16` by default) is the IPv4 range nodes take the subnet of the containers' bridge from; it matters only to a node that has not made that network yet. 400 `COMPUTE_CONTAINER_POLICY_INVALID` for a value out of range | JWT(admin) |
+| GET | `/api/v1/compute-container-shared-dirs` | The shared directories containers can mount, `items[]` | JWT |
+| POST | `/api/v1/compute-container-shared-dirs` | Create a shared directory `{"name":"datasets","storage_id":1,"path":"datasets","read_only":true}`, answers 201 | JWT(admin) |
+| PUT | `/api/v1/compute-container-shared-dirs/{id}` | Change a shared directory | JWT(admin) |
+| DELETE | `/api/v1/compute-container-shared-dirs/{id}` | Withdraw a shared directory without deleting files; 409 `COMPUTE_CONTAINER_SHARED_DIR_IN_USE` while containers mount it | JWT(admin) |
+| GET | `/api/v1/users/{id}/compute-container-quota` | An account's quota and use | Administrator login session |
+| PUT | `/api/v1/users/{id}/compute-container-quota` | Give an account its own quota `{"max_gpus":8,"max_compute_containers":10}` | Administrator login session |
+| DELETE | `/api/v1/users/{id}/compute-container-quota` | Go back to the site's quota | Administrator login session |
+| GET | `/api/v1/ssh-keys` | The caller's SSH public keys `items[]` | Login session |
+| POST | `/api/v1/ssh-keys` | Add a key `{"name":"laptop","public_key":"ssh-ed25519 …"}`; running containers take it shortly after. An unusable one 400 `SSH_KEY_INVALID` (`params.reason`), one registered already 409 `SSH_KEY_TAKEN` | Login session |
+| DELETE | `/api/v1/ssh-keys/{id}` | Remove a key | Login session |
+
 ## Networks
 
 See [Configure Node Networks](../how-to/configure-networks.md).
@@ -2456,7 +2494,7 @@ The latest internal test reports failed node pairs in `latest_test.failed_count`
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/updates` | Check for updates to the server, image catalog, and template catalog. `refresh=true` forces a new check; without a forced check, `auto_check=false` reads only the previous result. Returns `update_available`; the server also includes `self_upgrade` and `self_upgrade_blocker`. Still returns 200 and `available=false` when no source is available, with `unavailable_reason` set to `unpublished/invalid/unreachable`; it is `no_channel`, and no source is queried, when the edition has no online channel. See [Update Check Results](#更新检查结果) | JWT(admin) |
+| GET | `/api/v1/updates` | Check for updates to the server, image catalog, and template catalog. `refresh=true` forces a new check; `cache_only=true` returns local version info and any cached probe immediately without contacting or waiting on remote sources (setting `check_pending=true` when automatic checks are enabled and no fresh result is cached yet); without a forced check, `auto_check=false` reads only the previous result. Returns `update_available`; the server also includes `self_upgrade` and `self_upgrade_blocker`. Still returns 200 and `available=false` when no source is available, with `unavailable_reason` set to `unpublished/invalid/unreachable`; it is `no_channel`, and no source is queried, when the edition has no online channel. See [Update Check Results](#更新检查结果) | JWT(admin) |
 | POST | `/api/v1/updates/prefetch` | The login page asks the server to start checking for updates in the background: requires no login, always returns an empty 204 response, and reveals no results. Does nothing if a recent check exists (a success within 1 hour or a failure within 5 minutes), a check is already running, automatic checks are disabled, or the edition has no online channel. The number of outbound checks made by the server therefore stays the same regardless of call frequency | None |
 | PUT | `/api/v1/updates/channel` | Switch the update channel with `{"channel":"release"\|"nightly"}`: writes `update_channel` to `server.yaml` and takes effect immediately; returns `{channel}`. Returns 409 `UPDATE_CHANNEL_READ_ONLY` if server.yaml does not exist, 400 `UPDATE_CHANNEL_INVALID` for other values, or 409 `UPDATE_NO_CHANNEL` when the edition has no online channel | JWT(admin) |
 | PUT | `/api/v1/updates/auto-check` | Enable or disable automatic checks for new versions with `{"enabled":true\|false}`: writes `auto_check_updates` to `server.yaml` (removes the key when enabled) and takes effect immediately; returns `{enabled}`. When disabled, `prefetch` no longer checks for updates or fetches notices. Automatic checks include the installation ID, server version, and agent version distribution; node counts and GPU models are included only when `usage_report` is enabled (see [Configuration](configuration.md#镜像目录与镜像拉取)). Returns 409 `UPDATE_AUTO_CHECK_READ_ONLY` if server.yaml does not exist, or 400 `UPDATE_AUTO_CHECK_INVALID` if the value is missing or null or the body is not valid JSON, and 400 `REQUEST_FIELD_TYPE` (`params.field` `enabled`) if it is not Boolean | JWT(admin) |
@@ -2529,7 +2567,7 @@ Sync-group create and rename require an exact case-sensitive unique name after t
 
 ### Update Check Results
 
-`GET /api/v1/updates` queries release sources concurrently and uses the first index whose signature passes verification. Results for the same channel are reused for 1 hour; `refresh=true` checks again immediately.
+`GET /api/v1/updates` queries release sources concurrently and uses the first index whose signature passes verification. Results for the same channel are reused for 1 hour; `refresh=true` checks again immediately; `cache_only=true` neither starts nor waits on remote requests and immediately returns local version information with any cached snapshot (setting top-level `check_pending: true` when automatic checks are enabled and no fresh check result or template catalog compatibility verdict is cached yet, and `template_catalog.check_pending: true` when template catalog compatibility has not yet been verified, so the console renders local information first and finishes the remote check in the background).
 
 - `channel`, `channel_editable`: the current channel and whether switching is allowed.
 - `has_channel`: whether the server's edition has an online channel. When `false`, no source is queried and nothing is reported, `channel_editable` is `false` and `unavailable_reason` is `no_channel`; the server and both catalogs are updated only by uploading files (or with `gpuworks upgrade --archive` on the host).
@@ -2853,7 +2891,7 @@ For the procedure, the result file format, and the retry rules, see [Run Batches
 
 | Method | Path | Description | Authentication |
 |---|---|---|---|
-| GET | `/api/v1/batches` | List batches, newest first, as the paged structure `{items,page,page_size,total}`. `state` is one of the 8 statuses; separate several values with commas; an invalid value returns 400 `LIST_FILTER_INVALID`; `q` is not supported and also returns 400 `LIST_FILTER_INVALID`. Administrators see every user's batches; other users see only their own. List items do not include `input_filename` | JWT |
+| GET | `/api/v1/batches` | List batches, newest first, as the paged structure `{items,page,page_size,total}`. `state` is one of the 8 statuses; separate several values with commas; an invalid value returns 400 `LIST_FILTER_INVALID`; `q` finds the batches whose ID or model contains the text, ignoring case. Administrators see every user's batches; other users see only their own. List items do not include `input_filename` | JWT |
 | GET | `/api/v1/batches/dictionary` | The dictionary for creating a batch: `priority_class` (the request priority class a batch created without one runs at, `batch`), `endpoints`, `completion_window_hours` (`min`/`max`/`default`), `max_file_bytes`, `max_file_lines`, `statuses` (in the order a list filters them), `output_retention_days`, and `models`: the served model names of the deployments not being deleted (stopped ones included) with their state and supported endpoints `{name, state, ready, endpoints}`. `ready` is computed by the server and is true only while serving or when a request can wake the model automatically. The console defaults to these choices; users can explicitly reveal models that require waiting. `state` matches the deployment list and, ordered by how soon the model can serve, is `running` (a replica is awake), `asleep` (asleep, a request wakes it), `starting` (being placed, pulling or starting), `asleep_held` (asleep by hand or by a schedule, a request does not wake it), `offline` (the replica's node is disconnected), `failed` (failed to start) or `stopped` (stopped); the list is sorted in this order and then by name. `endpoints` are the batch endpoints the model's inference API declaration opens (the gateway lets requests through by the same declaration). It is the same judgement as the model check at creation; a name several deployments share takes the state of the best of them and the union of their endpoints. The console's create dialog takes all its choices from here, and a client works none of them out itself | JWT |
 | GET | `/api/v1/batches/{id}` | Batch details, including `input_filename`; a missing batch, or one that is not yours (administrators excepted), returns 404 `BATCH_NOT_FOUND` | JWT |
 | GET | `/api/v1/batches/{id}/files/{kind}` | Download a batch file; `kind` is `input`, `output`, or `error`; the response is JSON Lines (`application/x-ndjson`, with an attachment filename); an invalid `kind` returns 400 `BATCH_REQUEST_INVALID`; a missing or deleted file returns 404 `BATCH_NOT_FOUND` | JWT |
@@ -3082,6 +3120,31 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/community/plans` | `templates.read` | catalog | member |
 | GET | `/api/v1/community/plans/{plan_id}` | `templates.read` | catalog | member |
 | DELETE | `/api/v1/community/stages/{id}` | `templates.manage` | platform | administrator |
+| GET | `/api/v1/compute-container-policy` | `compute_containers.configure` | platform | administrator |
+| PUT | `/api/v1/compute-container-policy` | `compute_containers.configure` | platform | administrator |
+| GET | `/api/v1/compute-container-shared-dirs` | `compute_containers.read` | tenant | member |
+| POST | `/api/v1/compute-container-shared-dirs` | `compute_containers.configure` | platform | administrator |
+| DELETE | `/api/v1/compute-container-shared-dirs/{id}` | `compute_containers.configure` | platform | administrator |
+| PUT | `/api/v1/compute-container-shared-dirs/{id}` | `compute_containers.configure` | platform | administrator |
+| GET | `/api/v1/compute-container-volumes` | `compute_containers.read` | tenant | member |
+| POST | `/api/v1/compute-container-volumes` | `compute_containers.create` | tenant | member |
+| DELETE | `/api/v1/compute-container-volumes/{id}` | `compute_containers.delete` | tenant | member |
+| PATCH | `/api/v1/compute-container-volumes/{id}` | `compute_containers.operate` | tenant | member |
+| POST | `/api/v1/compute-container-volumes/{id}/restore` | `compute_containers.operate` | tenant | member |
+| GET | `/api/v1/compute-containers` | `compute_containers.read` | tenant | member |
+| POST | `/api/v1/compute-containers` | `compute_containers.create` | tenant | member |
+| GET | `/api/v1/compute-containers/offers` | `compute_containers.read` | tenant | member |
+| DELETE | `/api/v1/compute-containers/{id}` | `compute_containers.delete` | tenant | member |
+| GET | `/api/v1/compute-containers/{id}` | `compute_containers.read` | tenant | member |
+| POST | `/api/v1/compute-containers/{id}/images` | `compute_containers.operate` | tenant | member |
+| POST | `/api/v1/compute-containers/{id}/keep` | `compute_containers.operate` | tenant | member |
+| GET | `/api/v1/compute-containers/{id}/logs` | `compute_containers.read` | tenant | member |
+| POST | `/api/v1/compute-containers/{id}/ports` | `compute_containers.operate` | tenant | member |
+| DELETE | `/api/v1/compute-containers/{id}/ports/{port}` | `compute_containers.operate` | tenant | member |
+| PATCH | `/api/v1/compute-containers/{id}/ports/{port}` | `compute_containers.operate` | tenant | member |
+| POST | `/api/v1/compute-containers/{id}/restart` | `compute_containers.operate` | tenant | member |
+| POST | `/api/v1/compute-containers/{id}/start` | `compute_containers.operate` | tenant | member |
+| POST | `/api/v1/compute-containers/{id}/stop` | `compute_containers.operate` | tenant | member |
 | GET | `/api/v1/dashboard/attention` | `fleet.read` | platform | member |
 | GET | `/api/v1/dashboard/summary` | `fleet.read` | platform | member |
 | GET | `/api/v1/data-retention` | `settings.read` | platform | member |
@@ -3403,6 +3466,9 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/ssh-key` | `nodes.read` | platform | member |
 | PUT | `/api/v1/ssh-key` | `nodes.access` | platform | administrator |
 | POST | `/api/v1/ssh-key/rotate` | `nodes.access` | platform | administrator |
+| GET | `/api/v1/ssh-keys` | `ssh_keys.manage` | tenant | member |
+| POST | `/api/v1/ssh-keys` | `ssh_keys.manage` | tenant | member |
+| DELETE | `/api/v1/ssh-keys/{id}` | `ssh_keys.manage` | tenant | member |
 | GET | `/api/v1/storages` | `storages.read` | platform | member |
 | POST | `/api/v1/storages` | `storages.manage` | platform | administrator |
 | POST | `/api/v1/storages/probe` | `storages.manage` | platform | administrator |
@@ -3448,6 +3514,9 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/usage-report/preview` | `server.configure` | platform | administrator |
 | GET | `/api/v1/users` | `users.read` | tenant | administrator |
 | POST | `/api/v1/users` | `users.manage` | tenant | administrator |
+| DELETE | `/api/v1/users/{id}/compute-container-quota` | `users.manage` | tenant | administrator |
+| GET | `/api/v1/users/{id}/compute-container-quota` | `users.read` | tenant | administrator |
+| PUT | `/api/v1/users/{id}/compute-container-quota` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/disable` | `users.manage` | tenant | administrator |
 | PUT | `/api/v1/users/{id}/display-name` | `users.manage` | tenant | administrator |
 | POST | `/api/v1/users/{id}/enable` | `users.manage` | tenant | administrator |
@@ -3573,17 +3642,17 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: d7b8c565993febbdb2a8ad2f3dfa244ca866e8e352f32a3ddd2436db4cd1fadb ### Display names -->
 
-<!-- translation-source-sha256: ec81f385255e4585a22ffc10824c6412998615971128cfbb13794b29ff38ab52 ## Tenants (Tenants) -->
+<!-- translation-source-sha256: ce4d459819b6fd2b7b3f0efeff89bf93b0b09521b87b49465f75e083d471b155 ## Tenants (Tenants) -->
 
 <!-- translation-source-sha256: 48a0c94b53207706c7017f75767e0bd759b2bcc47956e2c6b81c5e49f04bdabf ### Disabling and enabling a tenant -->
 
-<!-- translation-source-sha256: 4610f7bf4b0d15e33fa3c39e0fee6cbf29037fdc4edd4a728c8b7f151376bcf8 ## Nodes (Node Connection) -->
+<!-- translation-source-sha256: e0b2a1a291f057a430b346b7794c62f548bcfe0068f1c9e59139dd49c041a790 ## Nodes (Node Connection) -->
 
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 
 <!-- translation-source-sha256: a85d7ec252cf64daefb3de7b679f146e91724083426b38d758e429fcdc5389eb ### Node List Filters and Response Fields -->
 
-<!-- translation-source-sha256: 5cbc41e3db2b2140cf4de6083271d425ace9f2101f59ec95a7daf1ed758eb953 ### Dashboard Summary Response Fields -->
+<!-- translation-source-sha256: 402d75538979c6f16fc88a4f04a66e9895e140fe6c09bb87d92cd69b8fe41750 ### Dashboard Summary Response Fields -->
 
 <!-- translation-source-sha256: d2312562723f9c4da6da1cf0f6a40ecec12992034cc9da48b43ba765245317a7 ### Needs attention -->
 
@@ -3611,7 +3680,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 987d5264a94446775325e4465016b1e889a71e67430fa6c98ee0a947b24d13a1 ### Register an Existing Node Path -->
 
-<!-- translation-source-sha256: bc6155fe3f22a3f7d6993294cc3cd4c02894a24a07b739298f12e3486781be4c ## Images / Storages (Image Catalog and Storage Policies) -->
+<!-- translation-source-sha256: a3e98e9d2d6e945efb2c475f8559c4f354462b0cbae240bd3f3ee12e7c0aa3ec ## Images / Storages (Image Catalog and Storage Policies) -->
 
 <!-- translation-source-sha256: 5a937a0329b1aabd619bac36afbe45ff963584a7031b8588b3c6d1c9ebabdbe0 ### Register an image already on a node -->
 
@@ -3623,7 +3692,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: dde2437c1e4fee0db44874c1eec9b22dcf4238d44c57c0d00e2f580167cc0810 ## Inference Templates (Inference Catalog/Templates) -->
 
-<!-- translation-source-sha256: 6738a82c0f3a37079b24d072debf0caa8f3d1ff8ac818848dfe0d5d13c5d7375 ### Offline Preview of Signed Marketplace Templates -->
+<!-- translation-source-sha256: 8af27dfa1144dab4a8956680150c324473385fbcfd77e4298568d6df4552d1fc ### Offline Preview of Signed Marketplace Templates -->
 
 <!-- translation-source-sha256: 28b6cb9d48cfd3ec9022d66fc2919d1a566e736064f63425b28ba6e64c968d9e ### Risk Rules of Templates and Managed Deployments -->
 
@@ -3659,9 +3728,9 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: c4ccfcdf9aba569f30fef80195fedf6bfea949ac0e85c172a65179834a222914 ### Schedules -->
 
-<!-- translation-source-sha256: c4a7172711a0b5be1e0554d9f7cebcdbf63b233978824fec033008301170d4f9 ### Scheduling Board -->
+<!-- translation-source-sha256: 16de5939a3c5f94bc3d40b8a8b884a47b0f5394261145e8b1d1c20fb869d75b7 ### Scheduling Board -->
 
-<!-- translation-source-sha256: 7ca55e54e1dbb4a5c6fa8545beafe46f7e83be691f604854140d24a28ee08f1d ### Scheduling Overview -->
+<!-- translation-source-sha256: 475c8a42ece5bb733de25aa1325d7336a5ce9c2bf1f2121427dba2a66659b7cf ### Scheduling Overview -->
 
 <!-- translation-source-sha256: a7d29b78e156a4d1b532197264538ec524451fdb7669a3c1b6d33ee5e7deec82 ### Residency Timeline -->
 
@@ -3683,7 +3752,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 84997dd429729f4f7b5bb25280c83c46b9dd6c6404feed30fcbe7ddb70dbeb34 ### PD Disaggregation Deployments (`placement.pd`) -->
 
-<!-- translation-source-sha256: 4385071cd2b590bdd60e8318bb537b85fcc433199e3708afaeaf4a9b0ff25bf2 ## Benchmarks -->
+<!-- translation-source-sha256: d21b66838ac169cbc46e2395dcf95e5dfe448880bd21ce21ae5c6ee656c30d34 ## Benchmarks -->
 
 <!-- translation-source-sha256: 84652d40bc172b6c093dd6c082ca8a1d7202c9ac8e074e93dd8d181e6b8f7e29 ### Load origin -->
 
@@ -3711,11 +3780,13 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 9a8b7e5e822f67106dfab9d6f9199a0c911262027157eeeca57f3ea446b82c87 ## Web Terminal -->
 
+<!-- translation-source-sha256: 16bed0c7bfbab9416af5bcfc29585179502be87c0a2f16c83e5ec31694f30230 ## Compute containers -->
+
 <!-- translation-source-sha256: 67bb8828ee5d3466a3d7573708eb16610d32c69ad9a4aa5e777aaa2e29e989f5 ## Networks -->
 
-<!-- translation-source-sha256: 512edbcb9d87040a692ad53635dfd6669ec7c237eb1e06f388c6f06078239385 ## Settings / Network Presets -->
+<!-- translation-source-sha256: 91c9b5b2f0842836dba6ffa384d2ec39c0c4df9afc4444ab2ebb628d2048e063 ## Settings / Network Presets -->
 
-<!-- translation-source-sha256: 3e01a2b659cc217358522b051716f9b95a37233a5a5bc3f6eede32926f362c5c ### Update Check Results -->
+<!-- translation-source-sha256: d6920af23420986971f09e5deae87fd23c34d32dcc4a191fd5f2e541cc90077c ### Update Check Results -->
 
 <!-- translation-source-sha256: 28349578154909143d9a8b0f1b2ea417c9f3ecc5b0cb5007ae3ec204695ed01c ### Server Upgrade Restrictions -->
 
@@ -3753,11 +3824,11 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 792b7c7e84d325c8be066e460eeb7dc836b7fcc46a1a22fdc8c308f227b40b16 ## Batches -->
 
-<!-- translation-source-sha256: f327e7603ac1db56ce6922d77057dd106298078c50fc1077febcd8434b31d609 ### Console Endpoints `/api/v1/batches` -->
+<!-- translation-source-sha256: 1283be143a3c68ceae12a5ede1749dbf22ec8169b029bf01cc0230567114a474 ### Console Endpoints `/api/v1/batches` -->
 
 <!-- translation-source-sha256: 97f596d07a3431a2a65f3f83ccc0ab64ac789db14a30d97e9ed5aeb41cea05f6 ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 3c5f9595c8f020a43134963ca9b9f500df9187f3c93ef79be8c73c1e7fb85fa2 ## Route Actions -->
+<!-- translation-source-sha256: 2cff3101aed27454ad363e5ece52f59837df74adf29138fc5a671894b7742655 ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

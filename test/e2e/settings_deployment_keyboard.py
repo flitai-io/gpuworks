@@ -1,6 +1,7 @@
 """Keyboard, error, and layout checks for the deployment start-timeout card."""
 from __future__ import annotations
 
+import re
 from playwright.sync_api import expect
 from platform_token_read_revoke import check
 
@@ -40,7 +41,7 @@ def exercise_timeout_keyboard(page, card, field, save, puts, original):
     expect(field).to_have_value("")
     expect(save).to_be_disabled()
     check(len(puts) == before, "an empty timeout submitted a deployment policy")
-    extra = card.locator(".ant-form-item-extra")
+    extra = card.get_by_text(re.compile(r"60.*86400"))
     expect(extra).to_be_visible()
     expect(extra).to_contain_text("60")
     expect(extra).to_contain_text("86400")

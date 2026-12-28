@@ -1,6 +1,9 @@
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Badge } from "../../components/ui/badge";
+import { Input } from "../../components/ui/input";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import { useMemo } from "react";
-import { Form, Input, InputNumber, Space, Tag, Typography } from "antd";
-import { MoonOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import type {
   EligibleNode,
@@ -76,21 +79,21 @@ export default function DeployQuickForm({
   loading,
 }: Props) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
-  const templateID = Form.useWatch("template_id", { form, preserve: true });
-  const specSource = Form.useWatch("template_spec_source", {
+  const form = useDeployFormInstance();
+  const templateID = useDeployWatch("template_id", { form, preserve: true });
+  const specSource = useDeployWatch("template_spec_source", {
     form,
     preserve: true,
   });
-  const specName = Form.useWatch("template_spec_name", {
+  const specName = useDeployWatch("template_spec_name", {
     form,
     preserve: true,
   });
   const nodeMode = String(
-    Form.useWatch("node_selection_mode", { form, preserve: true }) || "auto",
+    useDeployWatch("node_selection_mode", { form, preserve: true }) || "auto",
   );
   const pdMode = nodeMode === "pd";
-  const unitsPlacement = Form.useWatch("units_placement", { form, preserve: true });
+  const unitsPlacement = useDeployWatch("units_placement", { form, preserve: true });
   const replicasLocked = useControlLocked("replicas");
   const vramLocked = useControlLocked("vram_limit");
   const selectedTemplate = templates.find(
@@ -182,18 +185,18 @@ export default function DeployQuickForm({
       spec.layout !== "hidden",
   );
   const epValue = Boolean(
-    Form.useWatch(epSpec?.key || "__missing_ep", { form, preserve: true }),
+    useDeployWatch(epSpec?.key || "__missing_ep", { form, preserve: true }),
   );
   const sleepable = Boolean(
-    Form.useWatch("sleepable", { form, preserve: true }),
+    useDeployWatch("sleepable", { form, preserve: true }),
   );
-  const partition = Form.useWatch("vram_limit_gib", { form, preserve: true });
+  const partition = useDeployWatch<number | undefined>("vram_limit_gib", { form, preserve: true });
   // A hand-written command is the launch configuration (ADR 0020 decision 6):
   // the dictionary parameters no longer reach the engine and grey out, while
   // placement — node, GPUs, tensor parallelism, VRAM partition — still comes
   // from this form and stays editable.
   const manualCommand =
-    String(Form.useWatch("command_mode", { form, preserve: true }) || "") ===
+    String(useDeployWatch("command_mode", { form, preserve: true }) || "") ===
     "manual";
   // The selected spec's tokens outside the parameter dictionary travel with the
   // deployment in the server's selection snapshot, not in this form. They are
@@ -225,8 +228,8 @@ export default function DeployQuickForm({
       // PD names its own nodes per role unit (DeployPdSection); the ordinary
       // single/multi-node fields do not apply and stay at their rest values.
       const pdMode =
-        form.getFieldValue("pd_mode") ||
-        defaultPdMode(profile, form.getFieldValue("target_vendor"));
+        (form.getFieldValue("pd_mode") as string | undefined) ||
+        defaultPdMode(profile, form.getFieldValue("target_vendor") as string | undefined);
       const mode = pdModeOf(profile, pdMode);
       form.setFieldsValue({
         ...placement,
@@ -307,7 +310,7 @@ export default function DeployQuickForm({
         </div>
         <div className="deploy-workbench-body">
           <div className="deploy-resource-grid">
-            <Form.Item
+            <DeployField
               label={t("catalog.replicas")}
               name="replicas"
               extra={
@@ -325,22 +328,18 @@ export default function DeployQuickForm({
                 },
               ]}
             >
-              <InputNumber
-                min={1}
-                max={nodeMode === "multi" || pdMode ? 1 : 32}
-                disabled={pdMode || replicasLocked}
-              />
-            </Form.Item>
+              <NumberInput min={1} max={nodeMode === "multi" || pdMode ? 1 : 32} disabled={pdMode || replicasLocked} />
+            </DeployField>
             {nodeMode !== "multi" && !pdMode && (
               <DeployParallelFields
                 result={result}
                 profile={profile}
                 multi={false}
                 tpLabel={
-                  <Space size={5}>
+                  <span className="inline-flex items-center gap-[5px]">
                     {t("workbench.resource.tp")}
-                    <Tag color="blue">{t("workbench.automatic")}</Tag>
-                  </Space>
+                    <Badge color="blue" size="sm">{t("workbench.automatic")}</Badge>
+                  </span>
                 }
                 ppLabel={t("workbench.resource.pp")}
                 disabled={!selectedModel}
@@ -372,7 +371,7 @@ export default function DeployQuickForm({
                   ? t("workbench.resource.sleepableDescription")
                   : t("workbench.engineUnsupported")
               }
-              icon={<MoonOutlined />}
+              icon={<ConsoleIcon.sleep size={16} />}
               disabled={!profile?.sleep.supported}
               onClick={() => form.setFieldValue("sleepable", !sleepable)}
             />
@@ -394,9 +393,9 @@ export default function DeployQuickForm({
               }
             />
             {partition && (
-              <Form.Item name="vram_limit_gib" noStyle>
-                <InputNumber min={1} addonAfter="GiB" disabled={vramLocked} />
-              </Form.Item>
+              <DeployField name="vram_limit_gib" noStyle>
+                <NumberInput min={1} disabled={vramLocked} unit="GiB" />
+              </DeployField>
             )}
           </div>
           <DeployYieldPolicyField eligibility={result?.yield_policy_eligible} />
@@ -435,9 +434,9 @@ export default function DeployQuickForm({
               onClick={() => epSpec && form.setFieldValue(epSpec.key, !epValue)}
             />
           </div>
-          <Typography.Text type="secondary">
+          <span className="text-fg-muted">
             {t("workbench.parallel.help")}
-          </Typography.Text>
+          </span>
         </div>
       </div>
 
@@ -464,9 +463,9 @@ export default function DeployQuickForm({
                 />
               ))
             ) : (
-              <Typography.Text type="secondary">
+              <span className="text-fg-muted">
                 {t("workbench.features.empty")}
-              </Typography.Text>
+              </span>
             )}
           </div>
         </div>
@@ -477,9 +476,9 @@ export default function DeployQuickForm({
           {t("workbench.runtime.title")}
         </div>
         <div className="deploy-workbench-body">
-          <Typography.Text type="secondary">
+          <span className="text-fg-muted">
             {t("workbench.runtime.description")}
-          </Typography.Text>
+          </span>
           <ContainerOverridesEditor
             shmDefaultBytes={effectiveShmDefaultBytes(
               profile?.shm_bytes,
@@ -501,16 +500,16 @@ export default function DeployQuickForm({
         manualCommand={manualCommand}
         templateArgs={templateArgs}
       />
-      <Form.Item name="name" hidden>
+      <DeployField name="name" hidden>
         <Input />
-      </Form.Item>
-      <Form.Item name="node_selection_mode" hidden>
+      </DeployField>
+      <DeployField name="node_selection_mode" hidden>
         <Input />
-      </Form.Item>
+      </DeployField>
       {nodeMode !== "multi" && (
-        <Form.Item name="nnodes" hidden>
-          <InputNumber />
-        </Form.Item>
+        <DeployField name="nnodes" hidden>
+          <NumberInput />
+        </DeployField>
       )}
     </section>
   );

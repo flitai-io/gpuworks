@@ -49,7 +49,7 @@ const { analyticsApi } = await import("../src/analyticsApi.ts");
 const { default: DashboardPage } = await import("../src/pages/DashboardPage.tsx");
 import type { AttentionItem, DashboardAttention, DashboardSummary } from "../src/api";
 
-const cards = { nodes: 3, online_nodes: 2, cards: 24, awake: 13, asleep: 4, free: 5, held_outside: 1, unhealthy: 1, offline: 0, contention: { waiting_wakes: 0, held_requests: 2, yields_last_hour: 6 }, allocated: 17 };
+const cards = { nodes: 3, online_nodes: 2, cards: 24, awake: 13, asleep: 4, free: 5, compute_container: 0, held_outside: 1, unhealthy: 1, offline: 0, contention: { waiting_wakes: 0, held_requests: 2, yields_last_hour: 6 }, allocated: 17 };
 const summary: DashboardSummary = {
   current_metrics: { utilization_pct: 61.4, temperature_c: 74, power_watts: 4200, memory_used_bytes: 1, vram_used_bytes: 1084 * 1024 ** 3, vram_total_bytes: 1408 * 1024 ** 3 },
   nodes: { total: 3, online: 2, offline: 1, connecting: 0, gpus: 7, unusable_gpus: 1, vram_gib: 560, memory_gib: 192 },
@@ -189,11 +189,11 @@ test("the hardware panel counts nodes, GPUs and VRAM and greys zero node states 
   assert.equal(hardware.querySelector(".dashboard-subsection-head a")?.getAttribute("href"), "/gpus");
 });
 
-test("card occupancy shows all six states in two columns with zero greyed", async () => {
+test("card occupancy shows all seven states in two columns with zero greyed", async () => {
   stub(); renderPage();
   const usage = await waitFor(() => { const element = panel("Usage"); ok(element?.querySelector(".dashboard-ring-legend")); return element; });
   const rows = [...usage.querySelectorAll(".dashboard-ring-row")].map((row) => [row.querySelector("span")?.textContent, row.querySelector("b")?.textContent, row.classList.contains("is-zero")]);
-  assert.deepEqual(rows, [["In use", "13", false], ["Asleep", "4", false], ["Free", "5", false], ["Held outside the platform", "1", false], ["Faulty", "1", false], ["Node offline", "0", true]]);
+  assert.deepEqual(rows, [["In use", "13", false], ["Asleep", "4", false], ["Free", "5", false], ["Compute container", "0", true], ["Held outside the platform", "1", false], ["Faulty", "1", false], ["Node offline", "0", true]]);
   assert.equal(usage.querySelector(".dashboard-ring-center strong")?.textContent, "24");
   assert.equal(usage.querySelectorAll(".dashboard-ring-arc").length, 5);
   assert.equal(usage.querySelector(".dashboard-ring svg")?.getAttribute("aria-label"), "24 cards by state");
@@ -531,7 +531,7 @@ for (const scenario of [
     stub();
     api.dashboardSummary = async () => ({ ...summary,
       nodes: { ...summary.nodes, total: scenario.nodes, online: scenario.nodes, offline: 0, connecting: 0, gpus: scenario.gpus, vram_gib: scenario.vram },
-      cards: { ...cards, cards: scenario.gpus, awake: 0, asleep: 0, allocated: 0, free: scenario.gpus, held_outside: 0, unhealthy: 0, offline: 0 },
+      cards: { ...cards, cards: scenario.gpus, awake: 0, asleep: 0, allocated: 0, free: scenario.gpus, compute_container: 0, held_outside: 0, unhealthy: 0, offline: 0 },
       current_metrics: { ...summary.current_metrics!, utilization_pct: 0, temperature_c: 0, power_watts: 0 },
       deployments: { ...summary.deployments, total: 0, running: 0, warming: 0, sleeping: 0, pending: 0, other: 0 },
       tasks: { batches: { active: 0, waiting: 0 }, benchmarks: 0, benchmarks_queued: 0 },

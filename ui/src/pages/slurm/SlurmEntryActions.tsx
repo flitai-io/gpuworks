@@ -64,13 +64,13 @@ export default function SlurmEntryActions({ cluster, onChanged, labeled = false 
   }
   if (cluster.setup_command) {
     const command = cluster.setup_command;
-    actions.push({ key: "copy", label: t("actions.copyCommand"), icon: ConsoleIcon.copy, common: !cluster.source, disabled: cluster.revoked,
+    actions.push({ key: "copy", label: t("actions.copyCommand"), icon: ConsoleIcon.copy, common: !cluster.source, disabled: cluster.revoked, hint: cluster.revoked ? t("status.revoked") : undefined,
       onSelect: () => void copy(command, { success: t("actions.commandCopied") }) });
   }
   actions.push({ key: "script", label: t("actions.script"), icon: ConsoleIcon.manifest, onSelect: () => setScript(true) });
   actions.push(
     { key: "uninstall", label: t("actions.uninstall"), icon: ConsoleIcon.terminal, danger: true, onSelect: () => setUninstalling(true) },
-    { key: "revoke", label: t("actions.revoke"), icon: ConsoleIcon.block, danger: true, disabled: cluster.revoked, onSelect: confirmRevoke },
+    { key: "revoke", label: t("actions.revoke"), icon: ConsoleIcon.block, danger: true, disabled: cluster.revoked, hint: cluster.revoked ? t("status.revoked") : undefined, onSelect: confirmRevoke },
     { key: "delete", label: t("actions.delete"), icon: ConsoleIcon.delete, danger: true, onSelect: () => setDeleting(true) },
   );
 

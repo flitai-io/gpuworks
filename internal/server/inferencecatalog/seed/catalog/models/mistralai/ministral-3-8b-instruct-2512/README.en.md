@@ -20,3 +20,12 @@ In the measurement, concurrency 1 submitted 5 and kept 5, concurrency 4 submitte
 Input and output token counts are from server `usage`, with an output budget of 128 tokens per request. TTFT measures request submission to the first stream event containing reasoning or answer content. Concurrency 1 `ignore_eos=true`, finish reasons length × 5. Concurrency 4 `ignore_eos=true`, finish reasons length × 8.
 
 Per-request TPOT is (last output event time - first output event time) / (server `usage.completion_tokens` - 1). P50 is the median across observable requests. Samples without an output token count, with fewer than two output tokens, or with no positive interval between the first and last output events are excluded. Samples are also excluded if fewer than two stream events carry output, or if the event count falls below the output token count after allowing for the unstreamed stop token. TPOT exclusions (excluded/measured) were 0/5 at concurrency 1, 7/8 at concurrency 4.
+
+### Ampere / Ada · FP8 · 32K context (`fp8-8b-vllm-nvidia-a100`) · one 24 GB card
+
+Recorded on 2026-12-27 on rented cloud machines by running the profile's vLLM command directly (image `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2`, memory share 0.9), not through the gateway. Weights take 9.8 GiB. Single stream is one reply of up to 400 tokens over its end-to-end time; the concurrent figure is 16 requests of up to 200 output tokens at concurrency 8. A prompt of about 29,700 tokens returned normally on both cards.
+
+| Card | Single-stream output token/s | Total output token/s at 8 streams | KV capacity (tokens) |
+| --- | ---: | ---: | ---: |
+| RTX 4090 24G | 54.2 | 367.5 | 80,720 |
+| RTX 3090 24G | 31.7 | 209.5 | 82,704 |

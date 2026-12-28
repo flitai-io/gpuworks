@@ -61,6 +61,57 @@ func TestRedactFindsSecretsInsideValues(t *testing.T) {
 	}
 }
 
+func TestRedactMasksMultiValueAndPrefixedCredentialFlags(t *testing.T) {
+	for in, want := range map[string]string{
+		"--foo --api-key CANARY_KEY1_R2_9a7 CANARY_KEY2_R2_9a7 --hf-token CANARY_HF_R2_9a7": "--foo --api-key [redacted] [redacted] --hf-token [redacted]",
+		"--api-key 12345678 CANARY_KEY2 --port 8000":                                        "--api-key [redacted] [redacted] --port 8000",
+		"--api-key=12345678 /model":                                                         "--api-key=[redacted] /model",
+		"--api-key K1 K2 12345 -tp 4":                                                       "--api-key [redacted] [redacted] [redacted] -tp 4",
+		`--api-key 'my key 1' "my key 2" --port 8000`:                                       "--api-key [redacted] [redacted] --port 8000",
+		"--admin-api-key K1 K2 --hf.token T1 --port 8000":                                   "--admin-api-key [redacted] [redacted] --hf.token [redacted] --port 8000",
+		"--api-key=K1 /model --port 8000":                                                   "--api-key=[redacted] /model --port 8000",
+		"--max-num-batched-tokens 8192 /model":                                              "--max-num-batched-tokens 8192 /model",
+		"--max-num-batched-tokens auto /model":                                              "--max-num-batched-tokens auto /model",
+		"--api-key --hf-token CANARY_HF":                                                    "--api-key --hf-token [redacted]",
+		"--api-key [redacted] CANARY_KEY2 --port 8000":                                      "--api-key [redacted] [redacted] --port 8000",
+		"--api-key K1 K2\necho hi":                                                          "--api-key [redacted] [redacted]\necho hi",
+		"--api-key K1 K2; echo hi":                                                          "--api-key [redacted] [redacted]; echo hi",
+		`ran "--api-key K1 K2"`:                                                             `ran "--api-key [redacted] [redacted]"`,
+		"multi-token prediction enabled":                                                    "multi-token prediction enabled",
+		"time-to-first-token latency 42ms":                                                  "time-to-first-token latency 42ms",
+		"per-token cost":                                                                    "per-token cost",
+	} {
+		if got := redactString(in); got != want {
+			t.Errorf("redactString(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	var v any
+	raw := `{` +
+		`"extra_args":"--foo --api-key CANARY_KEY1_R2_9a7 CANARY_KEY2_R2_9a7 --hf-token CANARY_HF_R2_9a7",` +
+		`"argv":["vllm","serve","--foo","--api-key","CANARY_KEY1_R2_9a7","CANARY_KEY2_R2_9a7","--hf-token","CANARY_HF_R2_9a7","--max-num-batched-tokens","8192","/model"],` +
+		`"count_auto":["--max-num-batched-tokens","auto","/model"],` +
+		`"edge_flag":["--api-key","--hf-token","CANARY_HF"],` +
+		`"empty_first":["--api-key","","CANARY_KEY2","--port","8000"],` +
+		`"numeric_first":["--api-key","12345678","CANARY_KEY2","--port","8000"],` +
+		`"numeric_second":["--api-key","K1","12345","-tp","4"]` +
+		`}`
+	if err := json.Unmarshal([]byte(raw), &v); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := json.Marshal(redact(v))
+	want := `{"argv":["vllm","serve","--foo","--api-key","[redacted]","[redacted]","--hf-token","[redacted]","--max-num-batched-tokens","8192","/model"],` +
+		`"count_auto":["--max-num-batched-tokens","auto","/model"],` +
+		`"edge_flag":["--api-key","--hf-token","[redacted]"],` +
+		`"empty_first":["--api-key","","[redacted]","--port","8000"],` +
+		`"extra_args":"--foo --api-key [redacted] [redacted] --hf-token [redacted]",` +
+		`"numeric_first":["--api-key","[redacted]","[redacted]","--port","8000"],` +
+		`"numeric_second":["--api-key","[redacted]","[redacted]","-tp","4"]}`
+	if string(b) != want {
+		t.Fatalf("redacted = %s\nwant     = %s", b, want)
+	}
+}
+
 func TestAgedBuckets(t *testing.T) {
 	atFakeNow(t)
 	for d, want := range map[time.Duration]string{

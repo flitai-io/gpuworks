@@ -54,6 +54,10 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `w8a8-sglang-hygon-bw-tp2-dflash2` | 同上 | 基于公网可匿名拉取的 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r1`，W8A8 INT8 主模型搭配 `RadixArk/Qwen4-35B-A3B-Dflash2` 块扩散草稿（块大小 8），启用原生 HSW 自定义 AllReduce（`--custom-all-reduce-backend native`）及内置的 BW1000 W8A8 MoE 调优配置、13 合 1 single-CTA MoE align、融合 `hc_mix`、1D/2D M-RoPE、宽向量 BF16 `lm_head`、LightOp 融合 `silu_mul_quant` 与 GDN fp32 去 cast 算子；镜像同时修复了 `--reasoning-parser qwen3` 与 `--tool-call-parser qwen3_coder`，思考分离与单/并行工具调用开箱即用，启动前只需 `. /opt/hyhal/env.sh`。单流与并发吞吐同时大幅领先上面两档 |
 | `w4a8-vllm-hygon-bw-tp2` | 同上，**但需要 DTK 26.10 一代的驱动** | 海光给出的 vLLM 0.28.1（DTK 26.10）W4A8 配方，逐个参数原样收录：`slimquant_w4a8` 权重、aiter MoE、boltops 稀疏注意力、MTP 3 个草稿 token、128K 上下文、前缀缓存。**本平台未验证**，详见下节 |
 | `bf16-vllm-flagos-hygon-bw-tp2` | 同上 | 同样两张卡、同样 BF16 权重，换成智源 FlagOS 这套栈：vLLM 0.32 + `vllm-plugin-FL` 平台插件 + FlagGems 算子库 + FlagTree 编译器，用 FlagRelease 为这张卡出的镜像与配套权重。**同卡数、同精度、不量化也不投机，单流 60.6 tok/s、峰值 2,043 tok/s，是上面 BF16 档的 2.1 倍与 4.4 倍**，GSM8K 全量 1,319 题 95.22%。插件把 20B 的 n-gram 表放在锁页主机内存（与 SGLang 相反，这里搬上卡没有收益），所以每卡权重只占 34.2 GiB，32K 上下文仍有 150 万 KV token、并发余量 45.9×。权重 config 用的是 Qwen4 发布名 `qwen4_moe`，镜像认的是预发布名 `qwen4_exp`，模板的 `pre_start_script` 注册一个精确匹配、幂等的别名；`--max-num-seqs` 从权重 README 的 64 提到 256（实测 +98% 吞吐）；不传 `--moe-backend`（插件接管 MoE，该参数静默失效）、不开 MTP（这套栈上是负收益） |
+| `w8a8-sglang-hygon-k100ai-tp2-dflash2` | 海光 K100_AI 64 GB × 2（单机） | 基于公网可匿名拉取的 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3`，加载 W8A8 INT8 主模型（20B N-gram 表常驻显存，每卡权重约 38.2 GB，64 GB 主机内存节点亦可流畅部署）并挂载 `RadixArk/Qwen4-35B-A3B-Dflash2` 块扩散草稿（块大小 8），通过资产补丁包 `qwen4-35b-k100.tar.gz` 注入 K100_AI（`gfx928`）全链路优化内核：QSA 64 KB LDS 守卫、小 batch 直连 Route-GEMV W8A8 MoE（`M<=16`）、完整 `M=1..8192` MoE 调优表、零寄存器溢出单 launch GDN Recurrent（含 ReplaySSM）、2D 分块无损 BF16 `lm_head`（`M<=512`）、Triton QSA Prefill 打分器与中 batch INT8-MFMA 线性层，并修复多模态图像输入与 `reasoning_effort=off` 解析。原生 128K 上下文（303K KV 池，60 路并发，4.38 GB 显存安全余量），兼顾极速单路与高并发 |
+| `w8a8-sglang-hygon-k100ai-tp2` | 同上 | 同镜像与同套 K100_AI 优化补丁包，去掉外部草稿模型以将每请求 Mamba 状态槽从 5 降到 1：上下文扩至 **256K**（651K KV 池，并发上限 **137 路**，6.14 GB 显存余量），高并发开放式对话吞吐达 **2,154.2 tok/s**（较 DFlash2 对话并发高 70%），适合大批量高并发与超长文档吞吐场景 |
+| `w8a8-sglang-hygon-k100ai-tp4-1m-dflash2` | 海光 K100_AI / K500SM_AI 64 GB × 4（单机） | 同镜像与同套 `qwen4-35b-k100.tar.gz` 补丁包（内置 4 卡 `E=256,N=128` 调优 MoE 表与 `gfx928` SKU 别名），纯 TP4 将单卡目标权重减半至 **19.69 GB**（+1.02 GB DFlash2 草稿），在开启 DFlash2 块扩散加速的同时完整解锁 **1M（1,048,576）原生上下文**（**1,593,728** BF16 KV 池，769 Mamba 槽，80 路并发，单卡 5.21 GB 显存安全余量），支持 977K 极限冷 Prefill 精准召回，4 卡 1M 首选档位 |
+| `w8a8-sglang-hygon-k100ai-tp4-1m` | 同上 | 同镜像与同套补丁包的 4 卡 1M 无草稿高并发档位：去掉外部草稿后 Mamba 状态池扩至 **2,136 槽**（**1,617,088** BF16 KV 池，单卡 6.88 GB 安全余量），支持 **160 路**同时在途请求与单权重极简部署 |
 | `nvfp4-basalt-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 6000 等，sm120，x86-64） | [Basalt](https://github.com/jesdga95/basalt) 0.7.0（MIT）官方发行包：单卡引擎，读自己的单文件 pack `jesdga/Qwen4-35B-A3B-Basalt`（34.4 GB：校准过的 NVFP4 专家、int8 稠密层与输出头、FP8 hyper-connection、IQ4_NL N-gram 表，内含视觉塔、MTP 与 DFlash2 两个草稿模型）。全部专家常驻显存，N-gram 表放主机内存（`--ple-io ram`，约 11 GiB），int8 KV，上下文 256K，单卡 DFlash2 投机解码，**最多 64 路并发**（连续批处理）；读图片（`--vision dynamic`：在主卡上借用专家缓存编码，平时不占显存）；启动约 1 分钟 |
 | `nvfp4-qwen4fast-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 4500 / 6000，sm120，x86-64） | [qwen4_fast](https://github.com/chenwainuo/qwen4_fast) v0.4.0（Apache-2.0）官方发行包：专为本模型写的 C++/CUDA 单卡引擎，配自带的 OpenAI 兼容服务（也提供 Anthropic Messages 与 Responses 接口）。权重是作者预打包的 `nvfp4/` 目录（ModelScope `gpuworks/Qwen4-35B-A3B-qwen4_fast` 为原样转存，41.5 GiB）：NVFP4 专家，`--fp6` 下注意力与共享权重 MXFP6/MXFP8、输出头精确 BF16，N-gram 表 FP8 锁页放主机内存（20.5 GB），DFlash2 投机解码，FP8 KV，上下文 256K。**一次只服务一个请求**，其余排队；没有前缀缓存，不读图片（图片会被忽略），没有 Prometheus 指标。单用户速度最高，约 40 秒就绪 |
 | `iq4xs-qwen4fast-nvidia-24g` | 单张 24 GB 的 Ampere / Ada 卡（RTX 3090、RTX 4090、A10、L4 等，sm86 / sm89） | 同一个 qwen4_fast 发行包里的 `qwen4_fast_iq` 引擎，读作者预打包的 4 bit GGUF I-quant `ud_iq4_xs/`（19.2 GiB，全部专家常驻显存），N-gram 表用 `iq3_xxs/` 里的 IQ4_NL 版放锁页主机内存（11.5 GB），DFlash2 草稿量化为 Q4，INT8 KV，上下文 128K（RTX 4090 上占 21.5 / 23.5 GiB）。四份文件在仓库的不同目录，各作为一个组件挂载，引擎命令经 `--engine-cmd` 整体给出。同样一次只服务一个请求 |
@@ -350,6 +354,31 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 单流速度与提示词有关：MTP 档在 chat / code / math 三类真实提示上接受长度 2.2–2.7、单流 63–75 tok/s，换成更长的中文提示接受长度降到 1.9、单流 40–51 tok/s。
 - 平台网关这一跳不吃性能：同一时刻同一负载，经网关与直连引擎在噪声内一致（并发 118：2,253 / 1,990 tok/s；并发 160：2,634 / 2,691 tok/s）。但引擎起来后的**第一轮压测要丢掉**，MoE 内核还在按需加载，数字会低一半。
 - 四卡（TP4，同一份 int8 配方）峰值 5,902 tok/s，约为两卡的 2.0 倍；单流不变。平台模板只收两卡档位。
+
+## 实测（海光 K100_AI 64 GB × 2，SGLang）
+
+2026-12-26，2 × 海光 K100_AI（`gfx928`，128 CU，64 GiB HBM2e / 卡，832 GB/s 显存带宽，PCIe 互联），驱动 `6.2.28`，镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3` + 资产补丁包 `qwen4-35b-k100.tar.gz`，客户端本机直连引擎端口、`temperature=0`。两档权重均常驻显存（主模型每卡 38.05–38.19 GB，DFlash2 草稿每卡 1.24 GB），零主机内存卸载压力。
+
+| 档位 | 上下文 / KV 池 | 并发上限（空闲余量） | 单流 Decode（`think=off`） | 峰值整机吞吐 | 4K–30K 冷 Prefill | GSM8K（前 100 题） |
+| --- | --- | ---: | --- | --- | --- | --- |
+| **`w8a8-sglang-hygon-k100ai-tp2-dflash2`** | 128K / 303,296 | 60 路（4.38 GB） | **93.1（对话）/ 194.5（代码）/ 190.9（长数学）tok/s** | **2,415.8 tok/s**（60 路长数学，单用户 43.6 tok/s）；C=8 **808.6** / C=16 **1,303.9** / C=32 **1,831.6** | **7,475–8,529 tok/s**（64K **7,029** / 116K **8,022**） | **97%**（开思考）/ **98%**（关思考） |
+| **`w8a8-sglang-hygon-k100ai-tp2`** | 256K / 651,264 | 137 路（6.14 GB） | 47.3 tok/s（全任务稳定） | **2,154.2 tok/s**（128 路对话）/ **2,078.0 tok/s**（128 路长数学） | **7,391–8,570 tok/s**（30K 热前缀 280.9 ms） | **99%**（关思考，32 并发） |
+
+- **相较同镜像未优化基线 V0 的实测提升**（2 × K100_AI 同权重同 DFlash2 配置）：单路 `chat` +18.0%（78.9 → 93.1 tok/s）、`math_long` +11.1%（164.7 → 182.9 tok/s），并发 `math_long` C=8 **+93.9%**（417.1 → 808.6）、C=16 **+91.0%**（682.5 → 1,303.9）、C=32 **+34.1%**（1,366.1 → 1,831.6）、C=60 **+46.9%**（1,644.4 → 2,415.8 tok/s），开放式对话 C=32 **+84.8%**（621.9 → 1,149.3 tok/s），冷 Prefill 全面提升 +18%～+33%。
+- **生产功能与长稳验收**（两档均通过）：大海捞针（NIAH）4K/8K/16K/24K/30K 6/6 全通，DFlash2 档 64K（64,812 token，9.22 s）与 116K（116,559 token，14.53 s）超长上下文精确召回，30K 热态 Radix 前缀复用 99.85% 命中（TTFT 280.9–315.0 ms）；流式/非流式思考分离与 `reasoning_effort=off` 全通；单工具、并行工具调用与思考+工具联动 3/3 全通；可执行 Python 代码 3/3 全通；多模态视觉理解 3/3 全通（0.34–1.77 s）；96 请求混合长度（64–16K token）32 路持续压测 96/96（100%）通过、零错误零 OOM（吞吐档 64 路混合压测 64/64 通过）。
+- **K100_AI 关键适配说明**：`gfx928` 上预编译 `aiter` 算子（仅面向 `gfx936`）与自定义 AllReduce 不可用，必须关闭 `aiter` 与 `--disable-custom-all-reduce`（改走默认 RCCL，禁用 `NCCL_PROTO=LL/LL128` 以免 PCIe 死锁），并显式设 `W8A8_SUPPORT_METHODS=3`（启用 `hipBLASLt`）与 `HSA_FORCE_FINE_GRAIN_PCIE=1`；启动前若宿主机驱动未提供 `/opt/hyhal/lib/librocm_smi64.so.2`，`pre_start_script` 自动回退挂载 `/opt/dtk/.hyhal/rocm_smi/lib`。
+
+## 实测（海光 K100_AI / K500SM_AI 64 GB × 4，1M 上下文，SGLang）
+
+2026-12-27，4 × 海光 `K500SM_AI`（`gfx928`，PCI `1d94:6210`，120 CU，64 GiB HBM2e / 卡，4 颗 NUMA 跨 CPU PCIe 3 跳互联），驱动 `6.3.16-V1.1.0c`，镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r3` + 资产补丁包 `qwen4-35b-k100.tar.gz`，客户端本机直连引擎端口、`temperature=0`。纯 TP4 将单卡权重降至 19.69 GB，开启原生 **1M（1,048,576）** 上下文并在单卡保留 5.21–6.88 GB 安全显存余量。
+
+| 档位 | 上下文 / KV 池 | Mamba 槽 / 并发（余量） | 单流 Decode（`think=off`） | 并发整机吞吐 | 冷 Prefill + 1M NIAH 召回 | GSM8K（前 100 题） |
+| --- | --- | ---: | --- | --- | --- | --- |
+| **`w8a8-sglang-hygon-k100ai-tp4-1m-dflash2`** | **1M / 1,593,728** | 769 / 80 路（5.21 GB） | **52.4（对话）/ 70.6（代码）/ 109.6（长数学）tok/s** | `math_long` C=32 **1,289.8** / C=80 **1,727.3 tok/s**；`chat` C=80 **861.8 tok/s** | 4K **5,648** / 16K **5,865** / 64K **6,530** / 256K **3,940** / 512K **3,091** / **977K 1,728 tok/s**（**6/6 PASS**）；热 Radix 64K **734 ms** / 256K **2.19 s** | **97%**（关思考）/ **99%**（开思考） |
+| **`w8a8-sglang-hygon-k100ai-tp4-1m`** | **1M / 1,617,088** | 2,136 / 160 路（6.88 GB） | 34.0–35.0 tok/s | `math_long` C=64 **744.7** / C=160 实测实时解码峰值 **2,265 tok/s**；`chat` C=128 **705.4 tok/s** | 64K **6,496** / 256K **4,201 tok/s**（**PASS**）；热 Radix 64K **694 ms** / 256K **3.26 s** | **98%**（关思考，64 并发） |
+
+- **并行策略与拓扑说明**：同机 4 卡实测纯 TP4（`E=256, N=128` 调优表，较默认快 1.45×–2.68×）在单路、并发、Prefill（稳态 chunk 达 10,290 vs 6,945 tok/s）与显存余量（+0.6 GB）上全面优于 TP4+EP4；4 卡跨 4 NUMA PCIe 单次 RCCL All-Reduce 硬件延迟约 510 µs，使得 DFlash2 每步摊薄 4–6 token 通信开销的优势进一步放大——因此 **4 卡 1M 场景推荐优先选择 `w8a8-sglang-hygon-k100ai-tp4-1m-dflash2`**，仅当需要 80–160 路超高并发连接或极简单权重部署时选择 `w8a8-sglang-hygon-k100ai-tp4-1m`；若部署在同 NUMA / PCIe Switch 互联的 4 卡机型上，单路与并发吞吐还将进一步提升。
+- **4 卡生产功能与长稳验收**：多模态视觉理解 **3/3**、工具调用（单/并行/思考联动）**3/3**、思考控制矩阵全通；64 路混合长度 32 并发持续压测 **64/64（0 失败）**；已通过 GPUWorks 控制面在真实 4 × `K500SM_AI`（`runveil` 运行时）完成一键部署、自动调度 4 卡（GPU 0–3）、SWR 镜像拉取与端到端对话验证。
 
 ## 实测（海光 BW 64 GB × 2，FlagOS vLLM）
 

@@ -1,7 +1,7 @@
-import { Segmented } from "antd";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { TimelineWindowOption } from "../../schedulingApi";
+import { Segmented } from "../../ui-kit/Segmented";
 
 /** windowLabel names a window the server offers by its length. */
 export function windowLabel(t: TFunction, option: Pick<TimelineWindowOption, "seconds">): string {
@@ -19,8 +19,8 @@ export default function WindowPicker({ windows, value, onChange }: { windows: Ti
   const { t } = useTranslation("scheduling");
   if (windows.length === 0) return null;
   return (
-    <Segmented<string>
-      aria-label={t("timeline.window")}
+    <Segmented
+      label={t("timeline.window")}
       value={value}
       options={windows.map((option) => ({ value: option.key, label: windowLabel(t, option) }))}
       onChange={onChange}

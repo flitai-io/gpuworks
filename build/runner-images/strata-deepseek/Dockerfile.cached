@@ -45,9 +45,6 @@ RUN /opt/strata/.venv/bin/python -c 'import numpy, jinja2, regex, yaml, requests
 COPY entrypoint.py model-manifest.json source-manifest.json /opt/gpuworks/strata-deepseek/
 COPY image.json /opt/gpuworks/image.json
 COPY LICENSE.DeepSeek /opt/gpuworks/licenses/DeepSeek.MIT.txt
-COPY metadata/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf /opt/gpuworks/strata-deepseek/metadata/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf
-RUN test "$(stat --format=%s /opt/gpuworks/strata-deepseek/metadata/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf)" = 5780589 \
-    && printf '%s  %s\n' cc15d470afcb030558bbc4d8e2ccd840182e2e95de1a95198138efe63a5fd99f /opt/gpuworks/strata-deepseek/metadata/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf | sha256sum --check --strict
 RUN chmod 0755 /opt/gpuworks/strata-deepseek/entrypoint.py \
     && LD_LIBRARY_PATH=/opt/strata/engine-dsv41 /opt/strata/engine-dsv41/strata-dsv41 --version
 ENV PYTHONUNBUFFERED=1 PYTHONNOUSERSITE=1 \
@@ -57,7 +54,7 @@ ENV PYTHONUNBUFFERED=1 PYTHONNOUSERSITE=1 \
 WORKDIR /opt/strata
 EXPOSE 8080
 LABEL org.opencontainers.image.title="GPUWorks Strata DeepSeek runner (cached toolchain build)" \
-    org.opencontainers.image.version="0.1.59-deepseek41-amd64-r5" \
+    org.opencontainers.image.version="0.1.59-deepseek41-amd64-r6" \
     org.opencontainers.image.source="https://github.com/Niko1221/Strata" \
     org.opencontainers.image.revision="d2f096475817d4666c364c820b0ca830f751cfc5" \
     ai.gpuworks.strata.release="0.2.13" \

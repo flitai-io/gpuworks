@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Alert, Button, Popconfirm, Space, Table, Tag, Typography, message } from "antd";
-import type { ColumnsType } from "antd/es/table";
-import { PlusOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type SyncGroup } from "../../../api";
+import type { ResourceColumn } from "../../../components/resourceTable/ResourceTable";
+import { Button } from "../../../components/ui/button";
+import { ConsoleIcon } from "../../../ui-kit/consoleIcons";
+import { message } from "../../../ui-kit/feedback";
+import { Notice } from "../../../ui-kit/Notice";
+import { EntryActions, PullList, RequirementTags, WRAP_CELL } from "./PullList";
 import SyncGroupDrawer from "./SyncGroupDrawer";
-import { kibToMiB, pullErrorText, requirementChips } from "./pullFormat";
+import { kibToMiB, pullErrorText } from "./pullFormat";
 
 /**
  * SyncGroups lists the groups of nodes that copy images and models from one
@@ -32,90 +35,56 @@ export default function SyncGroups() {
     }
   };
 
-  const columns: ColumnsType<SyncGroup> = [
+  const columns: ResourceColumn<SyncGroup>[] = [
     {
-      title: t("pull.groups.name"),
-      key: "name",
+      key: "name", role: "name", title: t("pull.groups.name"), width: 220, className: WRAP_CELL,
       render: (_: unknown, group) => (
-        <Space size={8}>
-          <Typography.Text strong>{group.name}</Typography.Text>
-          <Typography.Text type="secondary">#{group.id}</Typography.Text>
-        </Space>
+        <span className="inline-flex flex-wrap items-baseline gap-x-2">
+          <span>{group.name}</span>
+          <span className="text-fg-muted">#{group.id}</span>
+        </span>
       ),
     },
     {
-      title: t("pull.groups.selector"),
-      key: "selector",
-      render: (_: unknown, group) => {
-        const chips = requirementChips(group.node_requirements);
-        return (
-          <Space size={[4, 4]} wrap>
-            {chips.length === 0 ? <Tag>{t("pull.rules.allNodes")}</Tag> : chips.map((chip) => <Tag key={chip}>{chip}</Tag>)}
-          </Space>
-        );
-      },
+      key: "selector", title: t("pull.groups.selector"), width: 260, className: WRAP_CELL,
+      render: (_: unknown, group) => <RequirementTags requirements={group.node_requirements} all={t("pull.rules.allNodes")} />,
     },
+    { key: "matched_nodes", title: t("pull.groups.matched"), width: 120 },
     {
-      title: t("pull.groups.matched"),
-      dataIndex: "matched_nodes",
-      width: 120,
-    },
-    {
-      title: t("pull.groups.rateLimit"),
-      dataIndex: "rate_limit_kib_s",
+      key: "rate_limit_kib_s", title: t("pull.groups.rateLimit"), width: 160, className: WRAP_CELL,
       render: (kib: number) => (kib > 0 ? t("pull.groups.rateShown", { rate: kibToMiB(kib) }) : t("pull.groups.unlimited")),
     },
     {
-      title: t("pull.rules.actions"),
-      key: "actions",
-      fixed: "right",
-      width: 140,
+      key: "actions", role: "actions", title: t("pull.rules.actions"), width: 100,
       render: (_: unknown, group) => (
-        <Space size={4}>
-          <Button size="small" type="link" onClick={() => setEditing(group)}>{t("pull.action.edit")}</Button>
-          <Popconfirm
-            title={t("pull.groups.deleteConfirm", { name: group.name, id: group.id })}
-            description={t("pull.groups.deleteConfirmBody")}
-            okText={t("pull.action.delete")}
-            cancelText={t("pull.action.cancel")}
-            okButtonProps={{ danger: true }}
-            onConfirm={() => remove(group)}
-          >
-            <Button size="small" type="link" danger aria-label={t("pull.groups.deleteGroup", { name: group.name, id: group.id })}>{t("pull.action.delete")}</Button>
-          </Popconfirm>
-        </Space>
+        <EntryActions
+          onEdit={() => setEditing(group)}
+          deleteLabel={t("pull.groups.deleteGroup", { name: group.name, id: group.id })}
+          confirmTitle={t("pull.groups.deleteConfirm", { name: group.name, id: group.id })}
+          confirmBody={t("pull.groups.deleteConfirmBody")}
+          onDelete={() => remove(group)}
+        />
       ),
     },
   ];
 
   return (
-    <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t("pull.groups.intro")}</Typography.Paragraph>
-      <Alert type="info" showIcon message={t("pull.groups.rules")} />
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setEditing("new")}>{t("pull.groups.new")}</Button>
+    <div className="flex flex-col gap-3">
+      <p className="text-body text-fg-muted">{t("pull.groups.intro")}</p>
+      <Notice title={t("pull.groups.rules")} />
+      <div className="flex justify-end">
+        <Button leadingIcon={ConsoleIcon.add} onClick={() => setEditing("new")}>{t("pull.groups.new")}</Button>
       </div>
-      {groupsQuery.error && (
-        <Alert
-          type="error"
-          showIcon
-          message={t("pull.loadFailed", { detail: groupsQuery.error.message })}
-          action={<Button size="small" onClick={() => void groupsQuery.refetch()}>{t("pull.action.retry")}</Button>}
-        />
-      )}
-      {actionError && <Alert type="error" showIcon role="alert" message={actionError} closable onClose={() => setActionError("")} />}
-      <div role="region" aria-label={t("pull.groups.tableLabel")}>
-        <Table<SyncGroup>
-          rowKey="id"
-          size="small"
-          pagination={false}
-          loading={groupsQuery.loading && !groupsQuery.data}
-          columns={columns}
-          dataSource={groupsQuery.data?.items ?? []}
-          scroll={{ x: "max-content" }}
-          locale={{ emptyText: groupsQuery.error ? " " : t("pull.groups.empty") }}
-        />
-      </div>
+      <PullList<SyncGroup>
+        tableId="pull-sync-groups"
+        label={t("pull.groups.tableLabel")}
+        empty={t("pull.groups.empty")}
+        columns={columns}
+        data={groupsQuery.data?.items ?? []}
+        query={groupsQuery}
+        actionError={actionError}
+        onDismissError={() => setActionError("")}
+      />
       {editing && (
         <SyncGroupDrawer
           group={editing === "new" ? null : editing}
@@ -127,6 +96,6 @@ export default function SyncGroups() {
           }}
         />
       )}
-    </Space>
+    </div>
   );
 }

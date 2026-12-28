@@ -1,3 +1,4 @@
+import { openSelect } from "./helpers/zeronSelect.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, beforeEach, test } from "node:test";
@@ -68,15 +69,19 @@ await i18n.use(initReactI18next).init({
   defaultNS: "deploy",
   interpolation: { escapeValue: false },
 });
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal", "NodeFilter", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { act, cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { Form } = await import("antd");
 const { MemoryRouter } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const useDeployPrefill = (await import("../src/pages/deploy/useDeployPrefill.ts")).default;
 const useDeployFormChanges = (await import("../src/pages/deploy/useDeployFormChanges.ts")).default;
 import { installModels } from "./helpers/fakeModels.ts";
-type FormInstance = import("antd").FormInstance;
 const DeployBasicStep = (
   await import("../src/pages/deploy/DeployBasicStep.tsx")
 ).default;
@@ -138,18 +143,18 @@ afterEach(() => {
 after(() => dom.window.close());
 
 function mount(initialValues: Record<string, unknown>, chips = [{ vendor: "nvidia", name: "H100" }]) {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm(initialValues);
     form = instance;
     return (
-      <Form form={instance} initialValues={initialValues}>
+      <DeploymentForm form={instance}>
         <DeployBasicStep
           templateIndex={index}
           chips={chips}
           selectedModel={models[0]}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -163,9 +168,9 @@ function mount(initialValues: Record<string, unknown>, chips = [{ vendor: "nvidi
 }
 
 async function openTargetChipOptions() {
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: deployLocale.basic.targetVendor }));
-  const dropdown = (await screen.findByRole("listbox")).closest(".ant-select-dropdown")!;
-  return Array.from(dropdown.querySelectorAll(".ant-select-item-option-content"), (option) => option.textContent);
+  await openSelect(screen.getByRole("combobox", { name: deployLocale.basic.targetVendor }));
+  const dropdown = (await screen.findByRole("listbox")).closest("[role=listbox]")!;
+  return Array.from(dropdown.querySelectorAll("[role=option]"), (option) => option.textContent);
 }
 
 test("target chip options put NVIDIA, Ascend, PPU and AMD first among available vendors", async () => {
@@ -186,10 +191,10 @@ test("target chip picker names a detected MetaX card in English and Chinese", as
       }
       await i18n.changeLanguage(language);
       const form = mount({}, [{ vendor: "metax", name: "MXC550" }]);
-      fireEvent.mouseDown(screen.getByRole("combobox", { name: i18n.t("basic.targetVendor") }));
+      await openSelect(screen.getByRole("combobox", { name: i18n.t("basic.targetVendor") }));
       const listbox = await screen.findByRole("listbox");
-      const dropdown = listbox.closest(".ant-select-dropdown") as HTMLElement;
-      fireEvent.click(within(dropdown).getByText(name, { selector: ".ant-select-item-option-content" }));
+      const dropdown = listbox.closest("[role=listbox]") as HTMLElement;
+      await userEvent.setup().click(within(dropdown).getByRole("option", { name }));
       assert.equal(form().getFieldValue("target_vendor"), "metax");
       cleanup();
     }
@@ -204,8 +209,8 @@ test("an uppercase target chip stays selected and appears only once", async () =
   assert.deepEqual(await openTargetChipOptions(), ["NVIDIA", "AMD"]);
   const listbox = screen.getByRole("listbox");
   assert.ok(within(listbox).getByRole("option", { name: "NVIDIA", selected: true }));
-  const dropdown = listbox.closest(".ant-select-dropdown") as HTMLElement;
-  fireEvent.click(within(dropdown).getByText("AMD", { selector: ".ant-select-item-option-content" }));
+  const dropdown = listbox.closest("[role=listbox]") as HTMLElement;
+  await userEvent.setup().click(within(dropdown).getByRole("option", { name: "AMD" }));
   assert.equal(form().getFieldValue("target_vendor"), "amd");
 });
 
@@ -254,18 +259,18 @@ test("the model picker searches the server instead of listing every model", asyn
   mount({ model_id: 7, target_vendor: "nvidia" });
   await waitFor(() => assert.deepEqual(fake.pages[0], { page: 1, page_size: 50, q: "" }));
   assert.ok(screen.getByText("Quantized A"), "the chosen model off the first page keeps its name");
-  fireEvent.mouseDown(modelSelect());
+  fireEvent.keyDown(modelSelect(), { key: "ArrowDown", code: "ArrowDown" });
   fireEvent.change(modelSelect(), { target: { value: "listed-5" } });
   await waitFor(() => assert.equal(fake.pages.at(-1)?.q, "listed-5"));
   await screen.findByText("listed-50");
-  const listbox = document.querySelector(".ant-select-dropdown") as HTMLElement;
+  const listbox = document.querySelector("[role=listbox]") as HTMLElement;
   assert.equal(within(listbox).queryByText("listed-03") === null, true, "the server narrowed the options");
 });
 
 test("picking a model clears the template choice and what it wrote", async () => {
   const form = mount({ model_id: 7, target_vendor: "nvidia", template_id: 1, template_spec_source: "modelscope", template_spec_name: "scheme-b", engine: "sglang", image: "image/b" });
   await waitFor(() => assert.ok(fake.pages.length));
-  fireEvent.mouseDown(modelSelect());
+  fireEvent.keyDown(modelSelect(), { key: "ArrowDown", code: "ArrowDown" });
   fireEvent.click(await screen.findByText("listed-03"));
   assert.equal(form().getFieldValue("model_id"), 103);
   assert.deepEqual(
@@ -283,7 +288,7 @@ test("picking a model clears the template choice and what it wrote", async () =>
 test("picking a model keeps the deployer's own engine and image when no template is chosen", async () => {
   const form = mount({ model_id: 7, target_vendor: "nvidia", engine: "sglang", image: "my/image" });
   await waitFor(() => assert.ok(fake.pages.length));
-  fireEvent.mouseDown(modelSelect());
+  fireEvent.keyDown(modelSelect(), { key: "ArrowDown", code: "ArrowDown" });
   fireEvent.click(await screen.findByText("listed-03"));
   assert.deepEqual(
     [form().getFieldValue("engine"), form().getFieldValue("image")],
@@ -307,7 +312,7 @@ test("a vendor that drops the template drops its engine and image too", () => {
       values[name] = value;
     },
     setFieldsValue: (next: Record<string, unknown>) => Object.assign(values, next),
-  } as unknown as FormInstance;
+  } as unknown as DeployFormInstance;
   useDeployFormChanges({ form, templates: index, images: [] })({ target_vendor: "hygon" });
   assert.deepEqual(
     [values.template_id, values.template_spec_name, values.engine, values.image, values.node_uuid],
@@ -319,18 +324,18 @@ test("with no registered model the picker links to registering one", async () =>
   fake.models.length = 0;
   mount({});
   await waitFor(() => assert.ok(fake.pages.length));
-  fireEvent.mouseDown(modelSelect());
+  fireEvent.keyDown(modelSelect(), { key: "ArrowDown", code: "ArrowDown" });
   const link = await screen.findByRole("link", { name: deployLocale.basic.registerModel });
   assert.equal(link.getAttribute("href"), "/models");
 });
 
 function prefill(queryModelID: number, initial: Record<string, unknown> = {}) {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm(initial);
     form = instance;
     useDeployPrefill({ form: instance, queryModelID, nodeSelectionMode: "manual" });
-    return <Form form={instance} initialValues={initial} />;
+    return <DeploymentForm form={instance} />;
   }
   render(<Host />);
   return () => form!;
@@ -351,12 +356,12 @@ test("?model= is filled once the model is read to exist, and not when it is gone
 });
 
 test("a cleared engine falls back to the server default again", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "sglang" });
     form = instance;
     useDeployPrefill({ form: instance, nodeSelectionMode: "manual", defaultsEngine: "vllm" });
-    return <Form form={instance} initialValues={{ engine: "sglang" }} />;
+    return <DeploymentForm form={instance} />;
   }
   render(<Host />);
   await act(() => new Promise((resolve) => setTimeout(resolve, 20)));
@@ -372,9 +377,9 @@ test("same-name registrations expose full revision and ready file locations befo
     { id: 902, name: "Same registered name", source: "huggingface", source_id: "org/same", revision: downloadedRevision, presence: { ready_nodes: 2, ready_storages: 1 } } as never,
   );
   const form = mount({ target_vendor: "nvidia" });
-  fireEvent.mouseDown(modelSelect());
+  fireEvent.keyDown(modelSelect(), { key: "ArrowDown", code: "ArrowDown" });
   await screen.findAllByText("Same registered name");
-  const dropdown = document.querySelector(".ant-select-dropdown") as HTMLElement;
+  const dropdown = document.querySelector("[role=listbox]") as HTMLElement;
   assert.ok(within(dropdown).queryByText(`Revision: ${downloadedRevision}`), "full revision must distinguish otherwise identical options");
   assert.ok(within(dropdown).getByText("2 node(s) · 1 shared storage(s)"));
   assert.ok(within(dropdown).getByText(deployLocale.weightSourceModal.noFiles));
@@ -384,15 +389,15 @@ test("same-name registrations expose full revision and ready file locations befo
   await waitFor(() => assert.equal(fake.pages.at(-1)?.q, downloadedRevision));
   await waitFor(() => assert.equal(within(dropdown).queryAllByText("Revision: release-a").length, 0));
   await within(dropdown).findByText(`Revision: ${downloadedRevision}`);
-  // rc-select reads the browser's numeric key codes as well as key names.
   fireEvent.keyDown(modelSelect(), { key: "ArrowDown", code: "ArrowDown", keyCode: 40, which: 40 });
   fireEvent.keyDown(modelSelect(), { key: "Enter", code: "Enter", keyCode: 13, which: 13 });
   await waitFor(() => assert.equal(form().getFieldValue("model_id"), 902));
-  const selection = modelSelect().closest(".ant-select")!.querySelector(".ant-select-selection-item") as HTMLElement;
+  const selection = modelSelect().closest("[data-model-picker]")!.querySelector("[data-slot=model-selection]") as HTMLElement;
   assert.ok(within(selection).getByText("Same registered name"));
   assert.ok(within(selection).getByText(`Revision: ${downloadedRevision}`));
   assert.ok(selection.querySelector("[title]")!.getAttribute("title")!.includes("Same registered name"));
   assert.ok(selection.querySelector("[title]")!.getAttribute("title")!.includes(downloadedRevision), "the full revision remains available when the summary is ellipsized");
+  assert.equal(modelSelect().getAttribute("title"), `Same registered name · huggingface · Revision: ${downloadedRevision}`);
   assert.equal(within(selection).queryAllByText("2 node(s) · 1 shared storage(s)").length, 0, "file locations belong in the dropdown, not the single-line selection");
   assert.equal(fake.listedAll, 0);
   assert.deepEqual(fake.reads, [], "no per-option detail queries");
@@ -402,14 +407,14 @@ test("same-name registrations expose full revision and ready file locations befo
 test("an off-page selected model without a summary reports unknown file location", async () => {
   mount({ model_id: 7, target_vendor: "nvidia" });
   await waitFor(() => assert.ok(fake.pages.length));
-  const selection = modelSelect().closest(".ant-select")!.querySelector(".ant-select-selection-item") as HTMLElement;
+  const selection = modelSelect().closest("[data-model-picker]")!.querySelector("[data-slot=model-selection]") as HTMLElement;
   assert.ok(within(selection).getByText("Quantized A"));
   assert.ok(within(selection).getByText(deployLocale.weightSourceModal.revisionUnknown));
   assert.equal(within(selection).queryAllByText(deployLocale.weightSourceModal.locationUnknown).length, 0);
-  fireEvent.mouseDown(modelSelect());
-  const dropdown = document.querySelector(".ant-select-dropdown") as HTMLElement;
+  fireEvent.keyDown(modelSelect(), { key: "ArrowDown", code: "ArrowDown" });
+  const dropdown = document.querySelector("[role=listbox]") as HTMLElement;
   assert.ok(within(dropdown).getByText(deployLocale.weightSourceModal.locationUnknown), "selected ModelCore fallback must not invent zero ready files");
-  const selectedOption = within(dropdown).getByText("Quantized A").closest(".ant-select-item-option") as HTMLElement;
+  const selectedOption = within(dropdown).getByText("Quantized A").closest("[role=option]") as HTMLElement;
   assert.equal(within(selectedOption).queryAllByText(deployLocale.weightSourceModal.noFiles).length, 0);
 });
 
@@ -417,13 +422,13 @@ test("selected fallback keeps unknown location while the page loads or fails", a
   let rejectPage: (error: Error) => void = () => {};
   api.modelsPage = () => new Promise((_resolve, reject) => { rejectPage = reject; });
   mount({ model_id: 7, target_vendor: "nvidia" });
-  fireEvent.mouseDown(modelSelect());
-  const dropdown = document.querySelector(".ant-select-dropdown") as HTMLElement;
+  fireEvent.keyDown(modelSelect(), { key: "ArrowDown", code: "ArrowDown" });
+  const dropdown = document.querySelector("[role=listbox]") as HTMLElement;
   assert.ok(within(dropdown).getByText(deployLocale.weightSourceModal.locationUnknown));
-  await waitFor(() => assert.ok(modelSelect().closest(".ant-select-loading")));
+  await waitFor(() => assert.ok(modelSelect().closest("[aria-busy=true]")));
   await act(async () => rejectPage(new Error("synthetic registry unavailable")));
-  await waitFor(() => assert.equal(modelSelect().closest(".ant-select-loading"), null));
-  const selection = modelSelect().closest(".ant-select")!.querySelector(".ant-select-selection-item") as HTMLElement;
+  await waitFor(() => assert.equal(modelSelect().closest("[aria-busy=true]"), null));
+  const selection = modelSelect().closest("[data-model-picker]")!.querySelector("[data-slot=model-selection]") as HTMLElement;
   assert.ok(within(selection).getByText("Quantized A"));
   assert.ok(within(dropdown).getByText(deployLocale.weightSourceModal.locationUnknown));
   assert.equal(within(dropdown).queryAllByText(deployLocale.weightSourceModal.noFiles).length, 0);
@@ -434,17 +439,17 @@ test("a selected registration keeps its full identity when a later search omits 
   const revision = "release-1234567890abcdef1234567890abcdef12345678";
   fake.models[0] = { id: 100, name: "", source: "huggingface", source_id: "org/long-model-name", revision, presence: { ready_nodes: 1, ready_storages: 2 } } as never;
   const form = mount({ model_id: 100, target_vendor: "nvidia" });
-  const select = modelSelect().closest(".ant-select")!;
+  const select = modelSelect().closest("[data-model-picker]")!;
   await waitFor(() => assert.ok(within(select as HTMLElement).getByText(`Revision: ${revision}`)));
-  const selection = select.querySelector(".ant-select-selection-item") as HTMLElement;
+  const selection = select.querySelector("[data-slot=model-selection]") as HTMLElement;
   assert.ok(within(selection).getByText("org/long-model-name"));
   assert.ok(selection.querySelector("[title]")!.getAttribute("title")!.includes("org/long-model-name"));
   assert.ok(selection.querySelector("[title]")!.getAttribute("title")!.includes(revision));
   assert.equal(within(selection).queryAllByText("1 node(s) · 2 shared storage(s)").length, 0);
-  fireEvent.mouseDown(modelSelect());
+  fireEvent.keyDown(modelSelect(), { key: "ArrowDown", code: "ArrowDown" });
   fireEvent.change(modelSelect(), { target: { value: "listed-5" } });
   await waitFor(() => assert.equal(fake.pages.at(-1)?.q, "listed-5"));
-  const dropdown = document.querySelector(".ant-select-dropdown") as HTMLElement;
+  const dropdown = document.querySelector("[role=listbox]") as HTMLElement;
   await within(dropdown).findByText("listed-50");
   assert.equal(within(dropdown).queryAllByText("org/long-model-name").length, 0);
   assert.ok(within(selection).getByText("org/long-model-name"));
@@ -452,3 +457,34 @@ test("a selected registration keeps its full identity when a later search omits 
   assert.ok(selection.querySelector("[title]")!.getAttribute("title")!.includes(revision));
   assert.equal(form().getFieldValue("model_id"), 100);
 });
+
+for (const action of ["reselect", "erase search"]) {
+  test(`${action} keeps the current model, template, image and engine`, async () => {
+    const form = mount({ model_id: 7, target_vendor: "nvidia", template_id: 1,
+      template_spec_source: "modelscope", template_spec_name: "scheme-b", engine: "sglang", image: "image/b" });
+    const user = userEvent.setup({ document: dom.window.document });
+    const box = modelSelect();
+    await user.click(box);
+    if (action === "reselect") {
+      await user.click(within(await screen.findByRole("listbox")).getByText("Quantized A"));
+    } else {
+      await user.keyboard("x{Backspace}");
+      assert.equal((box as HTMLInputElement).value, "");
+    }
+    const values = form().getFieldsValue(true);
+    assert.deepEqual([values.model_id, values.template_id, values.template_spec_name, values.image, values.engine],
+      [7, 1, "scheme-b", "image/b", "sglang"]);
+  });
+}
+
+for (const action of ["Enter", "Tab"]) {
+  test(`${action} chooses the first server match even with an off-page model selected`, async () => {
+    const form = mount({ model_id: 7, target_vendor: "nvidia" });
+    const user = userEvent.setup({ document: dom.window.document });
+    await user.type(modelSelect(), "listed-50");
+    const option = await screen.findByRole("option", { name: /listed-50/ });
+    assert.equal(modelSelect().getAttribute("aria-activedescendant"), option.id);
+    await user.keyboard(`{${action}}`);
+    assert.equal(form().getFieldValue("model_id"), 150);
+  });
+}

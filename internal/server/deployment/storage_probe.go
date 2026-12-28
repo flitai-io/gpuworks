@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -56,7 +57,8 @@ func NewStorageProber(st StorageProbeStore, agents StorageAgents, denied func() 
 // is a result, not an error.
 //
 // It is KindInvalid for a definition that could not be saved; no node is
-// asked then. A named node whose agent is reconnecting refuses with
+// asked then. A named node that does not exist is KindNotFound (NOT_FOUND,
+// naming the node). A named node whose agent is reconnecting refuses with
 // NODE_SESSION_RECONNECTING, a *messages.Refusal. Anything else - no node to
 // ask, one that cannot be read, a call that failed - is KindConflict.
 func (p *StorageProber) Probe(ctx context.Context, req dto.StorageProbeRequest) (dto.StorageProbeResult, error) {
@@ -80,13 +82,17 @@ func (p *StorageProber) Probe(ctx context.Context, req dto.StorageProbeRequest) 
 }
 
 // onNode tests row on the named node, or on the first online node the
-// storage would apply to. Every error is KindConflict.
+// storage would apply to. A named node that does not exist is KindNotFound;
+// every other failure is KindConflict.
 func (p *StorageProber) onNode(ctx context.Context, nodeUUID string, row *store.Storage, targets []store.StorageNode) (dto.StorageProbeResult, error) {
 	if p.agents.Call == nil {
 		return dto.StorageProbeResult{}, conflict(productError(messages.ErrorNodeRPCUnavailable, "node RPC is not configured", nil))
 	}
 	node, err := p.node(nodeUUID, row, targets)
 	if err != nil {
+		if KindOf(err) == KindNotFound {
+			return dto.StorageProbeResult{}, err
+		}
 		return dto.StorageProbeResult{}, conflict(err)
 	}
 	existing := false
@@ -128,6 +134,9 @@ func (p *StorageProber) node(nodeUUID string, row *store.Storage, targets []stor
 	if uuid := strings.TrimSpace(nodeUUID); uuid != "" {
 		node, err := p.store.NodeByUUID(uuid)
 		if err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil, notFound(wrapProductError(messages.ErrorNotFound, "unknown node "+uuid, map[string]any{"node": uuid}, err))
+			}
 			return nil, err
 		}
 		if !p.online(node.UUID) {

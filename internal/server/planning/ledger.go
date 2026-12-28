@@ -367,6 +367,8 @@ type GPUAllocation struct {
 	AllocatedBytes int64
 	SleepingBytes  int64
 	Instances      []store.Instance
+	// ComputeContainer is the compute container that holds the card whole.
+	ComputeContainer string
 	// Overcommitted says the card is charged more than its memory: placement
 	// and wake admission keep it from happening, so it is a fault the
 	// residency arbiter corrects (ADR 0059, 2026-12-09 amendment).
@@ -384,7 +386,10 @@ func gpuAllocations(st GPUAllocationsReader, node *store.Node, view ledgerView) 
 		return map[int]GPUAllocation{}
 	}
 	instances, _ := st.InstancesForNode(node.ID)
-	return allocateInstances(st, node, instances, view, newResidues(st), func(in *store.Instance) bool { return chargesResidue(st, in) })
+	allocations := allocateInstances(st, node, instances, view, newResidues(st), func(in *store.Instance) bool { return chargesResidue(st, in) })
+	claims, _ := st.CardClaimsForNode(node.ID)
+	chargeCardClaims(allocations, node, claims)
+	return allocations
 }
 
 // allocateInstances charges a node's instances to its GPUs: the arithmetic

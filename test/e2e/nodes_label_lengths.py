@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 from playwright.sync_api import TimeoutError as PlaywrightTimeout
 from playwright.sync_api import expect
 
-from platform_token_read_revoke import check
+from dialog_checks import close_button
+from platform_token_read_revoke import button, check
 
 NODES = "/api/v1/nodes"
 
@@ -43,11 +44,11 @@ def exercise_label_field_inventory(modal, ui, requests):
     accessible = r"\s*".join(add_name) if re.fullmatch(r"[㐀-鿿]{2}", add_name) else re.escape(add_name)
     add = modal.get_by_role("button", name=re.compile(accessible))
     expect(add).to_have_count(1)
-    expect(add).to_have_class(re.compile(r"\bant-btn-dashed\b"))
-    check(modal.locator(".ant-input-suffix, .ant-input-number, .ant-slider").count() == 0,
-          "a label field shows a unit")
-    check(modal.locator(".ant-spin").count() == 0, "the labels dialog is still loading")
-    expect(modal.locator(".ant-modal-footer .ant-btn-primary")).to_be_enabled()
+    check(add.locator('[data-slot="button-background"]').evaluate("el => getComputedStyle(el).borderStyle") == "dashed", "Add is not the dashed button")
+    check(modal.get_by_role("spinbutton").count() + modal.get_by_role("slider").count() == 0,
+          "a label field is a number")
+    check(modal.get_by_role("status").count() == 0, "the labels dialog is still loading")
+    expect(button(modal, ui["action"]["save"])).to_be_enabled()
     check(modal.locator("input[type=password]").count() == 0, "the new label row has a secret")
     check(len(requests) == baseline, "reading the label fields sent a request")
     return {
@@ -120,7 +121,7 @@ def exercise_label_edit_backfill(modal, ui):
     expect(value).to_have_value("alpha")
     check(modal.locator("input[type=password]").count() == 0, "the labels dialog echoed a secret")
     check(value.input_value() == "alpha", "the saved label value was not shown in full")
-    modal.locator(".ant-modal-footer .ant-btn-default").click()
+    button(modal, ui["action"]["cancel"]).click()
     expect(modal).not_to_be_visible()
     return {"key": "team", "value": "alpha", "secret": False}
 
@@ -139,7 +140,7 @@ def exercise_label_lengths(page, base, node_uuid, ui, open_labels, requests):
     def save(dialog, body, status):
         with page.expect_response(lambda response: urlsplit(response.url).path == labels_path
                                   and response.request.method == "PUT") as saved:
-            dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+            button(dialog, ui["action"]["save"]).click()
         check(saved.value.status == status, f"label length HTTP {saved.value.status} for {status}")
         check(saved.value.request.post_data_json == body,
               f"label length body {saved.value.request.post_data_json}")
@@ -202,7 +203,7 @@ def exercise_label_lengths(page, base, node_uuid, ui, open_labels, requests):
     key_input = dialog.get_by_label(ui["labels"]["key"], exact=True)
     key_input.fill("")
     value_input.fill("a")
-    dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+    button(dialog, ui["action"]["save"]).click()
     expect(dialog.get_by_text(ui["labels"]["keyRequired"], exact=True)).to_be_visible()
     check(len(requests) == before, "an empty label key was submitted")
     check(read_labels() == {"team": accepted}, "an empty label key changed stored labels")
@@ -303,7 +304,7 @@ def exercise_label_text_edit(page, context, base, node_uuid, ui, open_labels, re
 
     with page.expect_response(lambda response: urlsplit(response.url).path == labels_path
                               and response.request.method == "PUT") as saved:
-        dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+        button(dialog, ui["action"]["save"]).click()
     check(saved.value.status == 200, f"keyboard label save HTTP {saved.value.status}")
     check(saved.value.request.post_data_json == {"labels": {"team": "alpha"}},
           f"keyboard label body {saved.value.request.post_data_json}")
@@ -315,7 +316,7 @@ def exercise_label_text_edit(page, context, base, node_uuid, ui, open_labels, re
     expect(reopened.get_by_label(ui["labels"]["value"], exact=True)).to_have_value("alpha")
     # Two-character Chinese button names can be exposed with a space between
     # the characters. The footer default button is the cancel control.
-    reopened.locator(".ant-modal-footer .ant-btn-default").click()
+    button(reopened, ui["action"]["cancel"]).click()
     expect(reopened).not_to_be_visible()
     # 2.7: a label value is free text. A value carrying markup is stored verbatim and shown as
     # text wherever the product lists labels, never as an element.
@@ -362,7 +363,7 @@ def exercise_minimal_label(page, base, node, ui):
     expect(value).to_have_value("")
     with page.expect_response(lambda response: urlsplit(response.url).path == labels_path
                               and response.request.method == "PUT") as saved:
-        dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+        button(dialog, ui["action"]["save"]).click()
     response = saved.value
     body = response.request.post_data_json
     check(response.status == 200, f"minimal label HTTP {response.status}")
@@ -372,9 +373,9 @@ def exercise_minimal_label(page, base, node, ui):
     expect(dialog).not_to_be_visible()
     expect(row.get_by_text("pool=", exact=True)).to_be_visible()
     row.get_by_role("button", name=node["name"], exact=True).click()
-    drawer = page.locator(".ant-drawer").filter(has_text=node["name"])
+    drawer = page.get_by_role("dialog", name=node["name"], exact=True)
     expect(drawer.get_by_text("pool=", exact=True)).to_be_visible()
-    drawer.locator(".ant-drawer-close").click()
+    close_button(drawer)
     expect(drawer).not_to_be_visible()
     page.reload()
     row = page.get_by_role("row").filter(has_text=node["name"])
@@ -400,17 +401,18 @@ def exercise_label_filter_clear(page, base, filter_select, row_a, row_b, name_a,
     page.keyboard.press("Escape")
     expect(row_a).to_have_count(1)
     expect(row_b).to_have_count(0)
-    select_root = page.locator("div.ant-select").filter(has=filter_select)
+    expect(filter_select).to_be_focused()
+    select_root = filter_select.locator("xpath=ancestor::*[@data-slot='combobox-chips'][1]")
     expect(select_root).to_have_count(1)
     select_root.hover()
-    clear = select_root.locator(".ant-select-clear")
+    clear = select_root.locator("[data-slot=combobox-clear]")
     expect(clear).to_have_count(1)
     expect(clear).to_be_visible()
     before = len(clean_queries())
     clear.click()
     expect(row_a).to_have_count(1)
     expect(row_b).to_have_count(1)
-    expect(select_root.locator(".ant-select-selection-item")).to_have_count(0)
+    expect(select_root.locator("[data-slot=combobox-chip]")).to_have_count(0)
     check(len(clean_queries()) > before,
           "the browser did not re-query the list after clearing the label filter")
     cleared = page.request.get(base + NODES)
@@ -453,7 +455,7 @@ def exercise_label_conflict(page, base, node, ui, console_errors, bad_responses,
     expect(dialog.get_by_label(ui["labels"]["value"], exact=True)).to_have_value("alpha")
     with page.expect_response(lambda response: urlsplit(response.url).path == labels_path
                               and response.request.method == "PUT") as saved:
-        dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+        button(dialog, ui["action"]["save"]).click()
     check(saved.value.status == 200, f"saving the open draft HTTP {saved.value.status}")
     check(saved.value.request.post_data_json == {"labels": {"team": "alpha"}},
           f"open draft body {saved.value.request.post_data_json}")
@@ -479,13 +481,13 @@ def exercise_label_conflict(page, base, node, ui, console_errors, bad_responses,
     check(removed.status == 200, f"deleting the open node HTTP {removed.status}")
     with page.expect_response(lambda response: urlsplit(response.url).path == gone_path
                               and response.request.method == "PUT") as missing:
-        gone_dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+        button(gone_dialog, ui["action"]["save"]).click()
     check(missing.value.status == 404, f"the deleted node accepted labels: HTTP {missing.value.status}")
     check(missing.value.request.post_data_json == {"labels": {"gone": "1"}},
           f"deleted node body {missing.value.request.post_data_json}")
     expect(gone_dialog).to_be_visible()
     expect(page.get_by_text(re.compile(re.escape(ui["labels"]["failed"].split("{{")[0].strip()))).first).to_be_visible()
-    gone_dialog.locator(".ant-modal-footer .ant-btn-default").click()
+    button(gone_dialog, ui["action"]["cancel"]).click()
     expect(gone_dialog).not_to_be_visible()
     after = page.request.get(base + f"{NODES}/{gone['uuid']}")
     check(after.status == 404, f"cancel recreated the deleted node: HTTP {after.status}")
@@ -544,14 +546,14 @@ def _enter_puts(page, field):
 def exercise_label_keyboard(page, modal, ui, requests):
     """Tab, Enter, the empty-key error, and the 1440×900 footer.
 
-    The row is left empty. Enter does not save a label.
+    The row is left empty, so Enter names the missing key and saves nothing. Enter on a
+    filled row saves it: nodes_label_edit.py.
     """
     baseline = len(requests)
     key = modal.get_by_role("textbox", name=ui["labels"]["key"], exact=True)
     value = modal.get_by_role("textbox", name=ui["labels"]["value"], exact=True)
-    footer = modal.locator(".ant-modal-footer")
-    save = footer.locator(".ant-btn-primary")
-    cancel = footer.locator(".ant-btn-default")
+    save = button(modal, ui["action"]["save"])
+    cancel = button(modal, ui["action"]["cancel"])
     expect(key).to_have_value("")
     expect(value).to_have_value("")
     key.focus()
@@ -565,18 +567,7 @@ def exercise_label_keyboard(page, modal, ui, requests):
     expect(modal).to_be_visible()
     expect(key).to_have_value("")
     check(len(requests) == baseline, "Enter on an empty key sent a label write")
-    key.fill("pool")
-    value.fill("edge")
-    key.focus()
-    check(not _enter_puts(page, key), "Enter submitted a label")
-    expect(modal).to_be_visible()
-    expect(key).to_have_value("pool")
-    expect(value).to_have_value("edge")
-    check(len(requests) == baseline, "Enter on a filled label sent a write")
-    key.fill("")
-    value.fill("")
-    expect(key).to_have_value("")
-    expect(value).to_have_value("")
+    expect(modal.get_by_text(ui["labels"]["keyRequired"], exact=True)).to_be_visible()
     save.focus()
     expect(save).to_be_focused()
     save.press("Enter")
@@ -597,5 +588,5 @@ def exercise_label_keyboard(page, modal, ui, requests):
     check(not _overlaps(boxes["key"], boxes["cancel"]), "the key overlaps Cancel")
     check(not _overlaps(boxes["value"], boxes["cancel"]), "the value overlaps Cancel")
     check(len(requests) == baseline, "reading the label keyboard sent a write")
-    return {"tab": ["key", "value", "save"], "enter_submitted": False,
+    return {"tab": ["key", "value", "save"], "enter_on_empty_submitted": False,
             "empty_key_error": True, "viewport": view}

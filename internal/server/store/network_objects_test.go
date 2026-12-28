@@ -1,9 +1,12 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"reflect"
+	"sync"
 	"testing"
 	"time"
 
@@ -361,5 +364,153 @@ func TestConcurrentNetworkLabelEditsClaimSelectorOnce(t *testing.T) {
 	}
 	if ok != 1 || conflict != 1 {
 		t.Fatalf("success=%d conflicts=%d", ok, conflict)
+	}
+}
+
+func TestNetworkNameReservesManagement(t *testing.T) {
+	s := newTestStore(t)
+	audit := SystemAudit(AuditSourceSeed, "tests.network")
+	existing, err := s.CreateNetwork(&Network{Name: "storage", Type: "host_ethernet", Roles: EncodeStringList([]string{"storage_sync"})})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, reserved := range []string{"management", "MANAGEMENT", "Management", " management "} {
+		if _, err := s.CreateNetwork(&Network{Name: reserved, Type: "host_ethernet", Roles: "[]"}); !errors.Is(err, ErrNetworkNameTaken) {
+			t.Fatalf("CreateNetwork(%q) err = %v, want ErrNetworkNameTaken", reserved, err)
+		}
+		if _, err := s.CreateNetworkAudited(context.Background(), audit, &Network{Name: reserved, Type: "host_ethernet", Roles: "[]"}); !errors.Is(err, ErrNetworkNameTaken) {
+			t.Fatalf("CreateNetworkAudited(%q) err = %v, want ErrNetworkNameTaken", reserved, err)
+		}
+		rename := *existing
+		rename.Name = reserved
+		if _, err := s.UpdateNetwork(&rename); !errors.Is(err, ErrNetworkNameTaken) {
+			t.Fatalf("UpdateNetwork(%q) err = %v, want ErrNetworkNameTaken", reserved, err)
+		}
+		if _, err := s.UpdateNetworkAudited(context.Background(), audit, &rename); !errors.Is(err, ErrNetworkNameTaken) {
+			t.Fatalf("UpdateNetworkAudited(%q) err = %v, want ErrNetworkNameTaken", reserved, err)
+		}
+	}
+	if _, err := s.UpdateNetwork(&Network{ID: 999, Name: "management"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("UpdateNetwork missing id err = %v, want ErrNotFound", err)
+	}
+	if _, err := s.UpdateNetworkAudited(context.Background(), audit, &Network{ID: 999, Name: "management"}); !errors.Is(err, ErrNotFound) {
+		t.Fatalf("UpdateNetworkAudited missing id err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestConcurrentNetworkCreateAndRenameMapUniqueConflict(t *testing.T) {
+	s := newTestStore(t)
+	audit := SystemAudit(AuditSourceSeed, "tests.network")
+
+	// Direct SQLite UNIQUE constraint error (2067) must map to ErrNetworkNameTaken.
+	first, err := s.CreateNetwork(&Network{Name: "direct-dup", Type: "host_ethernet", Roles: "[]"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rawErr := s.db.Create(&Network{Name: "direct-dup", Type: "host_ethernet", Roles: "[]"}).Error
+	if rawErr == nil {
+		t.Fatal("expected SQLite UNIQUE error on direct duplicate insert")
+	}
+	if err := networkWriteError(rawErr); !errors.Is(err, ErrNetworkNameTaken) {
+		t.Fatalf("networkWriteError(%v) = %v, want ErrNetworkNameTaken", rawErr, err)
+	}
+	// Real SQLite non-UNIQUE constraint (1555 SQLITE_CONSTRAINT_PRIMARYKEY) must
+	// NOT be misclassified as ErrNetworkNameTaken.
+	rawPKErr := s.db.Create(&Network{ID: first.ID, Name: "distinct-pk-collision", Type: "host_ethernet", Roles: "[]"}).Error
+	if rawPKErr == nil {
+		t.Fatal("expected SQLite PRIMARY KEY constraint error on duplicate ID insert")
+	}
+	if got := networkWriteError(rawPKErr); errors.Is(got, ErrNetworkNameTaken) || !errors.Is(got, rawPKErr) {
+		t.Fatalf("networkWriteError(%v) = %v, want original primary-key error", rawPKErr, got)
+	}
+	if err := networkWriteError(gorm.ErrDuplicatedKey); !errors.Is(err, ErrNetworkNameTaken) {
+		t.Fatalf("networkWriteError(ErrDuplicatedKey) = %v, want ErrNetworkNameTaken", err)
+	}
+	unrelated := errors.New("boom")
+	if err := networkWriteError(unrelated); !errors.Is(err, unrelated) {
+		t.Fatalf("networkWriteError(unrelated) = %v, want %v", err, unrelated)
+	}
+
+	// Concurrent CreateNetwork & CreateNetworkAudited with identical and case-variant names.
+	for round := range 4 {
+		for _, audited := range []bool{false, true} {
+			name := fmt.Sprintf("race-%d-%t", round, audited)
+			names := []string{name, name, "RACE-" + name[5:], name}
+			start := make(chan struct{})
+			errs := make([]error, len(names))
+			var wg sync.WaitGroup
+			for i, candidate := range names {
+				wg.Add(1)
+				go func(idx int, nm string) {
+					defer wg.Done()
+					<-start
+					row := &Network{Name: nm, Type: "host_ethernet", Roles: EncodeStringList([]string{"compute"})}
+					if audited {
+						_, errs[idx] = s.CreateNetworkAudited(context.Background(), audit, row)
+					} else {
+						_, errs[idx] = s.CreateNetwork(row)
+					}
+				}(i, candidate)
+			}
+			close(start)
+			wg.Wait()
+			var ok, taken int
+			for _, err := range errs {
+				switch {
+				case err == nil:
+					ok++
+				case errors.Is(err, ErrNetworkNameTaken):
+					taken++
+				default:
+					t.Fatalf("round %d audited=%t unexpected err: %v", round, audited, err)
+				}
+			}
+			if ok != 1 || taken != len(names)-1 {
+				t.Fatalf("round %d audited=%t: ok=%d taken=%d", round, audited, ok, taken)
+			}
+		}
+	}
+
+	// Concurrent UpdateNetwork / UpdateNetworkAudited renaming two networks to one name.
+	for _, audited := range []bool{false, true} {
+		a, err := s.CreateNetwork(&Network{Name: fmt.Sprintf("ren-a-%t", audited), Type: "host_ethernet", Roles: "[]"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		b, err := s.CreateNetwork(&Network{Name: fmt.Sprintf("ren-b-%t", audited), Type: "host_ethernet", Roles: "[]"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		target := fmt.Sprintf("ren-target-%t", audited)
+		start := make(chan struct{})
+		results := make(chan error, 2)
+		for _, net := range []*Network{a, b} {
+			go func(row Network) {
+				<-start
+				row.Name = target
+				var err error
+				if audited {
+					_, err = s.UpdateNetworkAudited(context.Background(), audit, &row)
+				} else {
+					_, err = s.UpdateNetwork(&row)
+				}
+				results <- err
+			}(*net)
+		}
+		close(start)
+		var ok, taken int
+		for range 2 {
+			switch err := <-results; {
+			case err == nil:
+				ok++
+			case errors.Is(err, ErrNetworkNameTaken):
+				taken++
+			default:
+				t.Fatalf("rename audited=%t unexpected err: %v", audited, err)
+			}
+		}
+		if ok != 1 || taken != 1 {
+			t.Fatalf("rename audited=%t: ok=%d taken=%d", audited, ok, taken)
+		}
 	}
 }

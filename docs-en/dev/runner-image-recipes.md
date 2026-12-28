@@ -145,7 +145,7 @@ Metal entries distribute Apple silicon host environments built from Python packa
 | `metal15.0-mlx-vlm0.8.6-r1` | macOS arm64 | `mlx-vlm==0.8.6` | MLX-VLM Python package plus a host adapter, for PaddleOCR-VL-1.8. |
 | `metal15.0-mlx-vlm0.8.1.dev20261121-r1` | macOS arm64 | `Blaizzy/mlx-vlm@f1618d6d52be4ef25d3fe65270f7528a59c55df3` | Pins upstream `f1618d6` for Inkling 2 Mini. The host adapter restores the requested model name. |
 | `metal15.0-mlx-audio0.5.9-r1` | macOS arm64 | `mlx-audio==0.5.9` | Adds `webrtcvad-wheels`, English frontend resources and a `/health` entry point that preloads the model. |
-| `metal15.0-mlx-audio0.6.13-r1` | macOS arm64 | `mlx-audio==0.6.13` | Same host conventions as 0.5.9, for Cohere Transcribe 2.0. |
+| `metal15.0-mlx-audio0.6.13-r2` | macOS arm64 | `mlx-audio==0.6.13` | Same host conventions as 0.5.9; from r2 the model is loaded on the inference thread. Used by Cohere Transcribe 2.0, Drama 3, Breeze TTS 2, Ming-3.0-tts, ZONOS3-Mini and Nemotron 3.5 ASR Streaming. |
 | `metal15.0-llama.cpp-b11617-r1` | macOS arm64 | `ggml-org/llama.cpp@b11617` | Packages upstream macOS arm64 `llama-server` and dylibs with the Metal shaders, for Qwen3.8-Flash-Next. |
 | `metal15.0-llama.cpp-b12631-r1` | macOS arm64 | `ggml-org/llama.cpp@b12631` | Packages the distinct upstream b12631 binaries for Inkling 2 Mini, including the recurrent-layer expert-scale fix. |
 | `metal15.0-llama.cpp-b13584-r1` | macOS arm64 | `ggml-org/llama.cpp@b13584` | Packages the distinct upstream b13584 binaries, for Mistral 5 Nano and the M1/M2 profiles of Muse Glimmer 1.5, Qwen4, Flint and Ornith. |
@@ -248,7 +248,7 @@ These are the publicly reproducible acceptance constraints. Concrete hardware re
 
 <!-- translation-source-sha256: 0f4427d9685e434ac3a90011be97988aded36d8e64120bb3e976b53b26647a4a ## Kunlun XRE -->
 
-<!-- translation-source-sha256: bfe8a1702e5ffc65bbd02d3de578eee298d46a34cfa72d7d58e6c0841238328e ## Apple Metal host packages -->
+<!-- translation-source-sha256: 0088f72798432ec6addc51cd1d12355b6b810cfd868cc9708bc34247aace6d0e ## Apple Metal host packages -->
 
 <!-- translation-source-sha256: b33e268c296250ff468691cd79dcef76a5d6cb3ccdacc4bcd22116f1e2cf5823 ## Known artifacts outside the matrix -->
 

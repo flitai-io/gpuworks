@@ -1,9 +1,13 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Popconfirm, Space, Table, Tag, Typography, message } from "antd";
-import type { ColumnsType } from "antd/es/table";
-import { PlusOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type Credential } from "../../../api";
+import type { ResourceColumn } from "../../../components/resourceTable/ResourceTable";
+import { Badge } from "../../../components/ui/badge";
+import { Button } from "../../../components/ui/button";
+import { ConsoleIcon } from "../../../ui-kit/consoleIcons";
+import { message } from "../../../ui-kit/feedback";
+import { EntryActions, PullList, WRAP_CELL } from "./PullList";
 import CredentialDrawer, { credentialLoginHost, isSiteToken } from "./CredentialDrawer";
 import CredentialLoginAccess from "./CredentialLoginAccess";
 import { outboundPolicyApi } from "../../../outboundPolicyApi";
@@ -73,89 +77,66 @@ export default function Credentials() {
     }
   };
 
-  const columns: ColumnsType<Credential> = [
+  const columns: ResourceColumn<Credential>[] = [
     {
-      title: t("pull.credentials.type"),
-      key: "type",
+      key: "type", title: t("pull.credentials.type"), width: 130,
       render: (_: unknown, credential) => (isSiteToken(credential) ? t("pull.credentials.typeSite") : t("pull.credentials.typeRegistry")),
     },
-    { title: t("pull.credentials.host"), dataIndex: "host", render: (host: string) => <Typography.Text code>{host}</Typography.Text> },
-    { title: t("pull.credentials.username"), dataIndex: "username", render: (username: string) => username || "—" },
+    { key: "host", title: t("pull.credentials.host"), width: 240, className: WRAP_CELL, render: (host: string) => <code className="font-mono text-body">{host}</code> },
+    { key: "username", title: t("pull.credentials.username"), width: 140, className: WRAP_CELL, render: (username: string) => username || "—" },
     {
-      title: t("pull.credentials.secret"),
-      dataIndex: "has_secret",
-      render: (has: boolean) => (has ? <Tag color="green">{t("pull.credentials.secretStored")}</Tag> : <Tag color="orange">{t("pull.credentials.secretMissing")}</Tag>),
+      key: "has_secret", title: t("pull.credentials.secret"), width: 110,
+      render: (has: boolean) => (has
+        ? <Badge size="sm" status="success">{t("pull.credentials.secretStored")}</Badge>
+        : <Badge size="sm" status="warning">{t("pull.credentials.secretMissing")}</Badge>),
     },
     {
-      title: t("pull.credentials.lastTest"),
-      key: "test",
+      key: "test", title: t("pull.credentials.lastTest"), width: 220, className: WRAP_CELL,
       render: (_: unknown, credential) => {
         const result = results[credential.id];
-        if (!result) return <Typography.Text type="secondary">—</Typography.Text>;
-        if (result.state === "testing") return <Typography.Text type="secondary">{t("pull.credentials.testing")}</Typography.Text>;
-        if (result.state === "ok") return <Tag color="green">{t(isSiteToken(credential) ? "pull.credentials.testOkToken" : "pull.credentials.testOk")}</Tag>;
-        return <Typography.Text type="danger" role="alert">{result.text}</Typography.Text>;
+        if (!result) return <span className="text-fg-muted">—</span>;
+        if (result.state === "testing") return <span className="text-fg-muted">{t("pull.credentials.testing")}</span>;
+        if (result.state === "ok") return <Badge size="sm" status="success">{t(isSiteToken(credential) ? "pull.credentials.testOkToken" : "pull.credentials.testOk")}</Badge>;
+        return <span className="text-fg-danger" role="alert">{result.text}</span>;
       },
     },
     {
-      title: t("pull.rules.actions"),
-      key: "actions",
-      fixed: "right",
-      width: 220,
-      render: (_: unknown, credential) => (
-        <Space size={4}>
-          <Button
-            size="small"
-            type="link"
-            aria-label={t("pull.credentials.testFor", { host: credential.host })}
-            disabled={!credential.has_secret || checkingId !== null || authorizing !== null || results[credential.id]?.state === "testing"}
-            onClick={() => void testLogin(credential)}
-          >
-            {t("pull.credentials.test")}
-          </Button>
-          <Button size="small" type="link" onClick={() => setEditing(credential)}>{t("pull.action.edit")}</Button>
-          <Popconfirm
-            title={t("pull.credentials.deleteConfirm", { host: credential.host })}
-            description={t("pull.credentials.deleteConfirmBody")}
-            okText={t("pull.action.delete")}
-            cancelText={t("pull.action.cancel")}
-            okButtonProps={{ danger: true }}
-            onConfirm={() => remove(credential)}
-          >
-            <Button size="small" type="link" danger aria-label={t("pull.credentials.deleteFor", { host: credential.host })}>{t("pull.action.delete")}</Button>
-          </Popconfirm>
-        </Space>
-      ),
+      key: "actions", role: "actions", title: t("pull.rules.actions"), width: 130,
+      render: (_: unknown, credential) => {
+        const busy = checkingId !== null || authorizing !== null || results[credential.id]?.state === "testing";
+        return <EntryActions
+          before={(
+            <TableAction icon="networks" label={t("pull.credentials.testFor", { host: credential.host })}
+              disabled={!credential.has_secret || busy}
+              hint={!credential.has_secret ? t("pull.credentials.secretMissing") : busy ? t("rowBusy") : undefined}
+              onClick={() => void testLogin(credential)} />
+          )}
+          onEdit={() => setEditing(credential)}
+          deleteLabel={t("pull.credentials.deleteFor", { host: credential.host })}
+          confirmTitle={t("pull.credentials.deleteConfirm", { host: credential.host })}
+          confirmBody={t("pull.credentials.deleteConfirmBody")}
+          onDelete={() => remove(credential)}
+        />;
+      },
     },
   ];
 
   return (
-    <Space direction="vertical" size={12} style={{ width: "100%" }}>
-      <Typography.Paragraph type="secondary" style={{ marginBottom: 0 }}>{t("pull.credentials.intro")}</Typography.Paragraph>
-      <div style={{ display: "flex", justifyContent: "flex-end" }}>
-        <Button type="primary" icon={<PlusOutlined aria-hidden />} onClick={() => setEditing("new")}>{t("pull.credentials.new")}</Button>
+    <div className="flex flex-col gap-3">
+      <p className="text-body text-fg-muted">{t("pull.credentials.intro")}</p>
+      <div className="flex justify-end">
+        <Button leadingIcon={ConsoleIcon.add} onClick={() => setEditing("new")}>{t("pull.credentials.new")}</Button>
       </div>
-      {credentialsQuery.error && (
-        <Alert
-          type="error"
-          showIcon
-          message={t("pull.loadFailed", { detail: credentialsQuery.error.message })}
-          action={<Button size="small" onClick={() => void credentialsQuery.refetch()}>{t("pull.action.retry")}</Button>}
-        />
-      )}
-      {actionError && <Alert type="error" showIcon role="alert" message={actionError} closable onClose={() => setActionError("")} />}
-      <div role="region" aria-label={t("pull.credentials.tableLabel")}>
-        <Table<Credential>
-          rowKey="id"
-          size="small"
-          pagination={false}
-          loading={credentialsQuery.loading && !credentialsQuery.data}
-          columns={columns}
-          dataSource={credentialsQuery.data?.items ?? []}
-          scroll={{ x: "max-content" }}
-          locale={{ emptyText: credentialsQuery.error ? " " : t("pull.credentials.empty") }}
-        />
-      </div>
+      <PullList<Credential>
+        tableId="pull-credentials"
+        label={t("pull.credentials.tableLabel")}
+        empty={t("pull.credentials.empty")}
+        columns={columns}
+        data={credentialsQuery.data?.items ?? []}
+        query={credentialsQuery}
+        actionError={actionError}
+        onDismissError={() => setActionError("")}
+      />
       {editing && (
         <CredentialDrawer
           credential={editing === "new" ? null : editing}
@@ -168,6 +149,6 @@ export default function Credentials() {
         onClose={() => setAuthorizing(null)}
         onTest={async () => { await test(authorizing.id); }}
       />}
-    </Space>
+    </div>
   );
 }

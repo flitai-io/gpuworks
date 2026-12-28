@@ -118,6 +118,8 @@ func (s quotaStoreFake) InstancesForNode(nodeID uint) ([]store.Instance, error) 
 	return append(s.f.instances(s.f.dep.ID), s.f.other...), nil
 }
 
+func (s quotaStoreFake) CardClaimsForNode(uint) (map[int]string, error) { return nil, nil }
+
 func (s quotaStoreFake) GetDeployment(id uint) (*store.Deployment, error) { return s.f.deployment(id) }
 
 func (s quotaStoreFake) GetModel(uint) (*store.Model, error) { return nil, store.ErrNotFound }

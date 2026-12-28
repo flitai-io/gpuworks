@@ -334,14 +334,17 @@ def _image_select_options(source: str, name: str) -> list:
     return re.findall(option, declaration[1])
 
 
-def _select_options(source: str, name: str) -> list:
-    form = re.search(r'<Form\.Item\b[^>]*\bname="' + re.escape(name) + r'"[^>]*>(.*?)</Form.Item>', source, re.S)
-    if not form:
+def _radio_options(source: str, name: str) -> list:
+    field = re.search(r'<FormField\b[^>]*\bname="' + re.escape(name) + r'"[^>]*>(.*?)</FormField>', source, re.S)
+    if not field:
         return []
-    options = re.search(r"options=\{\[(.*?)\]\}", form[1], re.S)
-    if not options:
+    # The group maps a literal array to one RadioGroupItem per entry; any other
+    # shape leaves the full set unknown instead of guessing it.
+    option = r'\{\s*value:\s*"([^"]+)",\s*label:\s*t\("[^"]+"\)\s*\}'
+    mapped = re.search(r'<RadioGroup\b.*?\{\[(.*?)\]\.map\(\s*\(?option\)?\s*=>.*?<RadioGroupItem\b[^>]*\bvalue=\{option\.value\}', field[1], re.S)
+    if not mapped or not re.fullmatch(r'\s*(?:' + option + r'\s*,\s*)*' + option + r'\s*,?\s*', mapped[1]):
         return []
-    return re.findall(r'value:\s*"([^"]+)"', options[1])
+    return re.findall(option, mapped[1])
 
 
 def _metric(group, suffix, name, universe, selected, basis, assertions, dimension="enum", contract_map=None):
@@ -403,7 +406,7 @@ def _token_enums(root, group):
         return []
     ui_file = "ui/src/pages/apikeys/PlatformTokensCard.tsx"
     ui = _text(root, ui_file)
-    scopes = _select_options(ui, "scope")
+    scopes = _radio_options(ui, "scope")
     days_match = re.search(r"\bconst\s+EXPIRY_DAYS\s*=\s*(\[[^;]+\])", ui)
     try:
         days = ast.literal_eval(days_match[1]) if days_match else []

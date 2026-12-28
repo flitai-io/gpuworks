@@ -1,0 +1,63 @@
+model_id: nvidia/nemotron-3.5-asr-streaming-0.6b
+source: upstream
+display_title: Nemotron 3.5 ASR Streaming 0.6B
+parameter_count: 0.6B
+architecture: dense
+release_date: '2026-05-15'
+specs:
+# Apple silicon (macOS 15+, M1-M5) through mlx-audio. The language
+# is a locale ("zh-CN"); a bare "zh" matches several and is refused.
+- name: mlx8-mlx-audio-apple
+  display_name_zh_cn: Apple 芯片 · MLX 8bit
+  display_name_en: Apple silicon · MLX 8bit
+  scenario: balanced
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2
+  weights:
+    quantization: mlx-8bit
+    sources:
+    - modelscope:
+        repo_id: mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit
+        revision: 1dc940b34ffa768a579d193f97f1d7adbc644af8
+    - huggingface:
+        repo_id: mlx-community/nemotron-3.5-asr-streaming-0.6b-8bit
+        revision: 7279359e4481b5e9e185a318bd618e429c6d86cd
+  weight_bytes: 756247988
+  gpus:
+    vendor: apple
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  entrypoint:
+  - gpuworks-mlx-audio
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.transcribe
+      endpoint: /v1/audio/transcriptions
+      mode: sync
+      inputs:
+      - name: language
+        kind: select
+        options:
+        - zh-CN
+        - en-US
+        - ja-JP
+        - ko-KR
+        - de-DE
+        - fr-FR
+        - es-ES
+        - it-IT
+        - pt-BR
+        - ru-RU
+        - ar-AR
+        - hi-IN
+        - vi-VN
+        label:
+          en: Language (detected when omitted)
+          zh: 语言（留空自动识别）
+input_modalities: [audio]

@@ -6,71 +6,65 @@ Source and dependency pins are recorded in [source-manifest.json](source-manifes
 Later upstream application/setup versions no longer start DeepSeek; this runner prepares and serves the pinned model independently.
 It is separate from the Qwen runner: the Qwen MTP/vision assets and old queue patch do not apply.
 The image serves ISTA-DAS 2.00 bpw text requests with the upstream OpenAI-compatible API.
-The six external GGUF files and one metadata GGUF bundled in the image are pinned, including sizes and SHA-256, in
-[model-manifest.json](model-manifest.json). Their total is 256,816,878,701 bytes.
-The metadata file contains no weight tensors and is not registered as an independent model.
+The seven external GGUF files are pinned, including sizes and SHA-256, in
+[model-manifest.json](model-manifest.json). Their total is 256,811,172,160 bytes.
+The backbone is ISTA-DASLab's six-shard set in llama.cpp's own layout: shard 1 holds metadata only, shards 2 to 5 the weights,
+and the Engram file is shard 6. The earlier four-shard files are no longer in the repository, and r5 and older only read those.
 The runtime never calls setup or launch and never downloads missing components.
 
 ## Build
 
-The published `cuda13.0-strata0.1.59-r5` is a Linux amd64 prebuilt runner.
-Quay and Docker Hub carry manifest digest `sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9`.
-The template provides both pull references. The matrix keeps the runner out of the system image catalog because it requires the template's six mounts.
+The published `cuda13.0-strata0.1.59-r6` is a Linux amd64 prebuilt runner.
+Quay and Docker Hub carry manifest digest `sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715`.
+The template provides both pull references. The matrix keeps the runner out of the system image catalog because it requires the template's seven mounts.
 The prebuilt release checks use the registry manifest. The image metadata retains its original DeepSeek-specific build identifier.
 Third-party attribution is recorded in the runner [NOTICE](../NOTICE).
 
-Use [Dockerfile.r5](Dockerfile.r5) to reproduce the adapter on the published r4 runtime
-(`sha256:e1baa913b829ac6187834c0963bed66bbf2bffdd0585a2c9eedf8a5588cc7408`).
-The pinned base supplies the native engine and the bundled metadata, while `Dockerfile.r5`
+Use [Dockerfile.r6](Dockerfile.r6) to reproduce the adapter on the published r5 runtime
+(`sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9`).
+The pinned base supplies the native engine, while `Dockerfile.r6`
 copies `entrypoint.py`, [model-manifest.json](model-manifest.json) and `source-manifest.json` explicitly.
 Build from this directory:
 
 ```sh
-docker build --file Dockerfile.r5 --tag strata-deepseek:r5-local .
+docker build --file Dockerfile.r6 --tag strata-deepseek:r6-local .
 ```
 
 Use a new revision for any changed release.
 
 For a source rebuild, [Dockerfile.cached](Dockerfile.cached) requires an explicit
 `--build-arg BASE_IMAGE=<compatible-toolchain-image>` with the CUDA 13 compiler
-and the pinned Strata Python environment. Prepare the following two inputs in this directory:
+and the pinned Strata Python environment. Prepare `source/strata-archive` in this directory, from the pinned URL and SHA-256 in [source-manifest.json](source-manifest.json).
+Pass the same archive SHA-256 via `--build-arg STRATA_ARCHIVE_SHA256`.
 
-- `source/strata-archive` from the pinned URL and SHA-256 in [source-manifest.json](source-manifest.json).
-  Pass the same archive SHA-256 via `--build-arg STRATA_ARCHIVE_SHA256`.
-- `metadata/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf`: the 5,780,589-byte metadata file
-  from `unsloth/DeepSeek-V4.1-Flash-1017-GGUF`, revision `8a6ec9cf118e785a362ea94ee123c61c70553be6`,
-  path `UD-Q8_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00001-of-00009.gguf`.
-  SHA-256 `cc15d470afcb030558bbc4d8e2ccd840182e2e95de1a95198138efe63a5fd99f`.
-
-The source rebuild verifies both inputs. Keep the six external weights outside the build context.
+The source rebuild verifies the archive. Keep the external weights outside the build context.
 The archive supplies GGML under `third_party/strata-ggml`, pinned to llama.cpp
 `3cf03257f219afbe7334045ff7c6a06ac68c627d`. The recipe verifies the separate marker at
 `third_party/ggml/VERSION.txt` and runs upstream's `tools/check_vendored.py`.
 It builds `strata-dsv41` with portable AVX2 CPU code, CUDA SASS for sm75, sm86, and sm89,
 and compute89 PTX, and includes the optional `libstrata_kq.so` runtime library.
 CUDA 13 requires NVIDIA driver 580.65 or newer.
-Use the published r4 digest for r5 reproduction. A source rebuild depends on the supplied
+Use the published r5 digest for r6 reproduction. A source rebuild depends on the supplied
 toolchain image and needs separate qualification.
 
 ## Mount and launch contract
 
 GPUWorks supplies `--model PATH --host ${API_HOST} --port PORT --served-model-name NAME`, expanding `${API_HOST}` for the node's runtime (`0.0.0.0` by default for container runtimes, or `127.0.0.1` for the host non-container runtime). Strata uses the deployment name in OpenAI responses and `/v1/models`.
-`--model` identifies the directory containing the first IQ2_XXS shard. The other five external component directories are named by:
+`--model` identifies the directory containing the first IQ2_XXS shard. The other six external component directories are named by:
 
 | Environment variable | Component |
 | --- | --- |
 | `STRATA_DSV41_SHARD2_DIR` | IQ2_XXS shard 2 |
 | `STRATA_DSV41_SHARD3_DIR` | IQ2_XXS shard 3 |
 | `STRATA_DSV41_SHARD4_DIR` | IQ2_XXS shard 4 |
+| `STRATA_DSV41_SHARD5_DIR` | IQ2_XXS shard 5 |
 | `STRATA_DSV41_ENGRAM_DIR` | IQ4_NL Engram |
 | `STRATA_DSV41_DSPARK_DIR` | Q8_0 DSpark |
 
-The pinned metadata is read from `/opt/gpuworks/strata-deepseek/metadata/` by default and its full SHA-256 is checked at each start.
-An explicit `STRATA_DSV41_ENGRAM_META_DIR` directory override remains supported and must contain that same pinned file.
-It requires no platform model record or auxiliary mount. Each of the six external mounts can be read-only. The entrypoint finds exactly one file with the manifest's filename beneath each directory,
+The Engram hash parameters come from shard 1; r5 and older bundled them in the image. Each of the seven mounts can be read-only. The entrypoint finds exactly one file with the manifest's filename beneath each directory,
 checks its size and GGUF magic, and rejects missing, ambiguous or incomplete inputs before preparing state.
 Hugging Face snapshot symlinks must resolve inside the container. If their blob directory lies outside the mounted path, register a directory with materialized GGUF files.
-The manifest records the expected SHA-256 for each external file for independent verification. GPUWorks downloads check file sizes against the repository listing. Startup checks sizes and GGUF headers for the six external files and verifies the SHA-256 of the bundled metadata.
+The manifest records the expected SHA-256 for each external file for independent verification. GPUWorks downloads check file sizes against the repository listing. Startup checks the size and GGUF header of each.
 
 The entrypoint creates a small symlink farm and fresh pack under `/strata-data` (override `--data-dir`).
 It exports indexes and tokenizer data using upstream's plain ISTA-DAS recipe and shipped hot-expert profile,
@@ -107,6 +101,6 @@ make test-runner-image-scripts
 
 This target is a prerequisite of `test-unit-checked` and runs in `make test` and CI.
 These fixtures use tiny files and real short child processes,
-cover bundled metadata defaults/hash failures and missing/ambiguous/truncated external components, preserve GPU assignment and read-only weight contents,
+cover missing/ambiguous/truncated components, preserve GPU assignment and read-only weight contents,
 inspect the generated offline text configuration, and verify SIGTERM reaps a running pack child and removes partial state.
 They do not validate GPU kernels or model output.

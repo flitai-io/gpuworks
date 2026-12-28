@@ -5,7 +5,8 @@ import remarkBreaks from "remark-breaks";
 import remarkGfm from "remark-gfm";
 import { codeBlockInfo } from "../../components/CodeBlock";
 import { Checkbox } from "../../components/ui/checkbox";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import { cn } from "../../lib/utils";
 import { CodeViewer } from "./CodeViewer";
 
@@ -41,7 +42,7 @@ const elements: Components = {
   input: TaskCheckbox,
   blockquote: ({ children }) => <blockquote className="my-4 border-l-2 border-border pl-4 text-fg-muted first:mt-0 last:mb-0">{children}</blockquote>,
   hr: () => <hr className="my-6 border-0 border-t-hairline border-border" />,
-  table: ({ children }) => <Table variant="bordered" size="md" containerClassName="my-4 w-full min-w-0">{children}</Table>,
+  table: ({ children }) => <FramedTable size="md" containerClassName="my-4 w-full min-w-0">{children}</FramedTable>,
   thead: ({ children }) => <TableHeader>{children}</TableHeader>,
   tbody: ({ children }) => <TableBody>{children}</TableBody>,
   tr: ({ children }) => <TableRow>{children}</TableRow>,

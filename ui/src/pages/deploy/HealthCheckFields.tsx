@@ -1,5 +1,7 @@
+import { Checkbox } from "../../pages/DeploymentControls";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import { useEffect } from "react";
-import { Checkbox, Form, InputNumber, Space } from "antd";
 import { useTranslation } from "react-i18next";
 import { HealthCheckHelp } from "../../components/DeploymentHealth";
 
@@ -33,11 +35,7 @@ function HealthCheckBox({
     if (checkable === false && value === true) onChange?.(undefined);
   }, [checkable, value, onChange]);
   return (
-    <Checkbox
-      checked={checkable === true && (value ?? true)}
-      disabled={checkable !== true}
-      onChange={(e) => onChange?.(e.target.checked)}
-    >
+    <Checkbox checked={checkable === true && (value ?? true)} disabled={checkable !== true} onChange={(e) => onChange?.(e.target.checked)}>
       {t("healthCheck.enable")}
     </Checkbox>
   );
@@ -52,40 +50,40 @@ export default function HealthCheckFields({
   healthCheckable?: boolean;
 }) {
   const { t } = useTranslation("common");
-  const form = Form.useFormInstance();
-  const stated = Form.useWatch("health_check", { form, preserve: true }) as
+  const form = useDeployFormInstance();
+  const stated = useDeployWatch("health_check", { form, preserve: true }) as
     boolean | undefined;
   const on = healthCheckable === true && (stated ?? true);
   return (
-    <Form.Item
+    <DeployField
       label={
-        <Space size={4}>
+        <span className="inline-flex items-center gap-[4px]">
           {t("healthCheck.title")}
           <HealthCheckHelp />
-        </Space>
+        </span>
       }
       extra={
         healthCheckable === false ? t("healthCheck.unsupported") : undefined
       }
     >
-      <Space wrap size={12}>
-        <Form.Item name="health_check" noStyle>
+      <span className="inline-flex items-center flex-wrap gap-[12px]">
+        <DeployField name="health_check" noStyle>
           <HealthCheckBox checkable={healthCheckable} />
-        </Form.Item>
-        <Form.Item name="health_check_threshold_sec" noStyle>
-          <InputNumber
+        </DeployField>
+        <DeployField name="health_check_threshold_sec" noStyle>
+          <NumberInput
             aria-label={t("healthCheck.threshold")}
-            addonBefore={t("healthCheck.threshold")}
-            addonAfter={t("healthCheck.seconds")}
             min={thresholdMin}
             max={thresholdMax}
             precision={0}
             placeholder={String(thresholdDefault)}
             disabled={!on}
             style={{ width: 200 }}
+            unit={t("healthCheck.seconds")}
+            lead={t("healthCheck.threshold")}
           />
-        </Form.Item>
-      </Space>
-    </Form.Item>
+        </DeployField>
+      </span>
+    </DeployField>
   );
 }

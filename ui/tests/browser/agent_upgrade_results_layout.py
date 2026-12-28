@@ -7,15 +7,13 @@ import subprocess
 import unittest
 
 from playwright.sync_api import expect, sync_playwright
-from reduced_motion import BUILD, UI
+from reduced_motion import production_css, BUILD, UI
 
 FIXTURE = r"""
 const React = require('react');
 const {createRoot} = require('react-dom/client');
-const {ConfigProvider} = require('antd');
 const {I18nextProvider} = require('react-i18next');
 const i18n = require('i18next').createInstance();
-const {themeConfig} = require('./src/theme/tokens');
 const {api} = require('./src/api');
 const Drawer = require('./src/components/agentUpgrades/UpgradeRunDrawer').default;
 const h = React.createElement;
@@ -39,8 +37,8 @@ api.agentUpgradeItems = async (_id,page=1,pageSize=20,phase='') => {
 };
 i18n.init({lng:'zh',fallbackLng:'zh',defaultNS:'nodes',interpolation:{escapeValue:false},resources:{zh:{
  nodes:require('./src/i18n/locales/zh/nodes.json'),common:require('./src/i18n/locales/zh/common.json')
-}}}).then(()=>createRoot(document.getElementById('root')).render(h(ConfigProvider,{theme:themeConfig},
- h(I18nextProvider,{i18n},h(Drawer,{runID:9001,isAdmin:!params.has('viewer'),onClose(){},onContinue(){},onChanged(){}})))));
+}}}).then(()=>createRoot(document.getElementById('root')).render(
+ h(I18nextProvider,{i18n},h(Drawer,{runID:9001,isAdmin:!params.has('viewer'),onClose(){},onContinue(){},onChanged(){}}))));
 """
 
 
@@ -51,7 +49,7 @@ class AgentUpgradeResultsLayout(unittest.TestCase):
             ["node", "-e", BUILD, str(UI / "node_modules/esbuild"), FIXTURE, str(UI)],
             capture_output=True, text=True, check=True,
         ).stdout
-        cls.css = (UI / "src/styles.css").read_text()
+        cls.css = production_css()
         cls.playwright = sync_playwright().start()
         cls.browser = cls.playwright.chromium.launch(headless=True)
 

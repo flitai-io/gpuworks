@@ -1,4 +1,7 @@
 {
+  "rowBusy": "An operation is in progress",
+  "firstRow": "Already first",
+  "lastRow": "Already last",
   "accessAddress": {
     "title": "Access address",
     "url": "Access URL",

@@ -17,7 +17,8 @@ func TestQwen3TTSSpecsDeclareTaskInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	var fixture struct {
-		Declarations map[string]inferenceapi.Contract `yaml:"declarations"`
+		Declarations         map[string]inferenceapi.Contract `yaml:"declarations"`
+		CallableDeclarations map[string]inferenceapi.Contract `yaml:"callable_declarations"`
 	}
 	if err := yaml.Unmarshal(raw, &fixture); err != nil {
 		t.Fatal(err)
@@ -26,17 +27,25 @@ func TestQwen3TTSSpecsDeclareTaskInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	seen := map[string]int{}
+	seen, seenCallable := map[string]int{}, map[string]int{}
 	for _, model := range catalog.Models {
-		want, ok := fixture.Declarations[model.ModelID]
-		if !ok {
+		if _, ok := fixture.Declarations[model.ModelID]; !ok {
 			continue
 		}
-		want, err = inferenceapi.NormalizeContract(want)
-		if err != nil {
-			t.Fatal(err)
-		}
 		for _, spec := range model.Specs {
+			declarations := fixture.Declarations
+			if spec.Engine == "callable" {
+				declarations = fixture.CallableDeclarations
+				seenCallable[model.ModelID]++
+			}
+			want, ok := declarations[model.ModelID]
+			if !ok {
+				t.Fatalf("%s/%s has no approved request declaration for engine %s", model.ModelID, spec.Name, spec.Engine)
+			}
+			want, err = inferenceapi.NormalizeContract(want)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if spec.API == nil || !reflect.DeepEqual(*spec.API, want) {
 				t.Fatalf("%s/%s differs from approved request declaration", model.ModelID, spec.Name)
 			}
@@ -49,6 +58,11 @@ func TestQwen3TTSSpecsDeclareTaskInputs(t *testing.T) {
 	for name := range fixture.Declarations {
 		if seen[name] == 0 {
 			t.Fatalf("missing %s", name)
+		}
+	}
+	for name := range fixture.CallableDeclarations {
+		if seenCallable[name] == 0 {
+			t.Fatalf("missing callable %s", name)
 		}
 	}
 }

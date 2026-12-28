@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 )
 
 // ErrClosed means the assembled App has been finally released, rather than
@@ -14,10 +15,11 @@ var ErrClosed = errors.New("server app is closed")
 // cannot express a Run that is still binding or draining, nor a Close that is
 // waiting for it; these are the only additional lifecycle facts kept here.
 type appLifetime struct {
-	mu       sync.Mutex
-	run      *activeRun
-	closed   chan struct{}
-	closeErr error
+	mu          sync.Mutex
+	run         *activeRun
+	closed      chan struct{}
+	closeErr    error
+	forcedClose atomic.Bool
 }
 
 type activeRun struct {
@@ -35,6 +37,7 @@ func (l *appLifetime) begin(ctx context.Context) (context.Context, func(), error
 		return nil, nil, errors.New("server app already running")
 	}
 	ctx, stop := context.WithCancel(ctx)
+	l.forcedClose.Store(false)
 	run := &activeRun{stop: stop, done: make(chan struct{})}
 	l.run = run
 	return ctx, func() {

@@ -13,7 +13,7 @@ export function ActionDialog({ title, subtitle, onClose, busy, children }: {
 }) {
   const { t } = useTranslation("inferenceTemplates");
   return <Dialog open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <DialogContent size="lg" closeButtonDisabled={busy} closeButtonLabel={t("flat.cancel")} className="flex max-h-[90dvh] max-w-3xl flex-col">
+    <DialogContent nestedBackdrop size="lg" closeButtonDisabled={busy} closeButtonLabel={t("flat.cancel")} className="flex max-h-[90dvh] max-w-3xl flex-col">
       <DialogHeader className="shrink-0 pr-8">
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription className="break-all">{subtitle} · {window.location.host}</DialogDescription>

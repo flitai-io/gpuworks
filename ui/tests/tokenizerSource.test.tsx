@@ -29,7 +29,12 @@ await i18n.use(initReactI18next).init({
 	} } } },
 });
 
-const { Form } = await import("antd");
+import { FormProvider, useForm } from "react-hook-form";
+type Inputs = { tokenizer_source: string; tokenizer_ref?: string; tokenizer_repo?: string };
+function Form({ initialValues, children, onFinish }: { initialValues: Inputs; children: React.ReactNode; onFinish?: (values: Inputs) => void }) {
+	const form = useForm({ defaultValues: initialValues });
+	return <FormProvider {...form}><form onSubmit={form.handleSubmit(values => onFinish?.(values))}>{children}</form></FormProvider>;
+}
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const { default: TokenizerSourceFields } = await import("../src/pages/evaluations/TokenizerSourceFields.tsx");
 
@@ -77,28 +82,28 @@ test("the automatic source is the managed default and never survives an agentic 
 test("Agentic offers every source, disables estimation, and explains why", () => {
 	render(<I18nextProvider i18n={i18n}><Form initialValues={{ tokenizer_source: "huggingface" }}><TokenizerSourceFields source="huggingface" dataset="agentic" targetKind="external" onUpload={() => {}} /></Form></I18nextProvider>);
 	assert.equal(screen.getAllByRole("radio").length, 6);
-	assert.equal((screen.getByRole("radio", { name: "估算" }) as HTMLInputElement).disabled, true);
+	assert.equal((screen.getByRole("radio", { name: "估算" }) as HTMLElement).getAttribute("aria-disabled") === "true", true);
 	assert.ok(screen.getByText(/按 token 长度必须提供可加载/));
 });
 
 test("the automatic source asks the target's tokenize API first, on a managed target and an external endpoint alike", () => {
 	render(<I18nextProvider i18n={i18n}><Form initialValues={{ tokenizer_source: "auto" }}><TokenizerSourceFields source="auto" dataset="random" targetKind="instance" onUpload={() => {}} /></Form></I18nextProvider>);
-	assert.equal((screen.getByRole("radio", { name: "自动（推理服务分词接口 / 目标机 / 模型仓库）" }) as HTMLInputElement).disabled, false);
-	assert.equal((screen.getByRole("radio", { name: "估算" }) as HTMLInputElement).disabled, true);
+	assert.equal((screen.getByRole("radio", { name: "自动（推理服务分词接口 / 目标机 / 模型仓库）" }) as HTMLElement).getAttribute("aria-disabled") === "true", false);
+	assert.equal((screen.getByRole("radio", { name: "估算" }) as HTMLElement).getAttribute("aria-disabled") === "true", true);
 	assert.ok(screen.getByText(/优先用推理服务自己的 \/v1\/tokenize/));
 	// Nothing to type: the source is resolved rather than entered.
 	assert.equal(screen.queryByLabelText("模型仓库"), null);
 	cleanup();
 
 	render(<I18nextProvider i18n={i18n}><Form initialValues={{ tokenizer_source: "auto" }}><TokenizerSourceFields source="auto" dataset="random" targetKind="external" onUpload={() => {}} /></Form></I18nextProvider>);
-	assert.equal((screen.getByRole("radio", { name: "自动（推理服务分词接口 / 目标机 / 模型仓库）" }) as HTMLInputElement).disabled, false);
+	assert.equal((screen.getByRole("radio", { name: "自动（推理服务分词接口 / 目标机 / 模型仓库）" }) as HTMLElement).getAttribute("aria-disabled") === "true", false);
 	assert.ok(screen.getByText(/外部端点使用端点自己的/));
 });
 
 test("the inference service's tokenize API is a source of its own that falls back to nothing", async () => {
 	render(<I18nextProvider i18n={i18n}><Form initialValues={{ tokenizer_source: "engine" }}><TokenizerSourceFields source="engine" dataset="agentic" targetKind="external" onUpload={() => {}} /></Form></I18nextProvider>);
 	const engine = screen.getByRole("radio", { name: "推理服务 (de)tokenize 接口" }) as HTMLInputElement;
-	assert.equal(engine.checked, true);
+	assert.equal(engine.getAttribute("aria-checked") === "true", true);
 	assert.ok(screen.getByText(/不会改用其他来源/));
 	assert.equal(screen.queryByLabelText("模型仓库"), null);
 	assert.equal(screen.queryByRole("button", { name: /上传/ }), null);
@@ -106,7 +111,7 @@ test("the inference service's tokenize API is a source of its own that falls bac
 
 test("a repository source asks for the repository and nothing else", () => {
 	render(<I18nextProvider i18n={i18n}><Form initialValues={{ tokenizer_source: "modelscope" }}><TokenizerSourceFields source="modelscope" dataset="random" targetKind="instance" onUpload={() => {}} /></Form></I18nextProvider>);
-	assert.ok(screen.getByLabelText("模型仓库"));
+	assert.ok(screen.getByLabelText("模型仓库", { normalizer: text => text.replace(/\s*\*$/, "").trim() }));
 	assert.equal(screen.queryByText(/上传 tokenizer.json$/), null);
 });
 
@@ -117,7 +122,7 @@ test("an uploaded tokenizer remains visible when rerunning", () => {
 
  test("random token-length workloads disable estimation and require an uploaded tokenizer", () => {
  render(<I18nextProvider i18n={i18n}><Form initialValues={{ tokenizer_source: "upload" }}><TokenizerSourceFields source="upload" dataset="random" targetKind="external" onUpload={() => {}} /></Form></I18nextProvider>);
- assert.equal((screen.getByRole("radio", { name: "估算" }) as HTMLInputElement).disabled, true);
+ assert.equal((screen.getByRole("radio", { name: "估算" }) as HTMLElement).getAttribute("aria-disabled") === "true", true);
  assert.ok(screen.getByText(/按 token 长度必须提供可加载/));
  assert.equal(tokenizerSourceOrDefault(false, true, undefined, false), "huggingface");
  });
@@ -151,12 +156,12 @@ for (const targetKind of ["instance", "external"] as const) {
 		test(`${targetKind} ${dataset} upload requires a file and shows a visible validation error`, async () => {
 			const sent: string[] = [];
 			function Harness() {
-				const [form] = Form.useForm();
-				const reference = Form.useWatch("tokenizer_ref", form);
-				return <Form form={form} initialValues={{ tokenizer_source: "upload", tokenizer_ref: "  " }} onFinish={(values) => sent.push(values.tokenizer_ref)}>
-					<TokenizerSourceFields source="upload" dataset={dataset} targetKind={targetKind} tokenizerRef={reference} onUpload={(file) => form.setFieldValue("tokenizer_ref", `/tmp/${file.name}`)} />
+				const form = useForm<Inputs>({ defaultValues: { tokenizer_source: "upload", tokenizer_ref: "  " } });
+				const reference = form.watch("tokenizer_ref");
+				return <FormProvider {...form}><form onSubmit={form.handleSubmit(values => { sent.push(values.tokenizer_ref!); })}>
+					<TokenizerSourceFields source="upload" dataset={dataset} targetKind={targetKind} tokenizerRef={reference} onUpload={(file) => form.setValue("tokenizer_ref", `/tmp/${file.name}`)} />
 					<button type="submit">开始评测</button>
-				</Form>;
+				</form></FormProvider>;
 			}
 			const { container } = render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
 			const user = userEvent.setup({ document: dom.window.document });

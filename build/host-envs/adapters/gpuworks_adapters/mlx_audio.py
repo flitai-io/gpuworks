@@ -7,6 +7,22 @@ mlx-audio loads whatever model a request names; this instance serves only
 import argparse
 
 
+def preload(broker, model):
+    """Load the model on the broker's worker thread and wait for it.
+
+    MLX streams belong to the thread that created them. Some models (Breeze TTS)
+    keep lazy arrays from loading, which only the loading thread can evaluate, so
+    the thread that generates has to be the one that loads.
+    """
+    handle = broker.submit(endpoint_kind="model-load", model_name=model, payload=None)
+    while True:
+        chunk = handle.result_queue.get()
+        if chunk.kind == "error":
+            raise chunk.error
+        if chunk.kind == "done":
+            return
+
+
 def main():
     parser = argparse.ArgumentParser(prog="gpuworks-mlx-audio")
     parser.add_argument("--model", required=True)
@@ -19,8 +35,8 @@ def main():
 
     provider = server.model_provider
     load = provider.load_model
-    load(args.model)
     provider.load_model = lambda _name: load(args.model)
+    preload(server.get_inference_broker(), args.model)
 
     @server.app.get("/health")
     async def health():

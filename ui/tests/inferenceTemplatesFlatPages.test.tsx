@@ -412,7 +412,7 @@ test("My Templates opens filters and keeps source and search together in the tab
   const toggle = () => screen.getByRole("button", { name: "Filters", exact: true });
   assert.equal(toggle().getAttribute("aria-expanded"), "true");
   const source = screen.getByRole("group", { name: "Plan source" });
-  const search = screen.getByRole("textbox", { name: "Search models or weight repositories" });
+  const search = screen.getByRole("searchbox", { name: "Search models or weight repositories" });
   assert.ok(source.closest(".resource-table-toolbar-left")?.contains(search));
   assert.equal(screen.queryByText("Templates (1)"), null);
   await user.click(within(source).getByRole("button", { name: "Imported" }));
@@ -444,19 +444,19 @@ test("personal and built-in tabs isolate specs of a shared model and retain thei
   assert.match(screen.getByRole("table").textContent ?? "", /private-engine/i);
   assert.doesNotMatch(screen.getByRole("table").textContent ?? "", /managed-only|sglang/i);
   assert.equal(screen.queryByText("Managed"), null);
-  await user.type(screen.getByRole("textbox"), "Deep");
+  await user.type(screen.getByRole("searchbox"), "Deep");
   await user.click(screen.getByRole("tab", { name: "Built-in Catalog" }));
   await screen.findByRole("button", { name: /DeepSeek/ });
-  assert.equal((screen.getByRole("textbox") as HTMLInputElement).value, "");
+  assert.equal((screen.getByRole("searchbox") as HTMLInputElement).value, "");
   assert.doesNotMatch(screen.getByRole("table").textContent ?? "", /private-engine|managed-only/i);
-  await user.type(screen.getByRole("textbox"), "Model");
+  await user.type(screen.getByRole("searchbox"), "Model");
   mine.focus();
   await user.keyboard("{Enter}");
   await screen.findByRole("link", { name: "DeepSeek Model" });
-  assert.equal((screen.getByRole("textbox") as HTMLInputElement).value, "Deep");
+  assert.equal((screen.getByRole("searchbox") as HTMLInputElement).value, "Deep");
   await user.click(screen.getByRole("tab", { name: "Built-in Catalog" }));
   await screen.findByRole("link", { name: "DeepSeek Model" });
-  assert.equal((screen.getByRole("textbox") as HTMLInputElement).value, "Model");
+  assert.equal((screen.getByRole("searchbox") as HTMLInputElement).value, "Model");
 });
 
 test("the built-in organization shows its count once and falls back to initials on a logo failure", async () => {

@@ -110,6 +110,11 @@ type leaderTakeover struct {
 	// askedAt is when this member itself had asked for the leadership, zero
 	// when it had not.
 	askedAt time.Time
+	// awaitingUpgrade says this member's business and member route were closed
+	// for a cluster upgrade when it took over: no stall or storage handover
+	// could query or pick it, and no stop note could reach its member route, so
+	// a transfer_requested election is the upgrade's handover.
+	awaitingUpgrade bool
 }
 
 // leaderChanges is what a member keeps to answer for its latest takeover:
@@ -125,6 +130,9 @@ type leaderChanges struct {
 	note      handoverNote
 	noteAt    time.Time
 	askedAt   time.Time
+	// awaitingUpgrade says this member's business and member route are closed
+	// while waiting for a cluster upgrade (schema migration or upgrading phase).
+	awaitingUpgrade bool
 	// stopping says the server is stopping as it was asked to: every term
 	// this member leads from then on ends with that stop.
 	stopping bool
@@ -160,6 +168,7 @@ func (c *leaderChanges) record(took *leaderTakeover) (stopping bool) {
 	if took.at.Sub(c.askedAt) <= roleReasonFresh {
 		took.askedAt = c.askedAt
 	}
+	took.awaitingUpgrade = c.awaitingUpgrade
 	c.askedAt = time.Time{}
 	c.taken = took
 	if first {
@@ -210,7 +219,7 @@ func (c *leaderChanges) current() (messages.LeaderChange, bool) {
 		out.Code = c.note.Code
 		out.Stall, out.StallMS, out.ElectionTimeoutMS = c.note.Stall, c.note.StallMS, c.note.ElectionTimeoutMS
 		out.AvailableBytes, out.RequiredBytes = c.note.AvailableBytes, c.note.RequiredBytes
-	case t.campaign.requested && !t.askedAt.IsZero():
+	case t.campaign.requested && (!t.askedAt.IsZero() || t.awaitingUpgrade):
 		out.Code = messages.LeaderChangeOnRequest
 	case !t.campaign.requested && t.campaign.silent > 0 && t.campaign.timeout > 0:
 		out.Code = messages.LeaderChangeSilentLeader
@@ -403,16 +412,38 @@ func (c *LeaderChanges) Noted(raw []byte) error {
 	return nil
 }
 
+// SetAwaitingUpgrade records whether this member keeps its business and member
+// route closed while waiting for a cluster upgrade (schema migration or
+// upgrading maintenance phase). While set, neither stall nor storage handovers
+// can target this member over the member route, and stop notes cannot reach it
+// there, so a transfer_requested election is attributed to the upgrade.
+func (c *LeaderChanges) SetAwaitingUpgrade(awaiting bool) {
+	if l := c.node(); l != nil {
+		l.changes.mu.Lock()
+		l.changes.awaitingUpgrade = awaiting
+		l.changes.mu.Unlock()
+	}
+}
+
 // AnnounceStop tells the other members that this one is stopping as it was
 // asked to: now when it leads, and whenever it wins the leadership during its
-// stop. It does not wait: the database's Close does, before it hands the
-// leadership over. A server that stops on its own failure does not call it.
+// stop. It waits up to noteWait for the initial delivery so the note crosses
+// the member route before the caller tears down confirmed membership and the
+// route; the database's Close still waits for any later note sent during the
+// stop before it hands the leadership over. A server that stops on its own
+// failure does not call it.
 func (c *LeaderChanges) AnnounceStop() {
 	if l := c.node(); l != nil {
 		l.changes.mu.Lock()
 		l.changes.stopping = true
 		l.changes.mu.Unlock()
-		l.announce(0, handoverNote{Code: messages.ErrorClusterLeadershipHandedOver})
+		done := l.announce(0, handoverNote{Code: messages.ErrorClusterLeadershipHandedOver})
+		wait := time.NewTimer(noteWait)
+		defer wait.Stop()
+		select {
+		case <-done:
+		case <-wait.C:
+		}
 	}
 }
 

@@ -1,40 +1,30 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { afterEach, test } from "node:test";
-import { JSDOM } from "jsdom";
 import React from "react";
-import { createInstance } from "i18next";
-import { I18nextProvider, initReactI18next } from "react-i18next";
+import { I18nextProvider } from "react-i18next";
+import { createI18n, dom } from "./helpers/dom.ts";
 
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
-  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
-}
-Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
-Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
-class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
-Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, configurable: true });
+// The console Switch captures the pointer on press; jsdom has no pointer capture.
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 
-const settingsLocale = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/settings.json", import.meta.url), "utf8"));
-const i18n = createInstance();
-await i18n.use(initReactI18next).init({
-  lng: "en",
-  fallbackLng: "en",
-  resources: { en: { settings: settingsLocale } },
-  defaultNS: "settings",
-  interpolation: { escapeValue: false },
-});
+const { i18n, locale } = await createI18n(["settings"]);
+const settingsLocale = locale.settings;
 
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
-const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
 const apiModule = await import("../src/api.ts");
 const { outboundPolicyApi } = await import("../src/outboundPolicyApi.ts");
 const { defaultTerminalSettings } = await import("../src/terminal.ts");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const SettingsPage = (await import("../src/pages/SettingsPage.tsx")).default;
 
-afterEach(() => cleanup());
+afterEach(() => {
+  cleanup();
+  message.destroy();
+});
 
 // What GET /api/v1/settings lists for a setting the server cannot read
 // (internal/server/api/settings_values.go): the marker in place of its value.
@@ -46,7 +36,10 @@ const unreadableTerminal = {
   },
 };
 
-function stubAPI(settings: Record<string, unknown> | Error) {
+function stubAPI(
+  settings: Record<string, unknown> | Error,
+  onPut?: (key: string, value: unknown) => Promise<void> | void,
+) {
   const puts: { key: string; value: unknown }[] = [];
   const original = {
     settings: apiModule.api.settings,
@@ -61,6 +54,7 @@ function stubAPI(settings: Record<string, unknown> | Error) {
   };
   apiModule.api.putSetting = async (key: string, value: unknown) => {
     puts.push({ key, value });
+    await onPut?.(key, value);
   };
   apiModule.api.securitySettings = async () => ({ playground_preview_network: false, inference_open_access: false, container_host_access: false }) as never;
   apiModule.api.mcpStatus = async () => ({ enabled: false, path: "/api/v1/mcp", protocol_version: "", tools: [] }) as never;
@@ -80,6 +74,7 @@ function stubAPI(settings: Record<string, unknown> | Error) {
 function renderPage() {
   return render(
     <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
       <MemoryRouter initialEntries={["/settings#access"]}>
         <Routes>
           <Route path="*" element={<SettingsPage />} />
@@ -215,6 +210,113 @@ test("the terminal card saves from the keyboard", async () => {
     await userEvent.keyboard("{Enter}");
     await waitFor(() => assert.equal(stub.puts.length, 1));
     assert.deepEqual(stub.puts[0], { key: "terminal", value: { ...stored, enabled: false } });
+  } finally {
+    stub.restore();
+  }
+});
+
+test("editing terminal limits clamps out-of-range values, restores min on clear, prevents duplicate submit and announces success", async () => {
+  let finishSave!: () => void;
+  const stub = stubAPI(
+    { terminal: defaultTerminalSettings },
+    () => new Promise<void>((resolve) => { finishSave = resolve; }),
+  );
+  try {
+    renderPage();
+    await settled();
+    const card = await terminalCard();
+    const idleInput = within(card).getByRole("spinbutton", { name: settingsLocale.terminal.idle as string }) as HTMLInputElement;
+    const graceInput = within(card).getByRole("spinbutton", { name: settingsLocale.terminal.grace as string }) as HTMLInputElement;
+    const nodeLimitInput = within(card).getByRole("spinbutton", { name: settingsLocale.terminal.nodeLimit as string }) as HTMLInputElement;
+
+    // Clearing and typing a new number works without jumping to min mid-edit.
+    await userEvent.clear(idleInput);
+    assert.equal(idleInput.value, "");
+    await userEvent.type(idleInput, "45");
+    await userEvent.tab();
+    assert.equal(idleInput.value, "45");
+
+    // Leaving a cleared field restores its minimum (1).
+    await userEvent.clear(graceInput);
+    await userEvent.tab();
+    assert.equal(graceInput.value, "1");
+
+    // Typing past max clamps on blur.
+    await userEvent.clear(nodeLimitInput);
+    await userEvent.type(nodeLimitInput, "999");
+    await userEvent.tab();
+    assert.equal(nodeLimitInput.value, "64");
+
+    const saveBtn = within(card).getByRole("button", { name: settingsLocale.common.save as string }) as HTMLButtonElement;
+    await userEvent.click(saveBtn);
+    await waitFor(() => assert.equal(stub.puts.length, 1));
+    assert.equal(saveBtn.disabled, true);
+    assert.equal(saveBtn.getAttribute("aria-busy"), "true");
+    await userEvent.click(saveBtn);
+    assert.equal(stub.puts.length, 1, "clicking save while in flight does not send a second request");
+
+    finishSave();
+    assert.ok(await screen.findByText(settingsLocale.terminal.saved as string));
+    await waitFor(() => assert.equal(saveBtn.disabled, false));
+    assert.deepEqual(stub.puts[0], {
+      key: "terminal",
+      value: { ...defaultTerminalSettings, idle_timeout_min: 45, grace_sec: 1, max_per_node: 64 },
+    });
+  } finally {
+    stub.restore();
+  }
+});
+
+test("a failed terminal save shows the error toast and keeps the edited values", async () => {
+  const stub = stubAPI(
+    { terminal: defaultTerminalSettings },
+    async () => { throw new Error("permission denied"); },
+  );
+  try {
+    renderPage();
+    await settled();
+    const card = await terminalCard();
+    const toggle = within(card).getByRole("switch", { name: settingsLocale.terminal.enabled as string });
+    await userEvent.click(toggle);
+    assert.equal(toggle.getAttribute("aria-checked"), "false");
+
+    const saveBtn = within(card).getByRole("button", { name: settingsLocale.common.save as string }) as HTMLButtonElement;
+    await userEvent.click(saveBtn);
+    assert.ok(await screen.findByText(i18n.t("error.save", { detail: "permission denied" })));
+    await waitFor(() => assert.equal(saveBtn.disabled, false));
+    assert.equal(toggle.getAttribute("aria-checked"), "false");
+  } finally {
+    stub.restore();
+  }
+});
+
+test("toggling terminal access preserves null limits from the server", async () => {
+  const stored = { ...defaultTerminalSettings, enabled: true, idle_timeout_min: null };
+  const stub = stubAPI({ terminal: stored });
+  try {
+    renderPage();
+    await waitFor(async () => assert.equal((await shownPolicy()).limits[0], ""));
+    await userEvent.click(within(await terminalCard()).getByRole("switch"));
+    await saveTerminalCard();
+    await waitFor(() => assert.deepEqual(stub.puts[0]?.value, { ...stored, enabled: false }));
+  } finally {
+    stub.restore();
+  }
+});
+
+test("an incomplete exponent leaves the last terminal timeout intact", async () => {
+  const stored = { ...defaultTerminalSettings, idle_timeout_min: 15 };
+  const stub = stubAPI({ terminal: stored });
+  try {
+    renderPage();
+    await settled();
+    const idle = within(await terminalCard()).getAllByRole("spinbutton")[0] as HTMLInputElement;
+    await userEvent.click(idle);
+    Object.defineProperty(idle.validity, "badInput", { configurable: true, get: () => idle.value === "" });
+    fireEvent.input(idle, { target: { value: "15e" } });
+    await saveTerminalCard();
+    assert.equal(idle.value, "15");
+    assert.deepEqual(stub.puts[0]?.value, stored);
   } finally {
     stub.restore();
   }

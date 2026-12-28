@@ -183,6 +183,42 @@ func TestEmptyCardTestRequests(t *testing.T) {
 	n.expect(n.admin, http.MethodPost, path, `{"kind":"tcp","scope":"all"}`, http.StatusAccepted)
 }
 
+func TestEmptyHCCSCardTestRequests(t *testing.T) {
+	n := newNetworkAPI(t)
+	created := n.expect(n.admin, http.MethodPost, "/api/v1/networks", `{"name":"hccs-empty","roles":["compute"],"type":"accelerator_hccs"}`, http.StatusCreated)
+	id := uint(created["id"].(float64))
+	for i := range 2 {
+		uuid := fmt.Sprintf("hccs-node-%d", i)
+		node, err := n.store.RegisterNode(uuid, store.HashToken(uuid), uuid)
+		if err != nil {
+			t.Fatal(err)
+		}
+		inv := proto.NetInventory{
+			Interfaces: []proto.NetInterface{{Name: "br0", Addrs: []string{fmt.Sprintf("10.10.0.%d/24", i+1)}}},
+			Management: &proto.ManagementAddress{Interface: "br0", IP: fmt.Sprintf("10.10.0.%d", i+1)},
+		}
+		if err := n.store.UpdateNodeStatus(uuid, proto.NodeStatus{Network: &inv}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := n.store.CreateNetworkAttachment(&store.NetworkAttachment{NetworkID: id, NodeID: node.ID}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	path := fmt.Sprintf("/api/v1/networks/%d/tests", id)
+	for _, kind := range []string{"card_ping", "card_matrix"} {
+		for _, pattern := range []string{"mesh", "ring"} {
+			body := fmt.Sprintf(`{"kind":%q,"pattern":%q,"scope":"all"}`, kind, pattern)
+			for _, endpoint := range []string{path + "/estimate", path} {
+				n.expectCode(http.MethodPost, endpoint, body, http.StatusBadRequest, ErrorNetworkTestNoProbes)
+			}
+		}
+	}
+	if _, err := n.store.LatestNetworkTestRun(id); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("unexpected HCCS test history: %v", err)
+	}
+	n.expect(n.admin, http.MethodPost, path, `{"kind":"tcp","scope":"all"}`, http.StatusAccepted)
+}
+
 func TestCardTestRechecksSelectedPorts(t *testing.T) {
 	n := newNetworkAPI(t)
 	path := fillAcceleratorNetwork(t, n, 3, 1)

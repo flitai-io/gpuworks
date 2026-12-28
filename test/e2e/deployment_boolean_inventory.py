@@ -137,7 +137,7 @@ def _quick_static(page, labels, common, body, report, evidence):
         check(key not in body, key + ' fixture must be originally unstated')
         control = _switch(page, title, health, not health, record, evidence, role='checkbox')
         if key == 'health_check' and not health:
-            _reason(control.locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]"),
+            _reason(control.locator("xpath=ancestor::*[@data-form-field][1]"),
                     common['healthCheck']['unsupported'], record, evidence)
         evidence['records'].append(record)
     report['last_step'] = 'boolean-inventory-sleepable-quick'
@@ -181,7 +181,7 @@ def _expert_static(page, labels, body, report, evidence):
     control = _switch(page, labels['resource']['sleepable'], False,
                       not SLEEP_SUPPORTED[body['engine']], record, evidence)
     if not SLEEP_SUPPORTED[body['engine']]:
-        _reason(control.locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]"),
+        _reason(control.locator("xpath=ancestor::*[@data-form-field][1]"),
                 labels['workbench']['engineUnsupported'], record, evidence)
     evidence['records'].append(record)
     page.get_by_role('tab', name=labels['page']['step']['runtime'], exact=True).click()
@@ -238,7 +238,7 @@ def exercise(page, labels, body, report, token):
              'inventory automatic eligible-pool ready NVIDIA capability')
     launch.mode(page, labels, 'quick')
     _quick_static(page, labels, common, body, report, evidence)
-    header = page.locator('.deploy-advanced-collapse .ant-collapse-header')
+    header = page.locator('.deploy-advanced-collapse button[aria-expanded]')
     expect(header).to_have_count(1)
     was_open = header.get_attribute('aria-expanded') == 'true'
     if not was_open:
@@ -256,7 +256,7 @@ def exercise(page, labels, body, report, token):
         if group == 'performance':
             _memory_tier(page, labels, body, evidence)
         if group == 'performance_advanced':
-            header = page.locator('.deploy-expert-card .ant-collapse-header')
+            header = page.locator('.deploy-expert-card button[aria-expanded]')
             expect(header).to_have_count(1)
             expect(header).to_have_text(labels['performance']['advanced'])
             if header.get_attribute('aria-expanded') != 'true':

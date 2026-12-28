@@ -140,7 +140,7 @@ export default function ImageArchiveURLDialog({
       if (starting) details.cancel();
       else onCancel();
     }}>
-      <DialogContent size="lg" className="image-typography flex max-h-[calc(100dvh-2rem)] flex-col" nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={starting}>
+      <DialogContent size="lg" className="image-typography flex flex-col" nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={starting}>
         <DialogHeader className="shrink-0">
           <DialogTitle className="break-words">{t("nodeTable.archiveDialog.title", { ref: version?.image_ref ?? "", node: nodeLabel })}</DialogTitle>
           {canManage && <DialogDescription>{t("nodeTable.archiveDialog.description")}</DialogDescription>}

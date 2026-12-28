@@ -59,6 +59,7 @@ func TestNodeSessionReconnectingIsARefusalBeforeWork(t *testing.T) {
 		d.CallNode = func(_ context.Context, uuid, _ string, _ any) (json.RawMessage, error) {
 			return nil, messages.NodeSessionReconnectingRefusal(uuid)
 		}
+		d.ComputeContainers = computeContainersOn(d.Store)
 		d.CardHealth = &fakeCardHealth{}
 		d.NodeRuntime = reconnectingRuntimeStub{}
 		d.NodeStreams = reconnectingStreamsStub{}
@@ -70,10 +71,10 @@ func TestNodeSessionReconnectingIsARefusalBeforeWork(t *testing.T) {
 		d.NodeCaps = func(string) []string {
 			return []string{proto.CapStorageFiles, proto.CapCardChecks, proto.CapWebterm}
 		}
-		d.OpenTerminal = func(nodeUUID, _, _ string, _, _ uint16, _ int) (net.Conn, error) {
+		d.Terminal.Open = func(nodeUUID, _, _ string, _, _ uint16, _ int) (net.Conn, error) {
 			return nil, messages.NodeSessionReconnectingRefusal(nodeUUID)
 		}
-		d.Terminal = webterm.New(d.Store.WebTermRepo())
+		d.Terminal.Sessions = webterm.New(d.Store.WebTermRepo())
 	})
 
 	// Seed an instance, a local storage, and a shared NFS storage on an

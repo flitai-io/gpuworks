@@ -11,7 +11,7 @@ export const terminalOptions = {
   minimumContrastRatio: 4.5,
   theme: {
     background: dark["surface-base"], foreground: dark["fg-default"],
-    cursor: dark["fg-default"], selectionBackground: dark["info-surface"],
+    cursor: dark["fg-default"], selectionBackground: dark["primary-action"],
     black: dark["surface-base"], brightBlack: dark["chart-6"],
     red: dark["chart-7"], brightRed: dark["fg-danger"],
     green: dark["chart-4"], brightGreen: dark["fg-success"],
@@ -29,7 +29,7 @@ export const logColors = {
   background: dark["surface-base"], foreground: dark["fg-default"],
   muted: dark["fg-subtle"], info: dark["fg-info"],
   warning: dark["fg-warning"], error: dark["fg-danger"],
-  eventBackground: dark["surface-overlay"],
+  eventBackground: dark["surface-raised"],
 };
 // ::selection takes custom properties from the element the text sits in, so
 // the surface carries the dark theme's selection tint (app.css .dark) in both

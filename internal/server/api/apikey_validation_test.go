@@ -16,11 +16,15 @@ import (
 func TestAPIKeyCreationRejectsMissingNameWithoutCreatingKey(t *testing.T) {
 	rig := newTokenRig(t)
 	t.Cleanup(func() { _ = rig.st.Close() })
-	for _, body := range []string{`{}`, `{"name":""}`, `{"name":"  \t\n"}`, `null`, `{"name":null}`} {
+	for _, body := range []string{`{}`, `{"name":""}`, `{"name":"  \t\n"}`, `{"name":null}`} {
 		rec := rig.do(rig.session, http.MethodPost, "/api/v1/apikeys", body)
 		if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), `"code":"API_KEY_NAME_REQUIRED"`) {
 			t.Errorf("body %s: got %d %s, want 400 API_KEY_NAME_REQUIRED", body, rec.Code, rec.Body)
 		}
+	}
+	if rec := rig.do(rig.session, http.MethodPost, "/api/v1/apikeys", `null`); rec.Code != http.StatusBadRequest ||
+		!strings.Contains(rec.Body.String(), `"code":"REQUEST_FIELD_TYPE"`) || !strings.Contains(rec.Body.String(), `"field":"body"`) {
+		t.Errorf("body null: got %d %s, want 400 REQUEST_FIELD_TYPE on body", rec.Code, rec.Body)
 	}
 	list := rig.do(rig.session, http.MethodGet, "/api/v1/apikeys", "")
 	var page struct {

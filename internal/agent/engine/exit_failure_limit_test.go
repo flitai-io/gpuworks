@@ -201,3 +201,48 @@ func TestPPUExitDistinguishesHostCardFromContainerOrdinal(t *testing.T) {
 		t.Fatalf("quota refusal must name both devices: %q, %+v", st.Message, st.RuntimeFailure)
 	}
 }
+
+// GWKS-1284: a multi-node vLLM startup exit whose EngineCore prints a KV cache
+// spec assertion and then hits a PermissionError in multiprocessing exit
+// cleanup must report the assertion as CONTAINER_EXITED evidence, while a
+// standalone PermissionError stays reported as-is.
+func TestExitCleanupPermissionErrorDoesNotMaskStartupRootCause(t *testing.T) {
+	const (
+		wantKV = "AssertionError: The KV cache specs for the same layer are different across workers. This is not supported yet."
+		lineA  = "(EngineCore pid=542) " + wantKV + "\n"
+		linesB = "(EngineCore pid=542)     util._exit_function()\n" +
+			"(EngineCore pid=542)     os.kill(self.pid, sig)\n" +
+			"(EngineCore pid=542) PermissionError: [Errno 13] Permission denied\n"
+		lineC = "(APIServer pid=1) RuntimeError: Engine core initialization failed. See root cause above. Failed core proc(s): {}\n"
+	)
+
+	for _, tc := range []struct {
+		name     string
+		logs     string
+		wantEv   string
+		wantInMs string
+	}{
+		{name: "A+C", logs: lineA + lineC, wantEv: wantKV, wantInMs: wantKV},
+		{name: "A+B+C", logs: lineA + linesB + lineC, wantEv: wantKV, wantInMs: wantKV},
+		{
+			name:     "standalone PermissionError",
+			logs:     "(EngineCore pid=542) PermissionError: [Errno 13] Permission denied: '/models/qwen/config.json'\n" + lineC,
+			wantEv:   "PermissionError: [Errno 13] Permission denied: '/models/qwen/config.json'",
+			wantInMs: "PermissionError: [Errno 13] Permission denied: '/models/qwen/config.json'",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := exitedInstanceReport(t, tc.logs, 0)
+			f := st.RuntimeFailure
+			if f == nil || f.Code != proto.ErrorContainerExited {
+				t.Fatalf("failure = %+v, want %s", f, proto.ErrorContainerExited)
+			}
+			if !slices.Equal(f.Evidence, []string{tc.wantEv}) {
+				t.Fatalf("evidence = %q, want [%q]", f.Evidence, tc.wantEv)
+			}
+			if !strings.Contains(st.Message, tc.wantInMs) {
+				t.Fatalf("message = %q, want substring %q", st.Message, tc.wantInMs)
+			}
+		})
+	}
+}

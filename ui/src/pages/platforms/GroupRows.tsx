@@ -1,8 +1,7 @@
 import type { ReactNode } from "react";
 import { useTranslation } from "react-i18next";
-import { Button } from "../../components/ui/button";
+import { RowExpandButton } from "../../ui-kit/FramedTable";
 import { TableBody, TableCell, TableRow } from "../../components/ui/table";
-import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 
 /**
  * One group of a grouped table: a header row that names the group and folds
@@ -24,14 +23,13 @@ export function TableGroup({ name, colSpan, open, onToggle, title, extra, childr
   const { t } = useTranslation("providers");
   return (
     // Every group but the last keeps the rule under its last row.
-    <TableBody aria-label={name} className="[&>tr:last-child]:border-b last:[&>tr:last-child]:border-b-0" {...attributes}>
+    <TableBody data-row-group="" aria-label={name} className="[&>tr:last-child]:border-b last:[&>tr:last-child]:border-b-0" {...attributes}>
       <TableRow className="bg-surface-base">
         <TableCell colSpan={colSpan} className="py-1.5">
           <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
             <div className="flex min-w-0 flex-1 items-center gap-2">
-              <Button variant="ghost" size="xs" iconOnly aria-expanded={open} aria-label={t(open ? "detail.collapse" : "detail.expand", { name })} onClick={onToggle}>
-                {open ? <ConsoleIcon.chevronDown size={16} /> : <ConsoleIcon.chevronRight size={16} />}
-              </Button>
+              <RowExpandButton expanded={open} onToggle={onToggle}
+                label={t(open ? "detail.collapse" : "detail.expand", { name })} />
               {title}
             </div>
             {extra && <div className="flex flex-none flex-wrap items-center gap-x-3 gap-y-1">{extra}</div>}

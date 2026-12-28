@@ -1,9 +1,11 @@
+import React from "react";
+import { I18nextProvider } from "react-i18next";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { afterEach, test } from "node:test";
 import { chatCatalog, controllableSSE, dom, i18n, locale, originalFetch, renderChat, sendPrompt, serveStreams } from "./helpers/playgroundChat.tsx";
 
-const { act, cleanup, fireEvent, screen, waitFor, within } = await import("@testing-library/react");
+const { act, cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const { PREVIEW_SANDBOX, RESTRICTED_CSP, PREVIEW_MESSAGE_SOURCE } = await import("../src/pages/playground/previewSandbox.ts");
 const p = locale.playground.preview as Record<string, string>;
 const chat = locale.playground.chat as Record<string, string>;
@@ -137,12 +139,30 @@ test("a link from the page opens in a new tab only after the user confirms it", 
   await new Promise((resolve) => setTimeout(resolve, 50));
   assert.equal(screen.queryByText(p.openLinkTitle), null, "non-http links are dropped");
   fromFrame({ source: PREVIEW_MESSAGE_SOURCE, type: "open", url: "http://intranet.example/admin" });
-  const [confirm] = await screen.findAllByText(p.openLinkTitle);
-  const dialog = confirm.closest(".ant-modal") as HTMLElement;
+  const dialog = await screen.findByRole("dialog", { name: p.openLinkTitle });
   assert.ok(within(dialog).getByText("http://intranet.example/admin"));
   assert.equal(opened.length, 0, "nothing opens before confirming");
   await user.click(within(dialog).getByRole("button", { name: p.openLink }));
   assert.deepEqual(opened, [["http://intranet.example/admin", "_blank", "noopener,noreferrer"]]);
+});
+
+test("cancelling or escaping the link confirmation keeps the preview open without opening the link", async () => {
+  const { user } = await finishedHTMLBlock();
+  fromFrame({ source: PREVIEW_MESSAGE_SOURCE, type: "open", url: "https://example.com/cancel-me" });
+  const dialog = await screen.findByRole("dialog", { name: p.openLinkTitle });
+  await user.click(within(dialog).getByRole("button", { name: p.cancel }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: p.openLinkTitle }), null));
+  assert.equal(opened.length, 0);
+  assert.ok(drawer(), "preview drawer remains open after cancel");
+
+  fromFrame({ source: PREVIEW_MESSAGE_SOURCE, type: "open", url: "https://example.com/escape-me" });
+  const second = await screen.findByRole("dialog", { name: p.openLinkTitle });
+  const cancelButton = within(second).getByRole("button", { name: p.cancel });
+  cancelButton.focus();
+  fireEvent.keyDown(cancelButton, { key: "Escape", code: "Escape", keyCode: 27 });
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: p.openLinkTitle }), null));
+  assert.equal(opened.length, 0);
+  assert.ok(drawer(), "preview drawer remains open after escaping confirmation");
 });
 
 test("with network allowed a link opens directly", async () => {
@@ -244,13 +264,97 @@ test("clearing the conversation closes the preview", async () => {
   await waitFor(() => assert.ok(screen.queryByRole("dialog", { name: p.title }) === null, "drawer gone"));
 });
 
+test("Escape in View Code closes only that dialog and keeps the preview source selected", async () => {
+  const { user } = await finishedHTMLBlock();
+  await user.click(within(drawer()).getByText(p.source));
+  await user.click(screen.getByRole("button", { name: locale.playground.pane.viewCode }));
+  const code = await screen.findByRole("dialog", { name: locale.playground.code.title });
+  await user.click(within(code).getByRole("tab", { name: "Python" }));
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(code.isConnected, false));
+  assert.equal(drawer().querySelector("pre")?.textContent, page);
+});
+
+test("Escape in the AI assistant closes it without reloading a full-screen preview", async () => {
+  const { AssistantProvider } = await import("../src/assistant/AssistantContext.tsx");
+  const { default: AssistantPanel } = await import("../src/assistant/AssistantPanel.tsx");
+  const { HtmlPreviewProvider, PreviewAction } = await import("../src/pages/playground/HtmlPreview.tsx");
+  const { createI18n } = await import("./helpers/dom.ts");
+  const { i18n: zh, locale: labels } = await createI18n(["playground", "ai"], "zh");
+  const user = (await import("@testing-library/user-event")).default.setup();
+  globalThis.fetch = async (input) => {
+    if (String(input).endsWith("/auth/me")) return Response.json({ id: 1, role: "admin" });
+    assert.ok(String(input).endsWith("/api/v1/ai/available"));
+    return Response.json({ available: false });
+  };
+  render(<I18nextProvider i18n={zh}><AssistantProvider>
+    <HtmlPreviewProvider allowNetwork={false}>
+      <PreviewAction previewKey="page" language="html" code={page} complete />
+    </HtmlPreviewProvider>
+    <AssistantPanel />
+  </AssistantProvider></I18nextProvider>);
+  const preview = labels.playground.preview;
+  await user.click(screen.getByRole("button", { name: preview.open }));
+  await user.click(await screen.findByRole("button", { name: preview.fullscreen }));
+  const original = screen.getByTitle(preview.frameTitle);
+  await user.keyboard("{Control>}i{/Control}");
+  const editor = await screen.findByRole("textbox", { name: labels.ai.panel.input });
+  assert.match(original.closest<HTMLElement>('[role="dialog"]')!.style.maxWidth, /--side-drawer-max-width/);
+  await user.click(editor);
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(editor.isConnected, false));
+  assert.ok(screen.getByTitle(preview.frameTitle) === original);
+  assert.ok(screen.getByRole("button", { name: preview.exitFullscreen }));
+});
+
+test("Escape from a sibling assistant editor reaches its handler and preserves the preview", async () => {
+  const { user } = await finishedHTMLBlock();
+  const original = frame();
+  // Exercise native bubbling independently of Zeron's own dialog key handler.
+  const panel = document.createElement("div");
+  panel.className = "assistant-panel";
+  const editor = document.createElement("textarea");
+  panel.append(editor);
+  document.body.append(panel);
+  const dismiss = (event: KeyboardEvent) => {
+    if (event.key === "Escape" && event.target === editor) panel.remove();
+  };
+  window.addEventListener("keydown", dismiss);
+  try {
+    await user.click(editor);
+    await user.keyboard("{Escape}");
+    assert.equal(panel.isConnected, false);
+    assert.ok(frame() === original);
+  } finally {
+    window.removeEventListener("keydown", dismiss);
+    panel.remove();
+  }
+});
+
 test("Escape closes the preview", async () => {
   await finishedHTMLBlock();
   const reload = within(drawer()).getByRole("button", { name: p.reload });
   reload.focus();
-  // rc-drawer reads keyCode, which browsers set and user-event does not.
   fireEvent.keyDown(reload, { key: "Escape", code: "Escape", keyCode: 27 });
   await waitFor(() => assert.ok(screen.queryByRole("dialog", { name: p.title }) === null, "drawer gone"));
+});
+
+test("reload is disabled while streaming and fullscreen toggles the drawer width", async () => {
+  const { stream, user } = await streamingHTMLBlock();
+  await user.click(previewButtons()[0]);
+  assert.equal((within(drawer()).getByRole("button", { name: p.reload }) as HTMLButtonElement).disabled, true);
+  stream.push("</body></html>\n```\n");
+  stream.end();
+  await waitFor(() => assert.equal((within(drawer()).getByRole("button", { name: p.reload }) as HTMLButtonElement).disabled, false));
+
+  await user.click(within(drawer()).getByRole("button", { name: p.fullscreen }));
+  assert.ok(within(drawer()).getByRole("button", { name: p.exitFullscreen }));
+  assert.equal(drawer().style.width, "100%");
+  assert.equal(drawer().style.maxWidth, "100vw");
+  await user.click(within(drawer()).getByRole("button", { name: p.exitFullscreen }));
+  assert.ok(within(drawer()).getByRole("button", { name: p.fullscreen }));
+  assert.equal(drawer().style.width, "960px");
+  assert.equal(drawer().style.maxWidth, "var(--side-drawer-max-width, calc(100vw - 32px))");
 });
 
 for (const role of ["admin", "user"] as const) {
@@ -270,3 +374,16 @@ for (const role of ["admin", "user"] as const) {
     } finally { await act(async () => { await i18n.changeLanguage("en"); }); }
   });
 }
+
+test("Enter confirms the address being reviewed even when the frame asks for another", async () => {
+  const { user } = await finishedHTMLBlock();
+  const source = frame()!.contentWindow;
+  fromFrame({ source: PREVIEW_MESSAGE_SOURCE, type: "open", url: "https://example.com/a" }, source);
+  const dialog = await screen.findByRole("dialog", { name: p.openLinkTitle });
+  const open = within(dialog).getByRole("button", { name: p.openLink });
+  fromFrame({ source: PREVIEW_MESSAGE_SOURCE, type: "open", url: "https://example.com/b" }, source);
+  assert.ok(within(dialog).getByText("https://example.com/a"));
+  await waitFor(() => assert.equal(document.activeElement === open, true));
+  await user.keyboard("{Enter}");
+  assert.deepEqual(opened, [["https://example.com/a", "_blank", "noopener,noreferrer"]]);
+});

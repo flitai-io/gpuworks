@@ -78,6 +78,10 @@ func (l *Library) ApplyOfficial(raw []byte) (*OfficialApplied, error) {
 	return &applied, nil
 }
 
+type packagePublishedAtReader interface {
+	PublishedAt(digest string) (string, error)
+}
+
 // Version names the package the upstream specs come from, the same way the
 // distribution index names a published one; "" without a digest.
 func (l *Library) Version(digest string) string {
@@ -86,7 +90,11 @@ func (l *Library) Version(digest string) string {
 	}
 	publishedAt := ""
 	if l.packages != nil {
-		if pkg, err := l.packages.Load(digest); err == nil {
+		if fast, ok := l.packages.(packagePublishedAtReader); ok {
+			if got, err := fast.PublishedAt(digest); err == nil {
+				publishedAt = got
+			}
+		} else if pkg, err := l.packages.Load(digest); err == nil {
 			publishedAt = pkg.Manifest.PublishedAt
 		}
 	}

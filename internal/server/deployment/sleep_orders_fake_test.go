@@ -421,3 +421,5 @@ func productParams(t *testing.T, err error) map[string]any {
 	}
 	return product.Params()
 }
+
+func (*sleepFake) CardClaimsForNode(uint) (map[int]string, error) { return nil, nil }

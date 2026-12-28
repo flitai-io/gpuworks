@@ -20,7 +20,7 @@ func (s *Store) CreateNetworkAudited(ctx context.Context, by Audit, net *Network
 			return err
 		}
 		if err := tx.Create(net).Error; err != nil {
-			return err
+			return networkWriteError(err)
 		}
 		id := net.ID
 		rec.afterCommit(func() { s.Bus.PublishChange("network", uintKey(id), "created") })
@@ -58,7 +58,7 @@ func (s *Store) UpdateNetworkAudited(ctx context.Context, by Audit, n *Network) 
 			"cidr": n.CIDR, "interface": n.Interface,
 		}
 		if err := tx.Model(&Network{}).Where("id = ?", n.ID).Updates(updates).Error; err != nil {
-			return err
+			return networkWriteError(err)
 		}
 		if err := tx.First(&updated, n.ID).Error; err != nil {
 			return err
@@ -71,17 +71,6 @@ func (s *Store) UpdateNetworkAudited(ctx context.Context, by Audit, n *Network) 
 		return nil, err
 	}
 	return &updated, nil
-}
-
-func networkNameFreeTx(tx *gorm.DB, name string, self uint) error {
-	var count int64
-	if err := tx.Model(&Network{}).Where("lower(name) = lower(?) AND id <> ?", name, self).Count(&count).Error; err != nil {
-		return err
-	}
-	if count > 0 {
-		return ErrNetworkNameTaken
-	}
-	return nil
 }
 
 // DeleteNetworkAudited removes a network with its attachments and test runs

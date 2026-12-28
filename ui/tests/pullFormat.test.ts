@@ -10,14 +10,33 @@ test("hostOf reduces an endpoint or a credential to its registry host", () => {
   assert.equal(hostOf("  "), "");
 });
 
-test("a node selector round-trips through the picks the control shows", () => {
+test("a node selector round-trips through the picks the control shows and reports malformed picks instead of dropping them", () => {
   const requirements = { site: ["idc-a", "idc-b"], "gpuworks.ai/provider": ["runpod"] };
   assert.deepEqual(requirementPicks(requirements), ["site=idc-a", "site=idc-b", "gpuworks.ai/provider=runpod"]);
-  assert.deepEqual(picksToRequirements(requirementPicks(requirements)), requirements);
-  // Values of one key are alternatives; junk and duplicates are dropped.
-  assert.deepEqual(picksToRequirements(["site=a", "site=a", "nokey", "=x", "k="]), { site: ["a"] });
-  assert.deepEqual(picksToRequirements(["note=a=b"]), { note: ["a=b"] });
+  assert.deepEqual(picksToRequirements(requirementPicks(requirements)), { requirements, invalid: [] });
+  // Values of one key are alternatives; duplicates collapse, written empty values match
+  // backend NormalizeRequirements, while missing "=", empty keys and empty system values are reported invalid.
+  assert.deepEqual(
+    picksToRequirements(["site=a", "site=a", "pool=", "4090", "=a", " =b", "gpuworks.ai/gpu-model=", "GPUWORKS.AI/node=", "rack.gpuworks.ai/row="]),
+    {
+      requirements: { site: ["a"], pool: [""] },
+      invalid: ["4090", "=a", "=b", "gpuworks.ai/gpu-model=", "GPUWORKS.AI/node=", "rack.gpuworks.ai/row="],
+    },
+  );
+  assert.deepEqual(picksToRequirements(["note=a=b"]), { requirements: { note: ["a=b"] }, invalid: [] });
+  // Keys that collide with Object.prototype properties must stay own data properties and never crash or mutate prototypes.
+  const protoKeys = picksToRequirements(["constructor=a", "toString=b", "__proto__=c", "toString=b"]);
+  assert.deepEqual(protoKeys.invalid, []);
+  assert.equal(Object.getPrototypeOf(protoKeys.requirements), Object.prototype);
+  assert.equal(Object.hasOwn(protoKeys.requirements, "__proto__"), true);
+  assert.deepEqual(Object.entries(protoKeys.requirements), [
+    ["constructor", ["a"]],
+    ["toString", ["b"]],
+    ["__proto__", ["c"]],
+  ]);
+  assert.deepEqual(requirementPicks({ pool: [""] }), ["pool="]);
   assert.deepEqual(requirementChips({ site: ["a", "b"], empty: [] }), ["site=a | b"]);
+  assert.deepEqual(requirementChips({ pool: [""] }), ["pool="]);
   assert.deepEqual(requirementChips({}), []);
 });
 

@@ -3,6 +3,7 @@ package engine
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/agent/imagepull"
@@ -44,26 +45,6 @@ func localImageRefs(spec proto.InstanceDesiredState, candidates []string) []stri
 	return refs
 }
 
-// firstLocalImage returns the first of refs the runtime holds. A failed check
-// proves nothing about absence, so the first error is returned alongside
-// found=false for the caller to log and treat as absent.
-func firstLocalImage(ctx context.Context, driver runtime.Driver, refs []string) (ref string, found bool, err error) {
-	var firstErr error
-	for _, ref := range refs {
-		present, err := driver.ImageExists(ctx, ref)
-		if err != nil {
-			if firstErr == nil {
-				firstErr = err
-			}
-			continue
-		}
-		if present {
-			return ref, true, nil
-		}
-	}
-	return "", false, firstErr
-}
-
 // prepareImage makes the instance's image available locally and returns the
 // reference the container must be launched from, reporting progress and the
 // final failure itself. The candidates are authoritative: the server states
@@ -76,13 +57,20 @@ func firstLocalImage(ctx context.Context, driver runtime.Driver, refs []string) 
 // from whichever candidate was pulled.
 func (e *Engine) prepareImage(ctx context.Context, driver runtime.Driver, spec proto.InstanceDesiredState, name string) (string, bool) {
 	candidates, serverPlanned := e.pullCandidates(spec)
+	// An image made of a compute container holds its user's files; a
+	// deployment, whoever asks for it, does not run one.
+	if slices.ContainsFunc(append(candidateRefs(candidates), spec.Image), proto.IsComputeContainerImage) {
+		const refused = "an image saved from a compute container cannot be deployed"
+		e.reportFailed(spec.UUID, proto.RuntimeFailure{Code: proto.ErrorImagePullFailed, Phase: proto.PhaseImageVerify, Detail: refused}, refused, failedStatus{})
+		return "", false
+	}
 	localRefs := localImageRefs(spec, candidateRefs(candidates))
 	pinned := imageDigest(spec.Image)
 
 	// Keep the local image check visible: it can be slow on large udocker
 	// stores, and its zero-byte result must not look like a stalled download.
 	e.reportStateProgress(spec, proto.InstPulling, name, "", "checking whether the image is already available", proto.PhaseImageVerify, 0, 0, 0, 0)
-	local, found, imageCheckErr := firstLocalImage(ctx, driver, localRefs)
+	local, found, imageCheckErr := imagepull.FirstLocal(ctx, driver, localRefs)
 	if imageCheckErr != nil {
 		e.log.Warn("runtime image check failed", "instance", spec.UUID, "image", spec.Image, "runtime", driver.Name(), "phase", "provision", "err", imageCheckErr)
 	}
@@ -157,7 +145,7 @@ func (e *Engine) prepareImage(ctx context.Context, driver runtime.Driver, spec p
 		},
 		// A pull can fail after it delivered what the instance needs.
 		Recovered: func(ctx context.Context) (string, bool) {
-			ref, ok, _ := firstLocalImage(ctx, driver, localRefs)
+			ref, ok, _ := imagepull.FirstLocal(ctx, driver, localRefs)
 			return ref, ok
 		},
 	})

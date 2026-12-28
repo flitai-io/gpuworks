@@ -250,6 +250,13 @@ func (a *App) markClusterUpgrade(upgrading bool) {
 	if a.businessHTTP != nil {
 		a.businessHTTP.clusterUpgrade.Store(upgrading)
 	}
+	if a.store != nil {
+		if node, ok := a.store.DatabaseHandoverNode(); ok {
+			node.Changes.SetAwaitingUpgrade(upgrading)
+		}
+	} else if s, ok := a.joinedRaft.(interface{ DatabaseLeaderChanges() *cluster.LeaderChanges }); ok {
+		s.DatabaseLeaderChanges().SetAwaitingUpgrade(upgrading)
+	}
 	if upgrading {
 		markStorageStallsAwaiting()
 	}

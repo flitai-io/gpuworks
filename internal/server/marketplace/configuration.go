@@ -36,7 +36,7 @@ func (s *Service) configuration(ctx context.Context, h Hub, d Detail) (string, e
 		return "", nil
 	}
 	raw, err := s.get(ctx, h, "plans/"+url.PathEscape(d.PlanID)+"/files?path=model.yaml&release_id="+url.QueryEscape(d.ReleaseID))
-	if errors.Is(err, ErrUnavailable) || errors.Is(err, errPlanMissing) {
+	if (errors.Is(err, ErrUnavailable) || errors.Is(err, errPlanMissing)) && ctx.Err() == nil {
 		return "", nil
 	}
 	if err != nil {

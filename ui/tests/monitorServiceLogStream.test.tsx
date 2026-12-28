@@ -34,6 +34,7 @@ await i18n.use(initReactI18next).init({
 
 const { MemoryRouter } = await import("react-router-dom");
 const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
+const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
 const { default: ServiceLogStream } = await import("../src/pages/monitor/ServiceLogStream.tsx");
 const { logReplicaColors } = await import("../src/theme/terminalTheme.ts");
@@ -101,12 +102,12 @@ test("shows a loading skeleton until the first fetch resolves", async () => {
   api.logsSearch = () => new Promise((resolve) => { resolveFetch = resolve; });
   stubEvents([]);
   const { container } = renderStream([REPLICA_A]);
-  assert.equal(container.querySelector(".ant-skeleton") != null, true);
+  assert.equal(container.querySelector('[data-slot="skeleton"]') != null, true);
   assert.equal(container.querySelector("pre"), null);
 
   resolveFetch({ items: [entry(REPLICA_A, 1000, "line")] });
   await waitFor(() => assert.ok(container.querySelector("pre")));
-  assert.equal(container.querySelector(".ant-skeleton"), null);
+  assert.equal(container.querySelector('[data-slot="skeleton"]'), null);
 });
 
 test("an empty replica set shows the empty state without fetching", async () => {
@@ -425,4 +426,19 @@ test("a failed timeline read leaves the log lines on their own", async () => {
   await waitFor(() => assert.ok(preText(container).includes("only the log")));
   assert.equal(preText(container).split("\n").length, 1);
   assert.equal(screen.queryByText("Failed to load logs"), null, "the timeline is secondary: its failure is not the logs' error");
+});
+
+test("a replica's log filter works from the keyboard and says whether it is on", async () => {
+  stubLogs({ items: [entry(REPLICA_A, 1000, "line from a"), entry(REPLICA_B, 2000, "line from b")] });
+  stubEvents([]);
+  const { container } = renderStream([REPLICA_A, REPLICA_B]);
+  await waitFor(() => assert.ok(preText(container).includes("line from b")));
+  const filter = screen.getByRole("button", { name: SHORT_B });
+  assert.equal(filter.getAttribute("aria-pressed"), "true");
+  filter.focus();
+  await userEvent.setup().keyboard(" ");
+  await waitFor(() => assert.equal(preText(container).includes("line from b"), false));
+  assert.equal(filter.getAttribute("aria-pressed"), "false");
+  await userEvent.setup().keyboard("{Enter}");
+  await waitFor(() => assert.ok(preText(container).includes("line from b")));
 });

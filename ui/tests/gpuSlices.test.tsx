@@ -1,3 +1,4 @@
+import { sortColumn } from "./helpers/sortColumn";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -14,7 +15,26 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "KeyboardEvent", "Document", "HTMLBodyElement"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLButtonElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "KeyboardEvent", "Document", "HTMLBodyElement"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+const rafTimers = new Map<number, ReturnType<typeof setTimeout>>();
+let nextRaf = 0;
+Object.defineProperties(dom.window, {
+  requestAnimationFrame: {
+    configurable: true,
+    value: (callback: (time: number) => void) => {
+      const id = ++nextRaf;
+      rafTimers.set(id, setTimeout(() => { rafTimers.delete(id); callback(performance.now()); }, 16));
+      return id;
+    },
+  },
+  cancelAnimationFrame: {
+    configurable: true,
+    value: (id: number) => { clearTimeout(rafTimers.get(id)); rafTimers.delete(id); },
+  },
+});
+for (const name of ["requestAnimationFrame", "cancelAnimationFrame"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
@@ -65,8 +85,8 @@ globalThis.fetch = async (input) => {
   if (url.startsWith("/api/v1/metrics/query")) return Response.json({ items: [], total: 0 });
   throw new Error(`Unexpected request: ${url}`);
 };
-afterEach(() => { cleanup(); localStorage.clear(); });
-after(() => { globalThis.fetch = originalFetch; closeChannels(); dom.window.close(); });
+afterEach(() => { cleanup(); rafTimers.forEach(timer => clearTimeout(timer)); rafTimers.clear(); localStorage.clear(); });
+after(() => { rafTimers.forEach((timer) => clearTimeout(timer)); rafTimers.clear(); globalThis.fetch = originalFetch; closeChannels(); dom.window.close(); });
 
 const GIB = 1024 ** 3;
 
@@ -125,12 +145,36 @@ test("the dGPU list shows a starting slice with its state", async () => {
   assert.ok(within(running).getByText("7.0 GiB"));
 });
 
+test("the dGPU list is searched by deployment, instance, node or card, and says when nothing matches", async () => {
+  renderPage();
+  fireEvent.click(await screen.findByRole("tab", { name: gpus.tab.dgpu }));
+  await screen.findByText("qwen3-dgpu-c");
+  const user = userEvent.setup({ document: dom.window.document });
+  const box = screen.getByRole("searchbox", { name: gpus.filter.searchDGPU });
+  const row = dgpus.items.find((item: { deployment_name: string }) => item.deployment_name === "qwen3-dgpu-c");
+  for (const typed of ["dgpu-c", row.instance_uuid]) {
+    await user.clear(box);
+    await user.type(box, typed);
+    assert.ok(screen.getByText("qwen3-dgpu-c"));
+    assert.equal(screen.queryByText("qwen3-dgpu-a") === null, true);
+  }
+  await user.clear(box);
+  await sortColumn(gpus.column.vramLimit, "Ascending");
+  await user.type(box, "nothing");
+  await user.click(screen.getByRole("tab", { name: gpus.tab.physical }));
+  await user.click(screen.getByRole("tab", { name: gpus.tab.dgpu }));
+  assert.equal((screen.getByRole("searchbox", { name: gpus.filter.searchDGPU }) as HTMLInputElement).value, "nothing");
+  assert.equal(screen.getByRole("columnheader", { name: gpus.column.vramLimit }).getAttribute("aria-sort"), "ascending");
+  assert.ok(screen.getByText(gpus.empty.dgpuFiltered));
+});
+
 test("a slice's detail shows its use only when its backend reports it", async () => {
   renderPage();
   fireEvent.click(await screen.findByRole("tab", { name: gpus.tab.dgpu }));
   fireEvent.click(await screen.findByRole("button", { name: "qwen3-dgpu-a" }));
   const reported = await screen.findByRole("dialog");
   assert.ok(await within(reported).findByRole("heading", { name: gpus.detail.currentUse }));
+  assert.ok(reported.querySelector(".gpu-load-tile")?.classList.contains("bg-surface-raised!"));
   assert.ok(within(reported).getByText("7.0 GiB / 8.0 GiB"));
   assert.ok(within(reported).getByRole("heading", { name: gpus.detail.monitoringData }));
   cleanup();
@@ -343,6 +387,12 @@ test("a slice's history charts hold the selected range as their time axis, a lon
     }
     assert.deepEqual(quarter.map((option) => [option.yAxis[0].min, option.yAxis[0].max]), [[0, dgpus.items[0].memory_limit_bytes], [0, 100]]);
 
+    const user = userEvent.setup({ document });
+    screen.getByRole("tab", { name: "15m" }).focus();
+    await user.keyboard("{ArrowDown}");
+    await waitFor(async () => assert.equal((await options())[0].xAxis[0].max - (await options())[0].xAxis[0].min, 3_600_000));
+    await user.keyboard("{ArrowUp}");
+    assert.equal(screen.getByRole("tab", { name: "15m" }).getAttribute("aria-selected"), "true");
     fireEvent.click(screen.getByText("6h"));
     await waitFor(async () => assert.equal((await options())[0].xAxis[0].max - (await options())[0].xAxis[0].min, 6 * 3_600_000));
   } finally {

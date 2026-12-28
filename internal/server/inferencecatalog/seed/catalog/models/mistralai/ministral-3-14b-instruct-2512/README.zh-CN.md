@@ -20,3 +20,12 @@
 输入和输出 token 均来自服务端 `usage`，输出预算为每请求 128 token。TTFT 从发起请求算到第一个含推理内容或正文的流式片段。并发 1 `ignore_eos=true`，结束原因 length × 5。并发 4 `ignore_eos=true`，结束原因 length × 8。
 
 TPOT 按请求计算为（最后一个含输出的流式事件时间 − 第一个含输出的流式事件时间）÷（服务端 usage 中的 completion_tokens − 1），表中 TPOT P50 是可观测单请求 TPOT 的中位数。输出少于 2 个 completion_tokens 或首末输出事件之间没有正时间间隔的样本不计入 TPOT。并发 1 的 5 个和并发 4 的 8 个样本均可计算，TPOT 排除数分别为 0/5 和 0/8。
+
+### Ampere / Ada · FP8 · 32K 上下文（`fp8-14b-vllm-nvidia-a100`） · 单卡 24G
+
+2026-12-27 在租用的云主机上直接运行档位的 vLLM 命令（镜像 `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2`，显存比例 0.9），未经网关。权重占 14.7 GiB；单路为一次 400 token 以内的输出，按端到端时间计算；并发为 8 路共 16 个请求，每个最多输出 200 token。约 2.97 万 token 的长输入在两张卡上都能正常返回。
+
+| 显卡 | 单路输出 token/s | 8 路合计输出 token/s | KV 容量（token） |
+| --- | ---: | ---: | ---: |
+| RTX 4090 24G | 47.7 | 324.8 | 36,448 |
+| RTX 3090 24G | 26.5 | 177.4 | 38,016 |

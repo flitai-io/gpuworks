@@ -1,6 +1,6 @@
 import { Suspense, lazy, useEffect, useState } from "react";
 import { useParams, useSearchParams } from "react-router-dom";
-import { Spin, Typography } from "antd";
+import { Spinner } from "../ui-kit/Spinner";
 import { api, type Node } from "../api";
 import type { TerminalTarget } from "../terminal";
 import { useTranslation } from "react-i18next";
@@ -47,11 +47,8 @@ export default function TerminalPage() {
     <div className="terminal-page">
       <Suspense
         fallback={
-          <div className="terminal-page-loading">
-            <Spin />
-            <Typography.Text type="secondary" style={{ marginLeft: 12 }}>
-              {t("terminalPage.loading")}
-            </Typography.Text>
+          <div className="terminal-page-loading dark">
+            <Spinner label={t("terminalPage.loading")} />
           </div>
         }
       >

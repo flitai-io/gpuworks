@@ -65,7 +65,7 @@ func seedAuditNode(t *testing.T, st *store.Store, uuid string) *store.Node {
 		t.Fatal(err)
 	}
 	if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
-		Sys: proto.SysInfo{Hostname: uuid, GPUVendor: "nvidia", Framework: "cuda", GPUDriver: "570.00", NvidiaDriver: "570.00", MemTotalKB: 256 << 20, MemAvailKB: 200 << 20},
+		Sys: proto.SysInfo{Hostname: uuid, CPUCores: 64, GPUVendor: "nvidia", Framework: "cuda", GPUDriver: "570.00", NvidiaDriver: "570.00", MemTotalKB: 256 << 20, MemAvailKB: 200 << 20},
 		GPUs: []proto.GPUInfo{{
 			Index: 0, Name: "NVIDIA H100", Vendor: "nvidia", ArchID: "sm_90", ComputeCapability: "9.0",
 			MemoryTotalBytes: 80 << 30, Healthy: true,

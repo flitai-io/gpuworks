@@ -10,6 +10,7 @@ Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { v
 Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["settings"]);
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const apiModule = await import("../src/api.ts");
@@ -41,7 +42,7 @@ function stub({ role = "admin", load }: { role?: string; load: () => Promise<Set
 
 function renderCard() {
   const user = userEvent.setup();
-  render(<I18nextProvider i18n={i18n}><SecurityCard /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><SecurityCard /></I18nextProvider>);
   return user;
 }
 const toggle = () => screen.getByRole("switch", { name: s.previewNetwork });
@@ -54,11 +55,6 @@ const disabled = (el: HTMLElement) => el.hasAttribute("data-disabled");
 const allToggles = () => [toggle(), openAccessToggle(), hostAccessToggle()];
 const saveButton = () => screen.getByRole("button", { name: locale.settings.common.save });
 
-// antd's static message lives outside the rendered tree: cleanup() does not remove
-// it, message.destroy() leaves it stuck in its leave animation (jsdom never fires
-// the transition end), and an earlier test's "saved" toast would otherwise still
-// be in the DOM, for a time that depends on how long that test took. A save is
-// proven by one more toast than before the click, whatever is left over.
 const savedToasts = () => screen.queryAllByText(s.saved).length;
 async function saveAndExpectNewSavedToast(user: ReturnType<typeof userEvent.setup>) {
   const before = savedToasts();
@@ -197,8 +193,6 @@ test("a failed save of the keyless switch keeps the change pending", async () =>
   await waitFor(() => assert.equal(api.updates.length, 1));
   assert.ok(await screen.findByText(/storage unavailable/));
   assert.equal(openAccessToggle().getAttribute("aria-checked"), "true", "the unconfirmed change stays visible");
-  // antd keeps the loading icon's label on the button while it animates out, so
-  // match the Save button loosely and let the retry prove it still works.
   await user.click(screen.getByRole("button", { name: /Save/ }));
   await waitFor(() => assert.deepEqual(api.updates, [{ inference_open_access: true }, { inference_open_access: true }],
     "the pending change can be saved again"));

@@ -48,8 +48,8 @@ def place_file_reference(server, model_id, storage_id):
     conn = _db(server)
     try:
         cur = conn.execute(
-            'INSERT INTO deployments (name, model_id, served_name, node_id, desired_state, created_at, updated_at) '
-            'VALUES (?, ?, ?, ?, ?, ?, ?)',
+            'INSERT INTO deployments (tenant_id, owner_account_id, name, model_id, served_name, node_id, desired_state, created_at, updated_at) '
+            'VALUES (1, 0, ?, ?, ?, ?, ?, ?, ?)',
             (f'e2e-file-ref-{file_id}', model_id, f'e2e-file-ref-{file_id}', node_id, 'active',
              '2026-10-24 00:00:00', '2026-10-24 00:00:00'))
         dep_id = cur.lastrowid
@@ -107,7 +107,7 @@ def set_file_state(server, model_id, storage_id, before, after):
 def refuse_node_delete(page, report, labels, data, remove, path, storage_id, label):
     title = labels['files']['deleteOnNodeConfirm'].replace('{{node}}', data['node']['name'])
     remove.click()
-    popup = page.locator('.ant-popconfirm').filter(has=page.get_by_text(title, exact=True))
+    popup = page.get_by_role('dialog').filter(has=page.get_by_text(title, exact=True))
     expect(popup.get_by_text(labels['files']['deleteOnNodeDescription'], exact=True)).to_be_visible()
     report.setdefault('allowed_http', []).append(('DELETE', path, 409))
     with page.expect_response(lambda r: urlsplit(r.url).path == path and r.request.method == 'DELETE') as received:
@@ -130,7 +130,7 @@ def exercise_node_delete_blocks(page, report, server, token, labels, locale, dat
         dep_id = place_file_reference(server, model_id, storage_id)
         blocked = refuse_node_delete(page, report, labels, data, remove, path, storage_id, 'reference block')
         checked(blocked.get('code') == 'MODEL_IN_USE', f"reference block code {blocked.get('code')}")
-        expect(page.locator('.ant-message')).to_contain_text(common['apiError']['MODEL_IN_USE'])
+        expect(page.get_by_role('alert')).to_contain_text(common['apiError']['MODEL_IN_USE'])
         current = document(server, token, data)
         checked(presence(current, data, target)['state'] == 'present', 'referenced file row changed')
         checked(file_facts(target['payload_path'], data['hub'].files) == facts, 'referenced file bytes changed')
@@ -142,7 +142,7 @@ def exercise_node_delete_blocks(page, report, server, token, labels, locale, dat
         pending = refuse_node_delete(page, report, labels, data, remove, path, storage_id, 'cache deletion')
         checked('cache deletion is awaiting confirmation' in pending.get('error', ''),
                 f"cache deletion error {pending.get('error')}")
-        expect(page.locator('.ant-message')).to_contain_text('cache deletion is awaiting confirmation')
+        expect(page.get_by_role('alert')).to_contain_text('cache deletion is awaiting confirmation')
         current = document(server, token, data)
         checked(presence(current, data, target)['state'] == 'deleting', 'deleting file row changed')
         checked(file_facts(target['payload_path'], data['hub'].files) == facts, 'deleting file bytes changed')
@@ -170,7 +170,7 @@ def delete_present_node_copy(page, report, server, token, labels, locale, data, 
                                 document, presence)
     remove.click()
     title = labels['files']['deleteOnNodeConfirm'].replace('{{node}}', data['node']['name'])
-    popup = page.locator('.ant-popconfirm').filter(has=page.get_by_text(title, exact=True))
+    popup = page.get_by_role('dialog').filter(has=page.get_by_text(title, exact=True))
     expect(popup.get_by_text(title, exact=True)).to_be_visible()
     mutate(button(popup, labels['action']['delete']).click, 'DELETE', path, None, 200,
            {'storage_id': [str(target['id'])]})

@@ -1,5 +1,6 @@
 import { Badge } from "../../components/ui/badge";
-import { Button, Space, Tooltip, Typography } from "antd";
+import { Button } from "../../components/ui/button";
+import { Tooltip } from "../../components/ui/tooltip";
 import { useTranslation } from "react-i18next";
 import type { ModelPresenceSummary as PresenceCounts } from "../../api";
 
@@ -10,7 +11,7 @@ import type { ModelPresenceSummary as PresenceCounts } from "../../api";
  */
 export function ModelPresenceSummary({ presence: counts, onOpen }: { onOpen: () => void; presence: PresenceCounts }) {
   const { t } = useTranslation("models");
-  if (Object.values(counts).every((value) => value === 0)) return <Typography.Text type="secondary">{t("presence.notDownloaded")}</Typography.Text>;
+  if (Object.values(counts).every((value) => value === 0)) return <span className="text-fg-muted">{t("presence.notDownloaded")}</span>;
   // A model only in a shared storage reads as that storage, not "0 nodes".
   const ready = [
     counts.ready_nodes > 0 || counts.ready_storages === 0 ? t("presenceSummary.nodes", { count: counts.ready_nodes }) : "",
@@ -18,12 +19,12 @@ export function ModelPresenceSummary({ presence: counts, onOpen }: { onOpen: () 
     counts.cached_nodes > 0 ? t("presenceSummary.cached", { count: counts.cached_nodes }) : "",
   ].filter(Boolean).join(" · ");
   return (
-    <Space size={4} className="model-presence-summary">
-      <Tooltip title={t("presenceSummary.open")}>
-        <Button type="link" size="small" onClick={onOpen}>{ready}</Button>
+    <span className="model-presence-summary inline-flex items-center gap-1">
+      <Tooltip content={t("presenceSummary.open")}>
+        <Button variant="link" size="sm" className="px-0" onClick={onOpen}>{ready}</Button>
       </Tooltip>
       {counts.in_flight > 0 && <Badge size="sm" status="info">{t("presenceSummary.inFlight", { count: counts.in_flight, percent: counts.in_flight_percent })}</Badge>}
       {counts.failed > 0 && <Badge size="sm" status="danger">{t("presenceSummary.failed", { count: counts.failed })}</Badge>}
-    </Space>
+    </span>
   );
 }

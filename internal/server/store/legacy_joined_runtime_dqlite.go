@@ -323,6 +323,18 @@ func (s *LegacyJoinedRaftSession) DatabaseCatchUp() (caughtUp bool, lastErr stri
 	return !n.CatchingUp(), n.CatchUpError, true
 }
 
+// DatabaseLeaderChanges returns this session's live database leader-change
+// tracker, or nil when no database process is running.
+func (s *LegacyJoinedRaftSession) DatabaseLeaderChanges() *cluster.LeaderChanges {
+	if s == nil {
+		return nil
+	}
+	if db := s.live.Load(); db != nil {
+		return db.HandoverNode().Changes
+	}
+	return nil
+}
+
 func (s *LegacyJoinedRaftSession) Close() error {
 	if s == nil {
 		return nil

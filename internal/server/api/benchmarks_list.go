@@ -9,23 +9,19 @@ import (
 
 // listBenchmarks answers GET /benchmarks: one dto.ListPage of the caller's
 // tenant's runs, newest first (page 1 of 50 unless page or page_size say
-// otherwise), filtered by state (run states, comma separated). The history
-// of runs only grows and the console polls this list, so it is always a
-// page: the store reads and counts by index, and only the page's rows are
-// turned into DTOs. A filter the list does not have is refused, not
-// ignored: q among them, because no index of benchmark_runs answers a
-// search of run names without reading the tenant's history.
+// otherwise), filtered by state (run states, comma separated) and by q, a
+// part of the run's name or its target's (a deployment's name, an external
+// endpoint's address). The history of runs only
+// grows and the console polls this list, so it is always a page: the store
+// reads and counts by index unless q is given, and only the page's rows are
+// turned into DTOs.
 func (a *apiHandlers) listBenchmarks(w http.ResponseWriter, r *http.Request) {
 	query, err := parseListQuery(r, benchmarkRunStates)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if query.search != "" {
-		writeErr(w, http.StatusBadRequest, listFilterError("q", query.search))
-		return
-	}
-	var filter store.BenchmarkRunFilter
+	filter := store.BenchmarkRunFilter{Search: query.search}
 	for _, state := range benchmarkRunStates {
 		if query.states[state] {
 			filter.States = append(filter.States, state)

@@ -126,7 +126,7 @@ async function expandNodeRows() {
 const detailOf = (row: HTMLElement) => row.nextElementSibling as HTMLElement;
 // The detail is a drawer, itself a dialog: a modal is the other one.
 const modalDialog = () => waitFor(() => {
-  const found = screen.getAllByRole("dialog").find((el) => el.classList.contains("ant-modal") || el.closest(".ant-modal"));
+  const found = screen.getAllByRole("dialog").find((el) => el.getAttribute("data-placement") === "center");
   assert.ok(found, "the modal is open");
   return found as HTMLElement;
 });
@@ -574,11 +574,15 @@ test("a card matrix of several nodes names the node pair that differs from the r
   assert.equal(odd.length, 2);
   assert.ok(screen.getByText(n.test.card.openHint));
   // Enter opens the pair's cards.
-  fireEvent.keyDown(odd[0], { key: "Enter" });
+  odd[0].focus();
+  await user.keyboard("{Enter}");
   const dialog = await modalDialog();
   assert.ok(within(dialog).getByText("node-01 ↔ node-02"));
   assert.ok(within(dialog).getByLabelText("npu3 → npu4: Reachable"));
   assert.ok(within(dialog).getByLabelText("npu3 → npu3: Unreachable"));
+  // A cell's evidence shows on keyboard focus, not only under the pointer.
+  within(dialog).getByLabelText("npu3 → npu4: Reachable").focus();
+  assert.ok(await screen.findByRole("tooltip"));
   await user.click(within(dialog).getAllByRole("button", { name: n.actions.close }).at(-1) as HTMLElement);
   await waitFor(() => assert.equal(screen.queryByLabelText("npu3 → npu4: Reachable"), null));
 });

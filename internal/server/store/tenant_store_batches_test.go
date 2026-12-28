@@ -36,7 +36,7 @@ func TestTenantBatchesStayInTheirTenant(t *testing.T) {
 		own, other         string
 		ownFile, otherFile string
 	}{{first, "batch_mine", "batch_theirs", "file-mine", "file-theirs"}, {second, "batch_theirs", "batch_mine", "file-theirs", "file-mine"}} {
-		batches, total, err := c.h.ListBatchesPage(all, nil, 0, 10)
+		batches, total, err := c.h.ListBatchesPage(all, nil, "", 0, 10)
 		if err != nil || total != 1 || len(batches) != 1 || batches[0].ID != c.own || batches[0].TenantID != c.h.Tenant() {
 			t.Fatalf("tenant %d lists %+v (%d, %v), want only %s", c.h.Tenant(), batches, total, err, c.own)
 		}

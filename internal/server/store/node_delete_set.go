@@ -37,6 +37,9 @@ type nodeDeleteOptions struct {
 	// withIdleDeployments: the deployments that keep a node go with it when
 	// by may delete them all with it (Deleter.MayDeleteWith).
 	withIdleDeployments bool
+	// loseComputeContainers: compute containers and local volumes do not keep a
+	// node; the compute containers fail.
+	loseComputeContainers bool
 	// by is who deletes: the API's caller, or PlatformProcess for the
 	// platform's own deletions, which take no deployment.
 	by Deleter
@@ -47,7 +50,8 @@ type NodeDeleteResult struct {
 	UUID string
 	// Err is nil when the node was deleted, ErrNotFound when there was no
 	// such node, and the refusal when it was kept: *InUseError
-	// (NODE_IN_USE, NODE_DELETE_HAS_INSTANCES) or ErrCacheDeletionPending.
+	// (NODE_IN_USE, NODE_DELETE_HAS_INSTANCES, NODE_DELETE_HAS_COMPUTE_CONTAINERS) or
+	// ErrCacheDeletionPending.
 	Err error
 	// Deployments are the deployments deleted with the node.
 	Deployments []DeploymentReference
@@ -56,11 +60,12 @@ type NodeDeleteResult struct {
 // nodeDeletion is what deleting a set of nodes leaves to announce once the
 // transaction commits.
 type nodeDeletion struct {
-	results     []NodeDeleteResult
-	nodes       []Node
-	deployments map[uint]deletedDeployment
-	removals    []InstanceEvent
-	leftWith    []Instance
+	results           []NodeDeleteResult
+	nodes             []Node
+	deployments       map[uint]deletedDeployment
+	removals          []InstanceEvent
+	leftWith          []Instance
+	computeContainers []forsakenComputeContainer
 }
 
 // deleteNodesTx removes the nodes uuids in tx and clears the records that
@@ -136,6 +141,9 @@ func deleteNodesTx(tx *gorm.DB, uuids []string, opt nodeDeleteOptions) (nodeDele
 	}
 	out.removals = removed
 	out.leftWith = leaving
+	if out.computeContainers, err = forsakeNodeComputeContainers(tx, doomed); err != nil {
+		return out, err
+	}
 	if err := deleteNodeRows(tx, doomed); err != nil {
 		return out, err
 	}
@@ -185,6 +193,12 @@ func nodeRefusals(tx *gorm.DB, ids []uint, opt nodeDeleteOptions) (map[uint]erro
 	if err != nil {
 		return nil, nil, err
 	}
+	hosting := map[uint]error{}
+	if !opt.loseComputeContainers {
+		if hosting, err = nodeComputeContainerRefusals(tx, ids); err != nil {
+			return nil, nil, err
+		}
+	}
 	for _, id := range ids {
 		switch kept := byNode[id]; {
 		case len(kept) > 0 && (!opt.withIdleDeployments || !opt.by.MayDeleteWith(kept)):
@@ -196,6 +210,8 @@ func nodeRefusals(tx *gorm.DB, ids []uint, opt nodeDeleteOptions) (map[uint]erro
 			refusals[id] = NodeHasInstances(instances[id])
 		case slices.Contains(pending, id):
 			refusals[id] = ErrCacheDeletionPending
+		case hosting[id] != nil:
+			refusals[id] = hosting[id]
 		}
 	}
 	return refusals, byNode, nil
@@ -362,6 +378,13 @@ func (s *Store) publishNodeDeletion(gone nodeDeletion) {
 	// routes, wake leases) is stale without them (GWKS-599).
 	for _, inst := range gone.leftWith {
 		s.publishOwned(inst.TenantID, "instance", inst.UUID, "deleted")
+	}
+	for _, w := range gone.computeContainers {
+		if w.deleted {
+			s.computeContainerDeleted(w.tenant, w.id)
+		} else {
+			s.computeContainerChanged(w.tenant, w.id, false) // its node is gone
+		}
 	}
 	for _, n := range gone.nodes {
 		s.clearCrossSourceConflictNode(n.ID)

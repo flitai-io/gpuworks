@@ -50,8 +50,8 @@ def main():
             expect(panel).to_be_visible()
             expect(panel.get_by_text("Copying to local cache", exact=True)).to_be_visible()
             expect(panel.get_by_text("copy-model", exact=True)).to_be_visible()
-            initial = panel.locator(".ant-progress-text").inner_text()
-            page.wait_for_function("initial => { const e = document.querySelector('section[aria-label=\"Model Preparation\"] .ant-progress-text'); return e && e.textContent !== initial; }", arg=initial, timeout=15000)
+            initial = panel.get_by_role("progressbar").get_attribute("aria-valuenow")
+            expect(panel.get_by_role("progressbar")).not_to_have_attribute("aria-valuenow", initial, timeout=15000)
             page.screenshot(path=str(output / "copy-progress.png"), full_page=True)
             with page.expect_response(lambda response: response.url.endswith(detail) and response.status == 200) as reloaded:
                 page.reload()

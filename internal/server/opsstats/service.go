@@ -67,6 +67,13 @@ type Service struct {
 	now            func() time.Time
 
 	requests *rollup.Requests
+	// usageGate partitions ObserveRequest and FlushUsage's TakeUsage+Seal so
+	// every request lands in both the in-memory delta and the sealed spool
+	// segment, or in both the next accumulator and the next active segment.
+	usageGate sync.RWMutex
+	// spool is the member-local write-ahead spool for un-flushed token usage
+	// (GWKS-1276); nil when DataDir is empty (NewStatsOnly / synthetic tests).
+	spool *usageSpool
 	// tokens writes the token usage out as this process's metering writer.
 	tokens   *tokenWriter
 	gpus     *rollup.GPUs
@@ -153,6 +160,14 @@ func New(cfg Config) (*Service, error) {
 		requests: rollup.NewRequests(), tokens: newTokenWriter(tokens), gpus: rollup.NewGPUs(), gpuTimes: rollup.NewGPUTimes(),
 		fallback: cfg.Member.DefaultDataRetention(cfg.MetricsRetention, ServerTimeZone()),
 		kick:     make(chan struct{}, 1), usageKick: make(chan struct{}, 1),
+	}
+	if cfg.DataDir != "" {
+		sp, err := openUsageSpool(filepath.Join(cfg.DataDir, usageSpoolDirName), s.tokens.id, log, s.now)
+		if err != nil {
+			stats.Close()
+			return nil, err
+		}
+		s.spool = sp
 	}
 	current, created, err := cfg.Member.EnsureDataRetention(s.fallback)
 	if err != nil {
@@ -305,7 +320,14 @@ func (s *Service) Location() *time.Location {
 }
 
 // ObserveRequest takes a finished request from the gateway.
-func (s *Service) ObserveRequest(r uxrecord.Request) { s.requests.Observe(r) }
+func (s *Service) ObserveRequest(r uxrecord.Request) {
+	s.usageGate.RLock()
+	s.requests.Observe(r)
+	if s.spool != nil {
+		s.spool.Append(r)
+	}
+	s.usageGate.RUnlock()
+}
 
 // gpuMetrics are the per-card samples GPU utilization counts.
 var gpuMetrics = map[string]rollup.GPUMetric{

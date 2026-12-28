@@ -98,6 +98,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		r.Get("/branding", a.getBranding)
 		r.With(a.managementAuth).Get("/auth/me", a.me)
 		a.pluginRoutes(r)
+		a.computeContainerRoutes(r)
 		r.With(a.managementAuth, sessionOnly).Post("/auth/activity", a.activity)
 		r.With(a.managementAuth, sessionOnly).Post("/auth/password", a.changePassword)
 		r.With(a.managementAuth, sessionOnly).Put("/auth/display-name", a.setOwnDisplayName)

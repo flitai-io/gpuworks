@@ -11,7 +11,8 @@ import { createI18n, dom } from "./helpers/dom.ts";
 const { i18n, locale } = await createI18n(["deploy", "inferenceTemplates", "common"], "en");
 const { act, cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form, Input, message } = await import("antd");
+const { DeployForm, DeployField, useDeployForm } = await import("../src/ui-kit/form/DeployForm.tsx");
+const { Input } = await import("../src/components/ui/input.tsx");
 const { default: useDeploySubmit } = await import("../src/pages/deploy/useDeploySubmit.ts");
 const { default: DeployRiskReview } = await import("../src/pages/deploy/DeployRiskReview.tsx");
 const { default: DeploySubmitBar } = await import("../src/pages/deploy/DeploySubmitBar.tsx");
@@ -19,7 +20,7 @@ const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
 type CommunityEvaluation = import("../src/api.ts").CommunityEvaluation;
 const original = { ...api };
-afterEach(() => { cleanup(); message.destroy(); Object.assign(api, original); });
+afterEach(() => { cleanup(); Object.assign(api, original); });
 after(() => dom.window.close());
 
 const market = (locale.inferenceTemplates as Record<string, any>).market;
@@ -35,15 +36,15 @@ function mount(create: (...args: any[]) => Promise<unknown>) {
   api.createDeployment = (async () => { assert.fail("a managed template needs its risks accepted"); }) as never;
   api.createCommunityDeployment = (async (...args: any[]) => { creates.push(args); return create(...args); }) as never;
   function Harness() {
-    const [form] = Form.useForm();
+    const form = useDeployForm({ model_id: 3, name: "mine", served_name: "mine", target_vendor: "nvidia", engine: "vllm", node_selection_mode: "manual", node_uuid: "n1", nnodes: 1 });
     const { submit, submitting, riskReview, closeRiskReview } = useDeploySubmit({
       form, nodes: [], evalErr: null, evaluating: false, evalResult: evaluated("of-the-preview", []), onCreated: () => {},
     });
     return <>
-      <Form form={form} initialValues={{ model_id: 3, name: "mine", served_name: "mine", target_vendor: "nvidia", engine: "vllm", node_selection_mode: "manual", node_uuid: "n1", nnodes: 1 }}>
-        <Form.Item name="name"><Input /></Form.Item>
+      <DeployForm form={form}>
+        <DeployField name="name"><Input /></DeployField>
         <DeploySubmitBar submitting={submitting} disabled={false} submit={() => void submit()} />
-      </Form>
+      </DeployForm>
       {riskReview && <DeployRiskReview key={riskReview.key} review={riskReview} onClose={closeRiskReview} onCreated={() => { created++; }} />}
     </>;
   }

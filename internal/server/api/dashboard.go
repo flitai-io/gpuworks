@@ -66,7 +66,7 @@ func (a *apiHandlers) dashboardCards() *dto.DashboardCards {
 		}
 		return nil
 	}
-	return &dto.DashboardCards{OverviewSummary: snap.summary, Allocated: snap.summary.Awake + snap.summary.Asleep}
+	return &dto.DashboardCards{OverviewSummary: snap.summary, Allocated: snap.summary.Awake + snap.summary.Asleep + snap.summary.ComputeContainer}
 }
 
 // dashboardTasks counts the batches the caller may see by status, and the

@@ -1,16 +1,14 @@
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { Slider } from "../../components/ui/slider";
+import { Input } from "../../components/ui/input";
+import { DisabledScope } from "../../ui-kit/DisabledScope";
+import { Segmented } from "../../ui-kit/Segmented";
+import { SuggestInput } from "../../ui-kit/SuggestInput";
+import { Switch } from "../../ui-kit/Switch";
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import { type ComponentProps, type ReactNode } from "react";
-import {
-  AutoComplete,
-  Form,
-  Input,
-  InputNumber,
-  Segmented,
-  Select,
-  Slider,
-  Space,
-  Switch,
-  Typography,
-} from "antd";
 import { Button } from "../../components/ui/button";
 import type { EngineParamSpec } from "../../api";
 import { localizedText } from "../../i18n/localizedText";
@@ -18,14 +16,14 @@ import { useTranslation } from "react-i18next";
 import DeployMetricsField from "./DeployMetricsField";
 import DeployLogLevelField from "./DeployLogLevelField";
 import { useCompositeFlagParam, useEngineDecides } from "./deployParamApplicability";
-import type { Rule } from "antd/es/form";
+import type { ChoiceProps, Rule } from "../../ui-kit/form/DeployForm";
 
 function NumberControl({
   spec,
   engineDecides,
   placeholderOverride,
   ...inputProps
-}: ComponentProps<typeof InputNumber<number>> & {
+}: ComponentProps<typeof NumberInput> & {
   spec: EngineParamSpec;
   engineDecides: boolean;
   placeholderOverride?: string;
@@ -34,9 +32,16 @@ function NumberControl({
   // A numeric automatic sentinel belongs to the server dictionary. Keep it
   // numeric in the draft and payload, while showing its meaning to people.
   const numericAutomatic = spec.automatic && spec.default === -1;
+  const automatic = numericAutomatic && inputProps.value === -1;
   const input = (
-    <InputNumber
+    <NumberInput
       {...inputProps}
+      emptyStepBase={automatic ? -1 : undefined}
+      value={automatic ? null : inputProps.value}
+      onKeyDown={event => {
+        inputProps.onKeyDown?.(event);
+        if (automatic && (event.key === "Backspace" || event.key === "Delete")) inputProps.onChange?.(null);
+      }}
       style={{ width: "100%" }}
       min={spec.min}
       max={spec.max}
@@ -44,12 +49,7 @@ function NumberControl({
       placeholder={placeholderOverride || (spec.automatic
         ? t("shared.automatic")
         : localizedText(spec.placeholder, i18n.resolvedLanguage || i18n.language) || undefined)}
-      aria-valuetext={numericAutomatic && inputProps.value === -1 ? t("shared.automatic") : undefined}
-      formatter={numericAutomatic
-        ? (current, info) => info.userTyping
-          ? info.input
-          : Number(current) === -1 ? t("shared.automatic") : String(current ?? "")
-        : undefined}
+      aria-valuetext={automatic ? t("shared.automatic") : undefined}
     />
   );
   if (!numericAutomatic || engineDecides) return input;
@@ -64,12 +64,14 @@ function NumberControl({
 }
 
 function SliderControl({
+  label,
   value,
   onChange,
   spec,
   disabled,
   engineDecides,
 }: {
+  label: string;
   value?: number;
   onChange?: (value: number | undefined) => void;
   spec: EngineParamSpec;
@@ -79,11 +81,15 @@ function SliderControl({
   engineDecides?: boolean;
 }) {
   const { t } = useTranslation("deploy");
+  const precision = Math.max(...[spec.min, spec.max, spec.step].map(value => {
+    const [digits, exponent] = String(value ?? 0).split("e");
+    return Math.max(0, (digits.split(".")[1]?.length ?? 0) - Number(exponent ?? 0));
+  }));
   const current = Number(value ?? spec.default ?? 0);
   const unstated = engineDecides && value === undefined;
   const position = engineDecides ? (
-    <Select
-      size="small"
+    <OptionSelect
+      size="sm"
       disabled={disabled}
       aria-label={t("workbench.valueSource")}
       style={{ minWidth: 88 }}
@@ -101,34 +107,33 @@ function SliderControl({
   ) : null;
   if (unstated) {
     return (
-      <Space>
+      <span className="inline-flex items-center gap-2">
         {position}
-        <Typography.Text
-          type="secondary"
-          title={t("workbench.engineDefaultHint")}
-        >
+        <span title={t("workbench.engineDefaultHint")} className="text-fg-muted">
           {t("workbench.engineDefault")}
-        </Typography.Text>
-      </Space>
+        </span>
+      </span>
     );
   }
   return (
-    <Space.Compact block>
+    <span className="flex w-full items-center gap-2">
       {position}
       <Slider
+        showValue={false}
+        aria-label={label}
         value={current}
         disabled={disabled}
-        onChange={onChange}
+        onChange={next => onChange?.(Number((next as number).toFixed(precision)))}
         style={{ flex: 1, marginInline: 8 }}
         min={spec.min}
         max={spec.max}
         step={spec.step}
-        tooltip={{ formatter: (item) => item?.toFixed(2) }}
+        renderTooltip={item => item.toFixed(2)}
       />
-      <Typography.Text style={{ width: 44, textAlign: "right" }}>
+      <span style={{ width: 44, textAlign: "right" }}>
         {current.toFixed(2)}
-      </Typography.Text>
-    </Space.Compact>
+      </span>
+    </span>
   );
 }
 
@@ -140,12 +145,12 @@ export default function DeployParamField({
   rules?: Rule[];
 }) {
   const { t, i18n } = useTranslation("deploy");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   // A hand-written command is the launch configuration's only source, so the
   // dictionary fields stop editing it and say so by greying out (ADR 0020
   // decision 6). Placement inputs are not dictionary parameters and stay live.
   const manualCommand =
-    Form.useWatch("command_mode", { form, preserve: true }) === "manual";
+    useDeployWatch("command_mode", { form, preserve: true }) === "manual";
   const isSwitch = spec.type === "boolean" || spec.control === "switch";
   // A key the dictionary gives no default, or whose default this launch
   // leaves to the engine (the entrypoint or release may refuse the flag), is
@@ -153,7 +158,7 @@ export default function DeployParamField({
   // instead of showing a default the command would not carry.
   const engineDecides = useEngineDecides(spec);
   const compositeOwner = useCompositeFlagParam(spec.key);
-  const watched = Form.useWatch(spec.key, { form, preserve: true });
+  const watched = useDeployWatch(spec.key, { form, preserve: true });
   const hasExplicitValue = watched !== undefined && watched !== null && watched !== "";
   // A key a deployment left unstated is "cleared" ("") in a form opened from
   // its draft; a switch or slider shows that as its unstated position.
@@ -199,26 +204,22 @@ export default function DeployParamField({
       }))
     : (spec.enum ?? []).map((value) => ({ value, label: value }));
   const rules = [...(additionalRules ?? [])];
-  let control: ReactNode = (
+  let control: ReactNode | ((field: ChoiceProps) => ReactNode) = (
     <Input disabled={manualCommand} placeholder={placeholder} />
   );
   if (spec.control === "segmented") {
-    control = <Segmented block disabled={manualCommand} options={options} />;
+    control = field => <DisabledScope disabled={manualCommand}><Segmented {...field} options={options} label={label} /></DisabledScope>;
   } else if (spec.control === "combobox") {
     control = (
-      <AutoComplete
-        allowClear
-        disabled={manualCommand}
-        options={options}
-        placeholder={placeholder}
-      />
+      <SuggestInput disabled={manualCommand} options={options} placeholder={placeholder} clearable />
     );
   } else if (spec.control === "slider") {
     control = (
       <SliderControl
+        label={label}
         disabled={manualCommand}
         spec={spec}
-        value={value}
+        value={value as number | undefined}
         engineDecides={engineDecides}
         onChange={(next) => form.setFieldValue(spec.key, next)}
       />
@@ -226,17 +227,18 @@ export default function DeployParamField({
   } else if (isSwitch && !engineDecides) {
     control = (
       <Switch
-        aria-label={label}
+        label={label}
+        labelVisibility="sr-only"
         disabled={manualCommand}
         checked={value === undefined ? spec.default === true : Boolean(value)}
-        onChange={(checked) => form.setFieldValue(spec.key, checked)}
+        onCheckedChange={(checked) => form.setFieldValue(spec.key, checked)}
       />
     );
   } else if (isSwitch) {
     // Same control the feature cards use, so an engine-decided boolean reads
     // the same everywhere the form draws it.
     control = (
-      <Select
+      <OptionSelect
         disabled={manualCommand}
         aria-label={label}
         style={{ minWidth: 104 }}
@@ -255,17 +257,12 @@ export default function DeployParamField({
       />
     );
   } else if (spec.type === "enum" || spec.control === "select") {
-    control = (
-      <Select
-        allowClear={!spec.default || engineDecides}
-        disabled={manualCommand}
-        options={options}
-        placeholder={
+    control = field => (
+      <OptionSelect {...field} disabled={manualCommand} options={options} placeholder={
           engineDecides && spec.default != null
             ? t("workbench.engineDefault")
             : placeholder
-        }
-      />
+        } clearable={!spec.default || engineDecides} />
     );
   } else if (
     spec.type === "integer" ||
@@ -282,15 +279,11 @@ export default function DeployParamField({
     );
   } else if (spec.type === "json" || spec.control === "json") {
     control = (
-      <Input.TextArea
-        autoSize={{ minRows: 2, maxRows: 5 }}
-        disabled={manualCommand}
-        placeholder={placeholder}
-      />
+      <AutoTextarea disabled={manualCommand} placeholder={placeholder} minRows={2} maxRows={5} />
     );
   }
   return (
-    <Form.Item
+    <DeployField
       label={label}
       // An engine-decided boolean registers no field: its Segmented holds the
       // three positions itself and writes the form directly, because "auto" is
@@ -301,7 +294,7 @@ export default function DeployParamField({
       normalize={
         compositeOwner
           ? (next: unknown) => (next === "" || next === null ? undefined : next)
-          : undefined
+          : spec.type === "enum" || spec.control === "select" ? next => next === "" ? undefined : next : undefined
       }
       // The server materializes dictionary defaults. This view displays the
       // effective position without writing it into the draft on mount.
@@ -309,6 +302,6 @@ export default function DeployParamField({
       extra={extra}
     >
       {control}
-    </Form.Item>
+    </DeployField>
   );
 }

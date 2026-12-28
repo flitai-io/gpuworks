@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
-import { Alert } from "antd";
 import { useTranslation } from "react-i18next";
+import { Notice } from "../../ui-kit/Notice";
 import type { PlaygroundModel } from "./types";
 
 // SleepNotice says what a sleeping model means for the next request, as the
@@ -11,6 +11,6 @@ import type { PlaygroundModel } from "./types";
 export default function SleepNotice({ model, action, className }: { model?: PlaygroundModel; action?: ReactNode; className?: string }) {
   const { t } = useTranslation("playground");
   if (!model?.sleeping) return null;
-  if (model.wakes_on_request) return <Alert className={className} type="info" showIcon message={t("sleep.wakesOnRequest")} />;
-  return <Alert className={className} type="warning" showIcon message={t(action ? "sleep.held" : "sleep.heldElsewhere")} action={action} />;
+  if (model.wakes_on_request) return <Notice className={className} tone="info" title={t("sleep.wakesOnRequest")} />;
+  return <Notice className={className} tone="warning" role="alert" title={t(action ? "sleep.held" : "sleep.heldElsewhere")} action={action} />;
 }

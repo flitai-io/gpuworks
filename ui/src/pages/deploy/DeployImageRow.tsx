@@ -1,4 +1,6 @@
-import { Alert, AutoComplete, Form, Typography } from "antd";
+import { SuggestInput } from "../../ui-kit/SuggestInput";
+import { Alert } from "../../pages/DeploymentControls";
+import { useDeployFormInstance, useDeployWatch } from "../../ui-kit/form/DeployForm";
 import { useTranslation } from "react-i18next";
 import type {
   AcquisitionResult,
@@ -26,11 +28,11 @@ export default function DeployImageRow({
   warnings?: ProductWarning[];
 }) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const engineLocked = useControlLocked("engine");
-  const selectedImage = Form.useWatch("image", { form, preserve: true }) as
+  const selectedImage = useDeployWatch("image", { form, preserve: true }) as
     string | undefined;
-  const templateID = Form.useWatch("template_id", { form, preserve: true });
+  const templateID = useDeployWatch("template_id", { form, preserve: true });
   const image = acquisition?.image;
   const canonicalImage = image?.image?.trim() || "";
   const compatibleOptions = (image?.options || []).filter(
@@ -71,10 +73,7 @@ export default function DeployImageRow({
         {t("workbench.acquisition.imageTitle")}
       </div>
       <div className="deploy-workbench-body deploy-image-picker">
-        <AutoComplete
-          aria-label={t("workbench.acquisition.imageOptions")}
-          value={effectiveImage}
-          options={[
+        <SuggestInput aria-label={t("workbench.acquisition.imageOptions")} value={effectiveImage} options={[
             ...ownEngine.map(entry),
             ...(otherEngines.length
               ? [
@@ -84,8 +83,7 @@ export default function DeployImageRow({
                   },
                 ]
               : []),
-          ]}
-          onChange={(value: string) => {
+          ]} onChange={(value: string) => {
             const same = (ref: string) =>
               ref.toLowerCase() === value.toLowerCase();
             // A typed reference is not among the options; the catalog entry
@@ -100,29 +98,17 @@ export default function DeployImageRow({
               return;
             }
             form.setFieldValue("image", value);
-          }}
-          placeholder={t("catalog.imagePlaceholder")}
-          className="deploy-image-select"
-          style={{ width: "100%" }}
-        />
+          }} placeholder={t("catalog.imagePlaceholder")} className="deploy-image-select" />
         {!acquisition && !evaluated && (
-          <Typography.Text type="secondary">
+          <span className="text-fg-muted">
             {t("workbench.acquisition.loading")}
-          </Typography.Text>
+          </span>
         )}
         {!acquisition && evaluated && !selectedImage && (
-          <Alert
-            type="error"
-            showIcon
-            message={t("workbench.acquisition.unavailable")}
-          />
+          <Alert type="error" showIcon message={t("workbench.acquisition.unavailable")} />
         )}
         {acquisition && !canonicalImage && !selectedImage && (
-          <Alert
-            type="warning"
-            showIcon
-            message={t("workbench.acquisition.imageUnavailable")}
-            description={
+          <Alert type="warning" showIcon message={t("workbench.acquisition.imageUnavailable")} description={
               warnings.find((warning) => warning.code.startsWith("IMAGE_"))
                 ? warningText(
                     t,
@@ -131,23 +117,18 @@ export default function DeployImageRow({
                     )!,
                   )
                 : t("workbench.acquisition.imageUnavailableDescription")
-            }
-          />
+            } />
         )}
         {selectedImage &&
           !images.some(
             (candidate) =>
               candidate.image_ref.toLowerCase() === selectedImage.toLowerCase(),
           ) && (
-            <Alert
-              type="warning"
-              showIcon
-              message={t("catalog.imageUnverified")}
-            />
+            <Alert type="warning" showIcon message={t("catalog.imageUnverified")} />
           )}
-        <Typography.Text type="secondary">
+        <span className="text-fg-muted">
           {t("workbench.acquisition.imageSelectionDescription")}
-        </Typography.Text>
+        </span>
       </div>
     </div>
   );

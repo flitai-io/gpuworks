@@ -64,8 +64,8 @@ def _separated(first, second):
 def exercise_branding_name_keyboard(page, card, branding, product_input, title_input,
                                     description_input, save_button, patches):
     """Product-name count, Tab through the three fields, Enter sends no PATCH."""
-    item = card.locator(".ant-form-item").filter(has_text=branding["productName"]).first
-    expect(item.locator(".ant-input-show-count-suffix")).to_have_text("0 / 32", timeout=12000)
+    item = product_input.locator("..")
+    expect(item.get_by_text("0 / 32", exact=True)).to_have_text("0 / 32", timeout=12000)
     card.scroll_into_view_if_needed()
     view = page.viewport_size
     check(view == {"width": 1440, "height": 900}, f"viewport {view}")
@@ -119,8 +119,8 @@ def exercise_branding_single_field(page, card, branding, field_input, click_save
     """Change one stored branding field at a time, then return the card to empty."""
     name_a, name_b, description = "AlphaName", "BetaName", "Sign-in line"
     empty = {"product_name": "", "console_title": "", "login_description": "", "logo": ""}
-    expect(card.locator(".ant-switch")).to_have_count(0, timeout=12000)
-    expect(card.locator(".ant-upload-select")).to_have_count(1, timeout=12000)
+    expect(card.get_by_role("switch")).to_have_count(0, timeout=12000)
+    expect(card.locator("input[type=file]")).to_have_count(1, timeout=12000)
     name = field_input(branding["productName"])
     title = field_input(branding["consoleTitle"])
     sign_in = field_input(branding["loginDescription"], "textarea")
@@ -154,7 +154,7 @@ def exercise_branding_single_field(page, card, branding, field_input, click_save
     expect(title).to_have_value("")
 
     def accept_logo(raw, data_url):
-        upload = card.locator(".ant-upload-select input[type='file']")
+        upload = card.locator("input[type='file']")
         expect(upload).to_have_count(1, timeout=12000)
         upload.set_input_files({"name": "logo.svg", "mimeType": "image/svg+xml", "buffer": raw})
         crop = page.get_by_role("dialog").last
@@ -274,7 +274,7 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     expect(menu.locator('[aria-current="page"]')).to_have_count(1)
     report["last_step"] = "settings-general"
     card = page.locator("#branding")
-    save_button = card.locator("button.ant-btn-primary")
+    save_button = card.get_by_role("button", name=settings["common"]["save"], exact=True)
     expect(save_button).to_be_disabled()
     check(card.locator("input[type='password']").count() == 0, "branding card echoes a secret")
     for _ in range(50):
@@ -297,10 +297,7 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     expect(card.get_by_role("heading", name=branding["title"], exact=True)).to_be_visible()
 
     def field_input(label, selector="input"):
-        # The AntD label is not associated with the control, so scope by the
-        # form item that carries the visible label.
-        item = card.locator(".ant-form-item").filter(has_text=label).first
-        return item.locator(selector).first
+        return card.get_by_label(label, exact=True)
 
     product_input = field_input(branding["productName"])
     title_input = field_input(branding["consoleTitle"])
@@ -308,7 +305,7 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     expect(product_input).to_have_value("")
     expect(title_input).to_have_value("")
     expect(description_input).to_have_value("")
-    expect(card.locator(".ant-upload-select")).to_have_count(1, timeout=12000)
+    expect(card.locator("input[type=file]")).to_have_count(1, timeout=12000)
     report["branding_logo_upload"] = True
 
     def expect_description_autosize():
@@ -330,7 +327,7 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     def click_save():
         # Role clicks flake while a control character is in the field or while
         # the button re-renders into its loading state.
-        target = card.locator("button.ant-btn-primary")
+        target = card.get_by_role("button", name=settings["common"]["save"], exact=True)
         expect(target).to_be_enabled()
         box = target.bounding_box()
         check(box is not None, "branding save button has no box")
@@ -481,9 +478,10 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
 
     page.route("**" + BRANDING, hold_patch)
     click_save()
-    inflight = card.locator("button.ant-btn-primary")
-    expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    inflight.click()
+    inflight = card.locator('button[aria-busy="true"]')
+    expect(inflight).to_have_attribute("aria-busy", "true")
+    expect(inflight).to_be_disabled()
+    inflight.click(force=True)
     product_input.press("Enter")
     check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
     check(held[0].request.post_data_json == expected_body, "held branding body differs")

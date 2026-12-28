@@ -118,17 +118,23 @@ def test_deployment_start_timeout(page, context, server, artifacts, report, loca
     check(initial_policy["start_timeout_sec"] == initial, "initial GET differs from the form")
     report["last_step"] = "initial-policy-read"
 
-    # 1.1: one spinbutton, the seeded default, seconds, and the server range.
+    # 1.1: one spinbutton, the seeded default and seconds. The server range is in the help text
+    # (settings_deployment_keyboard.py): the control does not clamp, see 3.2.
     # Same field-inventory family as the label dialog. No second product mutant.
     expect(page.get_by_role("spinbutton", name=label, exact=True)).to_have_count(1)
     check(initial == 1800, f"default timeout {initial} is not the seeded 1800 seconds")
     check(field.get_attribute("aria-required") != "true", "start timeout is marked required")
-    expect(field).to_have_attribute("aria-valuemin", str(MIN_SECONDS))
-    expect(field).to_have_attribute("aria-valuemax", str(MAX_SECONDS))
     expect(field).to_have_attribute("step", "60")
-    expect(card.locator(".ant-input-number-suffix")).to_have_text(ui["deployment"]["seconds"])
+    expect(card.locator("[id$=-unit]")).to_have_text(ui["deployment"]["seconds"])
     check(card.get_by_role("switch").count() == 0, "the timeout card hides the field behind a switch")
-    check(card.get_by_role("spinbutton").count() == 1, "the timeout card has another field")
+    # The card's two other numbers are the headroom beside outside processes; a timeout save
+    # sends them back as stored.
+    headroom = [card.get_by_role("spinbutton", name=ui["deployment"][key], exact=True)
+                for key in ("foreignHeadroomPct", "foreignHeadroomMin")]
+    for other in headroom:
+        expect(other).to_have_count(1)
+    check(card.get_by_role("spinbutton").count() == 3, "the timeout card has another field")
+    stored_headroom = {key: initial_policy[key] for key in ("foreign_headroom_pct", "foreign_headroom_min_bytes")}
     check(puts == [], "reading the timeout submitted a deployment policy")
     report["timeout_inventory"] = {
         "role": "spinbutton", "name": label, "required": False, "default": initial,
@@ -156,60 +162,64 @@ def test_deployment_start_timeout(page, context, server, artifacts, report, loca
                                   "other_fields": list(POLICY_FIELDS)}
     report["last_step"] = "empty-disables-save"
 
-    # 3.2: blur clamps to the real min and max. Precision 0 rounds .5 and up.
-    # Empty already left Save disabled. A non-numeric entry restores the last number.
+    # 3.2: a number outside the range stays as typed, is named as invalid, and cannot be saved
+    # until it is corrected; nothing is clamped behind the operator's back
+    # (DeploymentPolicyCard.tsx). A non-numeric entry restores the last number.
+    range_error = ui["deployment"]["startTimeoutInvalid"].replace(
+        "{{min}}", str(MIN_SECONDS)).replace("{{max}}", str(MAX_SECONDS))
+
     def commit_number(text):
         field.fill(text)
         field.blur()
 
-    clamped = (("0", str(MIN_SECONDS)), ("30", str(MIN_SECONDS)), ("-1", str(MIN_SECONDS)),
-               (str(MAX_SECONDS + 1), str(MAX_SECONDS)), ("60.4", "60"), ("60.6", "61"),
-               ("abc", "61"))
-    for typed, shown in clamped:
+    entered = (("0", "0", False), ("30", "30", False), ("-1", "-1", False),
+               (str(MAX_SECONDS + 1), str(MAX_SECONDS + 1), False), ("60.4", "60.4", False),
+               ("61", "61", True), ("abc", "61", True))
+    for typed, shown, valid in entered:
         commit_number(typed)
         expect(field).to_have_value(shown)
-        expect(save).to_be_enabled()
-    check(puts == [], "a clamped or rejected number submitted a deployment policy")
+        expect(card.get_by_text(range_error, exact=True)).to_have_count(0 if valid else 1)
+        if valid:
+            expect(save).to_be_enabled()
+        else:
+            expect(save).to_be_disabled()
+    check(puts == [], "an invalid number submitted a deployment policy")
     after_bounds = page.request.get(server.base + SETTINGS)
     check(after_bounds.status == 200, f"bounds GET HTTP {after_bounds.status}")
     check(after_bounds.json()["deployment"]["start_timeout_sec"] == initial,
-          "clamped numbers changed the stored timeout")
+          "invalid numbers changed the stored timeout")
     report["last_step"] = "number-bounds"
-    report["number_bounds"] = [{"typed": typed, "shown": shown} for typed, shown in clamped]
+    report["number_bounds"] = [{"typed": typed, "shown": shown, "valid": valid} for typed, shown, valid in entered]
 
-    # 3.3: keyboard and the step buttons change the shown value by 60.
-    # This control has no slider and no second linked input. A step at either
-    # bound stays on that bound. Stepping does not submit.
+    # 3.3: NumberInput steps by keyboard only. Check both ordinary and accelerated steps.
+    # This control has no slider and no second linked input. Stepping does
+    # not submit.
     stepped_from = int(field.input_value())
-    check(stepped_from == 61, f"step start {stepped_from} is not the rounded bound")
+    check(stepped_from == 61, f"step start {stepped_from} is not the last valid entry")
     field.press("ArrowUp")
     expect(field).to_have_value(str(stepped_from + 60))
     field.press("ArrowDown")
     expect(field).to_have_value(str(stepped_from))
-    increase = card.get_by_role("button", name="Increase Value", exact=True)
-    decrease = card.get_by_role("button", name="Decrease Value", exact=True)
-    expect(increase).to_have_count(1)
-    # The handlers stay at width 0 until the control is hovered.
-    def click_step(target):
-        card.locator(".ant-input-number-affix-wrapper").hover()
-        target.click(force=True)
-
-    click_step(increase)
-    expect(field).to_have_value(str(stepped_from + 60))
-    click_step(decrease)
+    field.press("Shift+ArrowUp")
+    expect(field).to_have_value(str(stepped_from + 600))
+    field.press("Shift+ArrowDown")
     expect(field).to_have_value(str(stepped_from))
-    check(card.locator(".ant-slider").count() == 0, "the start timeout rendered a slider")
-    check(card.get_by_role("spinbutton").count() == 1, "the start timeout has a second linked input")
-    field.fill(str(MIN_SECONDS))
-    expect(field).to_have_value(str(MIN_SECONDS))
-    click_step(decrease)
-    field.press("ArrowDown")
-    expect(field).to_have_value(str(MIN_SECONDS))
+    check(card.get_by_role("slider").count() == 0, "the start timeout rendered a slider")
+    check(card.get_by_role("spinbutton").count() == 3, "the start timeout has a second linked input")
+    # Stepping past the range shows the number and its error like typing it does.
+    for edge, step in ((MIN_SECONDS, "ArrowDown"), (MAX_SECONDS, "ArrowUp")):
+        field.fill(str(edge))
+        expect(save).to_be_enabled()
+        field.press(step)
+        expect(field).to_have_value(str(edge + (60 if step == "ArrowUp" else -60)))
+        expect(card.get_by_text(range_error, exact=True)).to_have_count(1)
+        expect(save).to_be_disabled()
+        field.press("ArrowDown" if step == "ArrowUp" else "ArrowUp")
+        expect(field).to_have_value(str(edge))
+        expect(card.get_by_text(range_error, exact=True)).to_have_count(0)
+        expect(save).to_be_enabled()
     field.fill(str(MAX_SECONDS))
-    expect(field).to_have_value(str(MAX_SECONDS))
-    click_step(increase)
-    field.press("ArrowUp")
-    expect(field).to_have_value(str(MAX_SECONDS))
+    expect(save).to_be_enabled()
     check(puts == [], "stepping the timeout submitted a deployment policy")
     after_steps = page.request.get(server.base + SETTINGS)
     check(after_steps.status == 200, f"steps GET HTTP {after_steps.status}")
@@ -217,8 +227,8 @@ def test_deployment_start_timeout(page, context, server, artifacts, report, loca
           "stepping changed the stored timeout")
     report["last_step"] = "number-steps"
     report["number_steps"] = {"from": stepped_from, "keyboard": stepped_from + 60,
-                              "button": stepped_from + 60, "at_min": MIN_SECONDS,
-                              "at_max": MAX_SECONDS, "slider": False, "linked_inputs": 1}
+                              "shift_keyboard": stepped_from + 600, "past_range_refused": True,
+                              "slider": False, "linked_inputs": 1}
 
     invalid = page.request.put(server.base + SETTINGS_PATH,
                                data={"start_timeout_sec": MIN_SECONDS - 30})
@@ -242,7 +252,7 @@ def test_deployment_start_timeout(page, context, server, artifacts, report, loca
                               and r.request.method == "PUT") as kept_draft:
         save.click()
     check(kept_draft.value.status == 200, f"draft save HTTP {kept_draft.value.status}")
-    check(kept_draft.value.request.post_data_json == {"start_timeout_sec": MAX_SECONDS},
+    check(kept_draft.value.request.post_data_json == {"start_timeout_sec": MAX_SECONDS, **stored_headroom},
           f"draft save body {kept_draft.value.request.post_data_json}")
     kept_get = page.request.get(server.base + SETTINGS)
     check(kept_get.json()["deployment"]["start_timeout_sec"] == MAX_SECONDS,
@@ -252,7 +262,7 @@ def test_deployment_start_timeout(page, context, server, artifacts, report, loca
                                   "saved_read": MAX_SECONDS, "conflict_status": False}
     report["last_step"] = "timeout-conflict"
     expect(page.get_by_text(saved_text, exact=True).first).to_be_visible()
-    expect(page.locator(".ant-message-notice")).to_have_count(0)
+    expect(page.get_by_role("status").get_by_text(saved_text, exact=True)).to_have_count(0)
 
     saved_values = []
     for value in (MIN_SECONDS, MAX_SECONDS):
@@ -268,12 +278,13 @@ def test_deployment_start_timeout(page, context, server, artifacts, report, loca
         if value == MIN_SECONDS:
             page.route("**" + SETTINGS_PATH, hold_put)
             save.click()
-            inflight = card.locator("button.ant-btn-primary")
-            expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-            inflight.click()
+            inflight = card.locator('button[aria-busy="true"]')
+            expect(inflight).to_have_attribute("aria-busy", "true")
+            expect(inflight).to_be_disabled()
+            inflight.click(force=True)
             field.press("Enter")
             check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
-            check(held[0].request.post_data_json == {"start_timeout_sec": value}, "held policy body differs")
+            check(held[0].request.post_data_json == {"start_timeout_sec": value, **stored_headroom}, "held policy body differs")
             with page.expect_response(lambda r: urlsplit(r.url).path == SETTINGS_PATH
                                       and r.request.method == "PUT") as saved:
                 held[0].continue_()
@@ -283,9 +294,12 @@ def test_deployment_start_timeout(page, context, server, artifacts, report, loca
                                       and r.request.method == "PUT") as saved:
                 save.click()
         check(saved.value.status == 200, f"save HTTP {saved.value.status}")
-        check(saved.value.request.post_data_json == {"start_timeout_sec": value},
+        check(saved.value.request.post_data_json == {"start_timeout_sec": value, **stored_headroom},
               f"save body differs: {saved.value.request.post_data_json}")
         expect(page.get_by_text(saved_text, exact=True).first).to_be_visible()
+        # The button is itself again once the save is answered: antd's icon used to stay.
+        expect(card.locator("button[aria-busy=true]")).to_have_count(0)
+        expect(save).to_be_enabled()
         page.reload()
         expect(page).to_have_url(re.compile(r"/settings#inference$"))
         expect(inference).to_have_attribute("aria-current", "page")
@@ -325,10 +339,8 @@ def test_deployment_start_timeout(page, context, server, artifacts, report, loca
                             "other_fields_unchanged": list(POLICY_FIELDS)}
     report["last_step"] = "original-policy-restored"
 
-    check(puts == [{"start_timeout_sec": MAX_SECONDS},
-                   {"start_timeout_sec": MIN_SECONDS},
-                   {"start_timeout_sec": MAX_SECONDS},
-                   {"start_timeout_sec": initial}], f"unexpected PUT bodies: {puts}")
+    check(puts == [{"start_timeout_sec": value, **stored_headroom}
+                   for value in (MAX_SECONDS, MIN_SECONDS, MAX_SECONDS, initial)], f"unexpected PUT bodies: {puts}")
     expected_invalid = {"method": "PUT", "path": SETTINGS_PATH, "status": 400}
     unexpected = [item for item in bad_responses
                   if not (item["method"] == expected_invalid["method"]
@@ -399,7 +411,7 @@ def main():
         report["owned_server_pid"] = server.process.pid
         with sync_playwright() as play:
             browser = play.chromium.launch(channel="chrome", headless=True)
-            context = browser.new_context(viewport=report["viewport"],
+            context = browser.new_context(viewport=report["viewport"], reduced_motion="reduce",
                 locale="zh-CN" if args.locale == "zh" else "en-US", timezone_id="UTC")
             report["browser_version"] = browser.version
             page = context.new_page()

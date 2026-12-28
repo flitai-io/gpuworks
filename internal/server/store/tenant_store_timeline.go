@@ -182,19 +182,29 @@ func (w EventWindow) open() bool { return w.Since.IsZero() && w.Until.IsZero() }
 // (deployment_id, id) index: a window long past costs the rows in it, not
 // the deployment's whole history.
 func (t *TenantStore) DeploymentTimelineIn(deploymentID uint, window EventWindow, before uint, limit int) ([]InstanceEvent, error) {
+	evs, _, err := t.DeploymentTimelineLookupIn(deploymentID, window, before, limit)
+	return evs, err
+}
+
+// DeploymentTimelineLookupIn is DeploymentTimelineIn that also reports
+// whether deploymentID belongs to the tenant (live or deleted), so an HTTP
+// handler can distinguish an empty page of a known deployment from an unknown
+// or other-tenant deployment without querying history twice.
+func (t *TenantStore) DeploymentTimelineLookupIn(deploymentID uint, window EventWindow, before uint, limit int) ([]InstanceEvent, bool, error) {
 	if deploymentID == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	ok, err := t.hasDeploymentHistory(deploymentID)
 	if err != nil || !ok {
-		return nil, err
+		return nil, false, err
 	}
 	scope, args, empty, err := t.s.deploymentTimelineScope(deploymentID, window)
 	if err != nil || empty {
-		return nil, err
+		return nil, true, err
 	}
 	db := markParentIDs(t.reader(), "instance_events", timelineDeploymentScope, deploymentID)
-	return eventTimeline(db, scope, args, before, limit)
+	evs, err := eventTimeline(db, scope, args, before, limit)
+	return evs, true, err
 }
 
 // ResolveEventWindow turns window into the ids its entries can hold, the

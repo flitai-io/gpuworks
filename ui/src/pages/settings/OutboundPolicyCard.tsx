@@ -1,5 +1,9 @@
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { Notice } from "../../ui-kit/Notice";
+import { Switch } from "../../ui-kit/Switch";
+import { Skeleton } from "../../components/ui/skeleton";
+import { Button } from "../../components/ui/button";
 import { useEffect, useState } from "react";
-import { Alert, Button, Form, Input, Skeleton, Space, Switch, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { APIError, apiErrorText } from "../../apiError";
 import { useIsAdmin } from "../../components/useIsAdmin";
@@ -65,33 +69,36 @@ export default function OutboundPolicyCard() {
 
   return (
     <SettingsSection id={OUTBOUND_POLICY_ANCHOR} title={t("outboundPolicy.title")}>
-      <Space direction="vertical" size={12} style={{ width: "100%", maxWidth: 760 }}>
-        <Typography.Text type="secondary">{t("outboundPolicy.description")}</Typography.Text>
-        <Alert type="info" showIcon message={t("outboundPolicy.permanent")} />
-        {!isAdmin ? <Alert type="info" message={t("outboundPolicy.adminOnly")} /> : <>
-          {loading && <><Typography.Text>{t("outboundPolicy.loading")}</Typography.Text><Skeleton active paragraph={{ rows: 2 }} /></>}
-          {error != null && <Alert type="error" showIcon message={errorText} action={
+      <div className="flex flex-col gap-3" style={{ width: "100%", maxWidth: 760 }}>
+        <span className="text-fg-muted">{t("outboundPolicy.description")}</span>
+        <Notice tone="info" title={t("outboundPolicy.permanent")} />
+        {!isAdmin ? <Notice tone="info" title={t("outboundPolicy.adminOnly")} /> : <>
+          {loading && <><span>{t("outboundPolicy.loading")}</span><Skeleton className="w-full h-16" /></>}
+          {error != null && <Notice tone="danger" title={errorText} action={
             <Button disabled={loading || saving} onClick={() => { setSaved(false); setReload((value) => value + 1); }}>
               {t(view ? "outboundPolicy.reload" : "outboundPolicy.retry")}
             </Button>
           } />}
           {view && <>
-            {!view.editable && <Alert type="warning" showIcon message={t("outboundPolicy.readOnly")} />}
-            <Form layout="vertical" onFinish={() => void save()}>
-              <Form.Item label={t("outboundPolicy.restrict")} htmlFor="outbound-restrict" extra={t("outboundPolicy.restrictHelp")}>
-                <Switch id="outbound-restrict" checked={restrict} disabled={!editable} onChange={(value) => { setRestrict(value); setSaved(false); }} />
-              </Form.Item>
-              <Form.Item label={t("outboundPolicy.hosts")} htmlFor="outbound-hosts" extra={t("outboundPolicy.hostsHelp")}>
-                <Input.TextArea id="outbound-hosts" autoSize={{ minRows: 4, maxRows: 12 }} value={hosts} disabled={!editable}
+            {!view.editable && <Notice tone="warning" title={t("outboundPolicy.readOnly")} />}
+            <form className="flex flex-col gap-4 items-start" onSubmit={(event) => { event.preventDefault(); void save(); }}>
+              <div>
+                <Switch label={t("outboundPolicy.restrict")} id="outbound-restrict" checked={restrict} disabled={!editable} onCheckedChange={(value) => { setRestrict(value); setSaved(false); }} />
+                <div className="text-label text-fg-muted">{t("outboundPolicy.restrictHelp")}</div>
+              </div>
+              <div className="w-full">
+                <label className="text-body" htmlFor="outbound-hosts">{t("outboundPolicy.hosts")}</label>
+                <AutoTextarea id="outbound-hosts" minRows={4} maxRows={12} value={hosts} disabled={!editable}
                   onChange={(event) => { setHosts(event.target.value); setSaved(false); }} />
-              </Form.Item>
-              <Typography.Paragraph type="secondary">{t("outboundPolicy.persisted")}</Typography.Paragraph>
-              <Button type="primary" htmlType="submit" loading={saving} disabled={!editable || !dirty || conflict}>{t("common.save")}</Button>
-            </Form>
+                <div className="text-label text-fg-muted">{t("outboundPolicy.hostsHelp")}</div>
+              </div>
+              <p className="text-fg-muted">{t("outboundPolicy.persisted")}</p>
+              <Button type="submit" loading={saving} disabled={!editable || !dirty || conflict}>{t("common.save")}</Button>
+            </form>
           </>}
-          {saved && <Alert type="success" showIcon message={t("outboundPolicy.saved")} />}
+          {saved && <Notice tone="success" title={t("outboundPolicy.saved")} />}
         </>}
-      </Space>
+      </div>
     </SettingsSection>
   );
 }

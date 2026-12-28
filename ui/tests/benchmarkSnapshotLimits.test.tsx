@@ -22,7 +22,7 @@ async function limitsRow(language: "en" | "zh", snapshot: Partial<NonNullable<Be
   const { i18n } = await createI18n(["evaluations", "common"], language);
   render(<I18nextProvider i18n={i18n}><BenchmarkSnapshotPanel run={run(snapshot)} expanded /></I18nextProvider>);
   const label = screen.getByText(language === "zh" ? "容器资源上限" : "Container limits");
-  return label.closest("tr")!.textContent!;
+  return label.closest("[data-slot='detail-list-item']")!.textContent!;
 }
 
 // The run's environment record shows the limits the measured instance was
@@ -40,4 +40,16 @@ test("the snapshot names the container limits the instance ran with", async () =
   const unrecorded = await limitsRow("en", {});
   assert.match(unrecorded, /Not recorded/);
   assert.doesNotMatch(unrecorded, /unlimited/);
+});
+
+test("collapsing the snapshot preserves the raw JSON disclosure", async () => {
+  const { i18n } = await createI18n(["evaluations", "common"], "en");
+  const user = (await import("@testing-library/user-event")).default.setup();
+  render(<I18nextProvider i18n={i18n}><BenchmarkSnapshotPanel run={run({})} /></I18nextProvider>);
+  const outer = screen.getByRole("button", { name: "Run Parameter Snapshot" });
+  await user.click(outer);
+  await user.click(screen.getByRole("button", { name: "Expand raw JSON" }));
+  await user.click(outer);
+  await user.click(outer);
+  assert.equal(screen.getByRole("button", { name: "Expand raw JSON" }).getAttribute("aria-expanded"), "true");
 });

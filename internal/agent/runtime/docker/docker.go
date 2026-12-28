@@ -38,6 +38,12 @@ func (d *Driver) Name() string { return runtime.DriverDocker }
 // NamedVolumes: docker creates a named volume on first use and keeps it.
 func (d *Driver) NamedVolumes() bool { return true }
 
+// RemoveVolume implements runtime.VolumeRemover: -f makes a missing one fine.
+func (d *Driver) RemoveVolume(ctx context.Context, name string) error {
+	_, err := outputMutating(ctx, 30*time.Second, "volume", "rm", "-f", name)
+	return err
+}
+
 // Detect reports whether Docker is usable for workloads on this host. A
 // reachable remote daemon is deliberately rejected because bind mounts and
 // accelerator devices would resolve on the remote machine, not this node.
@@ -354,6 +360,9 @@ func (d *Driver) RunningContainers(ctx context.Context) ([]string, error) {
 
 func buildRunArgs(spec runtime.WorkloadSpec) []string {
 	args := []string{"run", "-d", "--name", spec.Name, "--restart", "no"}
+	if spec.KeepStdin {
+		args = append(args, "--interactive")
+	}
 
 	// Linux can reach host-network containers directly. Docker Desktop runs
 	// the daemon in a VM, so a Darwin/Windows agent must publish the same port
@@ -376,6 +385,7 @@ func buildRunArgs(spec runtime.WorkloadSpec) []string {
 	args = append(args, runtime.LabelArgs(spec.Labels)...)
 
 	args = append(args, spec.Resources.DockerArgs()...)
+	args = append(args, spec.ContainerArgs()...)
 	if spec.ShmBytes > 0 {
 		args = append(args, "--shm-size", strconv.FormatInt(spec.ShmBytes, 10))
 	}

@@ -134,8 +134,8 @@ specs:
 # is required: with sleep mode on, H20 CUDA graph capture fails in
 # custom_all_reduce.cuh without it. Context is the model's native 256K.
 - name: bf16-vllm-nvidia-hopper-tp8
-  display_name_zh_cn: H20 / H100 / H200 · BF16 · 8 卡
-  display_name_en: H20 / H100 / H200 · BF16 · 8 GPUs
+  display_name_zh_cn: H20 / H100 / H800 / H200 · BF16 · 8 卡
+  display_name_en: H20 / H100 / H800 / H200 · BF16 · 8 GPUs
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4
@@ -148,7 +148,7 @@ specs:
   weight_bytes: 360000192888
   gpus:
     vendor: nvidia
-    name: (^|[^A-Za-z0-9])(?:H200|H20|H100)([^A-Za-z0-9]|$)
+    name: (^|[^A-Za-z0-9])(?:H200|H20|H100|H800)([^A-Za-z0-9]|$)
   args:
   - --max-num-seqs
   - '256'

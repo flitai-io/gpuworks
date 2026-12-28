@@ -1,10 +1,10 @@
 import { physicalCardKey } from "../../nodes/cardIdentity";
 import { formatGPUCapacity, gpuCapacityBytes } from "../../gpuMemory";
 import { useEffect, useState } from "react";
-import { Descriptions, Segmented, Space, Tag, Typography } from "antd";
-import {
-  AppstoreOutlined, DashboardOutlined, DatabaseOutlined, FireOutlined, ThunderboltOutlined,
-} from "@ant-design/icons";
+import { Facts } from "../../ui-kit/Facts";
+import { Tabs, TabsList, TabItem } from "../../ui-kit/Tabs";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { Badge } from "../../components/ui/badge";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { rangeWindow } from "../../monitorRange";
@@ -20,7 +20,7 @@ import PartitionCapability from "../../components/PartitionCapability";
 import TimeSeriesChart from "../../components/TimeSeriesChart";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { cardHasDetail } from "../../nodes/cardIdentity";
-import { GIB, allocationLabels, dash, fmtGiB, fmtPCIeRates, gpuHeading, optionalPercent, shortID, vendorLabel } from "./gpuFormat";
+import { GIB, allocationBadgeProps, allocationLabels, dash, fmtGiB, fmtPCIeRates, gpuHeading, optionalPercent, shortID, vendorLabel } from "./gpuFormat";
 
 // PhysicalGPUDetail is one card's detail: what it is and who holds it, then
 // how it is doing now and over time.
@@ -56,13 +56,11 @@ export function PhysicalGPUDetail({ gpu, onClose }: { gpu: PhysicalGPU | null; o
                         <code className="break-all">{physicalCardKey(gpu)}</code>
                         <CopyButton text={physicalCardKey(gpu)} label={t("detail.copyDeviceKey")} />
                       </div>
-                      <Descriptions bordered size="small" column={1}>
-                        <Descriptions.Item label={t("column.allocationState")}>
-                          <Tag color={allocationLabels[gpu.allocation_state].color}>{t(allocationLabels[gpu.allocation_state].labelKey)}</Tag>
-                        </Descriptions.Item>
-                        <Descriptions.Item label={t("column.health")}><GPUHealthTag gpu={gpu} /></Descriptions.Item>
-                        <Descriptions.Item label={t("column.node")}><Link to="/nodes" state={{ nodeUUID: gpu.node_uuid }}>{gpu.node_name}</Link></Descriptions.Item>
-                        <Descriptions.Item label={t("column.occupants")}>
+                      <Facts items={[
+                        { key: "column.allocationState", label: t("column.allocationState"), value: <Badge {...allocationBadgeProps[gpu.allocation_state]}>{t(allocationLabels[gpu.allocation_state].labelKey)}</Badge> },
+                        { key: "column.health", label: t("column.health"), value: <GPUHealthTag gpu={gpu} /> },
+                        { key: "column.node", label: t("column.node"), value: <Link to="/nodes" state={{ nodeUUID: gpu.node_uuid }}>{gpu.node_name}</Link> },
+                        { key: "column.occupants", label: t("column.occupants"), value: <>
                           {gpu.occupants.length
                             ? gpu.occupants.map((item) => (
                                 <div key={item.instance_uuid}>
@@ -71,27 +69,27 @@ export function PhysicalGPUDetail({ gpu, onClose }: { gpu: PhysicalGPU | null; o
                                 </div>
                               ))
                             : "-"}
-                        </Descriptions.Item>
-                        <Descriptions.Item label="BDF">{gpu.pcie_bdf || t("metric.notReported")}</Descriptions.Item>
-                        <Descriptions.Item label="NUMA">{gpu.numa_node < 0 ? "-" : gpu.numa_node}</Descriptions.Item>
-                        <Descriptions.Item label="UUID"><Typography.Text copyable code>{gpu.uuid || "-"}</Typography.Text></Descriptions.Item>
-                        <Descriptions.Item label={t("detail.partitionCapability")}>
-                          <Space direction="vertical" size={6}>
+                        </> },
+                        { key: "BDF", label: "BDF", value: gpu.pcie_bdf || t("metric.notReported") },
+                        { key: "NUMA", label: "NUMA", value: gpu.numa_node < 0 ? "-" : gpu.numa_node },
+                        { key: "UUID", label: "UUID", value: <><code>{gpu.uuid || "-"}</code> <CopyButton text={gpu.uuid || "-"} label={t("common:copy.named", { name: "UUID" })} size="xs" /></> },
+                        { key: "detail.partitionCapability", label: t("detail.partitionCapability"), value: <>
+                          <div className="flex flex-col gap-1.5">
                             {(gpu.partition_capabilities ?? []).map((capability) => <PartitionCapability key={capability.backend} capability={capability} />)}
                             {!gpu.partition_capabilities?.length && t("detail.partitionCapabilityEmpty")}
-                          </Space>
-                        </Descriptions.Item>
-                      </Descriptions>
+                          </div>
+                        </> },
+                      ]} />
                     </DetailSection>
                     <DetailSection title={t("detail.hardwareInfo")}>
-                      <Descriptions bordered size="small" column={1}>
-                        <Descriptions.Item label={t("column.vendor")}>{vendorLabel(gpu.vendor, t)}</Descriptions.Item>
-                        <Descriptions.Item label={t("column.model")}>{gpu.name}</Descriptions.Item>
-                        <Descriptions.Item label={t("detail.architecture")}>{gpu.arch_id || gpu.arch_family || "-"}</Descriptions.Item>
-                        <Descriptions.Item label={t("metric.vram")}>{formatGPUCapacity(gpu, fmtGiB)}</Descriptions.Item>
-                        <Descriptions.Item label={t("detail.driver")}>{dash(gpu.driver_version)}</Descriptions.Item>
-                        <Descriptions.Item label={t("detail.maxPower")}>{gpu.power_limit_watts ? `${gpu.power_limit_watts.toFixed(0)} W` : t("metric.notReported")}</Descriptions.Item>
-                      </Descriptions>
+                      <Facts items={[
+                        { key: "column.vendor", label: t("column.vendor"), value: vendorLabel(gpu.vendor, t) },
+                        { key: "column.model", label: t("column.model"), value: gpu.name },
+                        { key: "detail.architecture", label: t("detail.architecture"), value: gpu.arch_id || gpu.arch_family || "-" },
+                        { key: "metric.vram", label: t("metric.vram"), value: formatGPUCapacity(gpu, fmtGiB) },
+                        { key: "detail.driver", label: t("detail.driver"), value: dash(gpu.driver_version) },
+                        { key: "detail.maxPower", label: t("detail.maxPower"), value: <>{gpu.power_limit_watts ? `${gpu.power_limit_watts.toFixed(0)} W` : t("metric.notReported")}</> },
+                      ]} />
                     </DetailSection>
                   </>
                 ),
@@ -138,14 +136,14 @@ export function DGPUDetail({ gpu, onClose }: { gpu: DGPU | null; onClose: () => 
         <>
           {reportsUse(gpu) && <DetailSection title={t("detail.currentUse")}><SliceUseTiles gpu={gpu} /></DetailSection>}
           <DetailSection title={t("detail.quotaInfo")}>
-            <Descriptions bordered size="small" column={1}>
-              <Descriptions.Item label={t("column.deployment")}><Link to={`/deployments?deployment=${gpu.deployment_id}`}>{gpu.deployment_name || t("unnamedDeployment")}</Link></Descriptions.Item>
-              <Descriptions.Item label={t("column.node")}><Link to="/nodes" state={{ nodeUUID: gpu.node_uuid }}>{gpu.node_name}</Link></Descriptions.Item>
-              <Descriptions.Item label={t("column.physicalGPU")}>{gpu.gpu_name || "GPU"} #{gpu.gpu_index}</Descriptions.Item>
-              <Descriptions.Item label={t("column.vramLimit")}>{fmtGiB(gpu.memory_limit_bytes)}</Descriptions.Item>
-              <Descriptions.Item label={t("column.smLimit")}>{gpu.sm_limit_pct ? `${gpu.sm_limit_pct}%` : "-"}</Descriptions.Item>
-              <Descriptions.Item label={t("column.instance")}><Typography.Text code>{shortID(gpu.instance_uuid)}</Typography.Text></Descriptions.Item>
-            </Descriptions>
+            <Facts items={[
+              { key: "column.deployment", label: t("column.deployment"), value: <Link to={`/deployments?deployment=${gpu.deployment_id}`}>{gpu.deployment_name || t("unnamedDeployment")}</Link> },
+              { key: "column.node", label: t("column.node"), value: <Link to="/nodes" state={{ nodeUUID: gpu.node_uuid }}>{gpu.node_name}</Link> },
+              { key: "column.physicalGPU", label: t("column.physicalGPU"), value: <>{gpu.gpu_name || "GPU"} #{gpu.gpu_index}</> },
+              { key: "column.vramLimit", label: t("column.vramLimit"), value: fmtGiB(gpu.memory_limit_bytes) },
+              { key: "column.smLimit", label: t("column.smLimit"), value: <>{gpu.sm_limit_pct ? `${gpu.sm_limit_pct}%` : "-"}</> },
+              { key: "column.instance", label: t("column.instance"), value: <><code>{shortID(gpu.instance_uuid)}</code></> },
+            ]} />
           </DetailSection>
           {reportsUse(gpu) && <DetailSection title={t("detail.monitoringData")}><DGPUHistory gpu={gpu} /></DetailSection>}
         </>
@@ -168,28 +166,45 @@ const reportsUse = (gpu: DGPU) => gpu.memory_used_bytes != null || gpu.sm_util_p
 function SliceUseTiles({ gpu }: { gpu: DGPU }) {
   const { t } = useTranslation("gpus");
   const items = [
-    { icon: <DatabaseOutlined />, label: t("column.actualVRAM"), value: gpu.memory_used_bytes == null ? <SliceReadingAbsent unsupported={gpu.memory_used_unsupported} /> : `${fmtGiB(gpu.memory_used_bytes)} / ${fmtGiB(gpu.memory_limit_bytes)}` },
-    { icon: <DashboardOutlined />, label: t("column.smReference"), value: gpu.sm_util_pct == null ? <SliceReadingAbsent unsupported={gpu.sm_util_unsupported} /> : `${gpu.sm_util_pct.toFixed(0)}%` },
+    { icon: <ConsoleIcon.storage size={16} />, label: t("column.actualVRAM"), value: gpu.memory_used_bytes == null ? <SliceReadingAbsent unsupported={gpu.memory_used_unsupported} /> : `${fmtGiB(gpu.memory_used_bytes)} / ${fmtGiB(gpu.memory_limit_bytes)}` },
+    { icon: <ConsoleIcon.monitor size={16} />, label: t("column.smReference"), value: gpu.sm_util_pct == null ? <SliceReadingAbsent unsupported={gpu.sm_util_unsupported} /> : `${gpu.sm_util_pct.toFixed(0)}%` },
   ];
-  return <div className="gpu-load-grid">{items.map((item) => <div className="gpu-load-tile" key={item.label}><span>{item.icon}</span><div><Typography.Text type="secondary">{item.label}</Typography.Text><strong>{item.value}</strong></div></div>)}</div>;
+  return <div className="gpu-load-grid">{items.map((item) => <div className="gpu-load-tile bg-surface-raised!" key={item.label}><span>{item.icon}</span><div><span className="text-fg-muted">{item.label}</span><strong>{item.value}</strong></div></div>)}</div>;
 }
 
 function LoadTiles({ gpu }: { gpu: PhysicalGPU }) {
   const { t } = useTranslation("gpus");
   const items = [
-    { icon: <DashboardOutlined />, label: t("metric.gpuUtilization"), value: optionalPercent(gpu.load.utilization_pct) },
-    { icon: <DatabaseOutlined />, label: t("metric.vram"), value: gpu.load.memory_used_bytes == null ? "-" : `${fmtGiB(gpu.load.memory_used_bytes)} / ${formatGPUCapacity(gpu, fmtGiB)}` },
-    { icon: <FireOutlined />, label: t("metric.temperature"), value: gpu.load.temperature_c == null ? "-" : `${gpu.load.temperature_c.toFixed(0)} °C` },
-    { icon: <ThunderboltOutlined />, label: t("metric.power"), value: gpu.load.power_watts == null ? "-" : `${gpu.load.power_watts.toFixed(0)} W` },
-    { icon: <DashboardOutlined />, label: t("metric.smClock"), value: <GPUClockState clocks={gpu.load.clocks} /> },
-    { icon: <AppstoreOutlined />, label: t("metric.fan"), value: optionalPercent(gpu.load.fan_speed_pct) },
-    { icon: <ThunderboltOutlined />, label: "PCIe RX / TX", value: fmtPCIeRates(gpu.load) ?? t("metric.notReported") },
+    { icon: <ConsoleIcon.monitor size={16} />, label: t("metric.gpuUtilization"), value: optionalPercent(gpu.load.utilization_pct) },
+    { icon: <ConsoleIcon.storage size={16} />, label: t("metric.vram"), value: gpu.load.memory_used_bytes == null ? "-" : `${fmtGiB(gpu.load.memory_used_bytes)} / ${formatGPUCapacity(gpu, fmtGiB)}` },
+    { icon: <ConsoleIcon.analytics size={16} />, label: t("metric.temperature"), value: gpu.load.temperature_c == null ? "-" : `${gpu.load.temperature_c.toFixed(0)} °C` },
+    { icon: <ConsoleIcon.monitor size={16} />, label: t("metric.power"), value: gpu.load.power_watts == null ? "-" : `${gpu.load.power_watts.toFixed(0)} W` },
+    { icon: <ConsoleIcon.monitor size={16} />, label: t("metric.smClock"), value: <GPUClockState clocks={gpu.load.clocks} /> },
+    { icon: <ConsoleIcon.dashboard size={16} />, label: t("metric.fan"), value: optionalPercent(gpu.load.fan_speed_pct) },
+    { icon: <ConsoleIcon.monitor size={16} />, label: "PCIe RX / TX", value: fmtPCIeRates(gpu.load) ?? t("metric.notReported") },
   ];
-  return <div className="gpu-load-grid">{items.map((item) => <div className="gpu-load-tile" key={item.label}><span>{item.icon}</span><div><Typography.Text type="secondary">{item.label}</Typography.Text><strong>{item.value}</strong></div></div>)}</div>;
+  return <div className="gpu-load-grid">{items.map((item) => <div className="gpu-load-tile bg-surface-raised!" key={item.label}><span>{item.icon}</span><div><span className="text-fg-muted">{item.label}</span><strong>{item.value}</strong></div></div>)}</div>;
 }
 
 const ranges = { "15m": "15m", "1h": "1h", "6h": "6h", "24h": "24h" } as const;
 const steps: Record<keyof typeof ranges, string> = { "15m": "10s", "1h": "30s", "6h": "2m", "24h": "10m" };
+
+function HistoryRange({ range, onChange }: { range: keyof typeof ranges; onChange: (value: keyof typeof ranges) => void }) {
+  const { t } = useTranslation("gpus");
+  return <Tabs variant="segment" value={range} onValueChange={value => onChange(value as keyof typeof ranges)}>
+    <TabsList aria-label={t("detail.monitoringData")} onKeyDown={event => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      event.preventBaseUIHandler();
+      const tabs = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[role="tab"]'));
+      const index = tabs.indexOf(document.activeElement as HTMLElement);
+      const delta = event.key === "ArrowDown" ? 1 : -1;
+      tabs[(index + delta + tabs.length) % tabs.length]?.focus();
+    }}>
+      {Object.keys(ranges).map(value => <TabItem key={value} value={value} label={value} />)}
+    </TabsList>
+  </Tabs>;
+}
 
 function GPUHistory({ node, gpu }: { node: string; gpu: number }) {
   const { t } = useTranslation("gpus");
@@ -204,7 +219,7 @@ function GPUHistory({ node, gpu }: { node: string; gpu: number }) {
     ["PCIe RX", "gpuworks_gpu_pcie_rx_bytes_per_sec", "MiB/s", (value) => (value / 1024 ** 2).toFixed(1)],
     ["PCIe TX", "gpuworks_gpu_pcie_tx_bytes_per_sec", "MiB/s", (value) => (value / 1024 ** 2).toFixed(1)],
   ], { node, gpu: String(gpu), range, step: steps[range] });
-  return <><Segmented value={range} onChange={(value) => setRange(value as keyof typeof ranges)} options={Object.keys(ranges)} size="small" /><ChartGrid charts={charts} /></>;
+  return <><HistoryRange range={range} onChange={setRange} /><ChartGrid charts={charts} /></>;
 }
 
 export function DGPUHistory({ gpu }: { gpu: DGPU }) {
@@ -218,7 +233,7 @@ export function DGPUHistory({ gpu }: { gpu: DGPU }) {
   ];
   // A backend that keeps no reading has no history of it to chart.
   const charts = useMetricCharts(specs.filter(([, metric]) => !(metric === "gpuworks_dgpu_sm_util" ? gpu.sm_util_unsupported : gpu.memory_used_unsupported)), { node: gpu.node_uuid, gpu: String(gpu.gpu_index), instance: gpu.instance_uuid, range, step: steps[range] });
-  return <><Segmented value={range} onChange={(value) => setRange(value as keyof typeof ranges)} options={Object.keys(ranges)} size="small" /><ChartGrid charts={charts} /></>;
+  return <><HistoryRange range={range} onChange={setRange} /><ChartGrid charts={charts} /></>;
 }
 
 type ChartSpec = [string, string, string, (value: number) => string, ((series: MetricSeries[]) => MetricSeries[])?, [number, number]?];
@@ -244,7 +259,7 @@ function useMetricCharts(specs: ChartSpec[], params: { node: string; gpu: string
 }
 
 function ChartGrid({ charts }: { charts: ChartModel[] }) {
-  return <div className="gpu-chart-grid">{charts.map((chart) => <div className="gpu-chart" key={chart.title}><Typography.Text strong>{chart.title}</Typography.Text><TimeSeriesChart height={180} series={chart.series} unit={chart.unit} valueFmt={chart.format} yRange={chart.yRange} xRange={chart.window} coverage={[chart.coverage]} /></div>)}</div>;
+  return <div className="gpu-chart-grid">{charts.map((chart) => <div className="gpu-chart" key={chart.title}><strong>{chart.title}</strong><TimeSeriesChart height={180} series={chart.series} unit={chart.unit} valueFmt={chart.format} yRange={chart.yRange} xRange={chart.window} coverage={[chart.coverage]} /></div>)}</div>;
 }
 
 const SM_AVERAGE_WINDOW_MS = 60_000;

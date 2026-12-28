@@ -1,7 +1,7 @@
 // The browse tab's upload dialog driven end to end through a hand-driven XMLHttpRequest: progress, cancel, an existing target and its overwrite, unpacking, and leaving the tab.
 import assert from "node:assert/strict";
 import { afterEach, beforeEach, test } from "node:test";
-import { modals, renderDetail, restoreApi, rtl, s, stubDetail, type BrowseQuery } from "./helpers/storageDetailHarness.tsx";
+import { locale, modals, renderDetail, restoreApi, rtl, s, stubDetail, type BrowseQuery } from "./helpers/storageDetailHarness.tsx";
 import { fileItem, nfsStorage, nodeStatus } from "./helpers/storageFixtures.ts";
 import { FakeXHR, installFakeXHR, lastXHR } from "./helpers/fakeXhr.ts";
 import type { StorageFileList } from "../src/storageTypes";
@@ -44,6 +44,7 @@ test("an upload shows its progress, then the node's turn, and on success closes 
   assert.equal(xhr.url, "/api/v1/storages/2/files/upload?path=files%2Fnotes.txt");
   await act(async () => xhr.progress(1024, 4096));
   await waitFor(() => assert.equal(within(dialog).getByRole("progressbar").getAttribute("aria-valuenow"), "25"));
+  assert.ok(within(dialog).getByText("25%"));
   assert.ok(within(dialog).getByText(fill(u.progress, { loaded: "1.0 KiB", total: "4.0 KiB" })));
   await act(async () => xhr.progress(4096, 4096));
   assert.ok(await within(dialog).findByText(u.processing));
@@ -96,7 +97,7 @@ test("choosing another name after an existing target goes back to a plain upload
 test("an archive can be unpacked into a directory named after it", async () => {
   const { user, dialog } = await openUpload("gsm8k.tar.gz", 20);
   const unpack = within(dialog).getByRole("checkbox", { name: fill(u.extract, { format: "tar.gz" }) });
-  assert.equal((unpack as HTMLInputElement).checked, false, "unpacking is a choice, not the default");
+  assert.equal(unpack.getAttribute("aria-checked"), "false", "unpacking is a choice, not the default");
   await user.click(unpack);
   assert.equal((within(dialog).getByLabelText(u.unpackInto) as HTMLInputElement).value, "gsm8k");
   assert.ok(within(dialog).getByText(fill(u.target, { path: "/files/gsm8k" })));
@@ -117,10 +118,12 @@ test("a failure shows the reason; a broken connection says so", async () => {
   assert.ok(await within(dialog).findByText(u.networkError));
 });
 
-test("Esc during an upload cancels it and closes the dialog", async () => {
+test("Esc closes the dialog after explicit upload cancellation", async () => {
   const { user, dialog } = await openUpload("big.bin", 1000);
   await user.click(startButton(dialog));
   const xhr = lastXHR();
+  await user.click(within(dialog).getByRole("button", { name: u.cancelUpload }));
+  await within(dialog).findByText(u.cancelled);
   fireEvent.keyDown(dialog, { key: "Escape", code: "Escape", keyCode: 27 });
   await waitFor(() => assert.ok(xhr.aborted));
   await waitFor(() => assert.equal(modals().length, 0));
@@ -131,7 +134,48 @@ test("leaving the tab cancels a running upload", async () => {
   await user.click(startButton(dialog));
   const xhr = lastXHR();
   // The tabs are behind the modal for a pointer; the page can still switch (the address, browser back).
-  fireEvent.click(screen.getByRole("tab", { name: s.detail.tab.overview }));
+  fireEvent.click(screen.getByText(s.detail.tab.overview).closest('[role="tab"]')!);
   await waitFor(() => assert.ok(xhr.aborted, "the request is aborted when the tab goes away"));
   assert.equal(FakeXHR.instances.length, 1);
+});
+
+test("a folder drop clears a previous conflict and its overwrite target", async () => {
+  const { user, dialog } = await openUpload("old.txt", 10);
+  await user.click(startButton(dialog));
+  await act(async () => lastXHR().respond(409, JSON.stringify({ code: "STORAGE_FILE_EXISTS", error: "files/old.txt exists" })));
+  await within(dialog).findByText(u.overwriteHint);
+  fireEvent.drop(within(dialog).getByText(u.pick), { dataTransfer: {
+    types: ["Files"], files: [new File([], "folder")], items: [{ webkitGetAsEntry: () => ({ isDirectory: true }) }],
+  } });
+  assert.ok(!within(dialog).queryByRole("button", { name: u.overwrite }));
+  assert.ok(!within(dialog).queryByDisplayValue("old.txt"));
+  assert.ok((startButton(dialog) as HTMLButtonElement).disabled);
+});
+
+test("both the chosen name and destination allow long file names to wrap", async () => {
+  const name = "x".repeat(120) + ".bin";
+  const { dialog } = await openUpload(name, 10);
+  for (const label of [within(dialog).getByText(/^x{120}/), within(dialog).getByText(fill(u.target, { path: "/files/" + name }))]) {
+    assert.ok(label.className.includes("overflow-wrap:anywhere"));
+  }
+});
+
+test("only explicit cancellation interrupts an active upload", async () => {
+  const { user, dialog } = await openUpload("big.bin", 1000);
+  const name = within(dialog).getByLabelText(u.saveAs) as HTMLInputElement;
+  fireEvent.change(name, { target: { value: "renamed.bin" } });
+  await user.click(startButton(dialog));
+  const xhr = lastXHR();
+  await user.keyboard("{Escape}");
+  assert.equal(xhr.aborted, false, "Escape keeps the transfer running");
+  const backdrop = Array.from(document.querySelectorAll<HTMLElement>('[data-slot="dialog-backdrop"]')).at(-1)!;
+  await user.click(backdrop);
+  await user.click(within(dialog).getByRole("button", { name: locale.common.actions.close }));
+  assert.equal(xhr.aborted, false);
+  assert.ok(dialog.isConnected);
+  await user.click(within(dialog).getByRole("button", { name: u.cancelUpload }));
+  await within(dialog).findByText(u.cancelled);
+  assert.ok(xhr.aborted);
+  assert.equal(name.value, "renamed.bin");
+  assert.ok(Boolean(within(dialog).queryByText(/^big\.bin · /)));
 });

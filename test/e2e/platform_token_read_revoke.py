@@ -58,6 +58,16 @@ def collection(response):
     return body["items"]
 
 
+def field(dialog, caption):
+    """The control labelled caption; a required field's label ends with its mark."""
+    return dialog.get_by_label(re.compile("^" + re.escape(caption) + r"( \*)?$"))
+
+
+def required_labels(dialog):
+    """The labels carrying the required mark."""
+    return dialog.locator('[data-slot="field-label"]').filter(has_text=re.compile(r" \*$"))
+
+
 def modal_geometry(dialog, submit):
     expect(dialog).to_be_visible()
     expect(dialog).to_be_in_viewport(ratio=1)
@@ -81,7 +91,7 @@ def exercise_create_dialog(page, create, platform, k, mutations, report):
         assert_dialog_shell, assert_nested_dismissals, cancel_button, close_button, escape, mask)
 
     title = platform["createTitle"]
-    card = page.locator(".ant-card").filter(has_text=platform["title"]).first
+    card = page.get_by_role("tabpanel", name=platform["title"], exact=True)
 
     def posts():
         return sum(1 for item in mutations if item["method"] == "POST" and item["path"] == TOKEN_PATH)
@@ -93,7 +103,7 @@ def exercise_create_dialog(page, create, platform, k, mutations, report):
         return dialog
 
     dialog = open_create()
-    assert_dialog_shell(page, dialog, dialog.get_by_label(k["table"]["name"], exact=True),
+    assert_dialog_shell(page, dialog, field(dialog, k["table"]["name"]),
                         button(dialog, k["actions"]["create"]))
     dialog = assert_nested_dismissals(
         dialog, card, open_create,
@@ -124,6 +134,11 @@ def theme_color_source(token_name, mode="light"):
                           generated.split(f'"{mode}": {{', 1)[-1], re.M)
         check(value is not None, f"theme color {token_name} absent from the {mode} generated tokens")
         return value[1]
+    # A name of the Zeron set itself, for controls that take their colour from it.
+    generated = (ROOT / "ui/src/theme/zeron.generated.ts").read_text()
+    direct = re.search(rf'"{re.escape(token_name)}": "(#[0-9a-fA-F]{{6}})"', generated.split(f'"{mode}": {{', 1)[-1], re.M)
+    if direct is not None:
+        return direct[1]
     # A literal hex in tokens.ts still resolves directly.
     literal = re.search(rf'^  {re.escape(token_name)}: "(#[0-9a-fA-F]{{6}})"', source, re.M)
     check(literal is not None, f"theme color {token_name} absent")
@@ -153,7 +168,16 @@ def theme_shadow_color(locator, property_name, token_name):
     check(value is not None, f"theme shadow color {token_name} absent from the {mode} generated tokens")
     expected = [int(value[1][i:i + 2], 16) for i in (1, 3, 5)]
     try:
-        locator.page.wait_for_function("""({el, property, expected}) => getComputedStyle(el)[property].includes(expected.join(', '))""",
+        # Zeron draws the ring translucent and in oklab, so read each colour back
+        # as sRGB. Undoing the alpha rounds a channel by up to 2.
+        locator.page.wait_for_function("""({el, property, expected}) => {
+            const ctx = new OffscreenCanvas(1, 1).getContext('2d');
+            return (getComputedStyle(el)[property].match(/[a-z]+\\([^)]*\\)/g) ?? []).some(color => {
+                ctx.clearRect(0, 0, 1, 1); ctx.fillStyle = color; ctx.fillRect(0, 0, 1, 1);
+                const [r, g, b, a] = ctx.getImageData(0, 0, 1, 1).data;
+                return a > 0 && [r, g, b].every((value, i) => Math.abs(value - expected[i]) <= 2);
+            });
+        }""",
                                        arg={"el": locator.element_handle(), "property": property_name, "expected": expected}, timeout=5000)
     except PlaywrightTimeout:
         actual = locator.evaluate("(el, property) => getComputedStyle(el)[property]", property_name)
@@ -173,7 +197,7 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     create.click()
     dialog = page.get_by_role("dialog", name=platform["createTitle"], exact=True)
     expect(dialog).to_be_visible()
-    dialog.get_by_label(k["table"]["name"], exact=True).fill(name)
+    field(dialog, k["table"]["name"]).fill(name)
     write = dialog.get_by_role("radio", name=platform["scopes"]["write"], exact=True)
     write.check()
     expect(write).to_be_checked()
@@ -224,7 +248,7 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
     persisted = collection(page.request.get(server.base + TOKEN_PATH))
     check(persisted == [item], "independent GET differs from the complete token")
     check(secret not in page.content() and secret not in json.dumps(persisted), "complete token secret leaked")
-    tag = row.locator(".ant-tag-orange")
+    tag = row.locator('[data-slot="badge"]').filter(has_text=platform["scopes"]["write"])
     expect(tag).to_have_count(1, timeout=12000)
     expect(tag).to_have_text(platform["scopes"]["write"])
     report["last_step"] = "complete-token-tag"
@@ -232,10 +256,10 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
         "body": {"name": name, "scope": "write", "expires_in_days": 30}, "status": 201,
         "stored": {"name": item["name"], "scope": item["scope"], "expires_at": item["expires_at"],
                    "prefix": item["prefix"]},
-        "tag": "ant-tag-orange", "ui_expiry_utc": rendered_expiry}
+        "tag": platform["scopes"]["write"], "ui_expiry_utc": rendered_expiry}
     confirmation = platform["revokeConfirm"].replace("{{name}}", name)
     button(row, platform["revoke"]).click()
-    popup = page.get_by_role("tooltip").filter(has_text=confirmation)
+    popup = page.get_by_role("dialog").filter(has_text=confirmation)
     expect(popup).to_be_visible()
     delete_path = f"{TOKEN_PATH}/{item['id']}"
     with page.expect_response(lambda r: urlsplit(r.url).path == delete_path and r.request.method == "DELETE") as deleted:
@@ -247,7 +271,7 @@ def exercise_complete_token(page, context, server, artifacts, report, k, platfor
           "complete token mutations differ")
     report["evidence"].append({"layer": "request", "method": "POST", "path": TOKEN_PATH,
         "body": {"name": name, "scope": "write", "expires_in_days": 30}, "status": 201,
-        "expires_at": item["expires_at"], "scope": "write", "tag": "ant-tag-orange"})
+        "expires_at": item["expires_at"], "scope": "write", "tag": platform["scopes"]["write"]})
     report["evidence"].append({"layer": "cleanup", "method": "DELETE", "path": delete_path, "status": 204,
         "refresh_and_get": "empty"})
 
@@ -282,7 +306,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
 
     page.on("response", response_seen)
     page.on("request", request_seen)
-    page.goto(server.base + "/apikeys")
+    page.goto(server.base + "/apikeys?tab=platform")
     page.get_by_role("textbox", name=auth["username"], exact=True).fill("admin")
     page.get_by_label(auth["password"], exact=True).fill("gpuworks-test-password-2026")
     with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/auth/login" and r.request.method == "POST") as login:
@@ -307,13 +331,13 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     create.click()
     dialog = page.get_by_role("dialog", name=platform["createTitle"], exact=True)
     submit = button(dialog, k["actions"]["create"])
-    name = dialog.get_by_label(k["table"]["name"], exact=True)
+    name = field(dialog, k["table"]["name"])
     modal_geometry(dialog, submit)
     expect(name).to_have_value("")
     from platform_token_options import exercise_token_field_inventory
     report["token_inventory"] = exercise_token_field_inventory(page, dialog, k, platform, mutations)
     expect(dialog.get_by_role("radio", name=platform["scopes"]["read"], exact=True)).to_be_checked()
-    expect(dialog.locator(".ant-select-selection-item")).to_have_text(platform["noExpiry"])
+    expect(dialog.get_by_role("combobox", name=platform["expiresAt"], exact=True)).to_have_text(platform["noExpiry"])
     for invalid in ["", "   "]:
         name.fill(invalid)
         submit.click()
@@ -338,7 +362,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     name.press("Tab")
     page.keyboard.press("Shift+Tab")
     expect(name).to_be_focused()
-    theme_color(name, "borderColor", "primary")
+    theme_color(name, "borderColor", "focus-ring")
     page.screenshot(path=artifacts.directory / "create-form.png")
     held = []
 
@@ -351,9 +375,10 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     page.route("**" + TOKEN_PATH, hold_create)
     writes_before = len(mutations)
     submit.click()
-    inflight = dialog.locator(".ant-modal-footer button.ant-btn-primary")
-    expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    inflight.click()
+    inflight = dialog.locator('button[aria-busy="true"]')
+    expect(inflight).to_have_count(1)
+    expect(inflight).to_be_disabled()
+    inflight.click(force=True)
     name.press("Enter")
     check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
     reason = "upstream fixture is unreachable"
@@ -396,7 +421,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     expect(secret_dialog).to_be_visible()
     check(secret_dialog.get_by_text(secret, exact=True).count() == 1, "one-time display differs from created token")
     modal_geometry(secret_dialog, button(secret_dialog, k["secret"]["saved"]))
-    theme_color(secret_dialog.get_by_text(secret, exact=True), "backgroundColor", "canvas")
+    theme_color(secret_dialog.get_by_text(secret, exact=True).locator(".."), "backgroundColor", "surface-raised")
     button(secret_dialog, k["secret"]["copy"]).click()
     copied = page.evaluate("navigator.clipboard.readText()")
     check(copied == secret, "clipboard differs from the one-time token")
@@ -408,7 +433,7 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     artifacts.start_trace(context)
     report["evidence"].append({"layer": "request", "method": "POST", "path": TOKEN_PATH,
         "body": {"name": resource_name, "scope": "read"}, "status": 201, "item": item,
-        "computed_styles": {"keyboard_focus_border": "theme.colors.primary", "secret_background": "theme.colors.canvas"},
+        "computed_styles": {"keyboard_focus_border": "focus-ring", "secret_background": "surface-raised"},
         "clipboard": "equal to one-time value; consumed unchanged as bearer; secret omitted"})
 
     page.reload()
@@ -495,8 +520,8 @@ def test_read_token_create_revoke(page, context, server, artifacts, report, loca
     check(code == 200, "cancel revoke invalidated token")
     revoke.click()
     expect(confirm_text).to_be_visible()
-    # Confirmation lives in AntD's accessible tooltip popup, not in the row.
-    popup = page.get_by_role("tooltip").filter(has_text=confirmation)
+    # The confirmation is a popover beside the row, not part of it.
+    popup = page.get_by_role("dialog").filter(has_text=confirmation)
     confirm = button(popup, platform["revoke"])
     expect(confirm).to_be_in_viewport(ratio=1)
     delete_path = f"{TOKEN_PATH}/{item['id']}"

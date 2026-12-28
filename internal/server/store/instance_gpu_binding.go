@@ -81,8 +81,9 @@ func CardIdentsFor(node *Node, indexes []int) []string {
 	return identsForIndexes(indexes, storedCardIdents(node.GPUs))
 }
 
-// realignInstanceGPUs rewrites the device indexes of the node's instances to
-// the ones their bound cards now carry. It runs only when a probe actually
+// realignInstanceGPUs rewrites the device indexes of the node's instances,
+// and of its compute containers' cards, to the ones their bound cards now
+// carry. It runs only when a probe actually
 // renumbered a card, so a fleet whose cards never move pays nothing for it.
 // An instance whose card is missing from this probe is left alone: the card
 // may come back, and an instance pointed at nothing is worse than one
@@ -94,6 +95,9 @@ func realignInstanceGPUs(tx *gorm.DB, nodeID uint, gpus []proto.GPUInfo) error {
 	}
 	if len(indexOfIdent) == 0 {
 		return nil
+	}
+	if err := realignComputeContainerCards(tx, nodeID, indexOfIdent); err != nil {
+		return err
 	}
 	var instances []Instance
 	if err := acrossTenants(tx).db.Select("ID", "UUID", "GPUIndexes", "GPUIdents", "DesiredStateJSON").

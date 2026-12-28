@@ -5,6 +5,8 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -116,12 +118,122 @@ type fetchOptions struct {
 	requireTag bool
 }
 
+// fetchError preserves the marketplace sentinel (ErrUnavailable) alongside the
+// failing document path, status, byte count, and transport cause for structured
+// logging and timeout classification without exposing raw transport errors to clients.
+type fetchError struct {
+	path   string
+	status int
+	read   int64
+	err    error
+	cause  error
+}
+
+func (e *fetchError) Error() string {
+	if e.cause != nil {
+		return e.err.Error() + ": " + e.cause.Error()
+	}
+	return e.err.Error()
+}
+
+func (e *fetchError) Unwrap() []error {
+	if e.cause == nil {
+		return []error{e.err}
+	}
+	return []error{e.err, e.cause}
+}
+
+func isTimeoutError(err error) bool {
+	if err == nil {
+		return false
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return true
+	}
+	var netErr net.Error
+	return errors.As(err, &netErr) && netErr.Timeout()
+}
+
+// progressReader cancels a streaming index read if no bytes arrive within idle,
+// while letting an active slow download continue until the outer deadline.
+type progressReader struct {
+	body  io.Reader
+	idle  time.Duration
+	timer *time.Timer
+}
+
+func newProgressReader(body io.Reader, idle time.Duration, cancel context.CancelCauseFunc) *progressReader {
+	r := &progressReader{body: body, idle: idle}
+	if idle > 0 {
+		r.timer = time.AfterFunc(idle, func() { cancel(context.DeadlineExceeded) })
+	}
+	return r
+}
+
+func (r *progressReader) Read(p []byte) (int, error) {
+	n, err := r.body.Read(p)
+	if n > 0 && r.timer != nil {
+		r.timer.Reset(r.idle)
+	}
+	return n, err
+}
+
+func (r *progressReader) stop() {
+	if r.timer != nil {
+		r.timer.Stop()
+	}
+}
+
+func logCatalogFailure(log *slog.Logger, msg, targetKind, target, endpoint string, err error, started time.Time) {
+	if log == nil || err == nil || errors.Is(err, context.Canceled) || errors.Is(err, ErrOffline) {
+		return
+	}
+	attrs := []any{
+		targetKind, target,
+		"endpoint", endpoint,
+		"duration_ms", time.Since(started).Milliseconds(),
+		"timed_out", errors.Is(err, context.DeadlineExceeded),
+		"error", err,
+	}
+	var fe *fetchError
+	if errors.As(err, &fe) {
+		if fe.path != "" {
+			attrs = append(attrs, "document", fe.path)
+		}
+		if fe.status != 0 {
+			attrs = append(attrs, "http_status", fe.status)
+		}
+		if fe.read > 0 {
+			attrs = append(attrs, "bytes_read", fe.read)
+		}
+	}
+	log.Warn(msg, attrs...)
+}
+
 func (s *Service) fetch(ctx context.Context, h Hub, path string, opts fetchOptions) ([]byte, bool, error) {
 	old, pair := opts.old, opts.pair
 	if !s.allowed() || s.client == nil || h.Endpoint == "" {
 		return nil, false, ErrOffline
 	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, h.Endpoint+"/api/v1/"+path, nil)
+	client := s.client
+	reqCtx := ctx
+	streamIndex := path == "catalog/index.json" && client.Timeout > 0
+	var idleTimeout time.Duration
+	var streamCancel context.CancelCauseFunc
+	if streamIndex {
+		idleTimeout = client.Timeout
+		if _, hasDeadline := reqCtx.Deadline(); !hasDeadline && catalogRefreshTimeout > 0 {
+			var bodyCancel context.CancelFunc
+			reqCtx, bodyCancel = context.WithTimeout(reqCtx, catalogRefreshTimeout)
+			defer bodyCancel()
+		}
+		reqCtx, streamCancel = context.WithCancelCause(reqCtx)
+		defer streamCancel(nil)
+		copied := *client
+		copied.Timeout = 0
+		client = &copied
+	}
+	req, err := http.NewRequestWithContext(reqCtx, http.MethodGet, h.Endpoint+"/api/v1/"+path, nil)
 	if err != nil {
 		return nil, false, ErrHub
 	}
@@ -138,12 +250,29 @@ func (s *Service) fetch(ctx context.Context, h Hub, path string, opts fetchOptio
 	if pair != "" {
 		req.Header.Set("X-Catalog-Check", pair)
 	}
-	resp, err := s.client.Do(req)
+	var headerTimer *time.Timer
+	if streamIndex {
+		headerTimer = time.AfterFunc(idleTimeout, func() { streamCancel(context.DeadlineExceeded) })
+	}
+	resp, err := client.Do(req)
+	if headerTimer != nil {
+		headerTimer.Stop()
+	}
 	if err != nil {
+		if !s.allowed() {
+			return nil, false, ErrOffline
+		}
 		if ctx.Err() != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, false, &fetchError{path: path, err: ErrUnavailable, cause: context.DeadlineExceeded}
+			}
 			return nil, false, ctx.Err()
 		}
-		return nil, false, ErrUnavailable
+		cause := err
+		if errors.Is(context.Cause(reqCtx), context.DeadlineExceeded) || isTimeoutError(err) {
+			cause = context.DeadlineExceeded
+		}
+		return nil, false, &fetchError{path: path, err: ErrUnavailable, cause: cause}
 	}
 	defer resp.Body.Close()
 	if !s.allowed() {
@@ -180,18 +309,40 @@ func (s *Service) fetch(ctx context.Context, h Hub, path string, opts fetchOptio
 		limit = 8192
 	}
 	if resp.StatusCode != http.StatusOK || resp.ContentLength > limit {
-		return nil, false, ErrUnavailable
+		return nil, false, &fetchError{path: path, status: resp.StatusCode, err: ErrUnavailable}
 	}
 	if strings.HasPrefix(path, "releases/") {
 		for _, age := range resp.Header.Values("Age") {
 			if age != "0" {
-				return nil, false, ErrUnavailable
+				return nil, false, &fetchError{path: path, status: resp.StatusCode, err: ErrUnavailable}
 			}
 		}
 	}
-	raw, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
-	if err != nil || int64(len(raw)) > limit || len(raw) == 0 {
-		return nil, false, ErrUnavailable
+	var body io.Reader = allowedReader{service: s, body: resp.Body}
+	if streamIndex {
+		pr := newProgressReader(body, idleTimeout, streamCancel)
+		defer pr.stop()
+		body = pr
+	}
+	raw, err := io.ReadAll(io.LimitReader(body, limit+1))
+	if errors.Is(err, ErrOffline) || !s.allowed() {
+		return nil, false, ErrOffline
+	}
+	if err != nil {
+		if ctx.Err() != nil {
+			if errors.Is(ctx.Err(), context.DeadlineExceeded) {
+				return nil, false, &fetchError{path: path, status: resp.StatusCode, read: int64(len(raw)), err: ErrUnavailable, cause: context.DeadlineExceeded}
+			}
+			return nil, false, ctx.Err()
+		}
+		cause := err
+		if errors.Is(context.Cause(reqCtx), context.DeadlineExceeded) || isTimeoutError(err) {
+			cause = context.DeadlineExceeded
+		}
+		return nil, false, &fetchError{path: path, status: resp.StatusCode, read: int64(len(raw)), err: ErrUnavailable, cause: cause}
+	}
+	if int64(len(raw)) > limit || len(raw) == 0 {
+		return nil, false, &fetchError{path: path, status: resp.StatusCode, read: int64(len(raw)), err: ErrUnavailable}
 	}
 	return raw, false, nil
 }

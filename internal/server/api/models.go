@@ -66,6 +66,10 @@ func (a *apiHandlers) createModel(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 10 << 20}) {
 		return
 	}
+	if req.WeightBytes < 0 {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "weight_bytes must be non-negative", map[string]any{"field": "weight_bytes", "detail": "weight_bytes must be non-negative"})
+		return
+	}
 	var browser *deployment.BrowserMeta
 	if req.BrowserMetadata {
 		browser = &deployment.BrowserMeta{README: req.README, ConfigRaw: req.ConfigRaw, WeightBytes: req.WeightBytes, LogoData: req.LogoData}
@@ -250,7 +254,7 @@ func (a *apiHandlers) syncModelToNode(w http.ResponseWriter, r *http.Request) {
 	}
 	mf, err := a.d.ModelTransfers.Sync(r.Context(), id, nodeUUID, req.SourceNode, rate)
 	if err != nil {
-		writeErr(w, http.StatusConflict, deployment.ModelFilePathProductError(err))
+		writeTransferErr(w, deployment.ModelFilePathProductError(err))
 		return
 	}
 	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(id), store.AuditResultOK, "")
@@ -274,7 +278,7 @@ func (a *apiHandlers) probeModelToNode(w http.ResponseWriter, r *http.Request) {
 	}
 	id := parseUint(chi.URLParam(r, "id"))
 	if err := a.d.ModelTransfers.Probe(r.Context(), id, chi.URLParam(r, "uuid"), req.SourceNode); err != nil {
-		writeErr(w, http.StatusConflict, err)
+		writeTransferErr(w, err)
 		return
 	}
 	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(id), store.AuditResultOK, "")
@@ -290,7 +294,7 @@ func (a *apiHandlers) cancelModelSync(w http.ResponseWriter, r *http.Request) {
 	nodeUUID := chi.URLParam(r, "uuid")
 	mf, err := a.d.ModelTransfers.Cancel(r.Context(), id, nodeUUID)
 	if err != nil {
-		writeErr(w, http.StatusConflict, err)
+		writeTransferErr(w, err)
 		return
 	}
 	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.auditModelObject(id), store.AuditResultOK, "")
@@ -339,6 +343,16 @@ func (a *apiHandlers) nodeFSList(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	uuid := chi.URLParam(r, "uuid")
+	if a.d.Store != nil {
+		if _, err := a.d.Store.NodeByUUID(uuid); err != nil {
+			status := http.StatusInternalServerError
+			if errors.Is(err, store.ErrNotFound) {
+				status = http.StatusNotFound
+			}
+			writeErr(w, status, err)
+			return
+		}
+	}
 	path := strings.TrimSpace(r.URL.Query().Get("path"))
 	if path == "" {
 		path = "/"

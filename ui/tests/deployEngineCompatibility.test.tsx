@@ -7,8 +7,8 @@ import { I18nextProvider } from "react-i18next";
 import type { EngineProfile, EvaluateResponse, KVBackendProfile } from "../src/api.ts";
 
 const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
-const { Form } = await import("antd");
 const { api } = await import("../src/api.ts");
+const { useDeployForm, useDeployWatch, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployParamField = (await import("../src/pages/deploy/DeployParamField.tsx")).default;
 const DeployKvOffloadSection = (await import("../src/pages/deploy/DeployKvOffloadSection.tsx")).default;
 const useEvaluation = (await import("../src/pages/deploy/useDeployEvaluation.ts")).default;
@@ -92,8 +92,8 @@ function open(values: Body, { available = profiles, keys = [...exclusive.map((sp
     image: "vllm/vllm-openai:v0.30.0", ...values,
   };
   function Host() {
-    const [form] = Form.useForm();
-    const watched = Form.useWatch([], { form, preserve: true }) as Body | undefined;
+    const form = useDeployForm(initial);
+    const watched = useDeployWatch([], { form, preserve: true }) as Body | undefined;
     const draft = watched ?? initial;
     const profile = available.find((item) => item.name === (draft.engine || "vllm"))!;
     const evaluation = useEvaluation({
@@ -103,7 +103,7 @@ function open(values: Body, { available = profiles, keys = [...exclusive.map((sp
     });
     const tierSpecs = kvTierSpecs(profile.param_specs);
     const fields = (profile.param_specs ?? []).filter((spec) => keys.includes(spec.key));
-    return <Form form={form} initialValues={initial} onValuesChange={(changed) => evaluation.noteDraftChanged(changed)}>
+    return <DeploymentForm form={form} onValuesChange={(changed) => evaluation.noteDraftChanged(changed)}>
       {fields.map((spec) => <DeployParamField key={spec.key} spec={spec} />)}
       {tiers && <DeployKvOffloadSection
         kvMemorySpec={tierSpecs.memory} kvDiskSpec={tierSpecs.disk}
@@ -116,7 +116,7 @@ function open(values: Body, { available = profiles, keys = [...exclusive.map((sp
       }}>Confirm configuration</button>
       <output data-testid="pending">{String(evaluation.evaluating)}</output>
       <output data-testid="errors">{JSON.stringify(evaluation.result?.errors ?? [])}</output>
-    </Form>;
+    </DeploymentForm>;
   }
   render(<I18nextProvider i18n={i18n}><Host /></I18nextProvider>);
 }
@@ -175,7 +175,7 @@ for (const [key, value] of [["kv_cache_dtype", "fp8"]] as const) {
     const errors = JSON.parse(screen.getByTestId("errors").textContent!);
     assert.equal(errors[0].field, key);
     assert.equal((screen.getByRole("button", { name: "Confirm configuration" }) as HTMLButtonElement).disabled, true);
-    await waitFor(() => assert.ok(document.querySelector(".ant-form-item-explain-error"), "the refusal is visible beside the rendered field"));
+    await waitFor(() => assert.ok(document.querySelector("[data-form-field] [role=alert]"), "the refusal is visible beside the rendered field"));
   });
 }
 

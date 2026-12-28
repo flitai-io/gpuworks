@@ -1,4 +1,6 @@
-import { Alert, Button, Popconfirm, Space, Typography } from "antd";
+import { ConfirmPopover } from "../ui-kit/ConfirmPopover";
+import { Button } from "../components/ui/button";
+import { Alert } from "../pages/DeploymentControls";
 import { useTranslation } from "react-i18next";
 import { formatTime } from "../i18n/datetime";
 import { durationText } from "./durationText";
@@ -40,7 +42,7 @@ export function WakeRefusalAlert({ refusal, limitSec, busy, onWait, onYield }: {
   limitSec: number;
   busy: boolean;
   onWait: () => void;
-  onYield: () => void;
+  onYield: () => void | Promise<unknown>;
 }) {
   const { t } = useTranslation("deployments");
   if (refusal.code === "WAKE_GPU_HELD_OUTSIDE") {
@@ -54,22 +56,22 @@ export function WakeRefusalAlert({ refusal, limitSec, busy, onWait, onYield }: {
       style={{ flexBasis: "100%" }}
       message={t("sleep.refused.title")}
       description={
-        <Space direction="vertical" size={8}>
-          <Typography.Text>{refusal.text}</Typography.Text>
-          <Space wrap>
-            <Button size="small" loading={busy} onClick={onWait}>{t("sleep.refused.wait")}</Button>
-            {refusal.canYield && <Popconfirm
+        <div className="inline-flex flex-col gap-2">
+          <span>{refusal.text}</span>
+          <div className="inline-flex items-center gap-2 flex-wrap">
+            <Button size="sm" variant="tertiary" loading={busy} onClick={onWait}>{t("sleep.refused.wait")}</Button>
+            {refusal.canYield && <ConfirmPopover
               title={t("sleep.refused.yieldConfirm", { occupants })}
-              description={t("sleep.refused.yieldHeld", { occupants })}
               onConfirm={onYield}
-              okText={t("sleep.refused.yieldOk")}
+              confirmText={t("sleep.refused.yieldOk")}
               cancelText={t("sleep.refused.yieldCancel")}
+              trigger={<Button size="sm" variant="primary" loading={busy}>{t("sleep.refused.yield", { occupants })}</Button>}
             >
-              <Button size="small" type="primary" loading={busy}>{t("sleep.refused.yield", { occupants })}</Button>
-            </Popconfirm>}
-          </Space>
-          <Typography.Text type="secondary" style={{ fontSize: 12 }}>{t(refusal.canYield ? "sleep.refused.hint" : "sleep.refused.hintWaitOnly", { limit: durationText(t, limitSec) })}</Typography.Text>
-        </Space>
+              {t("sleep.refused.yieldHeld", { occupants })}
+            </ConfirmPopover>}
+          </div>
+          <span className="text-fg-muted" style={{ fontSize: 12 }}>{t(refusal.canYield ? "sleep.refused.hint" : "sleep.refused.hintWaitOnly", { limit: durationText(t, limitSec) })}</span>
+        </div>
       }
     />
   );
@@ -86,7 +88,7 @@ export function WakeWaitingBanner({ since, limitSec, busy, onCancel }: { since: 
       style={{ flexBasis: "100%" }}
       message={t("sleep.waiting.since", { time: formatTime(since) })}
       description={t("sleep.waiting.hint", { limit: durationText(t, limitSec) })}
-      action={<Button size="small" loading={busy} onClick={onCancel}>{t("sleep.waiting.cancel")}</Button>}
+      action={<Button size="sm" variant="tertiary" loading={busy} onClick={onCancel}>{t("sleep.waiting.cancel")}</Button>}
     />
   );
 }

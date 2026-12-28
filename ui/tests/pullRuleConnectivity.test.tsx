@@ -115,10 +115,10 @@ test("each node's answer shows as it arrives while the others are still testing"
     await waitFor(() => assert.equal(table.textContent?.includes("https://huggingface.co"), true));
     const pendingRow = within(table).getByText(test_.pending).closest("tr")!;
     assert.equal(pendingRow.querySelector("td")?.textContent, "gpu-a-02");
-    assert.equal(!!drawer.querySelector(".ant-btn-loading"), true, "the run is in flight until every node answered");
+    assert.equal(runButton(drawer).getAttribute("aria-busy") === "true", true, "the run is in flight until every node answered");
     release();
     await waitFor(() => assert.equal(within(table).queryByText(test_.pending) === null, true));
-    assert.equal(!!drawer.querySelector(".ant-btn-loading"), false);
+    assert.equal(runButton(drawer).getAttribute("aria-busy") === "true", false);
   } finally {
     api.testPullSourceRule = inner;
   }
@@ -150,7 +150,7 @@ test("the run is shown as loading and a refused draft is explained at the sectio
   const inner = api.testPullSourceRule;
   api.testPullSourceRule = (async (body: never) => { await gate; return inner(body); }) as typeof api.testPullSourceRule;
   fireEvent.click(runButton(drawer));
-  await waitFor(() => assert.ok(drawer.querySelector(".ant-btn-loading"), "the test is in flight"));
+  await waitFor(() => assert.ok(runButton(drawer).getAttribute("aria-busy") === "true", "the test is in flight"));
   release();
   await within(drawer).findByRole("table");
   fake.failNext("testPullSourceRule", new APIError("PULL_SETTING_INVALID", { field: "endpoints", detail: "a rule with no endpoint must allow upstream" }, "a rule with no endpoint must allow upstream", 400));

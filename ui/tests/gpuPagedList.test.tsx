@@ -9,8 +9,30 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "KeyboardEvent", "Document", "HTMLBodyElement"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLButtonElement", "HTMLInputElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "KeyboardEvent", "Document", "HTMLBodyElement"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+const rafTimers = new Map<number, ReturnType<typeof setTimeout>>();
+let nextRaf = 0;
+Object.defineProperties(dom.window, {
+  requestAnimationFrame: {
+    configurable: true,
+    value: (callback: (time: number) => void) => {
+      const id = ++nextRaf;
+      rafTimers.set(id, setTimeout(() => { rafTimers.delete(id); callback(performance.now()); }, 16));
+      return id;
+    },
+  },
+  cancelAnimationFrame: {
+    configurable: true,
+    value: (id: number) => { clearTimeout(rafTimers.get(id)); rafTimers.delete(id); },
+  },
+});
+for (const name of ["requestAnimationFrame", "cancelAnimationFrame"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+if (!("getAnimations" in dom.window.Element.prototype)) {
+  Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 }
 Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStorage, configurable: true });
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -41,6 +63,7 @@ await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources:
 const { MemoryRouter, useLocation } = await import("react-router-dom");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
+const { resetAnimationFrameScheduler } = await import("@base-ui/utils/useAnimationFrame");
 const { api } = await import("../src/api.ts");
 const { default: GPUPage } = await import("../src/pages/GPUPage.tsx");
 import { sortColumn } from "./helpers/sortColumn";
@@ -57,6 +80,7 @@ let inventory: PhysicalGPU[];
 const originalFetch = globalThis.fetch;
 const originals = { gpusPage: api.gpusPage, gpus: api.gpus, dgpus: api.dgpus };
 beforeEach(() => {
+  resetAnimationFrameScheduler();
   localStorage.clear();
   queries.length = 0;
   inventory = fleet;
@@ -77,11 +101,19 @@ beforeEach(() => {
     };
   };
 });
-afterEach(() => { cleanup(); Object.assign(api, originals); globalThis.fetch = originalFetch; });
-after(() => { closeChannels(); dom.window.close(); });
+afterEach(() => { cleanup(); rafTimers.forEach(timer => clearTimeout(timer)); rafTimers.clear(); resetAnimationFrameScheduler(); Object.assign(api, originals); globalThis.fetch = originalFetch; });
+after(() => { rafTimers.forEach((timer) => clearTimeout(timer)); rafTimers.clear(); closeChannels(); dom.window.close(); });
 
 let seenSearch = "";
-function LocationProbe() { seenSearch = useLocation().search; return null; }
+let seenPathname = "";
+let seenState: unknown = null;
+function LocationProbe() {
+  const location = useLocation();
+  seenSearch = location.search;
+  seenPathname = location.pathname;
+  seenState = location.state;
+  return null;
+}
 function renderPage(path = "/gpus") {
   render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[path]}><GPUPage /><LocationProbe /></MemoryRouter></I18nextProvider>);
 }
@@ -136,7 +168,7 @@ test("a healthy card that takes no work says whose decision keeps it off", async
   assert.ok(within(stopped.closest("tr")!).getByText("Unavailable for allocation"));
   const held = screen.getByText(cs.heldTag);
   assert.ok(within(held.closest("tr")!).getByText("Unavailable for allocation"));
-  assert.equal(held.closest(".ant-tag")?.getAttribute("title"), read("common").apiError.CARD_SCHEDULING_HELD, "the hold says why, in the reader's language");
+  assert.equal(held.closest("[data-slot=badge]")?.getAttribute("title"), read("common").apiError.CARD_SCHEDULING_HELD, "the hold says why, in the reader's language");
 });
 
 test("the GPU list asks the server for one page; the overview counts the fleet", async () => {
@@ -189,13 +221,14 @@ test("the scoped device link selects the matching host even when driver UUIDs re
   const content = (await screen.findByRole("dialog", { name: /GPU 0/ })).textContent ?? "";
   assert.ok(content.includes("host-1") && !content.includes("host-0"), "selected host");
   assert.ok(content.includes("node-1/uuid:ascend-0"), "device ID");
+  assert.ok(screen.getByRole("button", { name: "Copy UUID" }));
   assert.equal(screen.queryAllByRole("button", { name: "Copy device ID" }).length, 1);
 });
 
 test("a deep link opens a GPU that is not on the first page", async () => {
   renderPage("/gpus?gpu=GPU-29");
   await waitFor(() => assert.ok(queries.some((query) => query.q === "GPU-29")));
-  await waitFor(() => assert.ok(screen.queryByRole("dialog", { name: /GPU 5/ })));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: /GPU 5/ }) !== null, true));
 });
 
 // A measured zero is a real reading. Unknown capacity must not become a
@@ -213,9 +246,9 @@ test("unknown capacity stays unknown while measured zero usage remains visible",
   await waitFor(() => {
     const drawer = document.querySelector(".gpu-detail-drawer");
     assert.equal(drawer !== null, true);
-    const labels = Array.from(drawer?.querySelectorAll(".ant-descriptions-item-label") ?? []);
+    const labels = Array.from(drawer?.querySelectorAll("[data-slot=detail-list-label]") ?? []);
     const capacity = labels.find((label) => label.textContent === "VRAM");
-    assert.equal(capacity?.parentElement?.querySelector(".ant-descriptions-item-content")?.textContent, "—");
+    assert.equal(capacity?.parentElement?.querySelector("[data-slot=detail-list-value]")?.textContent, "—");
   });
 });
 
@@ -254,4 +287,96 @@ test("an allocation state the server refuses shows its error, not the whole list
   await waitFor(() => assert.deepEqual(queries[0]?.extra, { allocation_state: ["broken"] }));
   await screen.findByText(/unknown allocation_state filter/);
   assert.equal(screen.queryAllByText("NVIDIA H100").length, 0);
+});
+
+test("keyboard navigation moves between physical and dGPU tabs", async () => {
+  renderPage();
+  await waitFor(() => assert.ok(queries.length > 0));
+  const physicalTab = screen.getByRole("tab", { name: gpus.tab.physical });
+  const dgpuTab = screen.getByRole("tab", { name: gpus.tab.dgpu });
+  assert.equal(physicalTab.getAttribute("aria-selected"), "true");
+
+  const user = userEvent.setup({ document: dom.window.document });
+  physicalTab.focus();
+  await user.keyboard("{ArrowRight}");
+  assert.equal(document.activeElement === dgpuTab, true);
+  assert.equal(physicalTab.getAttribute("aria-selected"), "true");
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.equal(dgpuTab.getAttribute("aria-selected"), "true"));
+  assert.ok(screen.getByText(gpus.dgpu.note));
+
+  await user.keyboard("{ArrowLeft}");
+  assert.equal(dgpuTab.getAttribute("aria-selected"), "true");
+  await user.keyboard(" ");
+  await waitFor(() => assert.equal(physicalTab.getAttribute("aria-selected"), "true"));
+  assert.ok(screen.getByText(gpus.overview.health));
+});
+
+test("physical row actions open the detail drawer or navigate to the node without opening details", async () => {
+  renderPage();
+  await waitFor(() => assert.equal(screen.getAllByRole("row").slice(1).length, 20));
+  const firstRow = screen.getAllByRole("row")[1];
+  fireEvent.click(within(firstRow).getByRole("button", { name: gpus.action.openNode }));
+  assert.equal(seenPathname, "/nodes");
+  assert.deepEqual(seenState, { nodeUUID: fleet[0].node_uuid });
+  assert.equal(screen.queryByRole("dialog") === null, true);
+
+  fireEvent.click(within(firstRow).getByRole("button", { name: gpus.action.details }));
+  assert.ok(await screen.findByRole("dialog", { name: /GPU 0/ }));
+});
+
+test("closing a deep-linked GPU detail clears the gpu parameter from the address", async () => {
+  renderPage("/gpus?gpu=GPU-29");
+  const dialog = await screen.findByRole("dialog", { name: /GPU 5/ });
+  assert.equal(seenSearch, "?gpu=GPU-29");
+  fireEvent.click(within(dialog).getByRole("button", { name: read("common").actions.close }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
+  assert.equal(seenSearch, "");
+});
+
+test("dGPU load failure shows an error and retries cleanly, with row links and detail actions", async () => {
+  let attempts = 0;
+  api.dgpus = async () => {
+    attempts += 1;
+    if (attempts === 1) throw new Error("dgpu inventory unavailable");
+    return {
+      items: [{
+        instance_uuid: "inst-abcdef1234567890",
+        deployment_id: 42,
+        deployment_name: "qwen-slice",
+        state: "running",
+        node_uuid: "node-0",
+        node_name: "gpu-0",
+        gpu_index: 0,
+        gpu_name: "NVIDIA H100",
+        memory_limit_bytes: 8 * (1024 ** 3),
+      } as never],
+    };
+  };
+  renderPage();
+  fireEvent.click(await screen.findByRole("tab", { name: gpus.tab.dgpu }));
+  assert.ok(await screen.findByText(/dgpu inventory unavailable/));
+
+  fireEvent.click(screen.getByRole("button", { name: read("common").actions.retry }));
+  const row = (await screen.findByText("qwen-slice")).closest("tr") as HTMLElement;
+  const openDeployment = within(row).getByRole("link", { name: gpus.action.openDeployment });
+  assert.equal(openDeployment.getAttribute("href"), "/deployments?deployment=42");
+
+  fireEvent.click(within(row).getByRole("button", { name: gpus.action.details }));
+  assert.ok(await screen.findByRole("dialog"));
+});
+
+test("a 99 percent health ring leaves the remaining arc visible", async () => {
+  const getPage = api.gpusPage;
+  api.gpusPage = async query => {
+    const page = await getPage(query);
+    page.overview.total = 100;
+    page.overview.health = { ok: 99, warning: 0, error: 1 };
+    return page;
+  };
+  renderPage();
+  const ring = await screen.findByRole("progressbar", { value: { now: 99 } });
+  const arc = ring.querySelector("circle[stroke-dasharray]")!;
+  assert.ok(Number(arc.getAttribute("stroke-dashoffset")) > 0);
+  assert.equal(arc.getAttribute("stroke-linecap"), "butt");
 });

@@ -7,7 +7,7 @@ import type { GPU, GPUCandidates, Node as GPUNode } from "../src/api.ts";
 
 const { render, screen, cleanup } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { GPUGrid } = await import("../src/pages/deploy/DeployChoiceCards.tsx");
 const { scheduleText } = await import("../src/pages/deploy/deploySchedule.ts");
 const { i18n } = await createI18n(["deploy", "nodes"]);
@@ -25,12 +25,12 @@ const held = {
 const free = { index: 1, uuid: "gpu-1", name: "NVIDIA H20-3e", memory_total_bytes: 143771 * 1024 ** 2, schedulable: true, health_status: "OK" } as GPU;
 const node = { uuid: "h20", name: "h20", state: "online", gpu_count: 2, gpus: [held, free] } as GPUNode;
 
-let form: ReturnType<typeof Form.useForm>[0];
+let form: ReturnType<typeof useDeployForm>;
 function Grid({ value }: { value?: GPUCandidates }) {
-  [form] = Form.useForm();
-  return <I18nextProvider i18n={i18n}><Form form={form} initialValues={{ node_selection_mode: "manual", gpu_indexes: [] }}>
+  form = useDeployForm({ node_selection_mode: "manual", gpu_indexes: [] });
+  return <I18nextProvider i18n={i18n}><DeploymentForm form={form}>
     <GPUGrid node={node} resourceContext={{ nodeUUID: node.uuid, candidates: value, t }} />
-  </Form></I18nextProvider>;
+  </DeploymentForm></I18nextProvider>;
 }
 
 test("a card held outside the platform can be picked for a partition the server says fits beside it", async () => {

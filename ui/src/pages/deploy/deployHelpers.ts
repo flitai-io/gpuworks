@@ -221,7 +221,7 @@ export function buildPayload(
   // The label control picks one value per key and the hardware control
   // "key=value" pairs; the server's node requirements take a list of
   // alternatives per key.
-  const requirements: Record<string, string[]> = systemConditionsToRequirements(v.system_conditions);
+  const requirements: Record<string, string[]> = systemConditionsToRequirements(v.system_conditions).requirements;
   const labels = v.node_labels as Record<string, string> | undefined;
   if (labels && typeof labels === "object")
     for (const [key, value] of Object.entries(labels)) requirements[key] = [value];

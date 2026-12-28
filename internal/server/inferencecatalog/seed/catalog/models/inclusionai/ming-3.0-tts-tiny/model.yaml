@@ -1,0 +1,143 @@
+model_id: inclusionai/ming-3.0-tts-tiny
+source: upstream
+display_title: Ming-3.0-tts-tiny
+parameter_count: 9B
+architecture: moe
+release_date: '2026-09-22'
+specs:
+# vllm-omni, a single stage that decodes the audio itself; up to 64 streams.
+# The fixed KV budget covers them. With a share of the card instead, vLLM 0.34
+# runs a sizing warm-up that this model rejects ("requires reference audio") and
+# the engine does not start. In all it takes about 36 GiB.
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16
+  display_name_en: Ampere+ · BF16
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.34.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: inclusionAI/Ming-3.0-tts-tiny
+        revision: 4eda056fd56d6e368514b6f0aac6271f6e486f6c
+    - modelscope:
+        repo_id: inclusionAI/Ming-3.0-tts-tiny
+        revision: fc15ca066f05b42905bf39b4f91ea768ee5ee0d2
+  weight_bytes: 18006965029
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  args:
+  - --omni
+  - --stage-init-timeout
+  - '1800'
+  - --kv-cache-memory-bytes
+  - '4294967296'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 1:
+              return reject("runs on one GPU")
+          if gpu.min_memory_gib < 47:
+              return reject("needs a 48 GB GPU or larger")
+          return accept(gpu_memory_mib_per_device=40960)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      inputs:
+      - name: instructions
+        kind: text
+        label:
+          en: Voice or style description
+          zh: 音色或风格描述
+      - name: language
+        kind: text
+        label:
+          en: Language
+          zh: 语言
+      - name: ref_audio
+        kind: audio
+        encoding: data_url
+        label:
+          en: Reference audio
+          zh: 参考音频
+      - name: ref_text
+        kind: text
+        label:
+          en: Transcript of the reference audio (required with it)
+          zh: 参考音频的文字（有参考音频时必填）
+# Apple silicon (macOS 15+, M1-M5) through mlx-audio.
+- name: mlx8-mlx-audio-apple
+  display_name_zh_cn: Apple 芯片 · MLX 8bit
+  display_name_en: Apple silicon · MLX 8bit
+  scenario: balanced
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2
+  weights:
+    quantization: mlx-8bit
+    sources:
+    - modelscope:
+        repo_id: mlx-community/Ming-3.0-tts-tiny-8bit
+        revision: 6bf2fad894ab32c50ed4078cb60824069362afff
+    - huggingface:
+        repo_id: mlx-community/Ming-3.0-tts-tiny-8bit
+        revision: 6756d449f6aaba26a29a025e46b26d1d5a025140
+  weight_bytes: 10607199036
+  gpus:
+    vendor: apple
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  entrypoint:
+  - gpuworks-mlx-audio
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.min_memory_gib < 12:
+              return reject("needs a Mac with 24 GB of memory or more: weights and generation take about 10 GB")
+          return accept(gpu_memory_mib_per_device=12288)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      request_defaults:
+        response_format: wav
+      inputs:
+      - name: voice
+        kind: select
+        options:
+        - 灵小柔
+        - 灵楷
+        - US_James
+        label:
+          en: Built-in voice (omit with a reference or a description)
+          zh: 内置音色（用参考音频或描述时留空）
+      - name: instruct
+        kind: text
+        label:
+          en: Voice or style description
+          zh: 音色或风格描述
+      - name: ref_audio
+        kind: audio
+        encoding: data_url
+        label:
+          en: Reference audio
+          zh: 参考音频
+      - name: ref_text
+        kind: text
+        label:
+          en: Transcript of the reference audio (required with it)
+          zh: 参考音频的文字（有参考音频时必填）
+input_modalities: [text, audio]

@@ -1,12 +1,17 @@
+import CopyButton from "../../components/CopyButton";
+import { message } from "../../ui-kit/feedback";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { Facts } from "../../ui-kit/Facts";
+import { Spinner } from "../../ui-kit/Spinner";
+import { Switch } from "../../ui-kit/Switch";
+import { Button } from "../../components/ui/button";
 import { useCallback, useEffect, useState } from "react";
-import { Button, Descriptions, Popconfirm, Space, Switch, Typography, message } from "antd";
-import { ExportOutlined, LoadingOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
 import { api, type ExperienceStatus } from "../../api";
 import { apiErrorText } from "../../apiError";
 import SettingsSection from "./SettingsSection";
 
-const { Text } = Typography;
 
 export const EXPERIENCE_ANCHOR = "experience";
 
@@ -60,45 +65,44 @@ export default function ExperienceCard() {
       password: api.rotateExperiencePassword,
     }[action];
     setBusy(action);
-    call()
+    return call()
       .then(setStatus)
       .catch((err) => message.error(apiErrorText(tCommon, err)))
       .finally(() => setBusy(""));
   };
   const toggle = (
     <Switch
-      aria-label={t("experience.title")}
+      labelVisibility="sr-only" label={t("experience.title")}
       checked={status.enabled}
-      loading={busy === "on" || busy === "off" || (status.enabled && !status.ready)}
-      onChange={(on) => act(on ? "on" : "off")}
+      aria-busy={busy === "on" || busy === "off" || (status.enabled && !status.ready)}
+      disabled={busy === "on" || busy === "off" || (status.enabled && !status.ready)}
+      onCheckedChange={(on) => act(on ? "on" : "off")}
     />
   );
 
   return (
     <SettingsSection id={EXPERIENCE_ANCHOR} title={t("experience.title")} extra={toggle}>
-      {!status.enabled && status.error && <Text type="danger">{t("experience.exited", { error: status.error })}</Text>}
+      {!status.enabled && status.error && <span className="text-fg-danger">{t("experience.exited", { error: status.error })}</span>}
       {status.enabled && !status.ready && (
-        <Text type="secondary"><LoadingOutlined style={{ marginRight: 8 }} />{t("experience.starting")}</Text>
+        <Spinner label={t("experience.starting")} />
       )}
       {status.enabled && status.ready && (
-        <Space direction="vertical" size={12} style={{ width: "100%" }}>
-          <Descriptions size="small" column={1} colon={false} labelStyle={{ width: 96 }}>
-            <Descriptions.Item label={t("experience.address")}>
-              <a href={url} target="_blank" rel="noreferrer">{url} <ExportOutlined /></a>
-            </Descriptions.Item>
-            <Descriptions.Item label={t("experience.user")}><Text copyable>{status.user}</Text></Descriptions.Item>
-            <Descriptions.Item label={t("experience.password")}><Text copyable>{status.password}</Text></Descriptions.Item>
-          </Descriptions>
-          <Text type="secondary">{t("experience.portHint", { port: status.port })}</Text>
-          <Space>
-            <Popconfirm title={t("experience.resetConfirm")} onConfirm={() => act("reset")}>
-              <Button loading={busy === "reset"}>{t("experience.reset")}</Button>
-            </Popconfirm>
-            <Popconfirm title={t("experience.passwordConfirm")} onConfirm={() => act("password")}>
-              <Button loading={busy === "password"}>{t("experience.changePassword")}</Button>
-            </Popconfirm>
-          </Space>
-        </Space>
+        <div className="flex flex-col gap-3" style={{ width: "100%" }}>
+          <Facts columns={1} framed={false} items={[
+          { key: "address", label: t("experience.address"), value: <><a href={url} target="_blank" rel="noreferrer">{url} <ConsoleIcon.external className="inline size-4" /></a></> },
+          { key: "user", label: t("experience.user"), value: <><span>{status.user}</span><CopyButton size="small" text={status.user} label={tCommon("copy.named", { name: t("experience.user") })} /></> },
+          { key: "password", label: t("experience.password"), value: <><span>{status.password}</span>{status.password && <CopyButton size="small" text={status.password} label={tCommon("copy.named", { name: t("experience.password") })} />}</> },
+        ]} />
+          <span className="text-fg-muted">{t("experience.portHint", { port: status.port })}</span>
+          <div className="flex items-center gap-2">
+            <ConfirmPopover title={t("experience.resetConfirm")} onConfirm={() => act("reset")} trigger={
+              <Button variant="secondary" loading={busy === "reset"}>{t("experience.reset")}</Button>
+            } />
+            <ConfirmPopover title={t("experience.passwordConfirm")} onConfirm={() => act("password")} trigger={
+              <Button variant="secondary" loading={busy === "password"}>{t("experience.changePassword")}</Button>
+            } />
+          </div>
+        </div>
       )}
     </SettingsSection>
   );

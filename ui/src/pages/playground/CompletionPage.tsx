@@ -1,10 +1,15 @@
 import UnsupportedModel from "./UnsupportedModel";
 import RequestDrawer from "./RequestDrawer";
 import { composeRequest } from "./compose";
-import { Alert, Button, Empty, Input, InputNumber, Select, Space, Typography } from "antd";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import EmptyState from "../../components/EmptyState";
+import { Button } from "../../components/ui/button";
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { Notice } from "../../ui-kit/Notice";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { invokeJSON, STREAM_INTERRUPTED_ERROR, streamCompletion } from "./api";
 import { modelsForOperation, operationOf } from "./operations";
 import type { PlaygroundCatalog, PlaygroundOperation, Usage } from "./types";
@@ -29,7 +34,7 @@ export default function CompletionPage({ catalog }: { catalog: PlaygroundCatalog
   const modelID = requested || models[0]?.id || "";
   const operation = operationOf(models.find((item) => item.id === modelID), OPERATION);
   const [prompt, setPrompt] = useState(DEFAULT_PROMPT);
-  const [maxTokens, setMaxTokens] = useState<number>(256);
+  const [maxTokens, setMaxTokens] = useState<number | null>(256);
   const [text, setText] = useState("");
   const [usage, setUsage] = useState<Usage>();
   const [error, setError] = useState<string>();
@@ -47,12 +52,16 @@ export default function CompletionPage({ catalog }: { catalog: PlaygroundCatalog
   // prompt) declares a working one: start from it whenever that model is
   // picked, so a first Generate already shows what the model does.
   const declaredPrompt = operation?.example_input?.prompt;
+  const promptModel = useRef<string | undefined>(undefined);
   useEffect(() => {
+    if (!operation || promptModel.current === modelID) return;
+    promptModel.current = modelID;
     setPrompt(declaredPrompt ?? DEFAULT_PROMPT);
     setText(""); setUsage(undefined); setError(undefined);
-  }, [modelID, declaredPrompt]);
+  }, [modelID, declaredPrompt, operation]);
 
-  const body = (op: PlaygroundOperation) => composeRequest(op, modelID, { prompt, max_tokens: maxTokens }, {});
+  const effectiveMaxTokens = Math.min(32768, Math.max(1, maxTokens ?? 1));
+  const body = (op: PlaygroundOperation) => composeRequest(op, modelID, { prompt, max_tokens: effectiveMaxTokens }, {});
 
   const run = async (op: PlaygroundOperation, request: Record<string, unknown>) => {
     abort.current?.abort();
@@ -79,30 +88,83 @@ export default function CompletionPage({ catalog }: { catalog: PlaygroundCatalog
   };
 
   return <div className="playground-operation-page">
-    <Space wrap className="playground-operation-toolbar">
+    <div className="playground-operation-toolbar flex flex-wrap items-center gap-2">
       <RequestDrawer operation={operation} model={modelID} body={operation ? body(operation) : {}} onSend={(raw) => { if (operation) void run(operation, JSON.parse(raw) as Record<string, unknown>); }} />
-      <Select className="playground-model-select" value={modelID || undefined} placeholder={t("completion.modelPlaceholder")} options={models.map((item) => ({ value: item.id, label: item.label }))} onChange={(value) => { const next = new URLSearchParams(search); next.set("model", value); setSearch(next, { replace: true }); }} />
-    </Space>
-    {requested && !operation ? <UnsupportedModel modelID={requested} models={catalog.models} /> : !models.length ? <Empty description={t("completion.noModels")} /> : <div className="playground-operation-grid">
+      <div className="playground-model-select">
+        <OptionSelect
+          key={operation ? "available" : "unavailable"}
+          aria-label={t("completion.modelPlaceholder")}
+          onKeyDownCapture={(event) => {
+            if (event.key.length !== 1 || event.key === " " || event.altKey || event.ctrlKey || event.metaKey || event.nativeEvent.isComposing) return;
+            event.stopPropagation();
+            event.preventDefault();
+            if (event.currentTarget.getAttribute("aria-expanded") !== "true") event.currentTarget.click();
+          }}
+          value={modelID || undefined}
+          placeholder={t("completion.modelPlaceholder")}
+          options={models.map((item) => ({ value: item.id, label: item.label }))}
+          onChange={(value) => {
+            const next = new URLSearchParams(search);
+            next.set("model", value);
+            setSearch(next, { replace: true });
+          }}
+        />
+      </div>
+    </div>
+    {requested && !operation ? <UnsupportedModel modelID={requested} models={catalog.models} /> : !models.length ? <EmptyState description={t("completion.noModels")} /> : <div className="playground-operation-grid">
       <section>
-        <Typography.Title level={5}><label htmlFor="playground-completion-prompt">{t("completion.prompt")}</label></Typography.Title>
-        <Input.TextArea id="playground-completion-prompt" value={prompt} onChange={(event) => setPrompt(event.target.value)} autoSize={{ minRows: 6 }}
-          onKeyDown={(event) => { if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && operation && prompt.trim() && !running) { event.preventDefault(); void run(operation, body(operation)); } }} />
-        <Typography.Text type="secondary">{t("completion.hint")}</Typography.Text>
-        <Space>
-          <label htmlFor="playground-completion-max-tokens">{t("completion.maxTokens")}</label>
-          <InputNumber id="playground-completion-max-tokens" min={1} max={32768} value={maxTokens} onChange={(value) => setMaxTokens(Number(value) || 1)} />
-        </Space>
-        <Space>
-          <Button type="primary" loading={running} disabled={!prompt.trim() || !operation} onClick={() => { if (operation) void run(operation, body(operation)); }}>{t("completion.run")}</Button>
-          {running && <Button onClick={() => { abort.current?.abort(); setRunning(false); }}>{t("completion.stop")}</Button>}
-        </Space>
+        <h5 className="m-0 text-body font-medium text-fg-default"><label htmlFor="playground-completion-prompt">{t("completion.prompt")}</label></h5>
+        <AutoTextarea
+          id="playground-completion-prompt"
+          value={prompt}
+          onChange={(event) => setPrompt(event.target.value)}
+          minRows={6}
+          onKeyDown={(event) => {
+            if (event.key === "Enter" && (event.ctrlKey || event.metaKey) && !event.nativeEvent.isComposing && event.keyCode !== 229 && operation && prompt.trim() && !running) {
+              event.preventDefault();
+              void run(operation, body(operation));
+            }
+          }}
+        />
+        <span className="text-label text-fg-muted">{t("completion.hint")}</span>
+        <div className="flex items-center gap-2">
+          <label htmlFor="playground-completion-max-tokens" className="text-body text-fg-default">{t("completion.maxTokens")}</label>
+          <NumberInput
+            id="playground-completion-max-tokens"
+            className="w-28"
+            min={1}
+            max={32768}
+            value={maxTokens}
+            onChange={(value) => setMaxTokens(value)}
+            onBlur={() => setMaxTokens((current) => (current == null || current < 1 ? 1 : current))}
+          />
+        </div>
+        <div className="flex items-center gap-2">
+          <Button
+            type="button"
+            variant="primary"
+            loading={running}
+            disabled={!prompt.trim() || !operation}
+            onClick={() => { if (operation) void run(operation, body(operation)); }}
+          >
+            {t("completion.run")}
+          </Button>
+          {running && (
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => { abort.current?.abort(); setRunning(false); }}
+            >
+              {t("completion.stop")}
+            </Button>
+          )}
+        </div>
       </section>
       <section>
-        <Typography.Title level={5}>{t("completion.result")}</Typography.Title>
-        {error && <Alert type="error" showIcon message={error} />}
-        {text ? <pre>{text}</pre> : !error && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("completion.empty")} />}
-        {usage && <Typography.Text type="secondary">{t("completion.usage", { prompt: usage.prompt_tokens ?? 0, completion: usage.completion_tokens ?? 0 })}</Typography.Text>}
+        <h5 className="m-0 text-body font-medium text-fg-default">{t("completion.result")}</h5>
+        {error && <Notice tone="danger" role="alert" title={error} />}
+        {text ? <pre>{text}</pre> : !error && <EmptyState compact description={t("completion.empty")} />}
+        {usage && <span className="text-label text-fg-muted">{t("completion.usage", { prompt: usage.prompt_tokens ?? 0, completion: usage.completion_tokens ?? 0 })}</span>}
       </section>
     </div>}
   </div>;

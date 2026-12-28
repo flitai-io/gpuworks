@@ -1,5 +1,5 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useCallback, useEffect, useState } from "react";
-import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import PageHeader from "../components/PageHeader";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
@@ -42,6 +42,7 @@ function TenantList({ canReadUsers }: { canReadUsers: boolean }) {
   const { t: tCommon } = useTranslation("common");
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(PAGE_SIZE);
+  const [search, setSearch] = useState("");
   const [data, setData] = useState<TenantPage>();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<Error | null>(null);
@@ -54,12 +55,12 @@ function TenantList({ canReadUsers }: { canReadUsers: boolean }) {
   useEffect(() => {
     const controller = new AbortController();
     setLoading(true);
-    api.tenantPage(page, pageSize, controller.signal)
+    api.tenantPage(page, pageSize, search, controller.signal)
       .then((answer) => { setData(answer); setError(null); })
       .catch((err: unknown) => { if (!controller.signal.aborted) setError(err instanceof Error ? err : new Error(String(err))); })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => controller.abort();
-  }, [page, pageSize, reads]);
+  }, [page, pageSize, search, reads]);
 
   const columns: ResourceColumn<Tenant>[] = [
     { key: "name", role: "name", title: t("column.name"), width: 220, render: (_, tenant) => tenant.name },
@@ -67,14 +68,14 @@ function TenantList({ canReadUsers }: { canReadUsers: boolean }) {
     { key: "sign_in_path", title: t("column.signInPage"), width: 220, render: (_, tenant) => <code>{tenant.sign_in_path}</code> },
     { key: "state", title: t("column.state"), width: 200, render: (_, tenant) => <TenantState tenant={tenant} /> },
     { key: "created_at", title: t("column.created"), width: 180, render: (_, tenant) => formatTime(tenant.created_at) },
-    { key: "actions", role: "actions", title: t("column.actions"), width: 280, render: (_, tenant) => (
+    { key: "actions", role: "actions", title: t("column.actions"), width: 140, render: (_, tenant) => (
       <div className="flex gap-1">
-        {canReadUsers && <Button asChild variant="ghost" size="sm"><Link to={`/accounts?tenant_id=${tenant.id}`}>{t("accounts")}</Link></Button>}
-        {tenant.actions.can_rename && <Button variant="ghost" size="sm" leadingIcon={ConsoleIcon.edit} aria-label={t("renameTenant", { name: tenant.name })} onClick={() => setRenaming(tenant)}>{t("rename")}</Button>}
-        {tenant.actions.can_disable && <Button variant="ghost" size="sm" aria-label={t("disableTenant", { name: tenant.name })} onClick={() => setDisabling(tenant)}>{t("disable")}</Button>}
+        {canReadUsers && <TableAction icon="account" label={t("accounts")} aria-label={t("accountsOf", { name: tenant.name })} to={`/accounts?tenant_id=${tenant.id}`} />}
+        {tenant.actions.can_rename && <TableAction icon="edit" label={t("rename")} aria-label={t("renameTenant", { name: tenant.name })} onClick={() => setRenaming(tenant)} />}
+        {tenant.actions.can_disable && <TableAction icon="block" label={t("disable")} aria-label={t("disableTenant", { name: tenant.name })} onClick={() => setDisabling(tenant)} />}
         {tenant.actions.can_enable && (
           <ConfirmPopover
-            trigger={<Button variant="ghost" size="sm" aria-label={t("enableTenant", { name: tenant.name })}>{t("enable")}</Button>}
+            trigger={<TableAction icon="start" label={t("enable")} aria-label={t("enableTenant", { name: tenant.name })} />}
             title={t("enableConfirm.title", { name: tenant.name })}
             confirmText={t("enable")}
             onConfirm={async () => {
@@ -95,7 +96,6 @@ function TenantList({ canReadUsers }: { canReadUsers: boolean }) {
     <div>
       <PageHeader
         title={t("title")}
-        description={t("description")}
         extra={<Button variant="primary" leadingIcon={ConsoleIcon.add} disabled={!data?.actions.can_create} onClick={() => setCreating(true)}>{t("create")}</Button>}
       />
       {refusal && <Notice tone="warning" className="mb-4" title={productMessageText(tCommon, refusal)} />}
@@ -108,6 +108,7 @@ function TenantList({ canReadUsers }: { canReadUsers: boolean }) {
         error={error}
         errorContent={error ? <Notice tone="danger" title={t("loadFailed")} action={<Button variant="secondary" size="sm" onClick={refresh}>{tCommon("actions.retry")}</Button>}>{error.message}</Notice> : undefined}
         onRefresh={refresh}
+        search={{ label: t("search"), value: search, onChange: (next) => { setSearch(next); setPage(1); }, emptyDescription: t("noMatch") }}
         pagination={{ current: page, pageSize, total: data?.total ?? 0, onChange: (next, size) => { setPage(next); setPageSize(size); } }}
       />
       <CreateTenantDialog

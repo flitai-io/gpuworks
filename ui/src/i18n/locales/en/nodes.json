@@ -50,7 +50,6 @@
   },
   "page": {
     "title": "Nodes",
-    "description": "View the hardware, health, and interconnect topology of onboarded nodes",
     "resourceBreadcrumb": "Resources",
     "count": "{{filtered}}/{{total}} nodes",
     "search": "Search by name, hostname or ID"
@@ -622,7 +621,9 @@
     "placementHelp": "All labels must match. Choose nodes within this scope; hardware and capacity are checked separately.",
     "placeholder": "For example pool=inference",
     "noMatch": "No nodes match these labels. Change the constraints or node labels.",
-    "matches": "Matching {{count}} nodes: {{nodes}}"
+    "matches": "Matching {{count}} nodes: {{nodes}}",
+    "invalidFormat": "Labels must be key=value: {{items}}",
+    "invalidSeparator": ", "
   },
   "scheduling": {
     "menu": "Scheduling and drain",

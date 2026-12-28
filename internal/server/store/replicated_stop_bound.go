@@ -93,8 +93,10 @@ type stopCounts struct {
 // it. write is a call that writes; committing is a call whose failure may
 // come after the leader appended the write (a COMMIT, or a write outside a
 // transaction, which commits on its own); class is what the call was for.
-// Outside a stop, and for any error that is the database's own answer, err
-// is returned as it is.
+// Outside a stop, for caller cancellation (which comes from the caller's own
+// context ending rather than losing the database leader, such as orderly stop
+// canceling background refresh loops while a majority remains), and for any
+// error that is the database's own answer, err is returned as it is.
 func (g *writerGuard) classify(err error, write, committing bool, class stopCallClass, statement string) error {
 	if g == nil || err == nil || !g.stopped.begun.Load() {
 		return err
@@ -114,7 +116,7 @@ func (g *writerGuard) classify(err error, write, committing bool, class stopCall
 		counts.notSentWrite.Add(1)
 		log.Warn("a write of the stopping member was not sent: no database leader before its stop deadline", "class", class.String(), "statement", statement, "err", err)
 		return fmt.Errorf("%w: %w", ErrStopWriteNotSent, err)
-	case write && committing && lostOnTheWay(err):
+	case write && committing && !errors.Is(err, context.Canceled) && lostOnTheWay(err):
 		counts.unknown.Add(1)
 		log.Warn("the outcome of a write of the stopping member is unknown: its commit lost the database leader and may still commit", "class", class.String(), "statement", statement, "err", err)
 		return fmt.Errorf("%w: %w", ErrStopWriteOutcomeUnknown, err)

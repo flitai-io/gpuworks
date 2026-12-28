@@ -86,6 +86,38 @@ declarations:
             default: Auto
             label: { en: Language, zh: 语言 }
 
+# The declarations above are vllm-omni's. mlx-audio (engine `callable`) reads
+# other field names, `instruct` and `lang_code`, silently ignores the vllm-omni
+# ones, and has no /v1/audio/voices to discover speakers from.
+callable_declarations:
+  qwen/qwen3-tts-12hz-0.6b-customvoice:
+    health_endpoint: /health
+    operations:
+      - type: openai.audio.speech
+        endpoint: /v1/audio/speech
+        mode: sync
+        request_defaults:
+          response_format: wav
+          temperature: 0.9
+          top_p: 1
+          top_k: 50
+          repetition_penalty: 1.05
+        inputs:
+          - name: voice
+            kind: select
+            options: [Vivian, Serena, Uncle_Fu, Dylan, Eric, Ryan, Aiden, Ono_Anna, Sohee]
+            default: Vivian
+            required: true
+            label: { en: Voice, zh: 音色 }
+          - name: instruct
+            kind: text
+            label: { en: Style or emotion instructions, zh: 风格或情绪说明 }
+          - name: lang_code
+            kind: select
+            options: [Auto, Chinese, English, Japanese, Korean, German, French, Russian, Portuguese, Spanish, Italian]
+            default: Auto
+            label: { en: Language, zh: 语言 }
+
 # P5 (plan-unify-model-kinds appendix A) dispositions decided on 2026-09-05
 # after reading each model.yaml; applied in P5 E1 together with the lint.
 kinds_dispositions:

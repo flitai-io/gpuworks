@@ -8,7 +8,7 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import type { BenchmarkMeta, BenchmarkRun } from "../src/api.ts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLBodyElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLBodyElement", "SVGElement", "Element", "Node", "NodeFilter", "MutationObserver", "ShadowRoot"] as const) {
 	Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -59,9 +59,9 @@ apiModule.api.priorityClasses = async () => ({
 		{ name: "normal", display_name: "", description: "", value: 0, builtin: true, default: true, deletable: false, created_at: "" },
 	],
 });
-(await import("antd")).message.success = (() => ({}) as never) as never;
+(await import("../src/ui-kit/feedback/index.tsx")).message.success = (() => ({}) as never) as never;
 
-const { cleanup, render, screen, within } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { default: BenchmarkWizard } = await import("../src/pages/evaluations/BenchmarkWizard.tsx");
 
@@ -102,7 +102,7 @@ test("a new run warms up once and fixes the output length by default", async () 
 	// setting only.
 	assert.equal(screen.queryByText(zh.wizard.loadMode), null);
 	assert.equal((screen.getByLabelText(new RegExp(zh.wizard.warmupRequests)) as HTMLInputElement).value, "1");
-	assert.equal((screen.getByRole("checkbox", { name: new RegExp(zh.wizard.ignoreEOS.replace(/[()]/g, "\\$&")) }) as HTMLInputElement).checked, true);
+	assert.equal((screen.getByRole("checkbox", { name: new RegExp(zh.wizard.ignoreEOS.replace(/[()]/g, "\\$&")) }) as HTMLElement).getAttribute("aria-checked") === "true", true);
 	// The request timeout defaults to the server's dictionary value.
 	assert.equal((screen.getByLabelText(new RegExp(zh.wizard.requestTimeout)) as HTMLInputElement).value, "600");
 	const body = await start(user);
@@ -139,7 +139,7 @@ test("a long-context run raises the request timeout in the advanced settings", a
 test("a parameter scan by arrival rate sends rates instead of concurrency", async () => {
 	const user = await openLoadStep({ mode: "grid" });
 	await openAdvanced(user);
-	const loadMode = screen.getByText(zh.wizard.loadMode).closest(".ant-form-item") as HTMLElement;
+	const loadMode = screen.getByText(zh.wizard.loadMode).closest("[data-form-field='load_mode']") as HTMLElement;
 	await user.click(within(loadMode).getByText(zh.wizard.loadModeOpen));
 	// The rate list replaces the concurrency list on the load step.
 	assert.equal(screen.queryByLabelText(zh.wizard.concurrencyList), null, "an arrival-rate scan shows no concurrency list");
@@ -165,7 +165,7 @@ test("a parameter scan by arrival rate sends rates instead of concurrency", asyn
 test("switching back to fixed concurrency restores the concurrency list", async () => {
 	const user = await openLoadStep({ mode: "grid" });
 	await openAdvanced(user);
-	const loadMode = screen.getByText(zh.wizard.loadMode).closest(".ant-form-item") as HTMLElement;
+	const loadMode = screen.getByText(zh.wizard.loadMode).closest("[data-form-field='load_mode']") as HTMLElement;
 	await user.click(within(loadMode).getByText(zh.wizard.loadModeOpen));
 	assert.equal(screen.queryByLabelText(zh.wizard.concurrencyList), null);
 	await user.click(within(loadMode).getByText(zh.wizard.loadModeClosed));
@@ -178,10 +178,12 @@ test("switching back to fixed concurrency restores the concurrency list", async 
 test("an arrival-rate scan without rates is refused before it is sent", async () => {
 	const user = await openLoadStep({ mode: "grid" });
 	await openAdvanced(user);
-	const loadMode = screen.getByText(zh.wizard.loadMode).closest(".ant-form-item") as HTMLElement;
+	const loadMode = screen.getByText(zh.wizard.loadMode).closest("[data-form-field='load_mode']") as HTMLElement;
 	await user.click(within(loadMode).getByText(zh.wizard.loadModeOpen));
 	await user.click(screen.getByRole("button", { name: zh.wizard.start }));
-	await screen.findByText(zh.wizard.requestRatesInvalid.replace("{{count}}", "32").replace("{{max}}", "10000"));
+	const error = await screen.findByText(zh.wizard.requestRatesInvalid.replace("{{count}}", "32").replace("{{max}}", "10000"));
+	await user.type(screen.getByPlaceholderText("1, 2, 4, 8"), "1,2");
+	assert.equal(error.isConnected, false);
 	assert.equal(calls.length, 0);
 });
 
@@ -252,7 +254,7 @@ test("a server-origin run asks for the chosen request priority, and for none by 
 		const user = userEvent.setup();
 		const view = renderWizard();
 		const trigger = await screen.findByRole("combobox", { name: zh.wizard.priorityClass });
-		await until(() => !trigger.closest(".ant-select")?.classList.contains("ant-select-disabled"), "the classes");
+		await until(() => !trigger.hasAttribute("disabled") && trigger.getAttribute("aria-disabled") !== "true", "the classes");
 		return { user, trigger, view };
 	};
 	let { user, trigger } = await render();
@@ -265,7 +267,7 @@ test("a server-origin run asks for the chosen request priority, and for none by 
 	calls.length = 0;
 	({ user, trigger } = await render());
 	await user.click(trigger);
-	await user.click(await screen.findByTitle("high (20)"));
+	await user.click(await screen.findByRole("option", { name: "high (20)" }));
 	await user.click(screen.getByRole("button", { name: /下一步/ }));
 	body = await start(user);
 	assert.equal(body.priority_class, "high");
@@ -287,14 +289,262 @@ test("a rerun keeps its class while it exists and falls back to the default once
 		return user;
 	};
 	let user = await rerun("high", true);
-	await screen.findByTitle("high (20)");
+	await screen.findByText("high (20)");
 	await user.click(screen.getByRole("button", { name: /下一步/ }));
 	assert.equal((await start(user)).priority_class, "high");
 	cleanup();
 	calls.length = 0;
 	user = await rerun("gone", false);
-	await screen.findByTitle(zh.wizard.priorityClassDefault.replace("{{name}}", "normal"));
+	await screen.findByText(zh.wizard.priorityClassDefault.replace("{{name}}", "normal"));
 	await screen.findByText(zh.wizard.priorityClassNotScheduled);
 	await user.click(screen.getByRole("button", { name: /下一步/ }));
 	assert.equal("priority_class" in (await start(user)), false);
+});
+
+test("refreshes and step navigation retain a draft, but reopening restores the preset", async () => {
+	const user = userEvent.setup();
+	const wizard = (open: boolean) => <I18nextProvider i18n={i18n}>
+		<BenchmarkWizard open={open} meta={{ ...meta }} deployments={[{ ...deployment }]} nodes={[...nodes]}
+			preset={{ deploymentID: deployment.id, mode: "grid" }} onClose={() => {}} onCreated={() => {}} />
+	</I18nextProvider>;
+	const view = render(wizard(true));
+	const name = () => screen.getByRole("textbox", { name: zh.wizard.name }) as HTMLInputElement;
+	await user.type(name(), "draft");
+	await user.click(screen.getByRole("button", { name: zh.wizard.next }));
+	const concurrency = () => screen.getByRole("textbox", { name: zh.wizard.concurrencyList }) as HTMLInputElement;
+	await user.clear(concurrency());
+	await user.type(concurrency(), "4,8");
+	view.rerender(wizard(true));
+	assert.equal(concurrency().value, "4,8");
+	await user.click(screen.getByRole("button", { name: zh.wizard.previous }));
+	assert.equal(name().value, "draft");
+	await user.click(screen.getByRole("button", { name: zh.wizard.next }));
+	assert.equal(concurrency().value, "4,8");
+	view.rerender(wizard(false));
+	view.rerender(wizard(true));
+	assert.equal(name().value, "");
+	await user.click(screen.getByRole("button", { name: zh.wizard.next }));
+	assert.equal(concurrency().value, "1,2,4");
+	assert.equal(calls.length, 0);
+});
+
+test("an in-flight create keeps the wizard open and cannot submit twice", async (context) => {
+	const user = userEvent.setup();
+	let release!: (run: BenchmarkRun) => void;
+	const pending = new Promise<BenchmarkRun>(resolve => { release = resolve; });
+	const create = context.mock.method(apiModule.api, "createBenchmark", () => pending);
+	let closed = 0;
+	const created: number[] = [];
+	render(<I18nextProvider i18n={i18n}><BenchmarkWizard open meta={meta} deployments={[deployment]} nodes={nodes}
+		preset={{ deploymentID: deployment.id }} onClose={() => { closed++; }} onCreated={run => created.push(run.id)} /></I18nextProvider>);
+	await user.click(screen.getByRole("button", { name: zh.wizard.next }));
+	const submit = screen.getByRole("button", { name: zh.wizard.start }) as HTMLButtonElement;
+	await user.click(submit);
+	await until(() => create.mock.callCount() === 1, "the pending create");
+	assert.equal(submit.disabled, true);
+	submit.click();
+	await user.keyboard("{Escape}");
+	assert.equal(closed, 0);
+	assert.equal(create.mock.callCount(), 1);
+	assert.deepEqual(created, []);
+	release({ id: 89, name: "created", load_origin: "server" } as BenchmarkRun);
+	await until(() => created.length > 0, "the created run");
+	assert.deepEqual(created, [89]);
+});
+
+test("typing replaces the selected service and Escape restores it after an unmatched search", async () => {
+	const user = userEvent.setup();
+	renderWizard();
+	const service = screen.getByRole("combobox", { name: zh.wizard.service }) as HTMLInputElement;
+	assert.equal(service.value, deployment.name);
+	await user.click(service);
+	await user.keyboard("unmatched");
+	assert.equal(service.value, "unmatched");
+	assert.equal(screen.queryAllByRole("option").length, 0);
+	await user.keyboard("{Enter}");
+	assert.equal(calls.length, 0);
+	await user.keyboard("{Escape}");
+	assert.equal(service.value, deployment.name);
+	await user.click(screen.getByRole("button", { name: zh.wizard.next }));
+	assert.equal((await start(user)).deployment_id, deployment.id);
+});
+
+for (const disabled of [false, true]) {
+	test(`target search Enter consumes the key with a ${disabled ? "disabled" : "selectable"} match`, async () => {
+		const { BenchmarkTargetChoice } = await import("../src/pages/evaluations/BenchmarkTargetChoice.tsx");
+		const user = userEvent.setup();
+		const choices: number[] = [];
+		let submits = 0;
+		render(<I18nextProvider i18n={i18n}><form onSubmit={event => { event.preventDefault(); submits++; }}>
+			<BenchmarkTargetChoice id="target" label="Target" value={1} options={[{ value: 1, label: "Alpha" }, { value: 2, label: "Beta", disabled }]} onChange={next => choices.push(next)} />
+			<button type="submit">Submit</button>
+		</form></I18nextProvider>);
+		await user.type(screen.getByRole("combobox"), "Bet");
+		await screen.findByRole("option", { name: "Beta" });
+		await user.keyboard("{Enter}");
+		assert.deepEqual(choices, disabled ? [] : [2]);
+		assert.equal(submits, 0);
+	});
+}
+
+for (const upload of [false, true]) {
+	test(`collapsed advanced settings block submission and focus the missing tokenizer ${upload ? "upload" : "repository"}`, async () => {
+		const user = await openLoadStep({ mode: "grid" });
+		await openAdvanced(user);
+		await user.click(screen.getByRole("radio", { name: upload ? zh.wizard.uploadFile : "Hugging Face" }));
+		const field = upload ? screen.getByText(zh.wizard.uploadTokenizer).closest("button")! : screen.getByRole("textbox", { name: zh.wizard.modelRepository });
+		await user.click(screen.getByText(zh.wizard.advanced));
+		await user.click(screen.getByRole("button", { name: zh.wizard.start }));
+		await screen.findByText(upload ? zh.wizard.tokenizerRequired : zh.wizard.tokenizerRepositoryRequired);
+		assert.equal(calls.length, 0);
+		assert.equal(field.closest("[hidden]") === null, true);
+		assert.equal(document.activeElement === field, true);
+	});
+}
+
+test("an external rerun validates the repository before advanced settings have ever opened", async () => {
+	const user = await openLoadStep({ sourceRun: {
+		id: 33, name: "External", mode: "grid", target_kind: "external", base_url: "https://example.org",
+		model: "served", load_origin: "server", dataset: { kind: "random" }, search: { concurrency: [1] },
+	} as BenchmarkRun });
+	const field = screen.getByLabelText(zh.wizard.modelRepository, { normalizer: text => text.replace(/\s*\*$/, "").trim() });
+	assert.equal(Boolean(field.closest("[hidden]")), true);
+	let visibleOnFocus = false;
+	field.addEventListener("focus", () => { visibleOnFocus = !field.closest("[hidden]"); });
+	await user.click(screen.getByRole("button", { name: zh.wizard.start }));
+	assert.equal(calls.length, 0);
+	assert.ok(screen.getByText(zh.wizard.tokenizerRepositoryRequired));
+	assert.equal(visibleOnFocus, true);
+	assert.equal(document.activeElement === field, true);
+});
+
+test("invalid agentic turns reopen advanced settings beside the disabled seed", async () => {
+	const user = await openLoadStep({ sourceRun: {
+		id: 34, name: "Agentic", mode: "grid", target_kind: "instance", deployment_id: deployment.id,
+		dataset: { kind: "agentic", mean_input_tokens: 8192, turns: 13 }, search: { concurrency: [1] },
+	} as BenchmarkRun });
+	await openAdvanced(user);
+	const turns = screen.getByLabelText(zh.agentic.turns);
+	await user.clear(turns);
+	await user.type(turns, "32");
+	await user.tab();
+	await user.click(screen.getByText(zh.wizard.advanced));
+	await user.click(screen.getByRole("button", { name: zh.wizard.start }));
+	assert.equal(calls.length, 0);
+	assert.ok(screen.getByText(zh.agentic.turnsTooHigh));
+	assert.equal(document.activeElement === turns, true);
+	const seed = screen.getByLabelText(zh.agentic.seed) as HTMLInputElement;
+	assert.equal(seed.disabled, true);
+	assert.equal(seed.value, String(meta.agentic_defaults.seed));
+	assert.equal(Boolean(seed.closest('[data-slot="field"]')), true);
+});
+
+test("a target that loses chat support is focused after returning to its step", async context => {
+	const user = userEvent.setup();
+	const wizard = (target: typeof deployment) => <I18nextProvider i18n={i18n}>
+		<BenchmarkWizard open meta={meta} deployments={[target]} nodes={nodes} preset={{ deploymentID: deployment.id, mode: "grid" }}
+			onClose={() => {}} onCreated={() => {}} />
+	</I18nextProvider>;
+	const view = render(wizard(deployment));
+	const service = screen.getByRole("combobox", { name: zh.wizard.service });
+	await user.click(screen.getByRole("button", { name: zh.wizard.next }));
+	const changed = { ...deployment, operations: [] };
+	context.mock.method(apiModule.api, "deployment", async () => ({ ...changed, instances: [] }));
+	view.rerender(wizard(changed));
+	let visibleOnFocus = false;
+	service.addEventListener("focus", () => { visibleOnFocus = !service.closest("[hidden]"); });
+	await user.click(screen.getByRole("button", { name: zh.wizard.start }));
+	assert.equal(calls.length, 0);
+	assert.equal(visibleOnFocus, true);
+	assert.equal(document.activeElement === service, true);
+});
+
+test("emptying a closed service search restores the selected name on blur", async () => {
+	const user = userEvent.setup();
+	renderWizard();
+	const service = screen.getByRole("combobox", { name: zh.wizard.service }) as HTMLInputElement;
+	await until(() => service.value === deployment.name, "the initial service");
+	service.focus();
+	service.select();
+	assert.equal(service.getAttribute("aria-expanded"), "false");
+	await user.keyboard("{Backspace}");
+	assert.equal(service.value, "");
+	assert.equal(service.getAttribute("aria-expanded"), "false");
+	await user.tab();
+	assert.equal(service.value, deployment.name);
+});
+
+test("choosing a valid service removes the required error immediately", async () => {
+	const user = userEvent.setup();
+	render(<I18nextProvider i18n={i18n}><BenchmarkWizard open meta={meta} deployments={[deployment]} nodes={nodes}
+		preset={{ mode: "grid" }} onClose={() => {}} onCreated={() => {}} /></I18nextProvider>);
+	await user.click(screen.getByRole("button", { name: zh.wizard.next }));
+	await screen.findByText(zh.wizard.serviceRequired);
+	const service = screen.getByRole("combobox", { name: zh.wizard.service });
+	await user.click(service);
+	await user.click(await screen.findByRole("option", { name: deployment.name }));
+	assert.equal(Boolean(screen.queryByText(zh.wizard.serviceRequired)), false);
+	for (const name of [zh.wizard.service, zh.wizard.loadOrigin]) {
+		const input = screen.getByRole("combobox", { name });
+		assert.equal(input.getAttribute("aria-required"), "true");
+		assert.equal(input.getAttribute("aria-invalid"), "false");
+	}
+});
+
+test("Enter skips a disabled first result when searching for a service", async () => {
+	const user = userEvent.setup();
+	const { BenchmarkTargetChoice } = await import("../src/pages/evaluations/BenchmarkTargetChoice.tsx");
+	const choices: number[] = [];
+	render(<I18nextProvider i18n={i18n}><BenchmarkTargetChoice id="target" label="Target" options={[
+		{ value: 1, label: "Beta audio", disabled: true }, { value: 2, label: "Beta chat" },
+	]} onChange={next => choices.push(next)} /></I18nextProvider>);
+	await user.type(screen.getByRole("combobox"), "Bet");
+	await screen.findByRole("option", { name: "Beta chat" });
+	await user.keyboard("{Enter}");
+	assert.deepEqual(choices, [2]);
+});
+
+for (const drop of [false, true]) {
+	test(`successful tokenizer ${drop ? "drop" : "selection"} removes the missing file error before submission`, async context => {
+		const user = await openLoadStep({ mode: "grid" });
+		await openAdvanced(user);
+		await user.click(screen.getByRole("radio", { name: zh.wizard.uploadFile }));
+		await user.click(screen.getByRole("button", { name: zh.wizard.start }));
+		await screen.findByText(zh.wizard.tokenizerRequired);
+		const file = new dom.window.File(["{}"], "tokenizer.json", { type: "application/json" });
+		const upload = context.mock.method(apiModule.api, "importBenchmarkTokenizer", async () => ({ tokenizer_ref: "/tmp/tokenizer.json" }));
+		if (drop) fireEvent.drop(screen.getByText(zh.wizard.uploadTokenizer), { dataTransfer: { files: [file], types: ["Files"] } });
+		else await user.upload(document.querySelector<HTMLInputElement>('input[type="file"]')!, file);
+		assert.equal(upload.mock.calls[0]?.arguments[0] === file, true);
+		await screen.findByText(/当前文件.*tokenizer.json/);
+		assert.equal(Boolean(screen.queryByText(zh.wizard.tokenizerRequired)), false);
+		assert.equal((await start(user)).tokenizer_ref, "/tmp/tokenizer.json");
+	});
+}
+
+test("random workloads skip estimation by mouse and keyboard", async () => {
+	const user = await openLoadStep({ mode: "grid" });
+	await openAdvanced(user);
+	const engine = screen.getByRole("radio", { name: zh.wizard.tokenizerEngine });
+	await user.click(engine);
+	await user.click(screen.getByRole("radio", { name: zh.wizard.tokenizerEstimate }));
+	assert.equal(engine.getAttribute("aria-checked"), "true");
+	engine.focus();
+	await user.keyboard("{ArrowRight}");
+	assert.equal(screen.getByRole("radio", { name: "Hugging Face" }).getAttribute("aria-checked"), "true");
+	await user.type(screen.getByRole("textbox", { name: zh.wizard.modelRepository }), "Qwen/Qwen3-8B");
+	assert.equal((await start(user)).tokenizer_source, "huggingface");
+});
+
+test("Tab selects the highlighted service by numeric ID", async () => {
+	const user = userEvent.setup();
+	const { BenchmarkTargetChoice } = await import("../src/pages/evaluations/BenchmarkTargetChoice.tsx");
+	const choices: number[] = [];
+	render(<I18nextProvider i18n={i18n}><BenchmarkTargetChoice id="target" label="Target" options={[
+		{ value: 1, label: "Alpha" }, { value: 2, label: "Beta chat" },
+	]} onChange={next => choices.push(next)} /></I18nextProvider>);
+	await user.type(screen.getByRole("combobox"), "Bet");
+	await screen.findByRole("option", { name: "Beta chat" });
+	await user.tab();
+	assert.deepEqual(choices, [2]);
 });

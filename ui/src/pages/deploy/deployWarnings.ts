@@ -13,6 +13,11 @@ function warningFeatureLabel(t: TFunction<"deploy">, feature: string): string {
   return t(`warningFeature.${feature}`, { defaultValue: feature });
 }
 
+const RANK_PREFIXED_WARNINGS = new Set([
+  "PLANNING_MANUAL_GPU_STARTUP",
+  "PLANNING_FOREIGN_OCCUPANCY_STARTUP",
+]);
+
 export function warningText(
   t: TFunction<"deploy">,
   warning: ProductWarning,
@@ -33,7 +38,7 @@ export function warningText(
     ...params,
     defaultValue: warning.code,
   });
-  if (warning.code !== "PLANNING_MANUAL_GPU_STARTUP" || params.rank == null) return text;
+  if (!RANK_PREFIXED_WARNINGS.has(warning.code) || params.rank == null) return text;
   return `${startupRankLabel(t, params)} · ${text}`;
 }
 

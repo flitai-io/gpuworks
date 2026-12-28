@@ -174,6 +174,11 @@ func TestTenantRoutesWireJSON(t *testing.T) {
 	want(http.MethodGet, "/api/v1/tenants?page=2&page_size=2", "", http.StatusOK,
 		`{"items":[`+acmeTenantJSON+`,{"id":4,"slug":"beta","name":"Beta","state":"enabled","disable":null,"created_at":"T","sign_in_path":"/t/beta/login","actions":{"can_rename":true,"can_disable":true,"can_enable":false}}],"page":2,"page_size":2,"total":4,"actions":{"can_create":true},"create_refusal":null}`)
 	want(http.MethodGet, "/api/v1/tenants/3", "", http.StatusOK, acmeTenantJSON)
+	// q finds by a part of the name or slug, paged or not.
+	want(http.MethodGet, "/api/v1/tenants?page=1&q=%20ACM", "", http.StatusOK,
+		`{"items":[`+acmeTenantJSON+`],"page":1,"page_size":50,"total":1,"actions":{"can_create":true},"create_refusal":null}`)
+	want(http.MethodGet, "/api/v1/tenants?q=acm", "", http.StatusOK,
+		`{"items":[`+acmeTenantJSON+`],"total":1,"actions":{"can_create":true},"create_refusal":null}`)
 	want(http.MethodPatch, "/api/v1/tenants/3", `{"name":"Acme Labs"}`, http.StatusOK,
 		`{"id":3,"slug":"acme","name":"Acme Labs","state":"enabled","disable":null,"created_at":"T","sign_in_path":"/t/acme/login","actions":{"can_rename":true,"can_disable":true,"can_enable":false}}`)
 
@@ -189,7 +194,7 @@ func TestTenantRoutesWireJSON(t *testing.T) {
 			`{"code":"TENANT_NAME_INVALID","error":"name is required: 1 to 128 characters without control characters","params":{"max":128}}`},
 		"a blank rename": {http.MethodPatch, "/api/v1/tenants/3", `{"name":"  "}`, http.StatusBadRequest,
 			`{"code":"TENANT_NAME_INVALID","error":"name is required: 1 to 128 characters without control characters","params":{"max":128}}`},
-		"a filtered list": {http.MethodGet, "/api/v1/tenants?q=acme", "", http.StatusBadRequest, ""},
+		"a filtered list": {http.MethodGet, "/api/v1/tenants?state=active", "", http.StatusBadRequest, ""},
 		"a bad page":      {http.MethodGet, "/api/v1/tenants?page=0", "", http.StatusBadRequest, ""},
 		"deleting":        {http.MethodDelete, "/api/v1/tenants/3", "", http.StatusMethodNotAllowed, ""},
 		"replacing":       {http.MethodPut, "/api/v1/tenants", "", http.StatusMethodNotAllowed, ""},
@@ -304,6 +309,12 @@ func TestTenantCreationIsJudgedAgainstTheTenantCapacity(t *testing.T) {
 	const listState = `"actions":{"can_create":false},"create_refusal":{"code":"ACME_TENANTS_FULL","params":{"max":3},"message":"this server holds at most 3 tenants"}}`
 	if code != http.StatusOK || got != `{"items":[`+defaultTenantJSON+`],"page":1,"page_size":1,"total":3,`+listState+"\n" {
 		t.Fatalf("the list at the capacity = %d %s", code, got)
+	}
+
+	// A search that finds none of them does not make room for another.
+	code, got = rig.do(http.MethodGet, "/api/v1/tenants?page=1&page_size=1&q=no-such-tenant", rig.admin, "")
+	if code != http.StatusOK || got != `{"items":[],"page":1,"page_size":1,"total":0,`+listState+"\n" {
+		t.Fatalf("a search at the capacity = %d %s", code, got)
 	}
 
 	rig.capacity = &store.TenantLimit{Max: 1, Refuse: full}

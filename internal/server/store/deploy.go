@@ -472,6 +472,9 @@ func (s *Store) createInstance(tx *gorm.DB, i *Instance) (InstanceEvent, error) 
 		return InstanceEvent{}, err
 	}
 	i.TenantID = tenant
+	if err := refuseHeldCards(tx, i); err != nil {
+		return InstanceEvent{}, err
+	}
 	if err := stampDeploymentSleep(tx, i); err != nil {
 		return InstanceEvent{}, err
 	}

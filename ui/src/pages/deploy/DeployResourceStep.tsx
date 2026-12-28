@@ -1,17 +1,12 @@
-import {
-  Alert,
-  Col,
-  Form,
-  Input,
-  InputNumber,
-  Row,
-  Segmented,
-  Select,
-  Space,
-  Switch,
-  Tag,
-  Typography,
-} from "antd";
+import { DisabledScope } from "../../ui-kit/DisabledScope";
+import { Segmented } from "../../ui-kit/Segmented";
+import { Input } from "../../components/ui/input";
+import { MultiSelect } from "../../ui-kit/MultiSelect";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Switch } from "../../ui-kit/Switch";
+import { Alert } from "../../pages/DeploymentControls";
+import { Badge } from "../../components/ui/badge";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import type {
   EngineProfile,
   EligibleNode,
@@ -57,18 +52,18 @@ export default function DeployResourceStep({
 }) {
   const { t } = useTranslation("deploy");
   const { t: tc } = useTranslation("common");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const watchOptions = { form, preserve: true } as const;
   const nodeMode =
-    Form.useWatch("node_selection_mode", watchOptions) || "manual";
-  const [nodeCount, selectedGPUs = []] = Form.useWatch(
-    (values) => [values.nnodes, values.gpu_indexes] as const, watchOptions,
+    useDeployWatch("node_selection_mode", watchOptions) || "manual";
+  const [nodeCount, selectedGPUs = []] = useDeployWatch(
+    (values) => [values.nnodes, values.gpu_indexes as number[] | undefined] as const, watchOptions,
   ) ?? [];
   const nnodes = Number(nodeCount || 1);
   // A multi-node group is placed by the platform unless the deployer names
   // its nodes (the quick form's switch, here as a form control).
-  const groupAuto = Form.useWatch("units_placement", watchOptions) !== "manual";
-  const vramLimit = Number(Form.useWatch("vram_limit_gib", watchOptions) || 0);
+  const groupAuto = useDeployWatch("units_placement", watchOptions) !== "manual";
+  const vramLimit = Number(useDeployWatch("vram_limit_gib", watchOptions) || 0);
   const supportsPartition = capability?.status === "ready";
   // What an edit of the deployment cannot change (see DeployEditContext).
   const modeLocked = useControlLocked("placement_mode");
@@ -80,60 +75,54 @@ export default function DeployResourceStep({
   const rankLocked = useControlLocked("rank_address");
   return (
     <div>
-      <Typography.Title level={4}>{t("resource.title")}</Typography.Title>
+      <h4 className="mb-2 text-body font-semibold">{t("resource.title")}</h4>
       <NodePlacementLabels scope={ONLINE} />
-      <Row gutter={16}>
-        <Col xs={24} md={12}>
-          <Form.Item
+      <div className="mt-4 grid grid-cols-24 gap-4">
+        <div className="min-w-0 col-span-24 md:col-span-12">
+          <DeployField
             label={t("resource.targetNode")}
             name="node_selection_mode"
           >
-            <Segmented
-              block
-              disabled={modeLocked}
-              options={[
+            {field => <DisabledScope disabled={modeLocked}><Segmented {...field} options={[
                 { value: "auto", label: t("resource.autoSelect") },
                 { value: "manual", label: t("resource.manualSelect") },
-              ]}
-            />
-          </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
+              ]} label={t("resource.targetNode")} /></DisabledScope>}
+          </DeployField>
+        </div>
+        <div className="min-w-0 col-span-24 md:col-span-12">
           {nodeMode === "manual" ? (
-            <Form.Item
+            <DeployField
               label={t("resource.onlineNode")}
               name="node_uuid"
               rules={[{ required: true, message: t("resource.nodeRequired") }]}
             >
               <EligibleNodePicker eligibleNodes={eligibleNodes} disabled={nodeLocked} />
-            </Form.Item>
+            </DeployField>
           ) : (
-            <Form.Item label={t("resource.autoResult")}>
-              <Input
-                readOnly
-                value={
+            <DeployField label={t("resource.autoResult")}>
+              <Input readOnly value={
                   selectedNode
                     ? `${nodeDisplayName(selectedNode)} · ${selectedNode.gpu_count} GPU`
                     : t("resource.noNode")
-                }
-              />
-            </Form.Item>
+                } />
+            </DeployField>
           )}
-        </Col>
-        <Col xs={24} md={12}>
-          <Form.Item
+        </div>
+        <div className="min-w-0 col-span-24 md:col-span-12">
+          <DeployField
             label={t("resource.gpuSelection")}
             name="gpu_indexes"
+            getValueProps={value => ({ value: Array.isArray(value) ? value.map(String) : [] })}
+            normalize={value => (value as string[]).map(Number)}
             extra={t("resource.gpuSelectionHelp")}
           >
-            <Select
-              mode="multiple"
-              allowClear
+            <MultiSelect
               placeholder={t("resource.autoSelect")}
-              options={gpuSelectOptions(selectedNode?.gpus, tc, nodeMode === "manual" && nnodes <= 1 ? { nodeUUID: selectedNode?.uuid ?? "", candidates: result?.gpu_candidates, pending: evaluating, selected: selectedGPUs, t } : undefined)}
+              options={gpuSelectOptions(selectedNode?.gpus, tc, nodeMode === "manual" && nnodes <= 1 ? { nodeUUID: selectedNode?.uuid ?? "", candidates: result?.gpu_candidates, pending: evaluating, selected: selectedGPUs, t } : undefined).map(option => ({ ...option, value: String(option.value) }))}
+              clearable
             />
-          </Form.Item>
-        </Col>
+          </DeployField>
+        </div>
         <DeployParallelFields
           result={result}
           profile={profile}
@@ -142,18 +131,18 @@ export default function DeployResourceStep({
           tpLabel={t("resource.tensorParallel")}
           ppLabel={t("resource.pipelineParallel")}
           wrap={(field, key) => (
-            <Col xs={24} md={12} key={key}>
+            <div key={key} className="min-w-0 col-span-24 md:col-span-12">
               {field}
-            </Col>
+            </div>
           )}
         />
-        <Col xs={24} md={12}>
-          <Form.Item label={t("resource.nodeCount")} name="nnodes">
-            <InputNumber style={{ width: "100%" }} min={1} max={16} disabled={topologyLocked} />
-          </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
-          <Form.Item
+        <div className="min-w-0 col-span-24 md:col-span-12">
+          <DeployField label={t("resource.nodeCount")} name="nnodes">
+            <NumberInput style={{ width: "100%" }} min={1} max={16} disabled={topologyLocked} />
+          </DeployField>
+        </div>
+        <div className="min-w-0 col-span-24 md:col-span-12">
+          <DeployField
             label={t("catalog.replicas")}
             name="replicas"
             extra={t("catalog.replicasHelp")}
@@ -168,99 +157,81 @@ export default function DeployResourceStep({
               },
             ]}
           >
-            <InputNumber
-              style={{ width: "100%" }}
-              min={1}
-              max={nnodes > 1 ? 1 : 32}
-              disabled={replicasLocked}
-            />
-          </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
-          <Form.Item
+            <NumberInput style={{ width: "100%" }} min={1} max={nnodes > 1 ? 1 : 32} disabled={replicasLocked} />
+          </DeployField>
+        </div>
+        <div className="min-w-0 col-span-24 md:col-span-12">
+          <DeployField
             label={t("resource.sleepable")}
             name="sleepable"
             valuePropName="checked"
             extra={!profile?.sleep.supported ? t("workbench.engineUnsupported") : undefined}
           >
-            <Switch disabled={!profile?.sleep.supported} />
-          </Form.Item>
-        </Col>
-        <Col xs={24} md={12}>
+            <Switch label={t("resource.sleepable")} labelVisibility="sr-only" disabled={!profile?.sleep.supported} />
+          </DeployField>
+        </div>
+        <div className="min-w-0 col-span-24 md:col-span-12">
           <DeployYieldPolicyField eligibility={result?.yield_policy_eligible} />
-        </Col>
-        <Form.Item name="partition_backend" hidden>
+        </div>
+        <DeployField name="partition_backend" hidden>
           <Input />
-        </Form.Item>
-        <Col span={24}>
+        </DeployField>
+        <div className="min-w-0 col-span-24">
           <PartitionCapability capability={capability} />
-        </Col>
+        </div>
         {supportsPartition ? (
-          <Col xs={24} md={12}>
-            <Form.Item
+          <div className="min-w-0 col-span-24 md:col-span-12">
+            <DeployField
               label={t("resource.partition")}
               name="vram_limit_gib"
               extra={t("resource.partitionHelp")}
             >
-              <InputNumber
-                style={{ width: "100%" }}
-                min={1}
-                placeholder={t("resource.fullGpu")}
-                disabled={vramLocked}
-              />
-            </Form.Item>
-          </Col>
+              <NumberInput style={{ width: "100%" }} min={1} placeholder={t("resource.fullGpu")} disabled={vramLocked} />
+            </DeployField>
+          </div>
         ) : (
-          <Col xs={24} md={12}>
-            <Alert
-              type="info"
-              showIcon
-              message={
+          <div className="min-w-0 col-span-24 md:col-span-12">
+            <Alert type="info" showIcon message={
                 nodeMode === "auto"
                   ? t("resource.dgpuUnavailablePool")
                   : t("resource.dgpuUnavailable")
-              }
-            />
-          </Col>
+              } />
+          </div>
         )}
         {supportsPartition &&
           capability?.maturity === "experimental" &&
           vramLimit > 0 && (
-            <Col span={24}>
+            <div className="min-w-0 col-span-24">
               <Alert
                 type="warning"
                 showIcon
                 message={t("resource.experimentalBackendTitle")}
                 description={t("resource.experimentalBackendDescription")}
               />
-            </Col>
+            </div>
           )}
         {nnodes > 1 && (
           <>
-            <Col xs={24} md={12}>
-              <Form.Item
+            <div className="min-w-0 col-span-24 md:col-span-12">
+              <DeployField
                 label={t("resource.groupPlacement")}
                 name="units_placement"
                 getValueProps={(value) => ({ value: value ?? "auto" })}
               >
-                <Segmented
-                  block
-                  disabled={modeLocked}
-                  options={[
+                {field => <DisabledScope disabled={modeLocked}><Segmented {...field} options={[
                     { value: "auto", label: t("resource.autoSelect") },
                     { value: "manual", label: t("resource.manualSelect") },
-                  ]}
-                />
-              </Form.Item>
-            </Col>
+                  ]} label={t("resource.groupPlacement")} /></DisabledScope>}
+              </DeployField>
+            </div>
             {groupAuto ? (
-              <Col span={24}>
+              <div className="min-w-0 col-span-24">
                 <AutoGroupPreview result={result} loading={Boolean(evaluating)} ready />
-              </Col>
+              </div>
             ) : (
               <>
-            <Col span={24}>
-              <Form.Item
+            <div className="min-w-0 col-span-24">
+              <DeployField
                 label={t("resource.distributedNodes")}
                 name="distributed_nodes"
                 rules={[
@@ -279,35 +250,35 @@ export default function DeployResourceStep({
                   eligibleNodes={eligibleNodes}
                   rankAddress={{ suffix: t("resource.addressMissing") }}
                 />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item label={t("resource.masterAddress")} name="master_addr">
+              </DeployField>
+            </div>
+            <div className="min-w-0 col-span-24 md:col-span-8">
+              <DeployField label={t("resource.masterAddress")} name="master_addr">
                 <Input placeholder={t("resource.masterAddressPlaceholder")} disabled={rankLocked} />
-              </Form.Item>
-            </Col>
+              </DeployField>
+            </div>
               </>
             )}
-            <Col xs={24} md={8}>
-              <Form.Item label={t("resource.masterPort")} name="master_port">
-                <InputNumber style={{ width: "100%" }} min={1024} max={65535} disabled={rankLocked} />
-              </Form.Item>
-            </Col>
-            <Col xs={24} md={8}>
-              <Form.Item label={t("resource.group")} name="dist_group">
+            <div className="min-w-0 col-span-24 md:col-span-8">
+              <DeployField label={t("resource.masterPort")} name="master_port">
+                <NumberInput style={{ width: "100%" }} min={1024} max={65535} disabled={rankLocked} />
+              </DeployField>
+            </div>
+            <div className="min-w-0 col-span-24 md:col-span-8">
+              <DeployField label={t("resource.group")} name="dist_group">
                 <Input placeholder="qwen-prod" disabled={rankLocked} />
-              </Form.Item>
-            </Col>
-            <Col span={24}>
+              </DeployField>
+            </div>
+            <div className="min-w-0 col-span-24">
               {preflight && (
-                <Space wrap>
-                  <Tag color={preflight.ok ? "green" : "red"}>
+                <span className="inline-flex items-center flex-wrap gap-2">
+                  <Badge status={preflight.ok ? "success" : "danger"} size="sm">
                     {t(
                       preflight.ok
                         ? "resource.preflightPassed"
                         : "resource.preflightFailed",
                     )}
-                  </Tag>
+                  </Badge>
                   {(preflight.checks ?? [])
                     .filter((check) => check.status !== "pass")
                     .map((check, index) => (
@@ -316,12 +287,12 @@ export default function DeployResourceStep({
                         {productMessageText(tc, { code: check.code, params: check.params, message: check.message ?? "" })}
                       </span>
                     ))}
-                </Space>
+                </span>
               )}
-            </Col>
+            </div>
           </>
         )}
-      </Row>
+      </div>
       <LockedHint controls={["placement_mode", "node", "nodes", "topology", "replicas", "vram_limit", "rank_address"]} />
     </div>
   );

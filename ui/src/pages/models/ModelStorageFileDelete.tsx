@@ -1,12 +1,15 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useState } from "react";
-import { Alert, Button, Checkbox, List, Modal, Tooltip, Typography, message } from "antd";
-import { DeleteOutlined } from "@ant-design/icons";
+import { Checkbox } from "../../components/ui/checkbox";
 import { useTranslation } from "react-i18next";
-import { message as feedback } from "../../ui-kit/feedback";
+import { DisabledReason } from "../../ui-kit/DisabledReason";
+import { message } from "../../ui-kit/feedback";
+import { Notice } from "../../ui-kit/Notice";
 import { api } from "../../api";
 import { APIError, apiErrorText } from "../../apiError";
 import { agoText } from "../../format";
 import { storageTypeInfo, type StorageControlPlane } from "../../storageTypes";
+import { TaskDialog } from "./TaskDialog";
 
 /** Code of the 409 that asks for an explicit force: other gpuworks installations use the same storage. */
 const SHARED_BY_OTHERS = "STORAGE_SHARED_BY_OTHER_CONTROL_PLANES";
@@ -43,11 +46,12 @@ export function ModelStorageFileDelete({ modelId, storageId, storageName, storag
 
   const close = () => { setOpen(false); setError(null); setSharedBy(null); setForce(false); };
   const submit = async () => {
+    if (busy) return;
     setBusy(true);
     setError(null);
     try {
       const result = await api.deleteModelInStorage(modelId, storageId, sharedBy !== null && force);
-      if (result?.files_kept) feedback.warning(t("files.filesKept"), 8);
+      if (result?.files_kept) message.warning(t("files.filesKept"), 8);
       else message.success(t("storageDelete.deleted", { storage: storageName }));
       close();
       onDone();
@@ -66,39 +70,30 @@ export function ModelStorageFileDelete({ modelId, storageId, storageName, storag
   const impact = storageTypeInfo(storageType).cache
     ? t("storageDelete.impactCache", { storage: storageName, count: cachedNodes })
     : t("storageDelete.impactNfs", { storage: storageName });
+  const button = <TableAction icon="delete" label={t("action.deleteModelFiles")} disabled={!writable} onClick={() => setOpen(true)} />;
   return <>
-    <Tooltip title={writable ? t("action.deleteModelFiles") : t("storageDelete.readOnly", { storage: storageName })}>
-      <Button danger type="text" size="small" icon={<DeleteOutlined />} aria-label={t("action.deleteModelFiles")} disabled={!writable} onClick={() => setOpen(true)} />
-    </Tooltip>
-    <Modal
+    {writable ? button
+      : <DisabledReason reason={t("storageDelete.readOnly", { storage: storageName })}>{button}</DisabledReason>}
+    <TaskDialog
+      danger
       title={t("storageDelete.title", { storage: storageName })}
       open={open}
-      onCancel={close}
+      onClose={close}
       onOk={() => void submit()}
-      confirmLoading={busy}
+      busy={busy}
       okText={t(sharedBy ? "storageDelete.forceConfirm" : "storageDelete.confirm")}
       cancelText={t("action.cancel")}
-      okButtonProps={{ danger: true, disabled: sharedBy !== null && !force }}
-      destroyOnHidden
+      okDisabled={sharedBy !== null && !force}
     >
-      <Typography.Paragraph>{impact}</Typography.Paragraph>
-      {sharedBy !== null && <Alert
-        type="warning"
-        showIcon
-        style={{ marginBottom: 12 }}
-        message={t("storageDelete.sharedTitle")}
-        description={<>
-          <Typography.Paragraph>{t("storageDelete.sharedDescription", { storage: storageName })}</Typography.Paragraph>
-          <List size="small" dataSource={sharedBy} renderItem={(plane) => (
-            <List.Item key={plane.id}>
-              <Typography.Text strong>{plane.name || plane.id}</Typography.Text>
-              <Typography.Text type="secondary"> · {t("storageDelete.lastSeen", { ago: agoText(t, plane.last_seen_seconds) })}</Typography.Text>
-            </List.Item>
-          )} />
-        </>}
-      />}
-      {sharedBy !== null && <Checkbox checked={force} onChange={(event) => setForce(event.target.checked)}>{t("storageDelete.force")}</Checkbox>}
-      {error && <Alert type="error" showIcon style={{ marginTop: 12 }} message={error} />}
-    </Modal>
+      <p className="m-0">{impact}</p>
+      {sharedBy !== null && <Notice tone="warning" title={t("storageDelete.sharedTitle")}>
+        <p className="mb-2 mt-0">{t("storageDelete.sharedDescription", { storage: storageName })}</p>
+        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+          {sharedBy.map((plane) => <li key={plane.id}><strong>{plane.name || plane.id}</strong> · {t("storageDelete.lastSeen", { ago: agoText(t, plane.last_seen_seconds) })}</li>)}
+        </ul>
+      </Notice>}
+      {sharedBy !== null && <label className="flex items-start gap-2 text-body"><Checkbox className="mt-0.5" checked={force} disabled={busy} onCheckedChange={(checked) => setForce(checked)} /><span>{t("storageDelete.force")}</span></label>}
+      {error && <Notice tone="danger" title={error} />}
+    </TaskDialog>
   </>;
 }

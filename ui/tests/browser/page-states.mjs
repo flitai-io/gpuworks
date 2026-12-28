@@ -72,27 +72,44 @@ export async function settle(page) {
   await page.waitForTimeout(500);
 }
 
-const openDialog = (page) => page.locator("[role=dialog]:visible, .ant-drawer-open .ant-drawer-content:visible, .ant-modal-wrap:visible .ant-modal-content");
+const openDialog = (page) => page.locator("[role=dialog]:visible, [role=alertdialog]:visible");
 async function closeAll(page) {
   for (let i = 0; i < 3 && await openDialog(page).count(); i++) { await page.keyboard.press("Escape"); await page.waitForTimeout(400); }
+}
+
+// A table row that opens in place, on its own: the first two, since a list may
+// hold rows of different kinds (a cloud account and a cluster). A row's menu
+// button is collapsed too, but says it has a popup.
+async function* expandedRows(page, scope, id) {
+  const closed = scope.locator("tbody tr button[aria-expanded=false]:not([aria-haspopup]):visible");
+  for (let i = 0; i < Math.min(await closed.count(), 2); i++) {
+    const button = await closed.nth(i).elementHandle();
+    await button.click().catch(() => {}); await settle(page);
+    if (await button.getAttribute("aria-expanded") !== "true") continue;
+    yield { id: `${id} · expanded row ${i + 1}`, kind: "expanded-row" };
+    await button.click().catch(() => {}); await settle(page);
+  }
 }
 
 // Visit both full-page and drawer details before returning for header actions.
 export async function* states(page, origin, route) {
   await page.goto(origin + route); await settle(page);
   yield { id: route, kind: "page" };
+  yield* expandedRows(page, page.locator("main"), route);
   const back = async () => { if (new URL(page.url()).pathname !== route) { await page.goto(origin + route); await settle(page); } };
-  const link = page.locator("tbody tr:not(.ant-table-measure-row) td a, tbody tr:not(.ant-table-measure-row) td button.ant-btn-link, td.resource-table-name button[data-slot=button]").first();
+  const link = page.locator("tbody tr td a, td.resource-table-name button[data-slot=button]").first();
   if (await link.count()) {
     await link.click().catch(() => {}); await settle(page);
     if (await openDialog(page).count()) {
       yield { id: `${route} · detail`, kind: "drawer" };
+      yield* expandedRows(page, openDialog(page).last(), `${route} · detail`);
       const tabs = openDialog(page).last().locator("[role=tab]");
       for (let i = 1; i < Math.min(await tabs.count(), 8); i++) {
         // Without its count badge ("GPUs 8"), which differs between builds and data.
         const label = (await tabs.nth(i).innerText()).trim().split("\n")[0].replace(/\s*\d+$/, "");
         await tabs.nth(i).click().catch(() => {}); await settle(page);
         yield { id: `${route} · detail · ${label}`, kind: "drawer-tab" };
+        yield* expandedRows(page, openDialog(page).last(), `${route} · detail · ${label}`);
       }
       await closeAll(page);
     } else if (new URL(page.url()).pathname !== new URL(origin + route).pathname) {
@@ -111,3 +128,12 @@ export async function* states(page, origin, route) {
   }
 }
 
+// login signs in through the page, as a person does.
+export async function login(page, origin, user, password) {
+  await page.goto(`${origin}/login`);
+  await page.locator("input").first().waitFor();
+  await page.locator("input:not([type=password])").first().fill(user);
+  await page.locator("input[type=password]").fill(password);
+  await page.keyboard.press("Enter");
+  await page.waitForURL((url) => !url.pathname.startsWith("/login"), { timeout: 20000 });
+}

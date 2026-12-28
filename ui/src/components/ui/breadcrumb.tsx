@@ -24,7 +24,7 @@ function BreadcrumbLink({ className, render, ...props }: BreadcrumbLinkProps) {
     return useRender({
         defaultTagName: "a",
         props: mergeProps<"a">({
-            className: cn("rounded-lg outline-none transition-colors duration-fast hover:text-fg-default focus-visible:text-fg-default focus-visible:ring-1 focus-visible:ring-focus-ring", className),
+            className: cn("rounded-sm outline-none transition-colors duration-fast hover:text-fg-default focus-visible:text-fg-default focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base", className),
         }, props),
         render,
         state: { slot: "breadcrumb-link" },
@@ -76,7 +76,7 @@ function BreadcrumbPage({ children, className, icon, resources, value, defaultVa
     if (hasResources && resources && selectedResource) {
         return (<DropdownMenu open={openBy !== null} onOpenChange={(open) => setOpenBy(open ? "press" : null)}>
         <DropdownTrigger onMouseDown={(event) => {
-                // The first press confirms a hover-open menu. Later presses toggle it.
+                // The first press confirms a hover-open menu. Subsequent presses toggle it.
                 if (event.button === 0 && openBy === "hover") {
                     event.preventBaseUIHandler();
                     setOpenBy("press");

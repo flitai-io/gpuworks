@@ -1,4 +1,8 @@
-import { Button, Descriptions, Select, Space, Tag } from "antd";
+import { Button } from "../../components/ui/button";
+import { Badge } from "../../components/ui/badge";
+import { Facts } from "../../ui-kit/Facts";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { EngineProfile, Node } from "../../api";
@@ -46,79 +50,87 @@ export default function NodeBasicTab({
   return (
     <>
       <DetailSection title={t("detail.section.node")}>
-        <Descriptions bordered size="small" column={1}>
-          <Descriptions.Item label={t("detail.name")}>
-            <Space>
-              <span>{node.name || "—"}</span>
-              <Button size="small" onClick={onRename}>
+        <Facts items={[
+          { key: "detail.name", label: t("detail.name"), value: <>
+            <div className="flex items-center gap-2">
+              <span className="min-w-0 [overflow-wrap:anywhere]">{node.name || "—"}</span>
+              <Button className="shrink-0" variant="secondary" size="sm" onClick={onRename}>
                 {t("action.edit")}
               </Button>
-            </Space>
-          </Descriptions.Item>
-          <Descriptions.Item label={t("column.status")}>
-            <Space size={4} wrap>
+            </div>
+          </> },
+          { key: "column.status", label: t("column.status"), value: <>
+            <div className="flex items-center flex-wrap gap-1">
               <NodeConnectionBadge node={node} />
               <GPUProbeFailedTag node={node} />
               <GPUIsolationTag node={node} />
               <UCXNetlinkHangTag node={node} />
-            </Space>
+            </div>
             <div>
               {t("connectionDiagnostics.lastSeen")}: {formatTime(node.last_seen_at, t("connectionDiagnostics.unknown"))}
             </div>
-          </Descriptions.Item>
-          <Descriptions.Item label="UUID">{node.uuid}</Descriptions.Item>
-          <Descriptions.Item label={t("detail.agentVersion")}>
+          </> },
+          { key: "UUID", label: "UUID", value: node.uuid },
+          { key: "detail.agentVersion", label: t("detail.agentVersion"), value: <>
             {node.agent_version || "—"}
             {upgradePhase === "waiting" && (
-              <Tag color="processing" style={{ marginLeft: 8 }}>
+              <Badge status="info" style={{ marginLeft: 8 }}>
                 {t("upgrade.inProgress")}
-              </Tag>
+              </Badge>
             )}
-          </Descriptions.Item>
-          <Descriptions.Item label={t("detail.os")}>
+          </> },
+          { key: "detail.os", label: t("detail.os"), value: <>
             {node.os} / {node.arch} · {t("detail.kernel")} {node.kernel || "—"}
             <KVDiskKernelWarning kernel={node.kernel} engines={engines} />
-          </Descriptions.Item>
-          <Descriptions.Item label="CPU">
+          </> },
+          { key: "CPU", label: "CPU", value: <>
             {node.cpu_model || "—"} ({t("cpuCores", { count: node.cpu_cores })})
-          </Descriptions.Item>
-          <Descriptions.Item label={t("column.memory")}>{node.mem_total_gib.toFixed(1)} GiB</Descriptions.Item>
-          {node.last_reject_reason && (
-            <Descriptions.Item label={t("column.lastReject")}>
+          </> },
+          { key: "column.memory", label: t("column.memory"), value: <>{node.mem_total_gib.toFixed(1)} GiB</> },
+          ...(node.last_reject_reason ? [
+            { key: "column.lastReject", label: t("column.lastReject"), value: <>
               {node.last_reject_reason}
               {node.last_reject_at ? ` · ${formatTime(node.last_reject_at)}` : ""}
-            </Descriptions.Item>
-          )}
-          <Descriptions.Item label={t("systemLabels.title")}>
-            <SystemLabelTags labels={node.system_labels} />
-          </Descriptions.Item>
-          <Descriptions.Item label={t("labels.title")}>
+            </> },
+          ] : []),
+          { key: "systemLabels.title", label: t("systemLabels.title"), value: <SystemLabelTags labels={node.system_labels} /> },
+          { key: "labels.title", label: t("labels.title"), value: <>
             {labels.length > 0 ? (
-              <Space size={[4, 4]} wrap>
+              <div className="flex items-center flex-wrap gap-1">
                 {labels.map(([key, value]) => (
-                  <Tag key={key}>
+                  <Badge className="h-auto whitespace-normal break-all" key={key}>
                     {key}={value}
-                  </Tag>
+                  </Badge>
                 ))}
-              </Space>
+              </div>
             ) : (
               "—"
             )}
-          </Descriptions.Item>
-        </Descriptions>
+          </> },
+        ]} />
       </DetailSection>
 
       <DetailSection title={t("detail.section.runtime")}>
-        <Descriptions bordered size="small" column={1}>
-          <Descriptions.Item label={t("detail.runtime")}>
-            <Space direction="vertical" size={4} style={{ width: "100%" }}>
+        <Facts items={[
+          { key: "detail.runtime", label: t("detail.runtime"), value: <>
+            <div className="flex flex-col gap-1">
               {node.runtime_choices?.length ? (
-                <Select
-                  size="small"
+                <OptionSelect
+                  aria-label={t("runtime.select")}
+                  size="sm"
                   style={{ minWidth: 200 }}
                   value={node.runtime_preference || node.runtime_driver || undefined}
-                  loading={runtimeLoading}
+                  aria-busy={runtimeLoading}
+                  prefix={runtimeLoading && <ConsoleIcon.refresh size={14} className="motion-safe:animate-spin" />}
                   placeholder={t("runtime.select")}
+                  onKeyDownCapture={event => {
+                    // Closed Select typeahead commits immediately. Only a confirmed choice may change the node.
+                    if (event.currentTarget.getAttribute("aria-expanded") === "false" &&
+                        event.key.length === 1 && event.key !== " " && !event.ctrlKey && !event.metaKey && !event.altKey) {
+                      event.stopPropagation();
+                      if (!event.nativeEvent.isComposing) event.currentTarget.click();
+                    }
+                  }}
                   onChange={onRuntime}
                   options={node.runtime_choices.map((value) => ({
                     value,
@@ -135,18 +147,16 @@ export default function NodeBasicTab({
               <SlurmNodeNotice node={node} />
               <GPUIsolationNotice node={node} />
               <UCXNetlinkHangNotice node={node} />
-            </Space>
-          </Descriptions.Item>
-          <Descriptions.Item label={t("detail.runtimePlugin")}>
-            <RuntimePluginStatus node={node} />
-          </Descriptions.Item>
-        </Descriptions>
+            </div>
+          </> },
+          { key: "detail.runtimePlugin", label: t("detail.runtimePlugin"), value: <RuntimePluginStatus node={node} /> },
+        ]} />
       </DetailSection>
 
       <DetailSection title={t("detail.section.storage")}>
-        <Descriptions bordered size="small" column={1}>
-          <Descriptions.Item label={t("detail.disk")}>{node.disk_total_gib.toFixed(1)} GiB</Descriptions.Item>
-        </Descriptions>
+        <Facts items={[
+          { key: "detail.disk", label: t("detail.disk"), value: <>{node.disk_total_gib.toFixed(1)} GiB</> },
+        ]} />
         {/* The usage table runs the drawer's full width; inside a value cell its paths wrapped. */}
         <div className="detail-block" aria-label={t("diskUsage.title")}>
           <NodeDiskUsage node={node} />
@@ -154,24 +164,18 @@ export default function NodeBasicTab({
       </DetailSection>
 
       <DetailSection title={t("detail.section.network")}>
-        <Descriptions bordered size="small" column={1}>
-          <Descriptions.Item label={t("detail.connectionMode")}>{formatConnection(node, t)}</Descriptions.Item>
-          <Descriptions.Item label={t("detail.sshChannel")}>
-            <NodeSSHAccess node={node} onUpdated={onUpdated} />
-          </Descriptions.Item>
-          <Descriptions.Item label={t("detail.managementAddress")}>{node.management_address || "—"}</Descriptions.Item>
-          <Descriptions.Item label={t("detail.sourceAddress")}>{node.last_remote_addr || "—"}</Descriptions.Item>
-          <Descriptions.Item label={t("detail.serverExternalAddress")}>
-            <NodeServerURL node={node} onUpdated={onUpdated} />
-          </Descriptions.Item>
-          <Descriptions.Item label={t("detail.agentExternalAddress")}>
-            <NodeServerDialAddress node={node} onUpdated={onUpdated} />
-          </Descriptions.Item>
-          <Descriptions.Item label={t("detail.agentListenAddress")}>
+        <Facts items={[
+          { key: "detail.connectionMode", label: t("detail.connectionMode"), value: formatConnection(node, t) },
+          { key: "detail.sshChannel", label: t("detail.sshChannel"), value: <NodeSSHAccess node={node} onUpdated={onUpdated} /> },
+          { key: "detail.managementAddress", label: t("detail.managementAddress"), value: node.management_address || "—" },
+          { key: "detail.sourceAddress", label: t("detail.sourceAddress"), value: node.last_remote_addr || "—" },
+          { key: "detail.serverExternalAddress", label: t("detail.serverExternalAddress"), value: <NodeServerURL node={node} onUpdated={onUpdated} /> },
+          { key: "detail.agentExternalAddress", label: t("detail.agentExternalAddress"), value: <NodeServerDialAddress node={node} onUpdated={onUpdated} /> },
+          { key: "detail.agentListenAddress", label: t("detail.agentListenAddress"), value: <>
             {node.server_dial_listen ||
               (node.server_dial_address ? `:${node.server_dial_address.split(":").pop()}` : "—")}
-          </Descriptions.Item>
-        </Descriptions>
+          </> },
+        ]} />
         <div className="detail-cards">
           <NodeConnectionDiagnostics nodeUUID={node.uuid} />
           <NodeNetworksCard nodeUUID={node.uuid} />

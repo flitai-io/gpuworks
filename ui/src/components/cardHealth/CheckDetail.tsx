@@ -1,50 +1,70 @@
-import { Alert, Button, Descriptions, Skeleton, Space, Tag, Typography, message } from "antd";
 import { useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type CardCheckDetail, type CardCheckRun, type CardRef } from "../../api";
 import { apiErrorText } from "../../apiError";
 import CopyButton from "../CopyButton";
+import { Badge, type BadgeStatus } from "../ui/badge";
+import { Button } from "../ui/button";
+import { Skeleton } from "../ui/skeleton";
+import { Facts, type Fact } from "../../ui-kit/Facts";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { Notice } from "../../ui-kit/Notice";
+import { message } from "../../ui-kit/feedback";
 import { checkName, codeText, localTime, statusName } from "./text";
 
-const stateColor: Record<string, string> = { pass: "green", warn: "orange", fail: "red" };
+const stateStatus: Partial<Record<string, BadgeStatus>> = {
+  pass: "success",
+  warn: "warning",
+  fail: "danger",
+};
 
 function Run({ title, run }: { title: string; run: CardCheckRun }) {
   const { t } = useTranslation("nodes");
   const reason = codeText(t, run.status, run.code);
-  return (
-    <Descriptions size="small" column={1} bordered title={title}>
-      <Descriptions.Item label={t("cardHealth.detail.at")}>
-        <Space size={8} wrap>
-          <Tag color={stateColor[run.status]}>{statusName(t, run.status)}</Tag>
-          {reason && <Typography.Text>{reason}</Typography.Text>}
-          <Typography.Text type="secondary">{localTime(run.at)}</Typography.Text>
-        </Space>
-      </Descriptions.Item>
-      {!!run.duration_ms && <Descriptions.Item label={t("cardHealth.detail.duration")}>{`${run.duration_ms} ms`}</Descriptions.Item>}
-      <Descriptions.Item label={t("cardHealth.detail.evidence")}>
-        {run.evidence.length ? (
-          run.evidence.map((f) => (
-            <div key={f.name}>
-              <Typography.Text type="secondary">{f.name}</Typography.Text> <Typography.Text>{f.value}</Typography.Text>
+  const items: Fact[] = [
+    {
+      key: "at",
+      label: t("cardHealth.detail.at"),
+      value: (
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge size="sm" status={stateStatus[run.status] ?? "neutral"}>{statusName(t, run.status)}</Badge>
+          {reason && <span>{reason}</span>}
+          <span className="text-fg-muted">{localTime(run.at)}</span>
+        </div>
+      ),
+    },
+    ...(run.duration_ms
+      ? [{ key: "duration", label: t("cardHealth.detail.duration"), value: `${run.duration_ms} ms` }]
+      : []),
+    {
+      key: "evidence",
+      label: t("cardHealth.detail.evidence"),
+      value: run.evidence.length ? (
+        run.evidence.map((f) => (
+          <div key={f.name}>
+            <span className="text-fg-muted">{f.name}</span> <span>{f.value}</span>
+          </div>
+        ))
+      ) : (
+        <span className="text-fg-muted">{t("cardHealth.detail.noEvidence")}</span>
+      ),
+    },
+    ...(run.probe
+      ? [{
+          key: "probe",
+          label: t("cardHealth.detail.probe"),
+          value: (
+            <div className="flex items-start gap-2">
+              <code className="min-w-0 whitespace-pre-wrap break-all rounded-sm bg-surface-raised px-1.5 py-0.5">
+                {run.probe.length > 160 ? `${run.probe.slice(0, 160)}…` : run.probe}
+              </code>
+              <CopyButton text={run.probe} label={t("cardHealth.detail.probe")} />
             </div>
-          ))
-        ) : (
-          <Typography.Text type="secondary">{t("cardHealth.detail.noEvidence")}</Typography.Text>
-        )}
-      </Descriptions.Item>
-      {run.probe && (
-        <Descriptions.Item label={t("cardHealth.detail.probe")}>
-          <Space align="start">
-            <Typography.Text code style={{ whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
-              {run.probe.length > 160 ? `${run.probe.slice(0, 160)}…` : run.probe}
-            </Typography.Text>
-            <CopyButton text={run.probe} label={t("cardHealth.detail.probe")} />
-          </Space>
-        </Descriptions.Item>
-      )}
-    </Descriptions>
-  );
+          ),
+        }]
+      : []),
+  ];
+  return <Facts title={title} columns={1} framed items={items} />;
 }
 
 // CheckDetail shows what one check last did on one card, asked of the agent
@@ -84,6 +104,7 @@ export default function CheckDetail({
   }, [nodeUUID, card.pcie_bdf, card.uuid, check, tCommon]);
 
   const recheck = async () => {
+    if (rechecking) return;
     setRechecking(true);
     try {
       const d = await api.recheckCard(nodeUUID, card);
@@ -102,25 +123,32 @@ export default function CheckDetail({
 
   return (
     <div className="card-check-detail">
-      <Space style={{ width: "100%", justifyContent: "space-between", marginBottom: 8 }} wrap>
+      <div className="mb-2 flex w-full flex-wrap items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1">
-          <Typography.Text strong>{t("cardHealth.detail.title", { card: cardLabel, check: checkName(t, check) })}</Typography.Text>
+          <span className="font-semibold">{t("cardHealth.detail.title", { card: cardLabel, check: checkName(t, check) })}</span>
           {detail?.agent_started_at && <HelpTip content={t("cardHealth.detail.agentSinceHelp", { time: localTime(detail.agent_started_at) })} />}
         </span>
         {check === "runtime" && canRecheck && (
-          <Button size="small" loading={rechecking} onClick={recheck}>
+          <Button size="sm" variant="tertiary" loading={rechecking} onClick={() => void recheck()}>
             {t("cardHealth.recheck")}
           </Button>
         )}
-      </Space>
-      {error && <Alert type="warning" showIcon message={error} />}
-      {!error && !detail && <Skeleton active paragraph={{ rows: 3 }} />}
+      </div>
+      {error && <Notice tone="warning" role="alert" title={error} />}
+      {!error && !detail && (
+        <div aria-busy="true" className="flex flex-col gap-3 py-2">
+          <Skeleton className="h-4 w-2/5" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-full" />
+          <Skeleton className="h-4 w-3/5" />
+        </div>
+      )}
       {detail && (
-        <Space direction="vertical" style={{ width: "100%" }} size={12}>
-          {detail.last ? <Run title={t("cardHealth.detail.last")} run={detail.last} /> : <Typography.Text type="secondary">{t("cardHealth.detail.noRuns")}</Typography.Text>}
+        <div className="flex w-full flex-col gap-3">
+          {detail.last ? <Run title={t("cardHealth.detail.last")} run={detail.last} /> : <span className="text-fg-muted">{t("cardHealth.detail.noRuns")}</span>}
           {detail.last_ran && <Run title={t("cardHealth.detail.lastRan")} run={detail.last_ran} />}
           {detail.last_problem && <Run title={t("cardHealth.detail.lastProblem")} run={detail.last_problem} />}
-        </Space>
+        </div>
       )}
     </div>
   );

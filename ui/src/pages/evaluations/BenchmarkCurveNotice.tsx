@@ -1,4 +1,6 @@
-import { Alert, Button, Space, Spin, Typography } from "antd";
+import { Button } from "../../components/ui/button";
+import { Notice } from "../../ui-kit/Notice";
+import { Spinner } from "../../ui-kit/Spinner";
 import { useTranslation } from "react-i18next";
 import type { ProductMessage } from "../../apiError";
 import { benchmarkErrorText } from "./evaluationUtils";
@@ -17,19 +19,19 @@ export default function BenchmarkCurveNotice({ active, loading, hasResponse, has
 	onRetry: () => void;
 }) {
 	const { t } = useTranslation("evaluations");
-	if (active && warmup) { return <Alert style={{ marginBottom: 12 }} type="info" showIcon message={t("detail.warmupRecovery")} description={runError} />; }
+	if (active && warmup) { return <Notice role="alert" className="mb-3" tone="info" title={t("detail.warmupRecovery")} children={runError} />; }
 	if (loading && !hasResponse) {
-		return <Space role="status" style={{ marginBottom: 12 }}><Spin size="small" /><Typography.Text type="secondary">{t("detail.curveLoading")}</Typography.Text></Space>;
+		return <div className="mb-3"><Spinner label={t("detail.curveLoading")} /></div>;
 	}
 	if (error && !hasResponse) {
-		return <Alert style={{ marginBottom: 12 }} type="error" showIcon message={t("detail.curveLoadFailed")} description={error.message} action={<Button data-report-exclude size="small" onClick={onRetry}>{t("common.retry")}</Button>} />;
+		return <Notice role="alert" className="mb-3" tone="danger" title={t("detail.curveLoadFailed")} children={error.message} action={<Button data-report-exclude size="sm" onClick={onRetry}>{t("common.retry")}</Button>} />;
 	}
 	if (!active && !hasSamples) {
 		const failedBeforeRequest = runState === "failed" && completed === 0;
-		return <Alert style={{ marginBottom: 12 }} type="info" showIcon message={t(failedBeforeRequest ? "detail.curveNoRequests" : "detail.curveLegacyMissing")} description={failedBeforeRequest && (runError || runFailure) ? benchmarkErrorText(t, runError, runFailure) : undefined} />;
+		return <Notice role="alert" className="mb-3" tone="info" title={t(failedBeforeRequest ? "detail.curveNoRequests" : "detail.curveLegacyMissing")} children={failedBeforeRequest && (runError || runFailure) ? benchmarkErrorText(t, runError, runFailure) : undefined} />;
 	}
 	if (error) {
-		return <Alert style={{ marginBottom: 12 }} type="warning" showIcon message={t("detail.curveRefreshFailed")} description={error.message} action={<Button data-report-exclude size="small" onClick={onRetry}>{t("common.retry")}</Button>} />;
+		return <Notice role="alert" className="mb-3" tone="warning" title={t("detail.curveRefreshFailed")} children={error.message} action={<Button data-report-exclude size="sm" onClick={onRetry}>{t("common.retry")}</Button>} />;
 	}
 	return null;
 }

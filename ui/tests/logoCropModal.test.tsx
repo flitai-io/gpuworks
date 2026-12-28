@@ -7,6 +7,7 @@ import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["settings"]);
+const { FeedbackHost } = await import("../src/ui-kit/feedback");
 const { act, cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { FULL_CROP, LogoError, squareCrop } = await import("../src/brandingLogo.ts");
@@ -39,7 +40,7 @@ function setup({ prepare }: { prepare?: (file: File, crop: LogoCrop) => Promise<
   const file = new File([new Uint8Array(10)], "wide.png", { type: "image/png" });
   const user = userEvent.setup();
   const view = render(
-    <I18nextProvider i18n={i18n}>
+    <I18nextProvider i18n={i18n}><FeedbackHost />
       <LogoCropModal
         file={file}
         onCancel={() => { cancelled++; }}
@@ -57,8 +58,6 @@ function setup({ prepare }: { prepare?: (file: File, crop: LogoCrop) => Promise<
   };
   return { user, view, calls, confirmed, cancelled: () => cancelled, load };
 }
-// After a save attempt antd keeps the spinner's "loading" label in the name
-// while its exit animation runs, which never finishes under jsdom.
 const ok = () => screen.getByRole("button", { name: new RegExp(`${crop.confirm}$`) }) as HTMLButtonElement;
 const squareBox = () => screen.getByRole("checkbox", { name: crop.square }) as HTMLInputElement;
 
@@ -66,10 +65,10 @@ test("the selection starts as the whole image and confirming hands over the resu
   const s = setup();
   assert.ok(screen.getByText(crop.title));
   assert.equal(ok().disabled, true, "nothing to crop before the image loads");
-  assert.equal(squareBox().disabled, true);
+  assert.equal(squareBox().hasAttribute("data-disabled"), true);
   s.load();
   await waitFor(() => assert.equal(ok().disabled, false));
-  assert.equal(squareBox().checked, false);
+  assert.equal(squareBox().getAttribute("aria-checked"), "false");
   await s.user.click(ok());
   await waitFor(() => assert.deepEqual(s.confirmed, ["data:image/png;base64,AA=="]));
   near(s.calls[0], FULL_CROP);
@@ -78,9 +77,9 @@ test("the selection starts as the whole image and confirming hands over the resu
 test("square snaps to the centered square, reset keeps the square, unchecking frees it", async () => {
   const s = setup();
   s.load();
-  await waitFor(() => assert.equal(squareBox().disabled, false));
+  await waitFor(() => assert.equal(squareBox().hasAttribute("data-disabled"), false));
   await s.user.click(squareBox());
-  assert.equal(squareBox().checked, true);
+  assert.equal(squareBox().getAttribute("aria-checked"), "true");
   const preview = screen.getByTestId("logo-crop-preview").firstElementChild as HTMLElement;
   assert.equal(preview.style.width, "24px");
   assert.equal(preview.style.height, "24px", "a square stops at the top bar's 24 px height");
@@ -96,7 +95,7 @@ test("square snaps to the centered square, reset keeps the square, unchecking fr
   // The checkbox works from the keyboard too.
   squareBox().focus();
   await s.user.keyboard(" ");
-  assert.equal(squareBox().checked, false);
+  assert.equal(squareBox().getAttribute("aria-checked"), "false");
   const wide = screen.getByTestId("logo-crop-preview").firstElementChild as HTMLElement;
   assert.equal(wide.style.width, "96px");
   assert.equal(wide.style.height, "24px", "the whole 4:1 image keeps its shape, stopped by the height");
@@ -119,7 +118,7 @@ test("cancel closes without a result, and a failed compression keeps the dialog 
 
 test("a click on the mask does not close the dialog", async () => {
   const s = setup();
-  const mask = document.querySelector(".ant-modal-wrap") as HTMLElement;
+  const mask = document.querySelector('[data-slot="dialog-backdrop"]') as HTMLElement;
   fireEvent.mouseDown(mask);
   fireEvent.mouseUp(mask);
   fireEvent.click(mask);
@@ -142,18 +141,18 @@ test("a damaged logo reports the read failure and a new file starts clean", asyn
   assert.ok(await screen.findByRole("alert"));
   assert.ok(screen.getByText(locale.settings.branding.logoError.unreadable));
   assert.equal(ok().disabled, true);
-  assert.equal(squareBox().disabled, true);
+  assert.equal(squareBox().hasAttribute("data-disabled"), true);
   await s.user.click(ok());
   assert.deepEqual(s.calls, []);
   assert.deepEqual(s.confirmed, []);
 
-  s.view.rerender(<I18nextProvider i18n={i18n}><LogoCropModal
+  s.view.rerender(<I18nextProvider i18n={i18n}><FeedbackHost /><LogoCropModal
     file={new File([new Uint8Array(10)], "replacement.png", { type: "image/png" })}
     onCancel={() => {}}
     onConfirm={(logo) => s.confirmed.push(logo)}
     prepare={async () => "data:image/png;base64,REPLACEMENT"}
   /></I18nextProvider>);
-  assert.equal(screen.queryByText(locale.settings.branding.logoError.unreadable), null);
+  assert.equal(Boolean(screen.queryByText(locale.settings.branding.logoError.unreadable)), false);
   assert.equal(ok().disabled, true);
   s.load();
   await s.user.click(ok());

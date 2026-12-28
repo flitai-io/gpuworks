@@ -19,7 +19,7 @@ func TestStorageInUseCountsEverythingThatReadsOrWritesTheStorage(t *testing.T) {
 	root, other := filepath.Join(t.TempDir(), "nfs"), filepath.Join(t.TempDir(), "other")
 	fresh := func() *NodeRuntime {
 		n := &NodeRuntime{}
-		n.storage = &storageRuntime{users: storageUsers(func() *engine.Engine { return n.engine }, n.modelWork)}
+		n.storage = &storageRuntime{users: storageUsers(func() *engine.Engine { return n.engine }, n.modelWork, nil)}
 		return n
 	}
 	check := func(t *testing.T, n *NodeRuntime, want bool) {
@@ -99,7 +99,7 @@ func TestStorageRuntimeForcesNoMountTheNodeUses(t *testing.T) {
 	n.modelWork().dlMu.Lock()
 	n.modelWork().downloading["k"] = &modelDownload{target: filepath.Join(root, "m")}
 	n.modelWork().dlMu.Unlock()
-	if mountBusy(func() *engine.Engine { return n.engine })(root) {
+	if mountBusy(func() *engine.Engine { return n.engine }, nil)(root) {
 		t.Fatal("the awake-instance check sees a download; this test no longer shows the difference")
 	}
 	if !n.storage.inUse(1, root) {

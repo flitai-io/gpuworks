@@ -33,6 +33,9 @@ func (a *apiHandlers) listImages(w http.ResponseWriter, r *http.Request) {
 	}
 	out := make([]dto.ImageSeries, 0, len(series))
 	for i := range series {
+		if !a.readsSeries(r, &series[i]) {
+			continue
+		}
 		out = append(out, a.imageSeriesDTOFor(requestTenant(r), &series[i], false))
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(out))
@@ -41,6 +44,9 @@ func (a *apiHandlers) listImages(w http.ResponseWriter, r *http.Request) {
 func (a *apiHandlers) getImage(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	series, err := a.d.Store.GetImageSeries(id)
+	if err == nil && !a.readsSeries(r, series) {
+		err = store.ErrNotFound
+	}
 	if err != nil {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -50,6 +56,9 @@ func (a *apiHandlers) getImage(w http.ResponseWriter, r *http.Request) {
 
 func (a *apiHandlers) listImageVersions(w http.ResponseWriter, r *http.Request) {
 	images, err := a.d.Store.ListImages()
+	if err == nil {
+		images, err = a.readableImages(r, images)
+	}
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

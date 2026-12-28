@@ -7,7 +7,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "CustomEvent", "Event", "KeyboardEvent"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -19,7 +19,6 @@ await i18n.use(initReactI18next).init({ lng: "en", resources: { en: { auth } }, 
 const { cleanup, render, screen, waitFor, within, fireEvent } = await import("@testing-library/react");
 const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
-const { ConfigProvider } = await import("antd");
 const { default: SessionBoundary } = await import("../src/components/SessionBoundary.tsx");
 const { notifySessionExpired, notifySessionAuthenticated } = await import("../src/session.ts");
 const originalFetch = globalThis.fetch;
@@ -30,7 +29,7 @@ function Editor({ logout }: { logout: () => Promise<void> }) {
   return <><input aria-label="Deployment name" value={draft} onChange={(event) => setDraft(event.target.value)} /><button onClick={() => void logout()}>Log out</button></>;
 }
 function mount(onLogout?: (signInPath?: string) => void) {
-  return render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><SessionBoundary onLogout={onLogout}>{(logout) => <Editor logout={logout} />}</SessionBoundary></ConfigProvider></I18nextProvider>);
+  return render(<I18nextProvider i18n={i18n}><SessionBoundary onLogout={onLogout}>{(logout) => <Editor logout={logout} />}</SessionBoundary></I18nextProvider>);
 }
 
 test("initial session loading waits for the server and an explicit authentication failure shows login", async () => {
@@ -38,10 +37,10 @@ test("initial session loading waits for the server and an explicit authenticatio
   globalThis.fetch = async () => new Promise((resolve) => { finish = resolve; });
   mount();
   assert.ok(screen.getByText(auth.checkingSession));
-  assert.equal(screen.queryByRole("textbox", { name: "Username" }), null);
+  assert.equal(screen.queryByRole("textbox", { name: "Username" }) === null, true);
   finish!(Response.json({ code: "AUTHENTICATION_REQUIRED" }, { status: 401 }));
   await screen.findByRole("textbox", { name: "Username" });
-  assert.equal(screen.queryByRole("textbox", { name: "Deployment name" }), null);
+  assert.equal(screen.queryByRole("textbox", { name: "Deployment name" }) === null, true);
 });
 
 test("expired session preserves an edited form and supports keyboard reauthentication with loading and error", async () => {
@@ -61,7 +60,7 @@ test("expired session preserves an edited form and supports keyboard reauthentic
   await user.type(within(dialog).getByLabelText("Password"), "bad-password");
   await user.keyboard("{Enter}");
   await waitFor(() => assert.ok(completeLogin));
-  assert.ok(within(dialog).getByRole("button", { name: /Sign in/ }).className.includes("loading"));
+  assert.equal(within(dialog).getByRole("button", { name: /Sign in/ }).getAttribute("aria-busy"), "true");
   completeLogin!(new Response(null, { status: 401 }));
   await within(dialog).findByRole("alert");
   assert.ok(within(dialog).getByText(auth.invalidCredentials));
@@ -85,7 +84,7 @@ test("initial network and server failures offer retry instead of replacing the c
   };
   mount();
   await screen.findByRole("alert");
-  assert.equal(screen.queryByRole("textbox", { name: "Username" }), null);
+  assert.equal(screen.queryByRole("textbox", { name: "Username" }) === null, true);
   fireEvent.click(screen.getByRole("button", { name: auth.retry }));
   await waitFor(() => assert.equal(attempts, 2));
   await screen.findByRole("alert");
@@ -105,7 +104,7 @@ test("remote logout preserves drafts and verified remote login restores the edit
   assert.equal((editor as HTMLInputElement).value, "draft");
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
   await screen.findByRole("textbox", { name: "Username" });
-  assert.equal(screen.queryByRole("textbox", { name: "Deployment name" }), null);
+  assert.equal(screen.queryByRole("textbox", { name: "Deployment name" }) === null, true);
 });
 
 test("logout preserves work on server failure and clears account state after successful revocation", async () => {
@@ -121,12 +120,12 @@ test("logout preserves work on server failure and clears account state after suc
   await screen.findByText(auth.logoutFailed);
   assert.equal(clearedAccount, false);
   assert.equal((editor as HTMLInputElement).value, "draft");
-  assert.equal(screen.queryByRole("textbox", { name: "Username" }), null);
+  assert.equal(screen.queryByRole("textbox", { name: "Username" }) === null, true);
   logoutStatus = 200;
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
   await screen.findByRole("textbox", { name: "Username" });
   assert.equal(clearedAccount, true);
-  assert.equal(screen.queryByRole("textbox", { name: "Deployment name" }), null);
+  assert.equal(screen.queryByRole("textbox", { name: "Deployment name" }) === null, true);
 });
 
 test("the user read while confirming the session reaches the shell without a second request", async () => {
@@ -173,7 +172,7 @@ test("signing out and in as someone else never shows the previous user", async (
     seen.push(name);
     return <><p>{name}</p><button onClick={() => void logout()}>Log out</button></>;
   }
-  render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><SessionBoundary>{(logout) => <Who logout={logout} />}</SessionBoundary></ConfigProvider></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><SessionBoundary>{(logout) => <Who logout={logout} />}</SessionBoundary></I18nextProvider>);
   assert.ok(await screen.findByText("alice"));
   fireEvent.click(screen.getByRole("button", { name: "Log out" }));
   const username = await screen.findByRole("textbox", { name: "Username" });
@@ -216,7 +215,7 @@ test("signing out and in as someone else never shows the previous user's actions
     return <><p>{`actions: ${shown}`}</p><button onClick={() => void logout()}>Log out</button></>;
   }
   try {
-    render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><SessionBoundary>{(logout) => <Actions logout={logout} />}</SessionBoundary></ConfigProvider></I18nextProvider>);
+    render(<I18nextProvider i18n={i18n}><SessionBoundary>{(logout) => <Actions logout={logout} />}</SessionBoundary></I18nextProvider>);
     assert.ok(await screen.findByText("actions: tenants.manage"));
     fireEvent.click(screen.getByRole("button", { name: "Log out" }));
     const username = await screen.findByRole("textbox", { name: "Username" });
@@ -257,7 +256,7 @@ test("someone else signing in through the expired-session modal never keeps the 
     return <nav aria-label="Menu">{actions.has("tenants.manage") && <a href="/tenants">Tenants</a>}<span>menu</span></nav>;
   }
   try {
-    render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><SessionBoundary>{() => <Menu />}</SessionBoundary></ConfigProvider></I18nextProvider>);
+    render(<I18nextProvider i18n={i18n}><SessionBoundary>{() => <Menu />}</SessionBoundary></I18nextProvider>);
     assert.ok(await screen.findByRole("link", { name: "Tenants" }));
     notifySessionExpired();
     const dialog = await screen.findByRole("dialog");
@@ -300,6 +299,69 @@ test("a session that expired signs back in to its own tenant", async () => {
   await user.type(within(dialog).getByLabelText("Password"), "acme-chief-password{Enter}");
   await waitFor(() => assert.equal(bodies.length, 1));
   assert.deepEqual(bodies, [{ username: "chief", password: "acme-chief-password", tenant: "acme" }]);
+});
+
+test("the expired-session dialog ignores Escape and backdrop clicks, has no close button, and resets its form when reopened", async () => {
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith("/login")) return new Response(null, { status: 401 });
+    return Response.json({ id: 1, username: "admin", role: "admin" });
+  };
+  mount();
+  const user = userEvent.setup();
+  await screen.findByRole("textbox", { name: "Deployment name" });
+  notifySessionExpired();
+  const dialog = await screen.findByRole("dialog", { name: auth.sessionExpiredTitle });
+  assert.ok(within(dialog).getByText(auth.sessionExpiredDescription));
+  assert.equal(within(dialog).queryByRole("button", { name: /Close/i }) === null, true);
+
+  await user.type(within(dialog).getByRole("textbox", { name: "Username" }), "admin");
+  await user.type(within(dialog).getByLabelText("Password"), "wrong");
+  await user.keyboard("{Enter}");
+  await within(dialog).findByRole("alert");
+
+  await user.keyboard("{Escape}");
+  assert.ok(screen.getByRole("dialog", { name: auth.sessionExpiredTitle }));
+  const backdrop = document.querySelector("[data-slot='dialog-backdrop']");
+  assert.ok(backdrop);
+  await user.click(backdrop);
+  assert.ok(screen.getByRole("dialog", { name: auth.sessionExpiredTitle }));
+
+  fireEvent(window, new dom.window.StorageEvent("storage", { key: "gpuworks.session", newValue: JSON.stringify({ type: "authenticated" }) }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
+
+  notifySessionExpired();
+  const reopened = await screen.findByRole("dialog", { name: auth.sessionExpiredTitle });
+  assert.equal((within(reopened).getByRole("textbox", { name: "Username" }) as HTMLInputElement).value, "");
+  assert.equal((within(reopened).getByLabelText("Password") as HTMLInputElement).value, "");
+  assert.equal(within(reopened).queryByRole("alert") === null, true);
+});
+
+test("retrying a failed session check shows the loading spinner while in flight and clears the authenticated error banner on success", async () => {
+  let meAttempts = 0;
+  let releaseRetry: ((response: Response) => void) | undefined;
+  globalThis.fetch = async (url) => {
+    if (String(url).endsWith("/logout")) return new Response(null, { status: 503 });
+    meAttempts++;
+    if (meAttempts === 1) throw new Error("offline");
+    if (meAttempts === 2) return new Promise((resolve) => { releaseRetry = resolve; });
+    return Response.json({ id: 1, username: "admin", role: "admin" });
+  };
+  mount();
+  await screen.findByRole("alert");
+  fireEvent.click(screen.getByRole("button", { name: auth.retry }));
+  await waitFor(() => assert.ok(releaseRetry));
+  assert.ok(screen.getByText(auth.checkingSession));
+  assert.equal(screen.queryByRole("alert") === null, true);
+
+  releaseRetry!(Response.json({ id: 1, username: "admin", role: "admin" }));
+  await screen.findByRole("textbox", { name: "Deployment name" });
+
+  fireEvent.click(screen.getByRole("button", { name: "Log out" }));
+  await screen.findByText(auth.logoutFailed);
+  fireEvent.click(screen.getByRole("button", { name: auth.retry }));
+  await waitFor(() => assert.equal(screen.queryByRole("alert") === null, true));
+  assert.equal(meAttempts, 3);
+  assert.ok(screen.getByRole("textbox", { name: "Deployment name" }));
 });
 
 test("the expired-session modal offers the tenant's identity sources in a new tab and respects password_form", async () => {

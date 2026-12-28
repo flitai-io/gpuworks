@@ -46,10 +46,10 @@ export default function RegisterStorageModelModal({ storageId, onClose, onRegist
     }
   };
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy}>
+    <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy}>
       <form className="flex flex-col gap-3" onSubmit={(event) => { event.preventDefault(); void submit(); }}>
         <DialogHeader><DialogTitle>{t("register.manualDirectory")}</DialogTitle></DialogHeader>
-        <label htmlFor="storage-model-path">{t("register.relativePath")}</label>
+        <label htmlFor="storage-model-path" className="text-body font-medium text-fg-default">{t("register.relativePath")}</label>
         <Input id="storage-model-path" value={path} disabled={busy} onChange={(event) => { setPath(event.target.value); setForce(false); setProblem(null); }} />
         {problem && <Notice tone={problem.rejected ? "warning" : "danger"} title={t(problem.rejected ? "register.inspectionWarning" : "register.failedTitle")}><div style={{ whiteSpace: "pre-wrap" }}>{problem.text}</div></Notice>}
         {problem?.forceable && <div className="flex items-center gap-1">

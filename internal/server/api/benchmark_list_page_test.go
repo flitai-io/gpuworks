@@ -67,6 +67,8 @@ func TestBenchmarkListIsOnePage(t *testing.T) {
 		{"?state=failed", "6 3", 1, 50, 2},
 		{"?state=failed,done&page=2&page_size=5", "2 1", 2, 5, 7},
 		{"?state=queued", "", 1, 50, 0},
+		{"?q=%20RUN-", "7 6 5 4 3 2 1", 1, 50, 7},
+		{"?q=nothing-is-named-this", "", 1, 50, 0},
 	} {
 		w := get(c.query)
 		if w.Code != http.StatusOK {
@@ -116,7 +118,6 @@ func TestBenchmarkListRefusesWhatItCannotAnswer(t *testing.T) {
 		{"?page_size=201", `{"code":"LIST_PAGE_INVALID","params":{"max_page_size":200,"name":"page_size","value":"201"}}`},
 		{"?page_size=0", `{"code":"LIST_PAGE_INVALID","params":{"max_page_size":200,"name":"page_size","value":"0"}}`},
 		{"?state=finished", `{"code":"LIST_FILTER_INVALID","params":{"name":"state","value":"finished"}}`},
-		{"?q=grid", `{"code":"LIST_FILTER_INVALID","params":{"name":"q","value":"grid"}}`},
 	} {
 		w := get(c.query)
 		var body struct {

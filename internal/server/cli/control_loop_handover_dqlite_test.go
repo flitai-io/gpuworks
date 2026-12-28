@@ -488,9 +488,10 @@ func (c *handoverCluster) recover(t *testing.T, watched uint) {
 }
 
 // newHandoverCluster is three serve members, an entry in front of them, and
-// two nodes of ten cards each: besides the watched deployment and the
-// in-flight rows', the standing PD and multi-node deployments run through
-// every event, and their checks place one more of each.
+// two nodes: besides the watched deployment and the in-flight rows', the
+// standing PD and multi-node deployments run through every event, and their
+// checks place one more of each, within ten cards of each node. The second
+// node has queueNodeCards, of which row W1 leaves the others as many.
 func newHandoverCluster(t *testing.T) *handoverCluster {
 	t.Helper()
 	t.Setenv(handoverIgnoreSIGXFSZEnv, "1")
@@ -507,7 +508,7 @@ func newHandoverCluster(t *testing.T) *handoverCluster {
 	t.Cleanup(func() { c.keepLogsOnFailure(t) })
 	c.token = c.login(t)
 	c.addAgent(t, "handover-a", 10, engineRange(t))
-	c.addAgent(t, "handover-b", 10, engineRange(t))
+	c.addAgent(t, "handover-b", queueNodeCards, engineRange(t))
 	return c
 }
 

@@ -74,7 +74,7 @@ const (
 // classified explicitly and lane_test.go fails on an unclassified one.
 func LaneFor(kind string) string {
 	switch kind {
-	case StreamPeerRelaySend, StreamPeerRelayReceive, StreamLogtail, StreamTunnel, StreamModelRead, StreamModelWrite, StreamImageRead, StreamImageWrite, StreamLargeFileRead, StreamAgentUpgrade,
+	case StreamPeerRelaySend, StreamPeerRelayReceive, StreamLogtail, StreamTunnel, StreamComputeContainerTunnel, StreamModelRead, StreamModelWrite, StreamImageRead, StreamImageWrite, StreamLargeFileRead, StreamAgentUpgrade,
 		StreamStorageUpload, StreamStorageDownload, StreamDiagnosticsRead, StreamTelemetry, StreamLaneRetire:
 		return LaneData
 	default:
@@ -193,7 +193,10 @@ type StreamHeader struct {
 	// Logtail: instance/container identifier.
 	// Terminal: container id when Target is TermTargetContainer.
 	// Peer relay receive: active transfer ID.
+	// ComputeContainer tunnel: the compute container's ID.
 	Ref string `json:"ref,omitempty"`
+	// ComputeContainer tunnel: the TCP port inside the container.
+	Port int `json:"port,omitempty"`
 	// Terminal: host | container. Peer relay receive: model | image.
 	Target string `json:"target,omitempty"`
 	// Terminal-only: initial window size. Carried in the header so the shell

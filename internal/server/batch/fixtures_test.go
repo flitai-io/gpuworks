@@ -215,10 +215,12 @@ func (m *memRepo) ListBatchesAfter(owner Owner, after string, limit int) ([]Batc
 	return all, nil
 }
 
-func (m *memRepo) ListBatchesPage(owner Owner, statuses []string, offset, limit int) ([]Batch, int, error) {
+func (m *memRepo) ListBatchesPage(owner Owner, statuses []string, search string, offset, limit int) ([]Batch, int, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	all := m.sortedBatches(owner, statuses)
+	all := slices.DeleteFunc(m.sortedBatches(owner, statuses), func(b Batch) bool {
+		return !strings.Contains(strings.ToLower(b.ID+"\n"+b.Model), search)
+	})
 	total := len(all)
 	if offset > len(all) {
 		offset = len(all)

@@ -15,7 +15,7 @@ from playwright.sync_api import expect
 
 from platform_token_read_revoke import button, check, collection
 from provider_default_endpoint_checks import EXISTING_KEY
-from provider_form_checks import form_action
+from provider_form_checks import confirm_delete, open_delete, field, first_sync, form_action, generic_error_text
 from provider_secret_error_fixture import SecretErrorRunPodFixture
 from provider_url_checks import close_fixture
 
@@ -97,14 +97,14 @@ def exercise_provider_secret_errors(page, context, server, artifacts, report, co
         page.reload()
         button(page, copy['page']['addKind'].replace('{{kind}}', copy['kind']['runpod'])).click()
         dialog = page.get_by_role('dialog')
-        dialog.get_by_label(copy['config']['name'], exact=True).fill(name)
-        dialog.get_by_label(label('endpoint'), exact=True).fill(endpoint)
-        key = dialog.get_by_label(label('api_key'), exact=True)
+        field(dialog, copy['config']['name']).fill(name)
+        field(dialog, label('endpoint')).fill(endpoint)
+        key = field(dialog, label('api_key'))
         key.fill(secret)
         expect(key).to_have_attribute('type', 'password')
         report['last_step'] = 'provider-secret-errors-create'
-        with page.expect_response(lambda response: urlsplit(response.url).path == '/api/v1/providers'
-                                  and response.request.method == 'POST') as created:
+        with first_sync(page), page.expect_response(lambda response: urlsplit(response.url).path == '/api/v1/providers'
+                                                    and response.request.method == 'POST') as created:
             form_action(dialog, copy['config']['add']).click()
         response = created.value
         body = response.json()
@@ -134,7 +134,7 @@ def exercise_provider_secret_errors(page, context, server, artifacts, report, co
             rows = collection(listing)
             check(len(rows) == 1 and set(rows[0])
                   == {'id', 'name', 'kind', 'category', 'state', 'instance_count',
-                      'created_at', 'updated_at'},
+                      'resources', 'node_count', 'synced_at', 'created_at', 'updated_at'},
                   'ordinary provider list exposed credential/cipher fields or extra accounts')
             row = rows[0]
             check((row['id'], row['name'], row['kind'], row['state'], row['instance_count'])
@@ -170,11 +170,12 @@ def exercise_provider_secret_errors(page, context, server, artifacts, report, co
         report['provider_secret_sync_response'] = {'status': failure.status, 'body': failure.json(),
                                                    'sha256': hashlib.sha256(failure.body()).hexdigest()}
         assert_raw_secret_free(artifacts, failure.body(), 'raw Sync HTTP424 response')
-        check(failure.status == 424 and failure.json() == {'error': 'runpod: list pods: status 403'},
+        check(failure.status == 424 and failure.json() == {'code': 'FAILED_DEPENDENCY', 'error': 'runpod: list pods: status 403'},
               'Sync failed without its exact safe operation/status error')
         check(failure.request.post_data is None, 'Sync unexpectedly sent credential JSON')
-        message = copy['message']['syncFailed'].replace('{{detail}}', 'runpod: list pods: status 403')
-        expect(page.locator('.ant-message-error').filter(has_text=message)).to_have_text(message, timeout=12000)
+        message = copy['message']['syncFailed'].replace('{{detail}}', generic_error_text(
+            report['locale'], 'FAILED_DEPENDENCY', 'runpod: list pods: status 403'))
+        expect(page.get_by_role("alert").filter(has_text=message)).to_have_text(message, timeout=12000)
         report['last_step'] = 'provider-secret-errors-sync-log'
         failure_log = wait_raw_ledger(page, server, artifacts, raw_before_sync, 'POST', sync_path, 424)
         read('invalid')
@@ -190,7 +191,7 @@ def exercise_provider_secret_errors(page, context, server, artifacts, report, co
         recovery = restored.value
         check(recovery.status == 200 and recovery.json() == {'count': 0, 'instances': []}, 'corrected Sync did not recover')
         success = copy['message']['syncDone'].replace('{{count}}', '0')
-        expect(page.locator('.ant-message-success').filter(has_text=success)).to_have_text(success, timeout=12000)
+        expect(page.get_by_role("status").filter(has_text=success)).to_have_text(success, timeout=12000)
         recovery_log = wait_raw_ledger(page, server, artifacts, raw_before_recovery, 'POST', sync_path, 200)
         read('valid')
         page.reload()
@@ -211,7 +212,8 @@ def exercise_provider_secret_errors(page, context, server, artifacts, report, co
         if http_only:
             expected.append(wire('PUT', '/proxy-a/v2/account/ssh-keys', 200,
                                  {'keys': expected_keys}, {'keys': expected_keys}))
-        expected.extend([wire('GET', '/proxy-a/v2/pods', 403, None, pods_problem),
+        expected.extend([wire('GET', '/proxy-a/v2/pods', 200, None, empty_pods),
+                         wire('GET', '/proxy-a/v2/pods', 403, None, pods_problem),
                          wire('GET', '/proxy-a/v2/pods', 200, None, empty_pods)])
         check(fixture.requests == expected, 'secret-error external full request/response/auth ledger differs')
         expected_errors = ([('/proxy-a/v2/pods', 403, pods_problem)] if http_only else
@@ -227,10 +229,10 @@ def exercise_provider_secret_errors(page, context, server, artifacts, report, co
         check(fixture.keys == (expected_keys if http_only else [EXISTING_KEY]),
               'secret-error flow changed unrelated external account keys')
         report['last_step'] = 'provider-secret-errors-delete'
-        button(row_locator, copy['table']['delete']).click()
+        open_delete(row_locator, copy)
         with page.expect_response(lambda response: urlsplit(response.url).path == path
                                   and response.request.method == 'DELETE') as deleted:
-            button(page.get_by_role('tooltip'), copy['table']['delete']).click()
+            confirm_delete(page, copy).click()
         check(deleted.value.status == 200 and page.request.get(server.base + path).status == 404,
               'secret-error account UI cleanup/detail absence failed')
         expect(row_locator).to_have_count(0, timeout=12000)

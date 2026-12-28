@@ -1,0 +1,86 @@
+model_id: zyphra/zonos3-mini
+source: upstream
+display_title: ZONOS3-Mini
+parameter_count: 0.9B (0.1B active)
+architecture: moe
+release_date: '2026-11-09'
+specs:
+# Apple silicon (macOS 15+, M1-M5) through mlx-audio. Without a
+# voice or a reference clip the model picks a random speaker and often garbles
+# Chinese, so a voice is required; use one of the language being spoken.
+# The package also has jett, savannah, wyatt and lorenzo, left out because
+# short sentences sometimes run on for ten seconds or more with them.
+- name: bf16-mlx-audio-apple
+  display_name_zh_cn: Apple 芯片 · MLX BF16
+  display_name_en: Apple silicon · MLX BF16
+  scenario: balanced
+  engine: callable
+  image: gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2
+  weights:
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: mlx-community/ZONOS3-Mini
+        revision: 7c4ec723c0029cfcf8fdac3142365fc91483b321
+    - huggingface:
+        repo_id: mlx-community/ZONOS3-Mini
+        revision: c3b1320037be83fdbe57586bd6678573de1789f4
+  weight_bytes: 1408913747
+  gpus:
+    vendor: apple
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  entrypoint:
+  - gpuworks-mlx-audio
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.audio.speech
+      endpoint: /v1/audio/speech
+      mode: sync
+      request_defaults:
+        response_format: wav
+      inputs:
+      - name: voice
+        kind: select
+        options:
+        - meilin
+        - haoran
+        - imogen
+        - rupert
+        - cillian
+        - sakura
+        - thaddeus
+        - willow
+        - morgana
+        - gaspard
+        - ginevra
+        - liesel
+        - wolfgang
+        - leonor
+        - thiago
+        - rodrigo
+        - ximena
+        - minjun
+        - seoyeon
+        - arjun
+        - ananya
+        - chaitanya
+        - sravya
+        default: meilin
+        required: true
+        label:
+          en: Voice (haoran and meilin speak Chinese)
+          zh: 音色（中文请用 haoran 或 meilin）
+      - name: ref_audio
+        kind: audio
+        encoding: data_url
+        label:
+          en: Reference audio
+          zh: 参考音频
+input_modalities: [text, audio]

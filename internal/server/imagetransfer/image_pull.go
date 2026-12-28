@@ -40,11 +40,11 @@ func (s *Service) PullImage(ctx context.Context, imageID uint, targetNodeUUID st
 	defer stop()
 	image, err := s.store.GetImage(imageID)
 	if err != nil {
-		return nil, err
+		return nil, imageNotFoundErr(imageID, err)
 	}
 	target, err := s.store.NodeByUUID(targetNodeUUID)
 	if err != nil {
-		return nil, err
+		return nil, nodeNotFoundErr(targetNodeUUID, err)
 	}
 	if !s.transport.Online(target.UUID) {
 		return nil, errors.New("target node is offline")
@@ -104,8 +104,14 @@ func (s *Service) PullImage(ctx context.Context, imageID uint, targetNodeUUID st
 		}
 	}()
 	current, err := s.store.ImageNode(image.ID, target.ID)
-	if err != nil || current.TransferID != transferID || current.State != ImageStatePulling {
-		return current, err
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, errors.New("image transfer row is no longer present")
+		}
+		return nil, err
+	}
+	if current.TransferID != transferID || current.State != ImageStatePulling {
+		return current, nil
 	}
 	immediateFailures := make([]string, 0, len(candidates))
 	var productErr error
@@ -115,8 +121,14 @@ func (s *Service) PullImage(ctx context.Context, imageID uint, targetNodeUUID st
 		}
 		if index > 0 {
 			current, readErr := s.store.ImageNode(image.ID, target.ID)
-			if readErr != nil || !imagePullAttemptCurrent(current, transferID) {
-				return current, readErr
+			if readErr != nil {
+				if errors.Is(readErr, ErrNotFound) {
+					return nil, errors.New("image transfer row is no longer present")
+				}
+				return nil, readErr
+			}
+			if !imagePullAttemptCurrent(current, transferID) {
+				return current, nil
 			}
 			row, started, err = s.store.TryStartImageTransfer(pullCtx, current, &ImageNode{
 				ImageID: image.ID, NodeID: target.ID, State: ImageStatePulling,
@@ -127,7 +139,11 @@ func (s *Service) PullImage(ctx context.Context, imageID uint, targetNodeUUID st
 				return nil, err
 			}
 			if !started {
-				return s.store.ImageNode(image.ID, target.ID)
+				latest, latestErr := s.store.ImageNode(image.ID, target.ID)
+				if latestErr != nil && errors.Is(latestErr, ErrNotFound) {
+					return nil, errors.New("image transfer row is no longer present")
+				}
+				return latest, latestErr
 			}
 		}
 		_, callErr := s.transport.CallNode(ctx, target.UUID, proto.RPCImagePull, proto.ImagePullParams{
@@ -179,12 +195,16 @@ func (s *Service) PullImage(ctx context.Context, imageID uint, targetNodeUUID st
 func (s *Service) InspectImage(ctx context.Context, imageID uint, targetNodeUUID string) (proto.ImageInspectResult, error) {
 	image, err := s.store.GetImage(imageID)
 	if err != nil {
-		return proto.ImageInspectResult{}, err
+		return proto.ImageInspectResult{}, imageNotFoundErr(imageID, err)
 	}
-	if !s.transport.Online(targetNodeUUID) {
+	target, err := s.store.NodeByUUID(targetNodeUUID)
+	if err != nil {
+		return proto.ImageInspectResult{}, nodeNotFoundErr(targetNodeUUID, err)
+	}
+	if !s.transport.Online(target.UUID) {
 		return proto.ImageInspectResult{}, errors.New("target node is offline")
 	}
-	raw, err := s.transport.CallNode(ctx, targetNodeUUID, proto.RPCImageInspect, proto.ImageInspectParams{ImageRef: image.ImageRef})
+	raw, err := s.transport.CallNode(ctx, target.UUID, proto.RPCImageInspect, proto.ImageInspectParams{ImageRef: image.ImageRef})
 	if err != nil {
 		return proto.ImageInspectResult{}, err
 	}
@@ -193,24 +213,22 @@ func (s *Service) InspectImage(ctx context.Context, imageID uint, targetNodeUUID
 		return result, err
 	}
 	status := proto.ImageNodeStatus{ImageRef: image.ImageRef, State: ImageStatePresent, ImageID: result.ImageID, Message: "image metadata inspected"}
-	if node, nodeErr := s.store.NodeByUUID(targetNodeUUID); nodeErr == nil {
-		if _, rowErr := s.store.ImageNode(image.ID, node.ID); errors.Is(rowErr, ErrNotFound) {
-			if _, upsertErr := s.store.UpsertImageNode(&ImageNode{
-				ImageVersionID: image.ID,
-				ImageID:        image.ID,
-				NodeID:         node.ID,
-				State:          ImageStatePresent,
-				Source:         "inspect",
-				Message:        "image metadata inspected",
-			}); upsertErr != nil {
-				return result, upsertErr
-			}
-		} else if rowErr != nil {
-			return result, rowErr
+	if _, rowErr := s.store.ImageNode(image.ID, target.ID); errors.Is(rowErr, ErrNotFound) {
+		if _, upsertErr := s.store.UpsertImageNode(&ImageNode{
+			ImageVersionID: image.ID,
+			ImageID:        image.ID,
+			NodeID:         target.ID,
+			State:          ImageStatePresent,
+			Source:         "inspect",
+			Message:        "image metadata inspected",
+		}); upsertErr != nil {
+			return result, upsertErr
 		}
-		if applyErr := s.store.ApplyImageNodeStatus(image.ID, node.ID, status); applyErr != nil {
-			return result, applyErr
-		}
+	} else if rowErr != nil {
+		return result, rowErr
+	}
+	if applyErr := s.store.ApplyImageNodeStatus(image.ID, target.ID, status); applyErr != nil {
+		return result, applyErr
 	}
 	result.Env = commandlog.RedactEnv(result.Env)
 	return result, nil

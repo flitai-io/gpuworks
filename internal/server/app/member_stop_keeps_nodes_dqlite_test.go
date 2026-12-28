@@ -355,3 +355,95 @@ func TestCancelAfterEndsItsContextOnlyOnceFirstReturned(t *testing.T) {
 		t.Fatal("first ran after the context's own cancel")
 	}
 }
+
+// A leading member delivers its stop handover note after marking the server
+// stopping and before closeBusinessAdmission forgets confirmed membership or
+// begins draining the business generation and member route.
+func TestAMemberStoppedByItsCallerAnnouncesStopBeforeGenerationDrains(t *testing.T) {
+	f := newMemberStopFixture(t)
+	changes := cluster.NewLeaderChangesForTest("event=state old=CANDIDATE new=LEADER term=5 id=1 address=192.0.2.1:9443")
+	runtime := &memberRuntime{}
+	runtime.changes.Store(changes)
+	var (
+		delivered     atomic.Bool
+		markedFirst   atomic.Bool
+		drainedBefore atomic.Bool
+	)
+	_, g, cancel, done := f.runMember(t, runtime)
+	changes.TellThrough(func(_ context.Context, _ uint64, _ []byte) error {
+		time.Sleep(50 * time.Millisecond)
+		markedFirst.Store(runtime.stopping.Load())
+		drainedBefore.Store(g.began.Load())
+		delivered.Store(true)
+		return nil
+	})
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Run = %v", err)
+		}
+	case <-time.After(memberBusinessStopTimeoutFor(cluster.ProcessStorageTier()) + 10*time.Second):
+		t.Fatal("Run did not return")
+	}
+	if !delivered.Load() {
+		t.Fatal("stop handover note was never delivered")
+	}
+	if !markedFirst.Load() {
+		t.Fatal("server was not marked stopping before the stop handover note ran")
+	}
+	if drainedBefore.Load() {
+		t.Fatal("business generation began draining before AnnounceStop finished delivering the stop note")
+	}
+}
+
+// A single-member runtime that runs via App.Run announces its stop on planned
+// shutdown (ctx cancellation), and stays silent when Run ends on a failure.
+func TestSingleMemberStopRunAnnouncesPlannedStopOnly(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		planned bool
+		want    []string
+	}{
+		{"planned stop", true, []string{`{"member":1,"term":5,"code":"CLUSTER_LEADERSHIP_HANDED_OVER"}`}},
+		{"listener failure", false, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newMemberStopFixture(t)
+			changes := cluster.NewLeaderChangesForTest("event=state old=CANDIDATE new=LEADER term=5 id=1 address=192.0.2.1:9443")
+			var mu sync.Mutex
+			var got []string
+			changes.TellThrough(func(_ context.Context, _ uint64, note []byte) error {
+				mu.Lock()
+				got = append(got, string(note))
+				mu.Unlock()
+				return nil
+			})
+			runtime := &memberRuntime{}
+			runtime.changes.Store(changes)
+			closed := make(chan struct{})
+			close(closed)
+			a := &App{
+				log:  slog.New(slog.DiscardHandler),
+				hub:  f.hub,
+				http: &http.Server{},
+				ha:   runtime,
+			}
+			workers := &businessWorkers{
+				app:           a,
+				acctCancel:    func() {},
+				acctDone:      closed,
+				metricsCancel: func() {},
+				metricsDone:   closed,
+				logsCancel:    func() {},
+				logsDone:      closed,
+			}
+			a.stopRun(nil, func() {}, workers, tc.planned)
+			mu.Lock()
+			defer mu.Unlock()
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("told %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

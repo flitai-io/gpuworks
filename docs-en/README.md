@@ -115,6 +115,7 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 - [dGPU Semantics and Boundaries](explanation/dgpu.md)
 - [Yield Policy: How Deployments Share a Set of GPUs](explanation/service-levels.md)
 - [Request Priority](explanation/request-priority.md)
+- [Compute Containers](explanation/compute-containers.md)
 - [Deployment Launch Configuration Semantics](explanation/launch-config.md)
 - [runveil and udocker: Container Runtimes for Nodes Without Docker](explanation/runveil-and-udocker.md)
 - [Security Model and Trust Boundaries](explanation/security-model.md)
@@ -165,7 +166,7 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 
 <!-- translation-source-sha256: 9d35fa6ea98dca198d8ff2b1defa93cdfb00f1ce5b9629d41dcaa3a45c838bdb ### Reference -->
 
-<!-- translation-source-sha256: 3a69a84db877553f8a4a38022a8e1bcebf220058f496509a9f52ae0715e31224 ## Why It Is Designed This Way -->
+<!-- translation-source-sha256: 28b136f6fc88aaab0c41f1540ffe5a8f9fb5865aa825b465401fe480cceda14d ## Why It Is Designed This Way -->
 
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
 

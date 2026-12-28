@@ -30,6 +30,7 @@ func TestEveryHubFieldIsClassified(t *testing.T) {
 	notByNode := map[string]string{
 		"store":              "a dependency",
 		"networks":           "a dependency",
+		"computeContainers":  "a dependency",
 		"log":                "a dependency",
 		"now":                "the clock",
 		"clusterClock":       "the leader-adjusted clock",

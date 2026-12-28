@@ -126,6 +126,7 @@ func TestReadsThatActAndReadsThatReachOutside(t *testing.T) {
 		{"GET /api/v1/nodes/{uuid}/fs", platformRead, "lists a machine's files"},
 		{"GET /api/v1/images/nodes/{uuid}/runtime-images", platformRead, "lists a machine's images"},
 		{"GET /api/v1/instances/{uuid}/logs", platformRead, "streams an instance's log"},
+		{"GET /api/v1/compute-containers/{id}/logs", platformRead, "streams a container's log"},
 		{"GET /api/v1/storages/{id}/files", platformRead, "lists a storage's files"},
 		{"GET /api/v1/storages/{id}/files/download", platformRead, "downloads a storage's file"},
 		{"GET /api/v1/batches/{id}/files/{kind}", platformRead, "downloads a batch's file"},

@@ -1,12 +1,11 @@
 import { Fragment } from "react";
-import { InfoCircleOutlined } from "@ant-design/icons";
-import { Tag, Tooltip, Typography } from "antd";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { TimelineCards, TimelineDeployment, TimelineScope } from "../../schedulingApi";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
-import { colors } from "../../theme/tokens";
+import { Badge } from "../../components/ui/badge";
+import { HelpTip } from "../../ui-kit/HelpTip";
 import { durationText } from "../durationText";
 import { NodeLink } from "./NodeLink";
 
@@ -32,7 +31,7 @@ export function SharingTable({ rows, switchesAvailable = true }: { rows: Timelin
   const columns: ResourceColumn<TimelineDeployment>[] = [
     { key: "deployment", title: t("timeline.columns.deployment"), width: 200, render: (_: unknown, row) => <DeploymentName row={row} /> },
     { key: "cards", title: t("timeline.columns.cards"), width: 180, render: (_: unknown, row) => <CardsCell cards={row.cards} /> },
-    { key: "level", title: t("timeline.columns.level"), width: 90, render: (_: unknown, row) => (row.yield_policy ? <Tag>{tDeploy(`yieldPolicy.policy.name.${row.yield_policy}`)}</Tag> : <span>—</span>) },
+    { key: "level", title: t("timeline.columns.level"), width: 90, render: (_: unknown, row) => (row.yield_policy ? <Badge size="sm">{tDeploy(`yieldPolicy.policy.name.${row.yield_policy}`)}</Badge> : <span>—</span>) },
     {
       key: "awake",
       title: t("timeline.columns.awake"),
@@ -52,8 +51,7 @@ export function SharingTable({ rows, switchesAvailable = true }: { rows: Timelin
       columns={columns}
       data={rows}
       rowKey={(row) => String(row.deployment_id)}
-      pagination={false}
-      columnSettings={false}
+      embedded
       emptyDescription={t("timeline.sharingEmpty")}
     />
   );
@@ -69,11 +67,7 @@ export function ScopeHint({ scope }: { scope: TimelineScope | undefined }) {
   const { t } = useTranslation("scheduling");
   if (scope !== "node") return null;
   const text = t("timeline.scopeNode");
-  return (
-    <Tooltip title={text} trigger={["hover", "focus"]}>
-      <InfoCircleOutlined role="img" aria-label={text} tabIndex={0} style={{ color: colors.muted, fontSize: 13, marginLeft: 6, cursor: "help" }} />
-    </Tooltip>
-  );
+  return <HelpTip content={text} label={text} />;
 }
 
 // NODE_MARK is where the wording puts the node's name, rendered as its link.
@@ -83,7 +77,7 @@ const NODE_MARK = "\u0000node\u0000";
 // greyed and marked, with no page to open, as the scheduling history does.
 function DeploymentName({ row }: { row: TimelineDeployment }) {
   const { t } = useTranslation("scheduling");
-  if (row.deployment_deleted) return <Typography.Text type="secondary">{t("history.deleted", { name: row.deployment || `#${row.deployment_id}` })}</Typography.Text>;
+  if (row.deployment_deleted) return <span className="text-fg-muted">{t("history.deleted", { name: row.deployment || `#${row.deployment_id}` })}</span>;
   return <Link to={`/deployments?deployment=${row.deployment_id}`}>{row.deployment}</Link>;
 }
 

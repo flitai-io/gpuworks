@@ -7,8 +7,8 @@ import type { EngineParamSpec, EngineProfile } from "../src/api.ts";
 
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployParamField = (await import("../src/pages/deploy/DeployParamField.tsx")).default;
 const { EngineDecidesContext } = await import("../src/pages/deploy/deployParamApplicability.ts");
 const { buildPayload, draftToFormValues } = await import("../src/pages/deploy/deployHelpers.ts");
@@ -21,16 +21,16 @@ const contextSpec: EngineParamSpec = {
 };
 
 function open(values: Record<string, unknown>, { engineDecides = false, spec = contextSpec, engine = "vllm" } = {}) {
-  let form!: FormInstance;
+  let form!: DeployFormInstance;
   const profile = { name: engine, param_specs: [spec] } as EngineProfile;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: profile.name, ...values });
     form = instance;
-    return <Form form={form} initialValues={{ engine: profile.name, ...values }}>
+    return <DeploymentForm form={form}>
       <EngineDecidesContext.Provider value={engineDecides ? [spec.key] : []}>
         <DeployParamField spec={spec} />
       </EngineDecidesContext.Provider>
-    </Form>;
+    </DeploymentForm>;
   }
   render(<I18nextProvider i18n={i18n}><Host /></I18nextProvider>);
   return {
@@ -45,7 +45,7 @@ afterEach(cleanup);
 test("a fitted context displays automatic, can become fixed, and explicitly returns to automatic", async () => {
   const user = userEvent.setup({ document: dom.window.document });
   const view = open({ max_model_len: -1 });
-  assert.equal(view.context().value, automatic);
+  assert.equal(view.context().value || (view.context().getAttribute("aria-valuetext") && view.context().placeholder), automatic);
   assert.equal(view.context().getAttribute("aria-valuetext"), automatic);
   assert.deepEqual(view.payload().quick_params, { max_model_len: -1 });
   await user.clear(view.context());
@@ -55,7 +55,7 @@ test("a fitted context displays automatic, can become fixed, and explicitly retu
   assert.deepEqual(view.payload().quick_params, { max_model_len: 16384 });
 
   await user.click(screen.getByRole("button", { name: automatic }));
-  await waitFor(() => assert.equal(view.context().value, automatic));
+  await waitFor(() => assert.equal(view.context().value || (view.context().getAttribute("aria-valuetext") && view.context().placeholder), automatic));
   await user.click(view.context());
   await user.tab();
   assert.deepEqual(view.payload().quick_params, { max_model_len: -1 });
@@ -88,7 +88,7 @@ test("editing a stored automatic context preserves its numeric intent", () => {
   };
   const values = draftToFormValues(request, profile);
   const view = open(values, { engineDecides: true });
-  assert.equal(view.context().value, automatic);
+  assert.equal(view.context().value || (view.context().getAttribute("aria-valuetext") && view.context().placeholder), automatic);
   const payload = editPayload(view.form().getFieldsValue(true), [], profile, [], { request, locked: [] });
   assert.ok(payload);
   assert.deepEqual(payload.quick_params, { max_model_len: -1 });
@@ -98,4 +98,13 @@ test("manual command ownership disables the automatic context action", () => {
   const view = open({ command_mode: "manual", max_model_len: -1 });
   assert.equal(view.context().disabled, true);
   assert.equal((screen.getByRole("button", { name: automatic }) as HTMLButtonElement).disabled, true);
+});
+
+test("Shift+Up steps from the automatic sentinel", async () => {
+  const user = userEvent.setup({ document: dom.window.document });
+  const view = open({ max_model_len: -1 });
+  await user.click(view.context());
+  await user.keyboard("{Shift>}{ArrowUp}{/Shift}");
+  assert.equal(view.context().value, "9");
+  assert.deepEqual(view.payload().quick_params, { max_model_len: 9 });
 });

@@ -22,16 +22,18 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({
   lng: "en",
   fallbackLng: "en",
-  resources: { en: { models } },
+  resources: { en: { models, providers: JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/providers.json", import.meta.url), "utf8")) } },
   defaultNS: "models",
   interpolation: { escapeValue: false },
 });
 
 const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
 const { api } = await import("../src/api.ts");
+const { FeedbackHost, message: feedback } = await import("../src/ui-kit/feedback");
 const { installModelsManifest } = await import("./helpers/modelsManifest.ts");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");
 const { ModelSourceTag, ModelTile, sourceLabel } = await import("../src/pages/ModelsPageParts.tsx");
+const { chooseOption } = await import("./helpers/zeronSelect.ts");
 
 type Preview = import("../src/api.ts").URLModelPreview;
 
@@ -58,14 +60,14 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  feedback.destroy();
   restoreManifest();
   Object.assign(api, original);
 });
 
-function openDirectoryForm() {
-  render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
-  fireEvent.click(screen.getByText(models.source.url));
+async function openDirectoryForm() {
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
+  await chooseOption(screen.getByRole("combobox", { name: models.column.source }), models.source.url);
 }
 
 async function directoryURLInput() {
@@ -75,7 +77,7 @@ async function directoryURLInput() {
 beforeEach(() => { installFleet(api as never, [] as never); });
 
 test("the register dialog offers the HTTP directory source with its own single field", async () => {
-  openDirectoryForm();
+  await openDirectoryForm();
   const input = await directoryURLInput();
   assert.ok(input, "the directory URL is the only identity field for this source");
   assert.equal(screen.queryByText(models.register.modelDirectory), null, "a node path is not asked for");
@@ -95,16 +97,19 @@ test("parsing a directory shows the model it found and lets the repository id be
   }) as typeof api.previewURLModel;
   api.registerURLModel = (async (body: unknown) => { registered = body; return { id: 3 } as never; }) as typeof api.registerURLModel;
 
-  openDirectoryForm();
+  await openDirectoryForm();
   const input = await directoryURLInput();
   fireEvent.change(input, { target: { value: "https://hf-mirror.example.com/Qwen/Qwen3-0.6B/" } });
   fireEvent.click(screen.getByRole("button", { name: models.register.parseDirectory }));
 
   // Loading: the parse button reports progress and no preview is claimed yet.
-  await waitFor(() => assert.ok(document.querySelector(".ant-btn-loading"), "the parse is shown as in flight"));
+  await waitFor(() => assert.equal(screen.getByRole("button", { name: models.register.parseDirectory }).getAttribute("aria-busy"), "true", "the parse is shown as in flight"));
   assert.equal(screen.queryByText(models.register.urlParsed), null);
   assert.equal(asked, "https://hf-mirror.example.com/Qwen/Qwen3-0.6B/");
 
+  assert.ok((screen.getByRole("button", { name: models.action.cancel }) as HTMLButtonElement).disabled);
+  fireEvent.keyDown(input, { key: "Escape" });
+  assert.ok(screen.queryByDisplayValue(asked));
   release(directoryPreview);
   await screen.findByText(models.register.urlParsed);
   assert.ok(screen.getByText("Qwen3ForCausalLM"), "the architecture is shown");
@@ -120,6 +125,11 @@ test("parsing a directory shows the model it found and lets the repository id be
 
   const repositoryID = screen.getByRole("textbox", { name: models.register.modelID }) as HTMLInputElement;
   assert.equal(repositoryID.value, "Qwen/Qwen3-0.6B", "the suggested repository id is prefilled");
+  fireEvent.change(repositoryID, { target: { value: "   " } });
+  fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
+  await screen.findByText("Enter Model ID");
+  await waitFor(() => assert.ok(document.activeElement === repositoryID));
+  assert.equal(registered, undefined);
   fireEvent.change(repositoryID, { target: { value: "Qwen/Qwen3-0.6B-mirror" } });
 
   // Enter in the repository id submits the registration, without reaching for
@@ -138,7 +148,7 @@ test("a registration without metadata says why the management node read none", a
   const notice = { code: "MODEL_METADATA_UNREACHABLE", params: { hosts: "hf-mirror.example.com", source: "url" }, message: "the management node reached none of hf-mirror.example.com" };
   api.registerURLModel = (async () => ({ id: 4, metadata_notice: notice }) as never) as typeof api.registerURLModel;
 
-  openDirectoryForm();
+  await openDirectoryForm();
   const input = await directoryURLInput();
   fireEvent.change(input, { target: { value: "https://hf-mirror.example.com/Qwen/Qwen3-0.6B" } });
   fireEvent.click(screen.getByRole("button", { name: models.register.parseDirectory }));
@@ -154,7 +164,7 @@ test("a directory that is not a model is reported and nothing is registered", as
   api.previewURLModel = (async () => { throw new Error("The directory contains no config.json, so it is not a model repository."); }) as typeof api.previewURLModel;
   api.registerURLModel = (async () => { registered += 1; return { id: 1 } as never; }) as typeof api.registerURLModel;
 
-  openDirectoryForm();
+  await openDirectoryForm();
   const input = await directoryURLInput();
   fireEvent.change(input, { target: { value: "https://hf-mirror.example.com/weights" } });
   fireEvent.click(screen.getByRole("button", { name: models.register.parseDirectory }));
@@ -167,7 +177,7 @@ test("a directory that is not a model is reported and nothing is registered", as
 test("an unreachable directory is reported and the form stays on the parse step", async () => {
   api.previewURLModel = (async () => { throw new Error("The HTTP directory could not be read."); }) as typeof api.previewURLModel;
 
-  openDirectoryForm();
+  await openDirectoryForm();
   const input = await directoryURLInput();
   fireEvent.change(input, { target: { value: "https://nowhere.invalid/models" } });
   fireEvent.keyDown(input, { key: "Enter", code: "Enter", keyCode: 13, charCode: 13 });
@@ -181,7 +191,7 @@ test("an unreachable directory is reported and the form stays on the parse step"
 test("an empty directory URL is refused before any request is made", async () => {
   let asked = 0;
   api.previewURLModel = (async () => { asked += 1; return directoryPreview; }) as typeof api.previewURLModel;
-  openDirectoryForm();
+  await openDirectoryForm();
   await directoryURLInput();
   fireEvent.click(screen.getByRole("button", { name: models.register.parseDirectory }));
   await screen.findByText(models.register.directoryURLRequired);
@@ -221,9 +231,8 @@ async function registerHuggingFace(bases: string[], fetcher: typeof fetch) {
   const realFetch = globalThis.fetch;
   globalThis.fetch = fetcher;
   try {
-    render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-    fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
-    fireEvent.click(screen.getByText("Hugging Face", { selector: ".ant-select-item-option-content" }));
+    render(<I18nextProvider i18n={i18n}><FeedbackHost /><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
+    await chooseOption(screen.getByRole("combobox", { name: models.column.source }), "Hugging Face");
     fireEvent.change(await screen.findByRole("textbox", { name: models.column.sourceID }), { target: { value: "Qwen/Qwen3-0.6B" } });
     fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
     await waitFor(() => assert.equal(sent.length, 1));
@@ -301,9 +310,8 @@ test("a registration the source refuses stays in the dialog and is forced only o
     return { id: 6 } as never;
   }) as typeof api.createModel;
   let done = 0;
-  render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => { done++; }} /></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
-  fireEvent.click(screen.getByText("ModelScope", { selector: ".ant-select-item-option-content" }));
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><RegisterModal open onClose={() => {}} onDone={() => { done++; }} /></I18nextProvider>);
+  await chooseOption(screen.getByRole("combobox", { name: models.column.source }), "ModelScope");
   fireEvent.change(await screen.findByRole("textbox", { name: models.column.sourceID }), { target: { value: "zai-org/glm-5" } });
   fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
 
@@ -314,7 +322,7 @@ test("a registration the source refuses stays in the dialog and is forced only o
 
   // Editing the repository withdraws the refusal of the previous one.
   fireEvent.change(screen.getByRole("textbox", { name: models.column.sourceID }), { target: { value: "zai-org/glm-5x" } });
-  await waitFor(() => assert.equal(screen.queryByRole("button", { name: models.register.force }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("button", { name: models.register.force }) === null, true));
   assert.equal(force.isConnected, false);
 
   fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
@@ -332,9 +340,8 @@ test("a registration of a model already registered offers to open the existing o
   api.createModel = (async () => { throw new APIError("MODEL_ALREADY_REGISTERED", { id: 12, name: "kept" }, fallback, 409); }) as typeof api.createModel;
   let done = 0;
   let closed = 0;
-  render(<MemoryRouter initialEntries={["/models"]}><I18nextProvider i18n={i18n}><RegisterModal open onClose={() => { closed++; }} onDone={() => { done++; }} /></I18nextProvider></MemoryRouter>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: models.column.source }));
-  fireEvent.click(screen.getByText("ModelScope", { selector: ".ant-select-item-option-content" }));
+  render(<MemoryRouter initialEntries={["/models"]}><I18nextProvider i18n={i18n}><FeedbackHost /><RegisterModal open onClose={() => { closed++; }} onDone={() => { done++; }} /></I18nextProvider></MemoryRouter>);
+  await chooseOption(screen.getByRole("combobox", { name: models.column.source }), "ModelScope");
   fireEvent.change(await screen.findByRole("textbox", { name: models.column.sourceID }), { target: { value: "org/kept" } });
   fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
 
@@ -345,10 +352,46 @@ test("a registration of a model already registered offers to open the existing o
 
   // Editing the repository withdraws the notice about the previous one.
   fireEvent.change(screen.getByRole("textbox", { name: models.column.sourceID }), { target: { value: "org/other" } });
-  await waitFor(() => assert.equal(screen.queryByRole("link", { name: models.register.openExisting }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("link", { name: models.register.openExisting }) === null, true));
 
   fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
   fireEvent.click(await screen.findByRole("link", { name: models.register.openExisting }));
   assert.equal(closed, 1, "opening the existing model closes the dialog");
   assert.equal(done, 0);
+});
+
+test("manual registration with a prefilled repository leaves an untouched optional name out of the request", async () => {
+  const requests: unknown[] = [];
+  api.createModel = (async (body) => {
+    requests.push(JSON.parse(JSON.stringify(body)));
+    return { id: 1 } as never;
+  }) as typeof api.createModel;
+  render(<I18nextProvider i18n={i18n}>
+    <RegisterModal open manualSeed={{ source: "modelscope", id: "org/demo", offline: false }} onClose={() => {}} onDone={() => {}} />
+  </I18nextProvider>);
+  fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
+  await waitFor(() => assert.equal(requests.length, 1));
+  assert.deepEqual(requests, [{ source: "modelscope", source_id: "org/demo", revision: "" }]);
+});
+
+test("source ID errors focus the field and reselecting the repository keeps edits", async () => {
+  api.metadataSources = async () => new Promise(() => {});
+  render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
+  const source = screen.getByRole("combobox", { name: models.column.source });
+  await chooseOption(source, "Hugging Face");
+  const id = await screen.findByRole("textbox", { name: models.column.sourceID }) as HTMLInputElement;
+  const confirm = screen.getByRole("button", { name: models.register.confirm });
+  fireEvent.click(confirm);
+  await screen.findByText("Enter Source ID");
+  assert.ok(document.activeElement === id);
+  fireEvent.change(id, { target: { value: "org/model" } });
+  const name = screen.getByPlaceholderText(models.register.displayNamePlaceholder) as HTMLInputElement;
+  fireEvent.change(name, { target: { value: "draft" } });
+  await chooseOption(source, "Hugging Face");
+  assert.deepEqual([id.value, name.value], ["org/model", "draft"]);
+  fireEvent.click(confirm);
+  await waitFor(() => assert.equal(confirm.getAttribute("aria-busy"), "true"));
+  assert.ok(!id.readOnly && !name.readOnly);
+  fireEvent.change(name, { target: { value: "retry" } });
+  assert.equal(name.value, "retry");
 });

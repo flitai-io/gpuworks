@@ -1,3 +1,4 @@
+import { chooseOption } from "./helpers/zeronSelect.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { register } from "node:module";
@@ -53,10 +54,16 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal", "NodeFilter", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
+dom.window.HTMLElement.prototype.setPointerCapture = () => {};
+dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
 const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { ConfigProvider, Form } = await import("antd");
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { api } = await import("../src/api.ts");
 const { default: DeployPage } = await import("../src/pages/DeployPage.tsx");
 const { default: DeployKvOffloadSection } = await import("../src/pages/deploy/DeployKvOffloadSection.tsx");
@@ -231,7 +238,7 @@ test("edit page renders server composite_flag_params in quick and expert views a
   });
 
   render(
-    <ConfigProvider theme={{ hashed: false, token: { motion: false } }}>
+    <>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={["/deploy?edit=42"]}>
           <Routes>
@@ -239,7 +246,7 @@ test("edit page renders server composite_flag_params in quick and expert views a
           </Routes>
         </MemoryRouter>
       </I18nextProvider>
-    </ConfigProvider>,
+    </>,
   );
 
   // Quick mode shows active custom-args ownership instead of a disabled switch.
@@ -259,7 +266,7 @@ test("edit page renders server composite_flag_params in quick and expert views a
     assert.ok(screen.getAllByPlaceholderText("Set in custom args (--speculative-config)").length >= 2);
   });
 
-  const algoInput = screen.getByLabelText("Speculative Decoding Algorithm");
+  const algoInput = screen.getByLabelText("Speculative Decoding Algorithm", { selector: "input" });
   await user.type(algoInput, "mtp");
 
   await waitFor(() => {
@@ -340,7 +347,7 @@ test("create mode keeps composite ownership hint visible during LAUNCH_CONFIG_CO
   });
 
   render(
-    <ConfigProvider theme={{ hashed: false, token: { motion: false } }}>
+    <>
       <I18nextProvider i18n={i18n}>
         <MemoryRouter initialEntries={["/deploy?model=3"]}>
           <Routes>
@@ -348,15 +355,14 @@ test("create mode keeps composite ownership hint visible during LAUNCH_CONFIG_CO
           </Routes>
         </MemoryRouter>
       </I18nextProvider>
-    </ConfigProvider>,
+    </>,
   );
 
   const user = userEvent.setup();
   // Wait for nodeFacets to load so targetVendors includes NVIDIA before opening Select.
   await waitFor(() => assert.ok(fleet.facetCalls.length > 0, "node facets loaded"));
   const vendorCombo = await screen.findByRole("combobox", { name: new RegExp(deployLocale.basic.targetVendor) });
-  fireEvent.mouseDown(vendorCombo);
-  fireEvent.click(await screen.findByTitle(vendorLocale.nvidia));
+  await chooseOption(vendorCombo, vendorLocale.nvidia);
   // Wait for initial evaluation to settle so engine profile ("vllm") is active.
   await waitFor(() => assert.ok(screen.getByText(deployLocale.workbench.advanced.title), "advanced fold visible"));
 
@@ -375,7 +381,7 @@ test("create mode keeps composite ownership hint visible during LAUNCH_CONFIG_CO
   // LAUNCH_CONFIG_CONFLICT and the composite ownership hint stay visible.
   await user.click(screen.getByText(deployLocale.page.mode.expert));
   await user.click(screen.getByRole("tab", { name: deployLocale.page.step.performance }));
-  const algoInput = await screen.findByLabelText("Speculative Decoding Algorithm");
+  const algoInput = await screen.findByLabelText("Speculative Decoding Algorithm", { selector: "input" });
   await user.type(algoInput, "mtp");
 
   await waitFor(() => {
@@ -402,12 +408,12 @@ test("DeployKvOffloadSection and DeployPerformanceStep render template composite
   ];
 
   function KvHarness() {
-    const [form] = Form.useForm();
+    const form = useDeployForm();
     return (
-      <ConfigProvider theme={{ hashed: false }}>
+      <>
         <I18nextProvider i18n={i18n}>
           <CompositeFlagParamsContext.Provider value={kvComposite}>
-            <Form form={form}>
+            <DeploymentForm form={form}>
               <DeployKvOffloadSection
                 kvMemorySpec={kvMemorySpec}
                 kvDiskSpec={kvDiskSpec}
@@ -415,10 +421,10 @@ test("DeployKvOffloadSection and DeployPerformanceStep render template composite
                 manualCommand={false}
               />
               <DeployPerformanceStep profile={vllm} engine="vllm" />
-            </Form>
+            </DeploymentForm>
           </CompositeFlagParamsContext.Provider>
         </I18nextProvider>
-      </ConfigProvider>
+      </>
     );
   }
 
@@ -443,16 +449,16 @@ test("toggling kv_disk_offload on then off under composite --kv-transfer-config 
       source: "extra_args",
     },
   ];
-  let formRef: ReturnType<typeof Form.useForm>[0] | undefined;
+  let formRef: ReturnType<typeof useDeployForm> | undefined;
 
   function KvToggleHarness() {
-    const [form] = Form.useForm();
+    const form = useDeployForm({ engine: "vllm", kv_offloading_size: 8 });
     formRef = form;
     return (
-      <ConfigProvider theme={{ hashed: false, token: { motion: false } }}>
+      <>
         <I18nextProvider i18n={i18n}>
           <CompositeFlagParamsContext.Provider value={kvComposite}>
-            <Form form={form} initialValues={{ engine: "vllm", kv_offloading_size: 8 }}>
+            <DeploymentForm form={form}>
               <DeployKvOffloadSection
                 kvMemorySpec={kvMemorySpec}
                 kvDiskSpec={kvDiskSpec}
@@ -460,10 +466,10 @@ test("toggling kv_disk_offload on then off under composite --kv-transfer-config 
                 manualCommand={false}
               />
               <DeployPerformanceStep profile={vllm} engine="vllm" />
-            </Form>
+            </DeploymentForm>
           </CompositeFlagParamsContext.Provider>
         </I18nextProvider>
-      </ConfigProvider>
+      </>
     );
   }
 

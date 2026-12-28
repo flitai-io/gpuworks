@@ -71,11 +71,14 @@ type copyObservation struct {
 	// PD request whose prefill instance stated one has it.
 	pdCached      uint64
 	pdCachedKnown bool
-	// firstByte is when the upstream's headers arrived. upstreamFailed and
-	// clientGone are set by the ErrorHandler when no reply arrived at all.
-	firstByte      time.Time
-	upstreamFailed bool
-	clientGone     bool
+	// firstByte is when the upstream's headers arrived. upstreamFailed,
+	// clientGone and serverStopped record how a non-normal ending happened.
+	firstByte        time.Time
+	upstreamFailed   bool
+	clientGone       bool
+	serverStopped    bool
+	isServerStopping func() bool
+	onServerShutdown func()
 
 	mu       sync.Mutex
 	written  int64
@@ -122,21 +125,35 @@ func (o *copyObservation) finish(readErr error) {
 	// even when the copy itself was truncated or the client aborted
 	// mid-stream: a client that opened an SSE stream and walked away still
 	// received (and should be counted under) the 200 the upstream sent.
+	serverStopped := o.serverStopped || (truncated && o.isServerStopping != nil && o.isServerStopping())
+	if serverStopped && o.onServerShutdown != nil {
+		o.onServerShutdown()
+	}
 	stats := o.response.stats(!truncated)
 	outcome := uxrecord.OutcomeOK
 	switch {
 	// A client that leaves once it has the reply's last event, before the
 	// stream's terminator, received the whole reply.
-	case stats.ended && writeErr == nil && (errors.Is(copyErr, context.Canceled) || errors.Is(copyErr, errInstanceUnavailable)):
+	case !serverStopped && stats.ended && writeErr == nil && (errors.Is(copyErr, context.Canceled) || errors.Is(copyErr, errInstanceUnavailable)):
 		truncated = false
+	// Server forced shutdown cut off this request: never blame the client.
+	case serverStopped && o.upstreamFailed:
+		outcome = uxrecord.OutcomeUpstreamError
+	case serverStopped:
+		outcome = uxrecord.OutcomeTruncated
 	case errors.Is(copyErr, errInstanceUnavailable):
 		outcome = uxrecord.OutcomeUpstreamError
-	// A client that leaves cancels the request's context, so the read of the
-	// upstream body usually fails before any write to the client does.
-	case o.upstreamFailed && o.clientGone, writeErr != nil, errors.Is(copyErr, context.Canceled):
+	// Pre-header failures classify strictly by whether the client left: a
+	// genuine upstream context.Canceled while the client is still connected is
+	// an upstream error, not client_closed.
+	case o.upstreamFailed && o.clientGone:
 		outcome = uxrecord.OutcomeClientClosed
 	case o.upstreamFailed:
 		outcome = uxrecord.OutcomeUpstreamError
+	// A client that leaves mid-body cancels the request's context, so the read
+	// of the upstream body usually fails before any write to the client does.
+	case writeErr != nil, errors.Is(copyErr, context.Canceled):
+		outcome = uxrecord.OutcomeClientClosed
 	case truncated:
 		outcome = uxrecord.OutcomeTruncated
 	}
@@ -262,15 +279,70 @@ var errHijackUnsupported = errors.New("proxy: underlying ResponseWriter does not
 // error and closing exactly when the reverse proxy finishes the copy so the
 // observation can be logged with final byte counts.
 type countingBody struct {
-	inner   io.ReadCloser
-	obs     *copyObservation
-	readErr error
+	inner           io.ReadCloser
+	obs             *copyObservation
+	ctx             context.Context
+	sseErrorFrame   bool
+	tail            [4]byte
+	tailLen         int
+	errFrame        []byte
+	errFramePos     int
+	emittedErrFrame bool
+	readErr         error
+}
+
+func (b *countingBody) isServerCutoff() bool {
+	if b.ctx != nil && errors.Is(context.Cause(b.ctx), errServerStopping) {
+		return true
+	}
+	return b.obs != nil && b.obs.isServerStopping != nil && b.obs.isServerStopping()
+}
+
+func (b *countingBody) recordTail(data []byte) {
+	if len(data) >= len(b.tail) {
+		copy(b.tail[:], data[len(data)-len(b.tail):])
+		b.tailLen = len(b.tail)
+		return
+	}
+	if b.tailLen+len(data) > len(b.tail) {
+		shift := b.tailLen + len(data) - len(b.tail)
+		copy(b.tail[:], b.tail[shift:b.tailLen])
+		b.tailLen -= shift
+	}
+	copy(b.tail[b.tailLen:], data)
+	b.tailLen += len(data)
 }
 
 func (b *countingBody) Read(p []byte) (int, error) {
+	if b.emittedErrFrame {
+		if b.errFramePos >= len(b.errFrame) {
+			return 0, io.EOF
+		}
+		n := copy(p, b.errFrame[b.errFramePos:])
+		b.errFramePos += n
+		return n, nil
+	}
 	n, err := b.inner.Read(p)
-	b.obs.response.observe(p[:n])
+	if n > 0 {
+		b.obs.response.observe(p[:n])
+		b.recordTail(p[:n])
+	}
 	if err != nil && !errors.Is(err, io.EOF) {
+		if b.isServerCutoff() {
+			b.obs.serverStopped = true
+			b.readErr = errServerStopping
+			if b.sseErrorFrame {
+				b.emittedErrFrame = true
+				b.errFrame = sseServerRestartFrame(b.tail[:b.tailLen])
+				if n > 0 {
+					return n, nil
+				}
+				m := copy(p, b.errFrame[b.errFramePos:])
+				b.errFramePos += m
+				return m, nil
+			}
+			return n, errServerStopping
+		}
 		b.readErr = err
 	}
 	return n, err

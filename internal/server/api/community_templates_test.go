@@ -189,6 +189,20 @@ func TestCommunityCatalogErrors(t *testing.T) {
 		communityError(rec, messages.NewProductError(code, "catalog error", nil))
 		checkCommunityStatus(t, rec, status, code)
 	}
+	rec := httptest.NewRecorder()
+	communityError(rec, messages.NewProductError(messages.ErrorCommunityUnavailable, "template marketplace request timed out", map[string]any{"reason": "timeout"}))
+	checkCommunityStatus(t, rec, http.StatusInternalServerError, messages.ErrorCommunityUnavailable)
+	var body struct {
+		Code   string         `json:"code"`
+		Error  string         `json:"error"`
+		Params map[string]any `json:"params"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode wire error: %v", err)
+	}
+	if body.Error != "template marketplace request timed out" || body.Params["reason"] != "timeout" {
+		t.Fatalf("unexpected wire timeout payload: %s", rec.Body.String())
+	}
 }
 
 // Docker args no import may state are a wrong request with their own code, not

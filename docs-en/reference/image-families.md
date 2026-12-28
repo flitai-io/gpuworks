@@ -107,7 +107,7 @@ organized into 16 series by engine × framework:
 | MLX-VLM · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-vlm0.8.6-r1` | arm64 (darwin environment package) |
 | MLX-VLM · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-vlm0.8.1.dev20261121-r1` | arm64 (darwin environment package) |
 | MLX Audio · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-audio0.5.9-r1` | arm64 (darwin environment package) |
-| MLX Audio · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r1` | arm64 (darwin environment package) |
+| MLX Audio · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-mlx-audio0.6.13-r2` | arm64 (darwin environment package) |
 | llama.cpp · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-llama.cpp-b11617-r1` | arm64 (darwin environment package) |
 | llama.cpp · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-llama.cpp-b12631-r1` | arm64 (darwin environment package) |
 | llama.cpp · Metal | Apple / metal | `callable` | `gpuworks/gpuworks-runner:metal15.0-llama.cpp-b13584-r1` | arm64 (darwin environment package) |
@@ -309,7 +309,7 @@ runtime explanation.
 
 <!-- translation-source-sha256: 883ab9f8b2d790c67dcf7570053662a81dc49f9ffb70f511ff169cbee4275bd2 ## Node Image Identity and Periodic Inventory -->
 
-<!-- translation-source-sha256: 5931a10e4e6b2a5c0be831bc43b219f4b4c53e2bf07e1d3e4d626bbee53d2181 ## System Images -->
+<!-- translation-source-sha256: 8a60337e500e7a5c8b6bf65f0fb1b5b3a58c314733b5a27a76db8148d547534d ## System Images -->
 
 <!-- translation-source-sha256: 39168c329fca1b60b4dac45940c92fb95a7eac8dab8b30e86e9ea76fcc060e2a ### Startup Sync -->
 

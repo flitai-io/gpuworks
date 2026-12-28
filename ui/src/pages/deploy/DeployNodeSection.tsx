@@ -1,5 +1,13 @@
+import { RadioGroupItem, RadioGroup } from "../../components/ui/radio-group";
+import { Accordion, AccordionItem, AccordionTrigger, AccordionContent } from "../../components/ui/accordion";
+import { DisabledScope } from "../../ui-kit/DisabledScope";
+import { Segmented } from "../../ui-kit/Segmented";
+import { Input } from "../../components/ui/input";
+import { Alert } from "../../pages/DeploymentControls";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { Badge } from "../../components/ui/badge";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import { useContext, useEffect, useMemo } from "react";
-import { Alert, Collapse, Form, Input, InputNumber, Radio, Segmented, Space, Tag, Typography } from "antd";
 import type { EligibleNode, EngineProfile, EvaluateResponse, Node, NodeFacets } from "../../api";
 import NodePlacementLabels from "../../components/NodePlacementLabels";
 import SystemLabelConditions from "../../components/SystemLabelConditions";
@@ -27,32 +35,26 @@ const ONLINE = { state: ["online"] };
 // records an explicit pick so a later topology switch leaves it alone).
 function StrategyField({ initialValue }: { initialValue?: "spread" | "binpack" }) {
   const { t } = useTranslation("deploy");
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   return (
     <LockedGroup controls={["placement_strategy"]} hint={false}>
-      <Collapse
-        ghost
-        size="small"
-        items={[{
-          key: "placement",
-          label: t("workbench.node.placementOptions"),
-          forceRender: true,
-          children: (
-            <Form.Item name="placement_strategy" label={t("workbench.node.strategy")} initialValue={initialValue}>
-              <Radio.Group onChange={() => form.setFieldValue("placement_strategy_chosen", true)}>
-                <Radio value="spread">
+      <Accordion type="multiple"><AccordionItem value="placement">
+          <AccordionTrigger>{t("workbench.node.placementOptions")}</AccordionTrigger>
+          <AccordionContent>
+            <DeployField name="placement_strategy" label={t("workbench.node.strategy")} initialValue={initialValue}>
+              <RadioGroup onValueChange={() => form.setFieldValue("placement_strategy_chosen", true)}>
+                <label className="inline-flex items-center gap-2"><RadioGroupItem value="spread" />
                   {t("workbench.node.strategySpread")}
-                  <Typography.Text type="secondary"> — {t("workbench.node.strategySpreadHelp")}</Typography.Text>
-                </Radio>
-                <Radio value="binpack">
+                  <span className="text-fg-muted"> — {t("workbench.node.strategySpreadHelp")}</span>
+                </label>
+                <label className="inline-flex items-center gap-2"><RadioGroupItem value="binpack" />
                   {t("workbench.node.strategyBinpack")}
-                  <Typography.Text type="secondary"> — {t("workbench.node.strategyBinpackHelp")}</Typography.Text>
-                </Radio>
-              </Radio.Group>
-            </Form.Item>
-          ),
-        }]}
-      />
+                  <span className="text-fg-muted"> — {t("workbench.node.strategyBinpackHelp")}</span>
+                </label>
+              </RadioGroup>
+            </DeployField>
+          </AccordionContent>
+        </AccordionItem></Accordion>
     </LockedGroup>
   );
 }
@@ -85,8 +87,8 @@ export default function NodeSection({
   const { t } = useTranslation("deploy");
   // A form opened from a draft already holds the deployment's strategy.
   const fromDraft = useContext(DeployEditContext).mode !== "create";
-  const form = Form.useFormInstance();
-  const mode = (Form.useWatch("node_selection_mode", {
+  const form = useDeployFormInstance();
+  const mode = (useDeployWatch("node_selection_mode", {
     form,
     preserve: true,
   }) || "auto") as "auto" | "manual" | "multi" | "pd";
@@ -94,14 +96,14 @@ export default function NodeSection({
   // A multi-node or PD deployment is placed by the platform unless the
   // deployer chose to name its nodes: the same auto / manual switch as a
   // single node's, defaulting to auto.
-  const unitsPlacement = Form.useWatch("units_placement", { form, preserve: true });
+  const unitsPlacement = useDeployWatch("units_placement", { form, preserve: true });
   const unitsAuto = !single && unitsPlacement !== "manual";
-  const nnodes = Number(Form.useWatch("nnodes", { form, preserve: true }) || 1);
-  const distributed = (Form.useWatch("distributed_nodes", {
+  const nnodes = Number(useDeployWatch("nnodes", { form, preserve: true }) || 1);
+  const distributed = (useDeployWatch("distributed_nodes", {
     form,
     preserve: true,
   }) || []) as string[];
-  const targetVendor = Form.useWatch("target_vendor", {
+  const targetVendor = useDeployWatch("target_vendor", {
     form,
     preserve: true,
   }) as string | undefined;
@@ -141,7 +143,7 @@ export default function NodeSection({
   return (
     <div className="deploy-workbench-row">
       <div className="deploy-workbench-label">{t("workbench.node.title")}</div>
-      <div className="deploy-workbench-body">
+      <div className="deploy-workbench-body deploy-node-fields">
         <LockedGroup controls={["node_requirements"]} hint={false}>
           <NodePlacementLabels scope={ONLINE} />
           <SystemLabelConditions facets={fleet?.system_labels} />
@@ -183,21 +185,16 @@ export default function NodeSection({
         </LockedGroup>
         <div className="deploy-node-pool">
           <LockedGroup controls={["placement_mode"]} hint={false}>
-            <Segmented
-              disabled={!ready}
-              value={single ? mode : unitsAuto ? "auto" : "manual"}
-              onChange={(value) =>
+            <DisabledScope disabled={!ready}><Segmented value={single ? mode : unitsAuto ? "auto" : "manual"} onChange={(value) =>
                 single
                   ? onNodeMode(value as "auto" | "manual")
                   : form.setFieldValue("units_placement", value)
-              }
-              options={[
+              } options={[
                 { value: "auto", label: t("workbench.node.auto") },
                 { value: "manual", label: t("workbench.node.manual") },
-              ]}
-            />
+              ]} label={t("workbench.node.title")} /></DisabledScope>
           </LockedGroup>
-          <Typography.Paragraph type="secondary" style={{ margin: "6px 0 0" }}>
+          <p style={{ margin: "6px 0 0" }} className="text-fg-muted">
             {single
               ? mode === "auto"
                 ? t("workbench.node.autoPoolDescription")
@@ -206,7 +203,7 @@ export default function NodeSection({
                 ? t("workbench.node.autoUnitsDescription")
                 : t("workbench.node.manualUnitsDescription")}
             {!single && <HelpTip className="ml-1" content={t(unitsAuto ? "workbench.node.autoUnitsHelp" : "workbench.node.manualUnitsHelp")} />}
-          </Typography.Paragraph>
+          </p>
           {/* What the server attributes to the placement choice itself:
               nothing to place on (UNIT_PLACEMENT_NONE), a missing TP, a
               request shape automatic placement cannot take. The field has no
@@ -214,16 +211,20 @@ export default function NodeSection({
               multi-node or PD draft), so it is a hidden input whose error the
               form item shows as it does for any field. */}
           {!single && (
-            <Form.Item name="units_placement" className="deploy-units-placement-error" style={{ margin: "8px 0 0" }}>
+            <DeployField name="units_placement" className="deploy-units-placement-error" style={{ margin: "8px 0 0" }}>
               <Input type="hidden" />
-            </Form.Item>
+            </DeployField>
           )}
           {single && funnel && (
-            <Typography.Paragraph type="secondary" style={{ margin: 0 }}>{funnel}</Typography.Paragraph>
+            <p style={{ margin: 0 }} className="text-fg-muted">{funnel}</p>
           )}
           {single && mode === "auto" && (
             <LockedGroup controls={["node_requirements"]} hint={false}>
-              <Form.Item name="pool_nodes" label={<span className="inline-flex items-center gap-1">{t("workbench.node.poolNodes")}<HelpTip content={t("workbench.node.poolNodesHelp")} /></span>} style={{ margin: "8px 0 0" }}>
+              <DeployField
+                name="pool_nodes"
+                label={<span className="inline-flex items-center gap-1">{t("workbench.node.poolNodes")}<HelpTip content={t("workbench.node.poolNodesHelp")} /></span>}
+                className="mt-4"
+              >
                 <NodePicker
                   mode="multiple"
                   allowClear
@@ -232,7 +233,7 @@ export default function NodeSection({
                   placeholder={t("workbench.node.poolNodesPlaceholder")}
                   aria-label={t("workbench.node.poolNodes")}
                 />
-              </Form.Item>
+              </DeployField>
             </LockedGroup>
           )}
           {single && mode === "auto" && <StrategyField initialValue={fromDraft ? undefined : "spread"} />}
@@ -285,7 +286,7 @@ export default function NodeSection({
               <strong>{t("workbench.node.selectNodeAndGpu")}</strong>
               <span>{t("workbench.node.incompatibleDisabled")}</span>
             </div>
-            <Form.Item
+            <DeployField
               name="node_uuid"
               rules={[
                 { required: true, message: t("workbench.node.required") },
@@ -296,7 +297,7 @@ export default function NodeSection({
                 eligibleNodes={eligibleNodes}
                 placeholder={t("workbench.node.placeholder")}
               />
-            </Form.Item>
+            </DeployField>
             {selectedNode && (
               <div className="deploy-node-item">
                 <strong>
@@ -306,7 +307,11 @@ export default function NodeSection({
                   {gpuModelSummary(selectedNode)}
                 </span>
                 <i />
-                <GPUGrid node={selectedNode} automatic={result?.plan?.plan?.gpus} resourceContext={{ nodeUUID: selectedNode.uuid, candidates: result?.gpu_candidates, pending: loading, t }} />
+                <GPUGrid
+                  node={selectedNode}
+                  automatic={result?.plan?.plan?.gpus}
+                  resourceContext={{ nodeUUID: selectedNode.uuid, candidates: result?.gpu_candidates, pending: loading, t }}
+                />
               </div>
             )}
           </div>
@@ -316,18 +321,18 @@ export default function NodeSection({
           <div className="deploy-node-card">
             <div className="deploy-node-card-head">
               <strong>{unitsAuto ? t("workbench.node.multiAutoTitle") : t("workbench.node.selectMulti")}</strong>
-              <Space size={8}>
+              <span className="inline-flex items-center gap-[8px]">
                 <span>{t("workbench.node.nodeCount")}</span>
-                <Form.Item name="nnodes" noStyle>
-                  <InputNumber min={2} max={16} size="small" aria-label={t("workbench.node.nodeCount")} />
-                </Form.Item>
-              </Space>
+                <DeployField name="nnodes" noStyle>
+                  <NumberInput min={2} max={16} size="sm" aria-label={t("workbench.node.nodeCount")} />
+                </DeployField>
+              </span>
             </div>
             {unitsAuto ? (
               <AutoGroupPreview result={result} loading={loading} ready={ready} knownNodes={knownNodes} />
             ) : (
               <>
-            <Form.Item
+            <DeployField
               name="distributed_nodes"
               rules={[
                 {
@@ -346,15 +351,15 @@ export default function NodeSection({
                 rankAddress={{ suffix: t("workbench.node.noRankAddress"), hint: t("workbench.node.noRankAddressHint") }}
                 placeholder={t("workbench.node.multiPlaceholder")}
               />
-            </Form.Item>
+            </DeployField>
             <div className="deploy-multi-node-list">
               {distributed.map((uuid, index) => {
                 const node = knownNodes.get(uuid);
                 return (
                   <div className="deploy-node-item" key={uuid}>
-                    <Tag color={index === 0 ? "blue" : "default"}>
+                    <Badge color={index === 0 ? "blue" : "gray"} size="sm">
                       {index === 0 ? "Master" : "Worker"}
-                    </Tag>
+                    </Badge>
                     <strong>{node ? nodeDisplayName(node) : uuid.slice(0, 8)}</strong>
                     {/* A node not read yet, or not readable, has no known count. */}
                     <span>{node?.gpu_count ?? "—"} GPU</span>
@@ -362,15 +367,15 @@ export default function NodeSection({
                 );
               })}
             </div>
-            <Space wrap>
+            <span className="inline-flex items-center flex-wrap gap-2">
               {result?.preflight && (
-                <Tag color={result.preflight.ok ? "success" : "error"}>
+                <Badge status={result.preflight.ok ? "success" : "danger"} size="sm">
                   {result.preflight.ok
                     ? t("workbench.node.preflightPassed")
                     : t("workbench.node.preflightFailed")}
-                </Tag>
+                </Badge>
               )}
-            </Space>
+            </span>
               </>
             )}
           </div>

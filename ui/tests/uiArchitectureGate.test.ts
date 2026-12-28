@@ -1,9 +1,96 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+
+// Keep intentionally forbidden imports outside the UI tree scanned by CI.
+const forbidden = JSON.parse(readFileSync(new URL("../../scripts/ui_forbidden_fixtures.json", import.meta.url), "utf8"));
+const inventory = "scripts/" + forbidden.script;
+
+// The least the style checks need: one file Zeron installed, and one variable set and used.
+function styleFixture(root: string) {
+  const dir = join(root, "ui/src/components/ui");
+  mkdirSync(dir, { recursive: true });
+  mkdirSync(join(root, "ui/.zeron"), { recursive: true });
+  writeFileSync(join(dir, "button.tsx"), "export {};\n");
+  writeFileSync(join(root, "ui/src/app.css"), ":root { --fg: #123456; }\nbody { color: var(--fg); }\n");
+  const installedHash = createHash("sha256").update("export {};\n").digest("hex");
+  writeFileSync(join(root, "ui/.zeron/install-state.json"), JSON.stringify({ installations: [
+    { fileHashes: { "src/components/ui/button.tsx": { installedHash: "older" } } }, { fileHashes: { "src/components/ui/button.tsx": { installedHash } } },
+  ] }));
+}
+
+test("the style audit reports an edited Zeron file, an undefined variable and a written colour", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "gpuworks-style-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "scripts"));
+  copyFileSync(new URL("../../scripts/ui_style_audit.mjs", import.meta.url), join(root, "scripts/ui_style_audit.mjs"));
+  styleFixture(root);
+  const page = join(root, "ui/src/Page.tsx");
+  const run = (...args: string[]) => spawnSync("node", ["scripts/ui_style_audit.mjs", ...args], { cwd: root, encoding: "utf8" });
+  // Set in code, given a fallback, or only mentioned in a comment: all fine.
+  writeFileSync(page, '// was #ff0000 and var(--gone)\nconst s = { "--w": "1px", width: "var(--w)", color: "var(--other, red)", href: "#/nodes" };\n');
+  for (const mode of ["managed", "vars"]) assert.equal(run(mode).status, 0, run(mode).stdout);
+  assert.equal(run("colors").stdout.trim(), "0", "the palette's own file is not counted");
+
+  writeFileSync(page, 'const s = { color: "#ff0000", background: "rgba(0, 0, 0, .5)", border: "var(--gone)", className: "bg-(--gone-too)" };\n');
+  assert.equal(run("colors").stdout.trim(), "2");
+  assert.match(run("colors", "--list").stdout, /^2\tui\/src\/Page\.tsx$/m);
+  // Shapes (square, circle, pill, the end of a bar) and tokens are not counted; a comment is not either.
+  writeFileSync(join(root, "ui/src/page.css"), "/* border-radius: 4px */ .a { border-radius: 4px; } .b { border-top-left-radius: 0.5rem; } .c { border-radius: 50%; } .d { border-radius: 0 var(--radius-md); } .e { border-radius: 999px; } .f { border-radius: 2px; }\n");
+  assert.equal(run("radii").stdout.trim(), "2");
+  writeFileSync(join(root, "ui/src/radius.tsx"), 'const s = { borderRadius: 6, width: 8 }; const c = "rounded-[7px] rounded-t-[5px] rounded-lg rounded-[var(--radius-md)]";\n');
+  assert.match(run("radii", "--list").stdout, /^3\tui\/src\/radius\.tsx$/m);
+  const vars = run("vars");
+  assert.equal(vars.status, 1);
+  assert.match(vars.stdout, /Page\.tsx:1 --gone is not defined/);
+  assert.match(vars.stdout, /--gone-too is not defined/);
+
+  writeFileSync(join(root, "ui/src/components/ui/button.tsx"), "export {}; // edited\n");
+  const managed = run("managed");
+  assert.equal(managed.status, 1);
+  assert.match(managed.stdout, /modified src\/components\/ui\/button\.tsx/);
+  rmSync(join(root, "ui/src/components/ui/button.tsx"));
+  assert.match(run("managed").stdout, /missing  src\/components\/ui\/button\.tsx/);
+});
+
+test("the table audit reports a list without search or pager, a table drawn directly, and counts the old ones", (t) => {
+  const root = mkdtempSync(join(tmpdir(), "gpuworks-tables-"));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, "scripts"));
+  copyFileSync(new URL("../../scripts/ui_style_audit.mjs", import.meta.url), join(root, "scripts/ui_style_audit.mjs"));
+  styleFixture(root);
+  const page = join(root, "ui/src/Page.tsx");
+  const run = (source: string, ...mode: string[]) => {
+    writeFileSync(page, source);
+    return spawnSync("node", ["scripts/ui_style_audit.mjs", ...mode], { cwd: root, encoding: "utf8" });
+  };
+  const good = [
+    '<ResourceTable<Row> tableId="a" columns={columns} search={{ label: "x", text: (row) => [row.name] }} />',
+    '<ResourceTable embedded pagination={false} data={rows} />',
+    "// No table search: the page's own box covers it\n<ResourceTable data={rows} />",
+    'import { TableCell, TableRow } from "./components/ui/table";',
+  ];
+  for (const source of good) assert.equal(run(source, "tables").status, 0, source);
+  const bad: [string, RegExp][] = [
+    ["<ResourceTable<Row> data={rows} />", /ui\/src\/Page\.tsx:1 a list without a search box/],
+    // A search on something inside the table is not the table's own.
+    ["<ResourceTable data={rows} toolbar={<Picker search={find} embedded />} />", /without a search box/],
+    ["// No table search:\n<ResourceTable data={rows} />", /without a search box/],
+    ["<ResourceTable search={search} pagination={false} />", /without a pager/],
+    ['import { Table, TableBody } from "./components/ui/table";', /draws Zeron's Table itself/],
+  ];
+  for (const [source, message] of bad) {
+    const result = run(source, "tables");
+    assert.equal(result.status, 1, source);
+    assert.match(result.stdout, message);
+  }
+  assert.equal(run(forbidden.tables, "oldtables").stdout.trim(), "2");
+  assert.equal(run(forbidden.withoutTable, "oldtables").stdout.trim(), "0");
+});
 
 test("the UI and architecture gates enforce copy budgets", (t) => {
   const root = mkdtempSync(join(tmpdir(), "gpuworks-copy-"));
@@ -16,12 +103,13 @@ test("the UI and architecture gates enforce copy budgets", (t) => {
   const page = join(root, "ui/src/Page.tsx");
   writeFileSync(page, "");
   mkdirSync(join(root, "scripts"));
-  for (const file of ["check_architecture.sh", "check_ui_architecture.sh", "ui_copy_audit.mjs", "ui_overlay_imports.mjs", "ui_antd_inventory.mjs", "ui_locale_changes.mjs"]) {
+  for (const file of ["check_architecture.sh", "check_ui_architecture.sh", "ui_copy_audit.mjs", "ui_overlay_imports.mjs", forbidden.script, "ui_locale_changes.mjs", "ui_style_audit.mjs"]) {
     copyFileSync(new URL("../../scripts/" + file, import.meta.url), join(root, "scripts", file));
   }
-  copyFileSync(new URL("../antd-inventory.json", import.meta.url), join(root, "ui/antd-inventory.json"));
+  styleFixture(root);
+  copyFileSync(new URL("../" + forbidden.snapshot, import.meta.url), join(root, "ui/" + forbidden.snapshot));
   const setLongLimit = (limit: number) => writeFileSync(join(root, "scripts/arch-constraints.txt"),
-    `ui_copy_long_strings\t${limit}\tmax\nui_copy_caveat_strings\t0\tmax\nui_copy_helper_strings\t0\tmax\nui_copy_message_strings\t0\tmax\nui_copy_sentences_strings\t0\tmax\nui_copy_clauses_strings\t0\tmax\nui_copy_command_strings\t0\tmax\nui_copy_en_strings\t0\tmax\nui_copy_inline_help_refs\t0\tmax\nui_common_locale_keys\t0\tmax\nee_ui_internal_imports\t0\tmax\n`);
+    `ui_copy_long_strings\t${limit}\tmax\nui_copy_caveat_strings\t0\tmax\nui_copy_helper_strings\t0\tmax\nui_copy_message_strings\t0\tmax\nui_copy_sentences_strings\t0\tmax\nui_copy_clauses_strings\t0\tmax\nui_copy_command_strings\t0\tmax\nui_copy_en_strings\t0\tmax\nui_copy_inline_help_refs\t0\tmax\nui_common_locale_keys\t0\tmax\nee_ui_internal_imports\t0\tmax\nui_raw_color\t0\tmax\nui_raw_radius\t0\tmax\nui_old_tables\t0\tmax\n${forbidden.siteBudget}\t0\tmax\n${forbidden.styleBudget}\t0\tmax\n`);
   const run = (json: string, script = "check_ui_architecture.sh") => {
     writeFileSync(join(dir, "common.json"), json);
     return spawnSync("sh", [join("scripts", script)], { cwd: root, encoding: "utf8" });
@@ -82,6 +170,33 @@ test("the UI and architecture gates enforce copy budgets", (t) => {
   assert.equal(legacy.status, 1);
   assert.match(legacy.stderr, /long\tcommon:title/);
 
+  // Refreshing the snapshot cannot authorize forbidden imports or styles.
+  // A component with a type argument is a use like any other.
+  writeFileSync(page, forbidden.threeSites);
+  const refreshed = () => {
+    assert.equal(spawnSync("node", [inventory, "--write"], { cwd: root }).status, 0);
+    assert.equal(spawnSync("node", [inventory, "--check"], { cwd: root }).status, 1);
+    const result = run(JSON.stringify({ title: "短标题" }));
+    assert.equal(result.status, 1);
+    return result.stdout;
+  };
+  assert.ok(refreshed().includes(forbidden.siteBudget + " 3/0 (max)"));
+  writeFileSync(page, "");
+  writeFileSync(join(root, "ui/src/page.css"), forbidden.style);
+  assert.ok(refreshed().includes(forbidden.styleBudget + " 1/0 (max)"));
+  unlinkSync(join(root, "ui/src/page.css"));
+
+  assert.equal(spawnSync("node", [inventory, "--write"], { cwd: root }).status, 0);
+  mkdirSync(join(root, "ui/tests"));
+  for (const source of forbidden.imports) {
+    writeFileSync(join(root, "ui/tests/host.tsx"), source);
+    assert.equal(spawnSync("node", [inventory, "--check"], { cwd: root }).status, 1, source);
+  }
+  unlinkSync(join(root, "ui/tests/host.tsx"));
+  writeFileSync(join(root, "ui/package.json"), forbidden.manifest);
+  assert.equal(spawnSync("node", [inventory, "--check"], { cwd: root }).status, 1);
+  unlinkSync(join(root, "ui/package.json"));
+
   setLongLimit(1);
   const slack = run(JSON.stringify({ title: "短标题" }));
   assert.equal(slack.status, 0, slack.stderr);
@@ -100,7 +215,7 @@ test("ui-check --base skips the walk only for locale changes that add product er
     return r.stdout;
   };
   mkdirSync(join(root, "scripts"));
-  for (const file of ["ui_antd_inventory.mjs", "ui_locale_changes.mjs"]) {
+  for (const file of [forbidden.script, "ui_locale_changes.mjs"]) {
     copyFileSync(new URL("../../scripts/" + file, import.meta.url), join(root, "scripts", file));
   }
   const locales = join(root, "ui/src/i18n/locales");
@@ -119,7 +234,7 @@ test("ui-check --base skips the walk only for locale changes that add product er
   git("add", "-A");
   git("commit", "-q", "-m", "base");
   const affected = () => {
-    const r = spawnSync("node", ["scripts/ui_antd_inventory.mjs", "--base", "HEAD"], { cwd: root, encoding: "utf8" });
+    const r = spawnSync("node", [inventory, "--base", "HEAD"], { cwd: root, encoding: "utf8" });
     assert.equal(r.status, 0, r.stderr);
     return { pages: JSON.parse(r.stdout), log: r.stderr };
   };

@@ -15,6 +15,7 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20 (141 GB) × 8 | vLLM 0.34, **low latency**: TP8, Engram tables on the GPUs, DSpark speculative decoding (`--speculative-config {"method":"dspark"}`), about 72 GiB of weights per GPU; fastest single stream, use the DP8 recipe above 64 concurrent requests |
 | `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80 GB × 8 | vLLM 0.35 (`cuda13.2-vllm0.35.0-r1`), **low latency**: TP8, Engram tables in host memory, DSpark speculative decoding whose draft width falls from 5 to 1 as concurrency grows; about 44 GiB of weights per GPU, up to 256 concurrent sequences. Use it up to 256 concurrent requests |
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80 GB × 8 | vLLM 0.35, **throughput**: DP8 + EP8, one copy of the Engram tables in `/dev/shm` (`shm_bytes` 224 GiB), about 58 GiB of weights per GPU, memory share 0.95, about 76.7 million tokens of KV over the eight GPUs; for more than 256 concurrent requests where time to first token matters less |
+| `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16, two nodes of 8 | vLLM 0.35: TP8 inside a node and PP2 across the two, layers 0–13 on the first node and 14–39 on the second; Engram tables in host memory, 4 GiB of KV per GPU, 128K context, up to 64 concurrent sequences; see below |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
 | `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell (96 GB) × 4, one node | NVIDIA Hyperflare 0.7.5 (`cuda13.2-flare0.7.5-r1`) + Local Inference Lab's signed 1214 `gb202` runtime core: TP4, 64 request slots, DSpark speculative decoding (up to 7 draft tokens), 1M context, text and images; Engram tables in host memory (the server uses about 260 GiB). About 747 tok/s for one coding request, 4,300 tok/s at 64, and 45,000 tok/s cold prefill; speed depends on GPU-to-GPU communication, see below |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark (GB10, 128 GB unified memory) × 1 | ds4-dfm-rs (`b9a630f0`, image `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`) with Baekpica's 1214 VQ GGUF: VQ-coded routed experts, Q4_K elsewhere, native MTP head, 113.6 GB resident; Engram tables read from NVMe; vision tower included for image input. Serves one sequence at a time. About 317.6 GB of weights from Hugging Face or ModelScope (`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`) |
@@ -24,10 +25,10 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp8-pico-nvidia-gb10-tp4-turbo` | Same | max-speed plus relaxed draft acceptance and MoE expert pruning on verify rows: about 1.6× at one stream, **lossy** (one-stream GSM8K 94.5%, default 99.0%) |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark (GB10) × 4, **switchless ring** | The default recipe's engine and weights over a cabled ring (`--topology ring`); **not yet verified on hardware** |
 | `exl3-tensorfold-nvidia-gb10-tp2` | DGX Spark (GB10) × 2, one GPU per node, RoCE | Mia's AI Lab 1214 two-node recipe (TensorFold `83b5b7f1` + 74 patches) on Mia-AiLab's EXL3 2.9 bpw weights with per-rank packed Engram tables, TP2, 1M context, 8 concurrent slots, image input, Anthropic `/v1/messages`; see below |
-| `maya-xs-nvidia-rtx4090-48g` | RTX 4090 48G × 1 | Project Maya 1.2.19 (`cuda13.0-maya1.2.19-r4`) on the Maya-XS IQ1_S GGUF (about 1.6-bit experts, 283 GB with the DSpark drafter and vision tower): the experts that do not fit in VRAM are pinned in host RAM and the Engram tables are read from disk; DSpark, 4 conversations of 256K context each, image input; see below |
-| `maya-xs-nvidia-rtx3090-x2` | RTX 3090 24G × 2 | Same engine and weights, layers split over both cards |
+| `maya-xs-nvidia-rtx4090-48g` | Ampere / Ada 48G × 1 (RTX 4090 48G, RTX A6000, RTX 6000 Ada, L40S, …) | Project Maya 1.2.19 (`cuda13.0-maya1.2.19-r4`) on the Maya-XS IQ1_S GGUF (about 1.6-bit experts, 283 GB with the DSpark drafter and vision tower): the experts that do not fit in VRAM are pinned in host RAM and the Engram tables are read from disk; DSpark, 4 conversations of 256K context each, image input; see below |
+| `maya-xs-nvidia-rtx3090-x2` | Ampere / Ada ≥24G × 2 (RTX 3090, RTX 4090, RTX A5000, …) | Same engine and weights, layers split over both cards |
 | `maya-xs-nvidia-rtx5090-32g` | RTX 5090 32G × 1 | Same engine and weights; VRAM holds only about 19% of the experts, so decode is much slower than on the 96G card; see below |
-| `maya-xs-nvidia-rtx5090-96g` | RTX 5090 96G (modded) × 1 | Same engine and weights; about 79% of the experts fit in VRAM, single-stream decode about 150 tok/s; see below |
+| `maya-xs-nvidia-rtx5090-96g` | RTX 5090 96G (modded) or RTX PRO 6000 Blackwell × 1 | Same engine and weights; about 79% of the experts fit in VRAM, single-stream decode about 150 tok/s; see below |
 | `w4a8-sglang-hygon-k100ai-tp8-dspark` | Hygon K100 AI (gfx928, 64 GiB) × 8, single node | SGLang 0.5.18, TP8, W4A8, Engram host offload, DSPARK block size 4. 1M context, image input. |
 | `w4a8-sglang-hygon-bw-dp8-dspark` | Hygon BW1000 (64 GiB) × 8, single node | SGLang 0.5.23 (`dtk26.04-sglang0.5.23-r4`): W4A8 weights (`gpuworks/DeepSeek-V4.1-Flash-1214-Channel-INT4-w4a8`), 189 GiB Engram host offload, DP8+EP8 DeepEP/DeepGEMM + DSPARK block 5, 4 zero-extra-VRAM fused Triton kernels + pure single-stream graph folding, Radix prefix cache; see measurements below |
 | `w4a8-sglang-ppu-810e-tp8-dspark` | T-Head PPU-ZW810E (96 GB) × 8 | SGLang 0.5.23 (`hggc13.0-sglang0.5.23-r1`): loads the official FP8/FP4 weights directly, uses the bundled SM 8.0 asset to dequantize `[32,32]` MXFP8 dense layers to BF16, convert routed experts at load time via MSE-optimal per-channel clipping to INT4 W4A8 (PPU DeepGEMM INT8×INT4), and optimize small-batch `wo_a` projections, Engram in host memory, DSpark (block 5) + graph-overlap & sparse-indexer tuning (`--chunked-prefill-size 8192`), 256K context, ~16.23M KV tokens |
@@ -124,6 +125,20 @@ Vast 8 × H200 SXM (all-to-all NVSwitch, 2 × Xeon Platinum 8568Y+, 2 TB memory)
 - A100 supports neither `--moe-backend humming` (it needs FP8 activations) nor DSpark adaptive verification; both fail at startup. Adding `--enable-expert-parallel` to TP8 is 8–13% slower.
 - Engram tables on the GPUs take 67 GiB of weights per GPU and leave too little KV for a 1M context. A limit of 512 sequences in the low-latency recipe also starves KV, through the draft-verification buffers.
 - Accuracy: all 1,319 GSM8K questions, 96.5% on the low-latency recipe and 96.6% on the throughput recipe.
+
+## Two nodes of 8 × A100 40GB (2026-12-27)
+
+The TP8 × PP2 layout of `fp4-vllm-nvidia-a100-40g-2node-tp8pp2`, split 14/26, has run on two 8-GPU A100 nodes with vLLM 0.35.0 over InfiniBand. The memory figures below come from a simulation on 8 × A100-SXM4-80GB with each rank held to 40 GB.
+
+| Node | Layers | Memory per GPU |
+| --- | --- | ---: |
+| First | 0–13 | 24,032 MiB |
+| Second | 14–39 | 36,974 MiB |
+
+- The two nodes hold about 2.15M tokens of KV in total.
+- Keep `VLLM_PP_LAYER_PARTITION=14,26`: vLLM 0.35.0 fails an assertion at startup with its default 20/20 split, and A100 can only be split at a KV source layer.
+- This recipe has no DSpark: vLLM 0.35.0 does not support it together with PP.
+- Use an RDMA compute network between the nodes if there is one; the platform then maps `/dev/infiniband` and sets `NCCL_IB_*`. On hosts with unstable PCIe, add `NCCL_NET_GDR_LEVEL=LOC`, `NCCL_NET_GDR_READ=0` and `NCCL_DMABUF_ENABLE=0` to the deployment's environment, so that the NICs no longer access GPU memory directly.
 
 ## Features
 
@@ -431,7 +446,7 @@ Compared with the four-node default recipe: about 0.65× at one stream and 0.7×
 
 ## Consumer GPUs (Project Maya)
 
-RTX 4090 48G, 2 × RTX 3090 24G and RTX 5090 (32G stock card and 96G modded card) run the model with [Project Maya](https://github.com/mw00/project-maya) 1.2.19 and its Maya-XS IQ1_S GGUF (about 1.6-bit routed experts) plus the DSpark drafter and the vision tower, 283.3 GB in all. The weights do not fit in VRAM by design: the engine fills the card with experts, pins the rest in host RAM and reads the 161 GB of Engram tables from disk through the page cache.
+One 48G or two 24G-and-larger Ampere / Ada cards, the RTX 5090 (32G stock card and 96G modded card) and the RTX PRO 6000 Blackwell run the model with [Project Maya](https://github.com/mw00/project-maya) 1.2.19 and its Maya-XS IQ1_S GGUF (about 1.6-bit routed experts) plus the DSpark drafter and the vision tower, 283.3 GB in all. The weights do not fit in VRAM by design: the engine fills the card with experts, pins the rest in host RAM and reads the 161 GB of Engram tables from disk through the page cache. The image has kernels for sm_75, 80, 86, 89 and 120 only, so Hopper (H100 / H200 / H20) and B200 / B300 cannot use these profiles.
 
 - **Host memory**: at least 128 GB of RAM (the engine itself uses about 74–93 GB on the 4090 and the 3090 pair, about 29 GB on the 96G 5090); 256 GB or more recommended, so the page cache can also hold the Engram tables. Without that, cold prefill of new text can be several times slower. The template cannot enforce this, so check it before deploying. About 290 GB of NVMe for the weights; the first start builds the engine's index of the weights (about a minute) and loading takes 30–70 s with a warm page cache and a few minutes from a cold disk.
 - **Weights**: ModelScope `gpuworks/DeepSeek-V4.1-Flash-1214-Maya-GGUF` (preselected) holds exactly the nine files the recipe reads. The Hugging Face repository `peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF` also holds a partial Maya-S folder; the launcher serves the Maya-XS folder (`--quant Maya-XS`) and ignores it.
@@ -446,6 +461,7 @@ RTX 4090 48G, 2 × RTX 3090 24G and RTX 5090 (32G stock card and 96G modded card
 | --- | ---: | --- |
 | RTX 4090 48G × 1 | 60–67 tok/s | 470 / 2,165 / 2,936 tok/s at 2K / 32K / 124K |
 | RTX 3090 24G × 2 | 62–67 tok/s | ~500 / 950 / 1,300 / 1,540 tok/s at 2K / 8K / 28K / 124K |
+| RTX 4090 24G × 2 (about 104 GB of host RAM in use) | 45–73 tok/s | 770 / 1,720 tok/s at 2.9K / 11.3K |
 | RTX 5090 32G × 1 (1 conversation, 128K) | about 19–26 tok/s | 2K / 8K / 32K / 127K: 1,161 / 2,760 / 3,648 / 4,172 tok/s |
 | RTX 5090 96G × 1 (CPU quota 24) | 142–151 tok/s | 2K / 32K / 125K / 241K: 1,510 / 3,907 / 4,646 / 4,506 tok/s |
 

@@ -2,16 +2,17 @@ import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
+import { fillDateTimeRange, rangeTrigger } from "./helpers/dateTimeRange.ts";
 import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 import * as fx from "./helpers/analyticsFixtures.ts";
 
 const closeChannels = trackMessageChannels();
-const { i18n, locale } = await createI18n(["analytics", "nodes"]);
+const { i18n, locale } = await createI18n(["analytics", "nodes", "dateRange"]);
 fx.installCanvas(dom);
-const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
+const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
+const { MemoryRouter, Route, Routes, useLocation, useNavigate } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
 const { analyticsApi } = await import("../src/analyticsApi.ts");
 const { consoleManifestApi } = await import("../src/consoleManifest.ts");
@@ -44,7 +45,11 @@ function stub(actions = ["usage.read", "fleet.read"]) {
 
 function Probe() {
   const location = useLocation();
-  return <div data-testid="loc">{location.pathname}{location.search}</div>;
+  const navigate = useNavigate();
+  return <>
+    <div data-testid="loc">{location.pathname}{location.search}</div>
+    <button onClick={() => navigate(-1)}>History back</button>
+  </>;
 }
 
 function mount(url = "/analytics/usage") {
@@ -64,7 +69,7 @@ function mount(url = "/analytics/usage") {
 
 const where = () => screen.getByTestId("loc").textContent;
 const stat = (key: string) => within(document.querySelector(`[data-stat="${key}"]`) as HTMLElement);
-const choose = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole("radio", { name }).closest("label")!);
+const choose = (user: ReturnType<typeof userEvent.setup>, name: string) => user.click(screen.getByRole("tab", { name }));
 const last = <T,>(list: T[]) => list[list.length - 1];
 const compact = (n: number) => new Intl.NumberFormat("en", { notation: "compact", maximumFractionDigits: 2 }).format(n);
 
@@ -83,11 +88,11 @@ test("a skeleton shows until the first answer, then the usage tab's cards", asyn
   const gate = new Promise<void>((resolve) => { release = resolve; });
   analyticsApi.usage = async (p) => { calls.usage.push(p); await gate; return fx.usageToday(); };
   mount();
-  await waitFor(() => assert.ok(document.querySelector(".ant-skeleton")));
+  await waitFor(() => assert.ok(document.querySelector('[data-slot="skeleton"]')));
   assert.ok(document.querySelector("[data-stat]") === null);
   release();
   await waitFor(() => assert.ok(document.querySelector('[data-stat="requests"]')));
-  assert.ok(document.querySelector(".ant-skeleton") === null);
+  assert.ok(document.querySelector('[data-slot="skeleton"]') === null);
 
   assert.ok(stat("requests").getByText("1,317"));
   assert.ok(stat("requests").getByText(i18n.t("analytics:usage.cards.withUsage", { count: 1287 })));
@@ -157,11 +162,11 @@ test("by hour is disabled when the range outlasts the hourly data", async () => 
   stub();
   const user = mount();
   await waitFor(() => assert.equal(calls.usage.length, 1));
-  const hour = () => screen.getByRole("radio", { name: a.toolbar.hour }) as HTMLInputElement;
-  assert.equal(hour().disabled, false);
+  const hour = () => screen.getByRole("tab", { name: a.toolbar.hour });
+  assert.notEqual(hour().getAttribute("aria-disabled"), "true");
   // 30 days is more than the 7 days the server answers by hour.
   await user.click(screen.getByRole("button", { name: a.toolbar.ranges["30d"] }));
-  await waitFor(() => assert.equal(hour().disabled, true));
+  await waitFor(() => assert.equal(hour().getAttribute("aria-disabled"), "true"));
   assert.equal(last(calls.usage).granularity, "day");
 });
 
@@ -178,7 +183,7 @@ test("the hour retention caps the hourly range below a week", async () => {
   mount("/analytics/usage?range=7d");
   await waitFor(() => assert.equal(calls.usage.length, 1));
   assert.equal(calls.usage[0].granularity, "day");
-  assert.equal((screen.getByRole("radio", { name: a.toolbar.hour }) as HTMLInputElement).disabled, true);
+  assert.equal(screen.getByRole("tab", { name: a.toolbar.hour }).getAttribute("aria-disabled"), "true");
 });
 
 test("picking by hour for a week asks for hours and lands in the URL", async () => {
@@ -202,7 +207,31 @@ test("a custom range in the URL is asked for as it is, and no quick range is pre
     assert.ok(screen.getByRole("button", { name: a.toolbar.ranges[key], pressed: false }));
   }
   // The picker shows the range on the statistics zone's clock, whatever the browser's.
-  await waitFor(() => assert.deepEqual([...document.querySelectorAll<HTMLInputElement>(".ant-picker-input input")].map((i) => i.value), ["2026-10-20 10:00", "2026-10-20 22:30"]));
+  assert.equal((await rangeTrigger(a.toolbar.custom)).textContent, "2026-10-20 10:00 – 2026-10-20 22:30");
+  // And reads what is typed on that clock too.
+  await fillDateTimeRange(a.toolbar.custom, "2026-10-20 11:00", "2026-10-20 21:00");
+  await waitFor(() => assert.deepEqual([last(calls.usage).from, last(calls.usage).to], [Date.UTC(2026, 9, 20, 3, 0), Date.UTC(2026, 9, 20, 13, 0)]));
+});
+
+test("analytics tab focus leaves history alone and each activation adds one entry", async () => {
+  stub();
+  const user = mount("/analytics/quality");
+  const quality = () => screen.getByRole("tab", { name: a.tabs.quality, selected: true });
+  const back = async () => {
+    await user.click(screen.getByRole("button", { name: "History back" }));
+    await waitFor(() => assert.equal(where(), "/analytics/quality"));
+    assert.ok(Boolean(quality()));
+  };
+  await user.click(await screen.findByRole("tab", { name: a.tabs.quality, selected: true }));
+  await user.keyboard("{ArrowRight}");
+  await waitFor(() => assert.equal(document.activeElement === screen.getByRole("tab", { name: a.tabs.gpus }), true));
+  assert.equal(where(), "/analytics/quality");
+  await user.keyboard("{Enter}");
+  await waitFor(() => assert.equal(where(), "/analytics/gpus"));
+  await back();
+  await choose(user, a.tabs.gpus);
+  await waitFor(() => assert.equal(where(), "/analytics/gpus"));
+  await back();
 });
 
 test("usage readers without fleet access can switch tabs without seeing the GPU tab", async () => {
@@ -220,7 +249,8 @@ test("fleet-only readers can open GPUs without links to usage tabs", async () =>
   mount("/analytics/gpus");
   await waitFor(() => assert.equal(calls.gpus.length, 1));
   assert.ok(await screen.findByRole("tab", { name: a.tabs.gpus, selected: true }));
-  assert.equal(screen.queryAllByRole("tab").length, 1);
+  // The GPU view has tabs of its own for its charts.
+  assert.equal(within(screen.getByRole("tablist", { name: a.title })).getAllByRole("tab").length, 1);
   assert.equal(calls.usage.length, 0);
 });
 
@@ -251,6 +281,16 @@ test("the GPU tab leaves the deployment filter off: the API has none for it", as
   assert.equal((screen.getByRole("combobox", { name: a.toolbar.deployment }) as HTMLInputElement).disabled, true);
 });
 
+test("on the GPU tab the locked deployment filter says why to the keyboard", async () => {
+  stub();
+  const user = mount("/analytics/gpus?deployment=1");
+  await waitFor(() => assert.equal(calls.gpus.length, 1));
+  screen.getByRole("tab", { name: a.toolbar.hour, selected: true }).focus();
+  await user.tab();
+  const tip = await screen.findByRole("tooltip");
+  assert.equal(tip.textContent, a.toolbar.deploymentNotForGpu);
+});
+
 test("a tab that does not exist, or none at all, goes to the usage tab", async () => {
   stub();
   mount("/analytics/nope?range=7d");
@@ -265,11 +305,10 @@ test("a deployment filter is sent and kept in the URL", async () => {
   stub();
   const user = mount();
   await waitFor(() => assert.equal(calls.usage.length, 1));
-  await waitFor(() => assert.ok(document.querySelector(".ant-select")));
   const select = screen.getByRole("combobox", { name: a.toolbar.deployment });
-  fireEvent.mouseDown(select);
+  await user.click(select);
   let option: Element | null = null;
-  await waitFor(() => assert.ok((option = document.querySelector('.ant-select-item-option[title="qwen3-32b"]'))));
+  await waitFor(() => assert.ok((option = document.querySelector('[role="option"][title="qwen3-32b"]'))));
   await user.click(option!);
   await waitFor(() => assert.equal(last(calls.usage).deployment, 3));
   assert.match(where()!, /deployment=3/);
@@ -287,16 +326,16 @@ test("the key filter lists the keys of the unfiltered answer and keeps them afte
   await waitFor(() => assert.equal(calls.usage.length, 1));
   await screen.findByRole("combobox", { name: a.usage.filters.key });
   const open = async () => {
-    fireEvent.mouseDown(screen.getByRole("combobox", { name: a.usage.filters.key }));
-    await waitFor(() => assert.ok(document.querySelector(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option")));
+    await user.click(screen.getByRole("combobox", { name: a.usage.filters.key }));
+    await waitFor(() => assert.ok(document.querySelector('[role="option"]')));
   };
   await open();
-  const titles = () => [...document.querySelectorAll(".ant-select-dropdown:not(.ant-select-dropdown-hidden) .ant-select-item-option")].map((o) => o.getAttribute("title"));
+  const titles = () => [...document.querySelectorAll('[role="option"]')].map((o) => o.getAttribute("title"));
   await waitFor(() => assert.ok(titles().includes("MarketToGetherGroup")));
   assert.ok(titles().includes(a.usage.filters.allKeys));
   assert.ok(titles().includes(`trial-2026q3 (${a.names.revoked})`), "a revoked key is offered, marked");
   assert.ok(titles().includes(a.usage.filters.noKey), "requests without a key can be filtered too");
-  await user.click(document.querySelector('.ant-select-item-option[title="MarketToGetherGroup"]')!);
+  await user.click(await screen.findByTitle("MarketToGetherGroup"));
   await waitFor(() => assert.equal(last(calls.usage).key, "12"));
   assert.match(where()!, /key=12/);
   await waitFor(() => assert.ok(!document.querySelector("tbody")!.textContent!.includes("gw-5fd30737e"), "only the chosen key's rows remain"));
@@ -310,9 +349,8 @@ test("the key filter can ask for the requests without a key", async () => {
   const user = mount("/analytics/usage");
   await waitFor(() => assert.equal(calls.usage.length, 1));
   await screen.findByRole("combobox", { name: a.usage.filters.key });
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: a.usage.filters.key }));
-  await waitFor(() => assert.ok(document.querySelector(`.ant-select-item-option[title="${a.usage.filters.noKey}"]`)));
-  await user.click(document.querySelector(`.ant-select-item-option[title="${a.usage.filters.noKey}"]`)!);
+  await user.click(screen.getByRole("combobox", { name: a.usage.filters.key }));
+  await user.click(await screen.findByTitle(a.usage.filters.noKey));
   await waitFor(() => assert.equal(last(calls.usage).key, "none"));
 });
 
@@ -406,8 +444,8 @@ test("the mark beside the picker names the retention of the tab on hover and lin
   const user = mount();
   await waitFor(() => assert.equal(calls.usage.length, 1));
   assert.equal(screen.queryByRole("link", { name: /Settings › Data retention/ }), null, "hidden until hovered");
-  const mark = screen.getByRole("img", { name: a.toolbar.retention });
-  assert.ok(within(screen.getByRole("region", { name: a.toolbar.ariaLabel })).getByRole("img", { name: a.toolbar.retention }), "in the toolbar");
+  const mark = screen.getByRole("button", { name: a.toolbar.retention });
+  assert.ok(within(screen.getByRole("region", { name: a.toolbar.ariaLabel })).getByRole("button", { name: a.toolbar.retention }), "in the toolbar");
   await user.hover(mark);
   const link = await screen.findByRole("link", { name: /Data retention/ });
   assert.equal(link.getAttribute("href"), "/settings#data-retention");
@@ -416,7 +454,7 @@ test("the mark beside the picker names the retention of the tab on hover and lin
   // Clicking the tab moves the pointer off the mark, which closes the popover
   // once its leave motion times out; a slow runner got there before the new
   // tab rendered, so hover again as a user would.
-  await user.hover(screen.getByRole("img", { name: a.toolbar.retention }));
+  await user.hover(screen.getByRole("button", { name: a.toolbar.retention }));
   await waitFor(() => assert.match(screen.getByRole("link", { name: /Data retention/ }).parentElement!.textContent!, /9 days by hour and 600 days by day/));
 });
 

@@ -1,7 +1,6 @@
 {
   "menu": "账号",
   "title": "账号",
-  "description": "管理账号、租户管理员角色、访问状态与外部身份链接。",
   "create": "新建账号",
   "loadFailed": "无法读取账号列表。",
   "tenantLabel": "租户",

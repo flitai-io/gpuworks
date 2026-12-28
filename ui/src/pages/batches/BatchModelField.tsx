@@ -55,7 +55,7 @@ export default function BatchModelField({ options, value, onChange, disabled, sh
         options={options.map((option) => ({ value: option.name, label: `${option.name} · ${stateText(option.state)}` }))}
         style={{ width: "100%" }}
       />
-      <label className="flex items-center gap-2 px-1.5"><Checkbox checked={showWaiting} onCheckedChange={(checked) => onShowWaitingChange(checked === true)} disabled={disabled} />
+      <label className="flex items-center gap-2"><Checkbox checked={showWaiting} onCheckedChange={(checked) => onShowWaitingChange(checked === true)} disabled={disabled} />
         {t("create.model.showWaiting")}
       </label>
       <span className="batch-create-help text-label text-fg-muted">{t("create.model.help")}</span>

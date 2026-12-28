@@ -1,12 +1,17 @@
-import UnsupportedModel from "./UnsupportedModel"
-import SleepNotice from "./SleepNotice";
-import RequestDrawer from "./RequestDrawer";
-import { Button, Empty, Input, Select, Space, Tag, Typography, message } from "antd";
 import { useEffect, useRef, useState } from "react";
 import { useSearchParams } from "react-router-dom";
-import { modelsForOperation, operationOf } from "./operations";
-import type { PlaygroundCatalog } from "./types";
 import { useTranslation } from "react-i18next";
+import EmptyState from "../../components/EmptyState";
+import { Badge } from "../../components/ui/badge";
+import { Button } from "../../components/ui/button";
+import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { message } from "../../ui-kit/feedback";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { modelsForOperation, operationOf } from "./operations";
+import RequestDrawer from "./RequestDrawer";
+import SleepNotice from "./SleepNotice";
+import type { PlaygroundCatalog } from "./types";
+import UnsupportedModel from "./UnsupportedModel";
 
 export default function RealtimePage({ catalog }: { catalog: PlaygroundCatalog }) {
   const { t } = useTranslation("playground");
@@ -51,25 +56,49 @@ export default function RealtimePage({ catalog }: { catalog: PlaygroundCatalog }
       socketRef.current.send(normalized);
       setEvents((current) => [...current, `> ${normalized}`]);
     } catch (error) {
-      void message.error(t("realtime.invalidJSON", { detail: (error as Error).message }));
+      message.error(t("realtime.invalidJSON", { detail: (error as Error).message }));
     }
   };
 
   if (requested && !operation) return <UnsupportedModel modelID={requested} models={catalog.models} />;
-  if (!models.length) return <Empty description={t("realtime.noModels")} />;
-  return <div className="playground-realtime-page">
-    <Space direction="vertical" size="middle" style={{ width: "100%" }}>
-      <Space wrap>
-        <RequestDrawer operation={operation} model={model} body={{ type: "session.update", model, session: {} }} onSend={(raw) => { setEvent(raw); if (socketRef.current?.readyState === WebSocket.OPEN) socketRef.current.send(raw); }} /><Select value={model} aria-label={t("realtime.modelPlaceholder")} className="playground-model-select" options={models.map((item) => ({ value: item.id, label: item.label }))} onChange={(value) => { const next = new URLSearchParams(searchParams); next.set("model", value); setSearchParams(next, { replace: true }); }} />
-        <Tag color={state === "connected" ? "green" : state === "connecting" ? "blue" : "default"}>{t(`realtime.${state}`)}</Tag>
-        {state === "disconnected" ? <Button type="primary" onClick={connect}>{t("realtime.connect")}</Button> : <Button danger onClick={disconnect}>{t("realtime.disconnect")}</Button>}
-      </Space>
-      <SleepNotice model={models.find((item) => item.id === model)} />
-      <Typography.Title level={5}>{t("realtime.outgoingEvent")}</Typography.Title>
-      <Input.TextArea aria-label={t("realtime.outgoingEvent")} value={event} onChange={(change) => setEvent(change.target.value)} autoSize={{ minRows: 4 }} />
-      <Button disabled={state !== "connected"} onClick={send}>{t("realtime.send")}</Button>
-      <Typography.Title level={5}>{t("realtime.eventLog")}</Typography.Title>
-      <pre className="playground-realtime-log">{events.join("\n") || t("realtime.empty")}</pre>
-    </Space>
-  </div>;
+  if (!models.length) return <EmptyState description={t("realtime.noModels")} />;
+  return (
+    <div className="playground-realtime-page">
+      <div className="flex w-full flex-col gap-4">
+        <div className="flex flex-wrap items-center gap-2">
+          <RequestDrawer
+            operation={operation}
+            model={model}
+            body={{ type: "session.update", model, session: {} }}
+            onSend={(raw) => { setEvent(raw); if (socketRef.current?.readyState === WebSocket.OPEN) socketRef.current.send(raw); }}
+          />
+          <div className="playground-model-select">
+            <OptionSelect
+              aria-label={t("realtime.modelPlaceholder")}
+              value={model || undefined}
+              placeholder={t("realtime.modelPlaceholder")}
+              options={models.map((item) => ({ value: item.id, label: item.label }))}
+              onChange={(value) => {
+                const next = new URLSearchParams(searchParams);
+                next.set("model", value);
+                setSearchParams(next, { replace: true });
+              }}
+            />
+          </div>
+          <Badge status={state === "connected" ? "success" : state === "connecting" ? "info" : "neutral"}>
+            {t(`realtime.${state}`)}
+          </Badge>
+          {state === "disconnected"
+            ? <Button type="button" variant="primary" onClick={connect}>{t("realtime.connect")}</Button>
+            : <Button type="button" variant="destructive" onClick={disconnect}>{t("realtime.disconnect")}</Button>}
+        </div>
+        <SleepNotice model={models.find((item) => item.id === model)} />
+        <h5 className="m-0 text-body font-medium text-fg-default">{t("realtime.outgoingEvent")}</h5>
+        <AutoTextarea aria-label={t("realtime.outgoingEvent")} value={event} onChange={(change) => setEvent(change.target.value)} minRows={4} />
+        <Button type="button" variant="secondary" className="self-start" disabled={state !== "connected"} onClick={send}>{t("realtime.send")}</Button>
+        <h5 className="m-0 text-body font-medium text-fg-default">{t("realtime.eventLog")}</h5>
+        <pre className="playground-realtime-log">{events.join("\n") || t("realtime.empty")}</pre>
+      </div>
+    </div>
+  );
 }

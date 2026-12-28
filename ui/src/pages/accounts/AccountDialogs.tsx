@@ -77,7 +77,7 @@ export function CreateAccountDialog({ open, tenantId, onClose, onCreated }: {
   const clearError = () => error && setError("");
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) close(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
         <DialogHeader>
           <DialogTitle>{t("createDialog.title")}</DialogTitle>
           <DialogDescription>{t("createDialog.description")}</DialogDescription>
@@ -142,7 +142,7 @@ export function DisplayNameDialog({ user, tenantId, onClose, onSaved }: {
 
   return (
     <Dialog open={!!user} onOpenChange={(next) => { if (!next) close(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
         <DialogHeader>
           <DialogTitle>{t("displayNameDialog.title")}</DialogTitle>
           <DialogDescription>{user?.username}</DialogDescription>
@@ -201,7 +201,7 @@ export function ResetPasswordDialog({ user, tenantId, onClose, onReset }: {
 
   return (
     <Dialog open={!!user} onOpenChange={(next) => { if (!next) close(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
         <DialogHeader>
           <DialogTitle>{t("passwordDialog.title", { username: user?.username ?? "" })}</DialogTitle>
           <DialogDescription>{t("passwordDialog.description")}</DialogDescription>
@@ -258,7 +258,7 @@ export function LockAccountDialog({ user, tenantId, onClose, onLocked }: {
 
   return (
     <Dialog open={!!user} onOpenChange={(next) => { if (!next) close(); }} disablePointerDismissal>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={saving} style={dialogStyle}>
         <DialogHeader>
           <DialogTitle>{t("lockDialog.title", { username: user?.username ?? "" })}</DialogTitle>
           <DialogDescription>{t("lockDialog.description")}</DialogDescription>

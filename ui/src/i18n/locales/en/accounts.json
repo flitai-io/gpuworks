@@ -1,7 +1,6 @@
 {
   "menu": "Accounts",
   "title": "Accounts",
-  "description": "Manage accounts, tenant administrator roles, access state, and external identities.",
   "create": "Create account",
   "loadFailed": "Could not load the accounts.",
   "tenantLabel": "Tenant",

@@ -89,6 +89,7 @@
 | `users.revoke_api_keys` | 吊销了账号的全部 API key，不论几个都是一条。没有可吊销的时不记 |
 | `users.set_display_name` | 改了账号的显示名。和原来相同时不记 |
 | `users.link_identity`、`users.unlink_identity` | 关联、解除外部身份 |
+| `users.set_compute_container_quota`、`users.reset_compute_container_quota` | 给账号单独设置算力容器配额、恢复为站点默认 |
 
 - 这些名字只用于审计：允许谁做，仍由动作 `users.manage` 决定（[ADR 0101](../adr/0101-action-authorization.md)）。
 - 停用、锁定、重设密码与清除第二因素会结束账号的所有会话，这属于同一条事件，不另记登出。

@@ -4,7 +4,7 @@
   padding: 14px 16px;
   overflow-wrap: anywhere;
   border: 1px solid #30363d;
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   background: #101828;
   color: #e6edf3;
   font: var(--font-size-body)/var(--line-height-code) ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
@@ -30,7 +30,7 @@
 .deploy-runtime-command {
   margin-top: 12px;
   padding: 16px 20px 12px;
-  border-radius: 9px 9px 0 0;
+  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
 }
 
 .deploy-runtime-command-heading,
@@ -53,16 +53,16 @@
   margin: 11px 0 0;
 }
 
-.deploy-runtime-command .ant-alert {
+.deploy-runtime-command [data-slot=alert] {
   margin-top: 10px;
 }
 
 .deploy-mount-preview {
   margin-top: 12px;
   padding: 10px 12px;
-  border: 1px solid #e7eaf0;
-  border-radius: 8px;
-  background: #fafbfc;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--surface-base);
 }
 
 .deploy-mount-preview-heading {

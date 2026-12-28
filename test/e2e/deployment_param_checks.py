@@ -8,7 +8,7 @@ and localized text:
 
   type/control                control the product must render
   --------------------------  ------------------------------------------------
-  control == "segmented"      Segmented radiogroup, one radio per option
+  control == "segmented"      Segmented tablist, one tab per option
   control == "combobox"       AutoComplete textbox (free text plus suggestions)
   control == "slider"         Slider with aria-valuemin/aria-valuemax
   type == "enum" | "select"   Select whose options are the dictionary's options
@@ -114,30 +114,22 @@ def expected_shape(spec):
 
 
 def option_labels(control, count):
-    """Read every live ARIA option with its real list index.
-
-    The keyboard walk starts at the currently selected option, so the visiting
-    order is a rotation of the rendered order. rc-select encodes the true
-    position in each option's id (``<listId>_list_<index>``,
-    ui/node_modules/rc-select/es/OptionList.js:265-271), so the index recovers
-    the exact order instead of inferring it from where focus happened to land.
-    """
-    control.focus()
-    control.press('ArrowDown')
-    expect(control).to_have_attribute('aria-expanded', 'true')
+    """Read the focused options in DOM order."""
+    control.press("Enter")
+    page = control.page
+    options = page.get_by_role("listbox").get_by_role("option")
+    expect(options).to_have_count(count)
+    page.keyboard.press("Home")
     found = {}
-    for _ in range(count + 1):
-        active_id = control.get_attribute('aria-activedescendant')
-        check(active_id, 'open select has no active option')
-        active = control.page.locator('[id="' + active_id + '"]')
-        expect(active).to_have_attribute('role', 'option')
-        match = re.search(r'_list_(\d+)$', active_id)
-        check(match, 'select option id does not carry a list index: ' + active_id)
-        index = int(match.group(1))
-        found.setdefault(index, active.get_attribute('aria-label') or active.inner_text())
-        control.press('ArrowDown')
-    control.press('Escape')
-    expect(control).to_have_attribute('aria-expanded', 'false')
+    for index in range(count):
+        active = options.nth(index)
+        expect(active).to_be_focused()
+        found[index] = active.get_attribute("aria-label") or active.inner_text()
+        if index + 1 < count:
+            page.keyboard.press("ArrowDown")
+    page.keyboard.press("Escape")
+    expect(control).to_be_focused()
+    expect(control).to_have_attribute("aria-expanded", "false")
     check(sorted(found) == list(range(count)),
           'visible option indices are not 0..%d: %s' % (count - 1, json.dumps(found, ensure_ascii=False)))
     return [found[index] for index in range(count)]
@@ -182,7 +174,7 @@ def labeled_field(page, key, label):
     the draft draws them with no ``#<key>`` id. Their real label is the row's
     label element, which is also what the control's accessible name comes from.
     """
-    rows = page.locator('.ant-form-item').filter(
+    rows = page.locator('[data-form-field]').filter(
         has=page.locator('label').filter(has_text=re.compile('^' + re.escape(label) + '$'))).filter(visible=True)
     expect(rows).to_have_count(1)
     row = rows.first
@@ -193,7 +185,7 @@ def labeled_field(page, key, label):
 
 def form_row(control):
     return control.locator(
-        'xpath=ancestor::*[contains(concat(" ", normalize-space(@class), " "), " ant-form-item ")][1]')
+        'xpath=ancestor::*[@data-form-field][1]')
 
 
 def number_shape(control, spec, label, locale, report, key):
@@ -254,7 +246,8 @@ def shape(page, spec, locale, labels, report, tab):
             # also what carries the aria-label DeployLogLevelField.tsx:24 sets.
             control = row.get_by_role('combobox')
     else:
-        control = field(page, key)
+        control = (page.get_by_role('tablist', name=label, exact=True)
+                   if wanted == 'segmented' else field(page, key))
         row = form_row(control)
         expect(row).to_have_count(1)
         expect(row.locator('label').first).to_have_text(label)
@@ -264,12 +257,12 @@ def shape(page, spec, locale, labels, report, tab):
         select_shape(control, spec, locale, report, key)
         expect(control).to_have_accessible_name(label)
     elif wanted == 'segmented':
-        expect(control).to_have_role('radiogroup')
+        expect(control).to_have_role('tablist')
         expected = [localized(option.get('label'), locale) or option['value']
                     for option in spec.get('options') or []]
         check(expected, key + ': live segmented spec publishes no option')
-        actual = control.get_by_role('radio').evaluate_all(
-            'es => es.map(e => (e.nextElementSibling && e.nextElementSibling.textContent || "").trim())')
+        actual = control.get_by_role('tab').evaluate_all(
+            'es => es.map(e => e.textContent.trim())')
         check(actual == expected,
               key + ': segmented option labels differ from the live dictionary: ' + json.dumps(
                   {'rendered': actual, 'dictionary': expected}, ensure_ascii=False))
@@ -311,12 +304,12 @@ def same(actual, expected, label):
 
 
 def collapse(page, label):
-    header = page.locator('.ant-collapse-header').filter(has=page.get_by_text(label, exact=True))
+    header = page.locator('button[aria-expanded]').filter(has=page.get_by_text(label, exact=True))
     expect(header).to_have_count(1)
     if header.get_attribute('aria-expanded') != 'true':
         header.click()
     expect(header).to_have_attribute('aria-expanded', 'true')
-    expect(header.locator('..').locator('.ant-collapse-content')).to_be_visible()
+    expect(header.locator('..').locator('[role=region]')).to_be_visible()
 
 
 def visit(page, tab, specs, locale, labels, report):
@@ -424,11 +417,8 @@ def enum_probe(page, spec, value, report, locale):
     label = next((localized(option.get('label'), locale) or option['value']
                   for option in spec.get('options') or [] if option['value'] == value), value)
     if spec.get('control') == 'segmented':
-        # rc-segmented draws each position as a label + radio + titled div; the
-        # visible title is the dictionary label, so aim at that instead of
-        # inventing an accessible name the control does not publish.
-        item = page.locator('[id=' + json.dumps(key, ensure_ascii=False) + ']') \
-            .filter(visible=True).get_by_text(label, exact=True)
+        group = page.get_by_role('tablist', name=localized(spec['label'], locale), exact=True)
+        item = group.get_by_role('tab', name=label, exact=True)
         expect(item).to_have_count(1)
         record = evaluate(page, item.click,
                           lambda body: body.get('quick_params', {}).get(key) == value,
@@ -462,30 +452,18 @@ def enum_probe(page, spec, value, report, locale):
 
 
 def choose_index(control, index):
-    """Move the live ARIA active option to one index and confirm it.
-
-    AntD renders long dictionaries in a virtual list, so an option far down the
-    list has no DOM node to click until it is scrolled into view. The active
-    option is addressable by its list index in every case
-    (ui/node_modules/rc-select/es/OptionList.js:265-271), so walking with the
-    keyboard reaches the real option instead of depending on what happens to be
-    rendered.
-    """
-    control.focus()
-    control.press('ArrowDown')
-    expect(control).to_have_attribute('aria-expanded', 'true')
-    for _ in range(index + 2):
-        active_id = control.get_attribute('aria-activedescendant')
-        check(active_id, 'open select has no active option')
-        match = re.search(r'_list_(\d+)$', active_id)
-        check(match, 'select option id does not carry a list index: ' + active_id)
-        if int(match.group(1)) == index:
-            break
-        control.press('ArrowDown')
-    active_id = control.get_attribute('aria-activedescendant')
-    same(int(re.search(r'_list_(\d+)$', active_id).group(1)), index,
-         'select active option did not reach the requested index')
-    control.press('Enter')
+    """Walk to the requested option and confirm it."""
+    control.press("Enter")
+    page = control.page
+    options = page.get_by_role("listbox").get_by_role("option")
+    expect(options.nth(index)).to_be_visible()
+    page.keyboard.press("Home")
+    expect(options.first).to_be_focused()
+    for position in range(index):
+        page.keyboard.press("ArrowDown")
+        expect(options.nth(position + 1)).to_be_focused()
+    page.keyboard.press("Enter")
+    expect(control).to_be_focused()
     expect(control).to_have_attribute('aria-expanded', 'false')
 
 
@@ -568,9 +546,9 @@ def exercise(parent, labels, body, report):
         report['param_marker'] = marker
         page.get_by_role('textbox', name=labels['basic']['servedName'], exact=True).fill(marker)
         expect(button(page, labels['page']['deploy'])).to_be_enabled(timeout=30000)
-        modes = page.locator('.ant-segmented').filter(
-            has=page.get_by_role('radio', name=labels['page']['mode']['expert'], exact=True))
-        modes.locator('.ant-segmented-item-label').filter(
+        modes = page.get_by_role('tablist').filter(
+            has=page.get_by_role('tab', name=labels['page']['mode']['expert'], exact=True))
+        modes.get_by_role('tab').filter(
             has_text=re.compile('^' + re.escape(labels['page']['mode']['expert']) + '$')).click()
         expect(page.locator('.deploy-expert-card')).to_be_visible()
         drawn = set()

@@ -169,7 +169,14 @@ func TestZStackCloudDeletionRemovesOnlySelectedInventory(t *testing.T) {
 				t.Fatalf("delete response = %+v, err=%v", deleted, err)
 			}
 			assertCloudProviderPaths(t, env, otherPath)
-			assertDiscoveredCloudHosts(t, env, path)
+			requestJSON(t, env, "GET", path+"/instances", "", http.StatusNotFound)
+			var deletedProviderID uint
+			if _, err := fmt.Sscanf(path, "/api/v1/providers/%d", &deletedProviderID); err != nil {
+				t.Fatal(err)
+			}
+			if remaining, err := cloudstore.New(env.Store().DB()).CloudHosts(deletedProviderID); err != nil || len(remaining) != 0 {
+				t.Fatalf("deleted provider %d cloud hosts = %+v, err=%v; want empty", deletedProviderID, remaining, err)
+			}
 			assertDiscoveredCloudHosts(t, env, otherPath, "host-a", "host-b")
 			requestJSON(t, env, "PUT", path, `{"name":"deleted Cloud"}`, http.StatusNotFound)
 

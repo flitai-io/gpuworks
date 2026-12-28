@@ -52,7 +52,7 @@ def begin(page, context, server, artifacts, report, locale):
     artifacts.start_trace(context)
     labels = texts(locale, "models")
     expect(page.get_by_role("heading", name=labels["page"]["title"], exact=True)).to_be_visible()
-    page.get_by_role("img", name=labels["view"]["list"], exact=True).click()
+    page.get_by_role("tab", name=labels["view"]["list"], exact=True).click()
     mutations, failures, errors, consoles = [], [], [], []
     report.update({"requests": mutations, "browser_failures": failures, "page_errors": errors, "console_errors": consoles, "evaluations": []})
     def requested(request):
@@ -129,16 +129,14 @@ def registration(page, labels, source, repo, name, revision="", report=None, ser
     if source == "modelscope":
         if report is not None:
             report["last_step"] = "hub-modal-mask"
-        mask_el = opened.locator(
-            "xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' ant-modal-root ')]"
-            "/div[contains(concat(' ', normalize-space(@class), ' '), ' ant-modal-mask ')]")
+        mask_el = page.locator("[data-slot=dialog-backdrop]")
         expect(mask_el).to_have_count(1)
         expect(mask_el).to_be_visible(timeout=12000)
-        expect(mask_el).not_to_have_class(re.compile(r"\bant-modal-mask-hidden\b"), timeout=12000)
+        expect(mask_el).to_have_css("visibility", "visible")
         if report is not None:
             report["register_modal_mask"] = True
     # The models toolbar stays mounted. This dialog is not nested in another dialog.
-    dialog = assert_nested_dismissals(opened, page.locator(".model-content-toolbar").first, reopen, [
+    dialog = assert_nested_dismissals(opened, page.get_by_text(labels["page"]["title"], exact=True).first, reopen, [
         ("cancel", cancel_button(labels["action"]["cancel"])), ("escape", escape),
         ("close", close_button), ("mask", mask)], lambda: len(posts), trigger)
     check(posts == [], "register dialog dismissal created a model")
@@ -149,13 +147,13 @@ def registration(page, labels, source, repo, name, revision="", report=None, ser
             "layer": "ui", "register_dialog": title, "dismissals": ["cancel", "escape", "close", "mask"],
             "focus_returned": True, "register_posts": 0})
         report["last_step"] = "hub-collapse-small"
-    source_field = dialog.get_by_label(labels["column"]["source"], exact=True)
+    source_field = dialog.get_by_role("combobox", name=labels["column"]["source"], exact=True)
     inventory = exercise_hub_register_inventory(dialog, labels)
     if source == "modelscope":
         if report is not None:
             report["last_step"] = "hub-collapse-icon-start"
-        expect(dialog.locator(".ant-collapse-ghost")).to_have_class(
-            re.compile(r"\bant-collapse-icon-position-start\b"), timeout=12000)
+        advanced = dialog.get_by_role("button", name=labels["register"]["advanced"], exact=True)
+        check(advanced.evaluate("el => el.querySelector('svg').getBoundingClientRect().left < el.getBoundingClientRect().left + el.clientWidth / 2"), "advanced icon is not at the start")
     chosen = "Hugging Face" if source == "huggingface" else "ModelScope"
     choose_option(page, source_field, chosen)
     inventory["selected_source"] = expect_hub_source_selected(dialog, labels, chosen)
@@ -163,7 +161,7 @@ def registration(page, labels, source, repo, name, revision="", report=None, ser
         report["register_inventory"] = inventory
         report.setdefault("evidence", []).append({"layer": "ui", "register_inventory": inventory})
     dialog.get_by_label(labels["column"]["sourceID"], exact=True).fill(repo)
-    dialog.get_by_label(labels["column"]["name"], exact=True).fill(name)
+    dialog.get_by_role("textbox", name=labels["column"]["name"], exact=True).fill(name)
     dialog.get_by_text(labels["register"]["advanced"], exact=True).click()
     revision_input = dialog.get_by_label(labels["detail"]["revision"], exact=True)
     expect(revision_input).to_have_value("")
@@ -202,7 +200,7 @@ def hold_first_create(page, submit, report, body):
     page.route(pattern, hold_create)
     submit.click()
     report["last_step"] = "hub-register-inflight"
-    expect(submit).to_have_class(re.compile(r"\bant-btn-loading\b"))
+    expect(submit).to_have_attribute("aria-busy", "true")
     submit.click()
     poll(page, lambda: held or None, "held model registration")
     check(len(held) == 1, "duplicate model registration while the first request is held")
@@ -233,7 +231,7 @@ def hold_refresh(page, refresh, report, path):
     page.route(pattern, hold_post)
     refresh.click()
     report["last_step"] = "hub-refresh-inflight"
-    expect(refresh).to_have_class(re.compile(r"\bant-btn-loading\b"))
+    expect(refresh).to_have_attribute("aria-busy", "true")
     refresh.click()
     poll(page, lambda: held or None, "held metadata refresh")
     check(len(held) == 1, "duplicate metadata refresh while the first request is held")
@@ -260,7 +258,7 @@ def hold_quick(page, submit, report, path, body):
     page.route(pattern, hold_post)
     submit.click()
     report["last_step"] = "hub-quick-inflight"
-    expect(submit).to_have_class(re.compile(r"\bant-btn-loading\b"))
+    expect(submit).to_have_attribute("aria-busy", "true")
     submit.click()
     poll(page, lambda: held or None, "held quick registration")
     check(len(held) == 1, "duplicate quick registration while the first request is held")
@@ -324,9 +322,14 @@ def delete_ui(page, server, labels, data, ident, token, report, locale):
     check(blocked_body.get("code") == "MODEL_IN_USE", f"reference block code {blocked_body}")
     check(blocked_response.request.post_data is None and not urlsplit(blocked_response.url).query,
           "reference block sent a body or query")
-    blocked_reason = common["apiError"]["MODEL_IN_USE"].split("{{")[0].strip()
-    expect(page.get_by_text(re.compile(re.escape(blocked_reason))).first).to_be_visible()
+    # The refusal names the deployments using the model; one still running rules out deleting both.
+    in_use = page.get_by_role("dialog", name=labels["inUse"]["title"].replace("{{name}}", data["name"]), exact=True)
+    expect(in_use).to_be_visible()
+    expect(in_use.get_by_text(labels["inUse"]["running"], exact=True)).to_be_visible()
+    expect(in_use.get_by_role("link", name=f"e2e-ref-{ident}", exact=True)).to_be_visible()
     expect(modal).not_to_be_visible()
+    button(in_use.locator(".flex.justify-end"), common["actions"]["close"]).click()
+    expect(in_use).not_to_be_visible()
     code, _ = http(server.base, "GET", path, token)
     check(code == 200, "reference block deleted the model")
     check(model_db_count(server, "SELECT COUNT(*) FROM deployments WHERE model_id = ?", (ident,)) == 1,
@@ -342,7 +345,7 @@ def delete_ui(page, server, labels, data, ident, token, report, locale):
     pending_body = pending_response.json()
     check("cache deletion is awaiting confirmation" in pending_body.get("error", ""),
           f"deleting file did not keep the model {pending_body}")
-    expect(page.get_by_text(re.compile(r"cache deletion is awaiting confirmation")).first).to_be_visible()
+    expect(page.get_by_text(common["apiError"]["CACHE_DELETION_PENDING"]).first).to_be_visible()
     expect(modal).not_to_be_visible()
     code, _ = http(server.base, "GET", path, token)
     check(code == 200, "cache-deletion refusal removed the model")
@@ -368,10 +371,10 @@ def applied_model(page, report, ident, repo, label, offset):
     # ModelPicker's selected label proves what the user sees. The actual
     # evaluate wire binds that selection to the exact numeric model ID.
     control = page.locator("#model_id")
-    selection = control.locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' ant-select ')][1]").locator(".ant-select-selection-item")
+    selection = control.locator("[data-slot=select-value]")
     expect(selection).to_have_count(1)
     expect(selection).to_contain_text(repo)
-    expect(selection.locator(".ant-tag")).to_have_text("MS")
+    expect(selection.locator("[data-slot=badge-label]")).to_have_text("MS")
     actual = poll(page, lambda: next((request for request in reversed(report["evaluations"][offset:])
         if request.get("model_id") == ident), None), label + " evaluate exact selected model_id")
     strict(actual["model_id"], ident, label + " model identity")
@@ -427,12 +430,12 @@ def test_huggingface(page, context, server, artifacts, report, locale, data, tok
     rejected, error = hold_first_create(page, submit, report, body)
     check(rejected.status == 400 and error["code"] == "FIELD_INVALID" and error["params"]["field"] == "name", "expected actual backend name validation")
     strict(report["requests"], [wire(body)], "HF rejected full body/count/order differs")
-    expect(dialog.get_by_label(labels["column"]["name"], exact=True)).to_have_value("x" * 257)
+    expect(dialog.get_by_role("textbox", name=labels["column"]["name"], exact=True)).to_have_value("x" * 257)
     expect(dialog.get_by_label(labels["column"]["sourceID"], exact=True)).to_have_value(data["repo"])
     expect(dialog.get_by_label(labels["detail"]["revision"], exact=True)).to_have_value("")
     expect(page.get_by_text(re.compile(re.escape(labels["register"]["failed"].split("{{detail}}")[0])))).to_be_visible()
     check(listed(server, token, data) == [], "invalid name partially persisted a model")
-    dialog.get_by_label(labels["column"]["name"], exact=True).fill(data["name"])
+    dialog.get_by_role("textbox", name=labels["column"]["name"], exact=True).fill(data["name"])
     response, created = submit_create(page, submit, report)
     check(response.status == 201, "HF registration failed")
     body = dict(body, name=data["name"])
@@ -479,8 +482,8 @@ def test_huggingface(page, context, server, artifacts, report, locale, data, tok
     report["last_step"] = "hub-source-id-outlined"
     source_id = omit_dialog.get_by_label(labels["column"]["sourceID"], exact=True)
     expect(source_id).to_have_value(data["repo"])
-    expect(source_id).to_have_class(re.compile(r"\bant-input-outlined\b"), timeout=12000)
-    expect(omit_dialog.get_by_label(labels["column"]["name"], exact=True)).to_have_value("")
+    expect(source_id).to_have_css("border-top-style", "solid")
+    expect(omit_dialog.get_by_role("textbox", name=labels["column"]["name"], exact=True)).to_have_value("")
     expect(omit_dialog.get_by_label(labels["detail"]["revision"], exact=True)).to_have_value("")
     report["source_id_outlined"] = True
     report["last_step"] = "hub-optional-omitted"
@@ -516,7 +519,7 @@ def test_huggingface(page, context, server, artifacts, report, locale, data, tok
     row = page.get_by_role("row").filter(has_text=data["repo"])
     expect(row).to_have_count(1)
     report["last_step"] = "hub-source-tag"
-    source_tag = row.locator(".ant-tag-gold")
+    source_tag = row.locator("[data-slot=badge-label]")
     expect(source_tag).to_be_visible(timeout=12000)
     expect(source_tag).to_have_text("HF")
     report["source_tag_gold"] = True
@@ -554,12 +557,12 @@ def test_modelscope(page, context, server, artifacts, report, locale, data, toke
     data["hub"].available(False)
     dialog, submit = registration(page, labels, "modelscope", data["repo"], data["name"], "main", report=report, server=server, token=token, data=data)
     rejected_name = "x" * 257
-    dialog.get_by_label(labels["column"]["name"], exact=True).fill(rejected_name)
+    dialog.get_by_role("textbox", name=labels["column"]["name"], exact=True).fill(rejected_name)
     report["last_step"] = "hub-name-rejection"
     rejected, error = submit_create(page, submit, report)
     check(rejected.status == 400 and error["code"] == "FIELD_INVALID" and error["params"]["field"] == "name",
           "expected actual backend name validation")
-    reason = page.locator(".ant-message-error")
+    reason = page.get_by_role("alert")
     expect(reason).to_be_visible(timeout=12000)
     expect(reason).to_contain_text(labels["register"]["failed"].split("{{detail}}")[0].strip())
     expect(reason).to_contain_text("at most 256 characters")
@@ -567,11 +570,11 @@ def test_modelscope(page, context, server, artifacts, report, locale, data, toke
     rejected_body = {"source": "modelscope", "source_id": data["repo"], "revision": "main", "name": rejected_name}
     strict(report["requests"], [wire(rejected_body)], "MS rejected body/count differs")
     expect(dialog).to_be_visible()
-    expect(dialog.get_by_label(labels["column"]["name"], exact=True)).to_have_value(rejected_name)
+    expect(dialog.get_by_role("textbox", name=labels["column"]["name"], exact=True)).to_have_value(rejected_name)
     expect(dialog.get_by_label(labels["column"]["sourceID"], exact=True)).to_have_value(data["repo"])
     expect(dialog.get_by_label(labels["detail"]["revision"], exact=True)).to_have_value("main")
     check(listed(server, token, data) == [], "invalid name persisted a model")
-    dialog.get_by_label(labels["column"]["name"], exact=True).fill(data["name"])
+    dialog.get_by_role("textbox", name=labels["column"]["name"], exact=True).fill(data["name"])
     report["step"] = "ModelScope metadata unavailable registration remains valid"
     offset = len(data["hub"].audit())
     response, created = submit_create(page, submit, report)
@@ -654,7 +657,7 @@ def test_modelscope(page, context, server, artifacts, report, locale, data, toke
     omit_dialog, omit_submit = registration(page, labels, "modelscope", data["repo"], "",
                                             report=report, server=server, token=token, data=data)
     report["last_step"] = "hub-optional-omitted"
-    expect(omit_dialog.get_by_label(labels["column"]["name"], exact=True)).to_have_value("")
+    expect(omit_dialog.get_by_role("textbox", name=labels["column"]["name"], exact=True)).to_have_value("")
     expect(omit_dialog.get_by_label(labels["detail"]["revision"], exact=True)).to_have_value("")
     omit_response, omitted = submit_create(page, omit_submit, report)
     check(omit_response.status == 201, "omitted optional registration failed")
@@ -688,7 +691,7 @@ def test_modelscope(page, context, server, artifacts, report, locale, data, toke
     row = page.get_by_role("row").filter(has_text=data["repo"])
     expect(row).to_have_count(1)
     report["last_step"] = "hub-ms-source-tag"
-    source_tag = row.locator(".ant-tag-blue", has_text="MS")
+    source_tag = row.locator("[data-slot=badge-label]", has_text="MS")
     expect(source_tag).to_be_visible(timeout=12000)
     expect(source_tag).to_have_text("MS")
     report["source_tag_blue"] = True
@@ -727,15 +730,15 @@ def test_quick(page, context, server, artifacts, report, locale, data, token, ho
     visible_action(page, templates["detail"]["deploy"]).click()
     modal = page.get_by_role("dialog", name=deploy["action"]["selectWeightSource"], exact=True)
     choose = modal.get_by_role("combobox", name=deploy["action"]["selectSourcePlaceholder"], exact=True)
-    expect(choose).to_have_value("")
+    expect(choose.locator("[data-slot=select-value][data-placeholder]")).to_be_visible()
     expect(button(modal, deploy["action"]["registerAndDeploy"])).to_be_disabled()
     inventory = exercise_quick_weight_inventory(page, modal, deploy, data["repo"])
     report["quick_inventory"] = inventory
     report.setdefault("evidence", []).append({"layer": "ui", "quick_inventory": inventory})
     report["last_step"] = "quick-modal-not-centered"
-    wrap = modal.locator("xpath=ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' ant-modal-wrap ')][1]")
+    wrap = modal.locator("..")
     expect(wrap).to_have_count(1)
-    expect(wrap).not_to_have_class(re.compile(r"\bant-modal-centered\b"), timeout=12000)
+    expect(wrap).not_to_have_css("align-items", "center")
     report["quick_modal_centered"] = False
     path = MODELS + "/quick-register"
     dismissal_posts = []
@@ -754,7 +757,7 @@ def test_quick(page, context, server, artifacts, report, locale, data, token, ho
         visible_action(page, templates["detail"]["deploy"]).click()
         opened = page.get_by_role("dialog", name=deploy["action"]["selectWeightSource"], exact=True)
         expect(opened).to_be_visible(timeout=12000)
-        expect(opened.get_by_role("combobox", name=deploy["action"]["selectSourcePlaceholder"], exact=True)).to_have_value("")
+        expect(opened.get_by_role("combobox", name=deploy["action"]["selectSourcePlaceholder"], exact=True).locator("[data-slot=select-value][data-placeholder]")).to_be_visible()
         expect(button(opened, deploy["action"]["registerAndDeploy"])).to_be_disabled()
         return opened
 
@@ -802,16 +805,16 @@ def test_quick(page, context, server, artifacts, report, locale, data, token, ho
         posted = False
     check(not posted, "Enter on the source field sent a quick registration")
     expect(modal).to_be_visible()
-    expect(submit).not_to_have_class(re.compile(r"\bant-btn-loading\b"), timeout=12000)
-    modal.locator(".ant-modal-title").click()
+    expect(submit).not_to_have_attribute("aria-busy", "true", timeout=12000)
+    modal.locator("h2").click()
     report["quick_enter_submitted"] = False
     hold_quick(page, submit, report, path, expected)
     expect(modal).to_be_visible()
-    expect(modal.locator(".ant-select-selection-item")).to_have_text(deploy["action"]["modelScope"] + " · " + data["repo"])
-    expect(page.locator(".ant-message")).to_contain_text(deploy["action"]["modelRegisterFailed"].split("{{detail}}")[0].strip())
-    expect(page.locator(".ant-message")).to_contain_text("upstream fixture is unreachable")
+    expect(modal.locator("[data-slot=select-value]")).to_have_text(deploy["action"]["modelScope"] + " · " + data["repo"])
+    expect(page.get_by_role("alert")).to_contain_text(deploy["action"]["modelRegisterFailed"].split("{{detail}}")[0].strip())
+    expect(page.get_by_role("alert")).to_contain_text("upstream fixture is unreachable")
     check(listed(server, token, data) == [], "failed quick registration stored a model")
-    expect(submit).not_to_have_class(re.compile(r"\bant-btn-loading\b"))
+    expect(submit).not_to_have_attribute("aria-busy", "true")
     with page.expect_response(lambda r: urlsplit(r.url).path == path and r.request.method == "POST") as registered:
         submit.click()
     check(registered.value.status == 201, "template quick registration failed")
@@ -831,7 +834,7 @@ def test_quick(page, context, server, artifacts, report, locale, data, token, ho
     page.goto(server.base + "/inference-templates/" + data["template_model_id"])
     visible_action(page, templates["detail"]["deploy"]).click()
     modal = page.get_by_role("dialog", name=deploy["weightSourceModal"]["confirmTitle"], exact=True)
-    matching_radio = modal.locator("label.ant-radio-wrapper").filter(has_text=data["repo"]).get_by_role("radio")
+    matching_radio = modal.get_by_role("radio", name=re.compile(re.escape(data["repo"])))
     expect(matching_radio).to_have_count(1)
     expect(matching_radio).to_be_checked()
     reuse_evaluate_offset = len(report["evaluations"])
@@ -854,7 +857,7 @@ def test_quick(page, context, server, artifacts, report, locale, data, token, ho
     expect(reloaded.get_by_text("Qwen2ForCausalLM", exact=True)).to_be_visible()
     expect(reloaded.get_by_text("float16", exact=True)).to_be_visible()
     expect(reloaded.get_by_text("4,096", exact=True)).to_be_visible()
-    readme = reloaded.locator(".ant-card", has_text="README")
+    readme = reloaded.locator("[data-slot=card]", has_text="README")
     expect(readme).to_be_visible(timeout=12000)
     expect(readme).to_contain_text("Audited browser registration fixture.")
     report["readme_persisted"] = True

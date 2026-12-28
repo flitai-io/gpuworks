@@ -187,7 +187,7 @@ def test_telemetry_export(page, context, server, artifacts, report, locale, fixt
     expect(ratio).to_have_attribute("aria-valuemin", "0")
     expect(ratio).to_have_attribute("aria-valuemax", "100")
     expect(ratio).to_have_attribute("step", "1")
-    expect(card.locator(".ant-input-number-suffix")).to_have_text("%")
+    expect(card.locator("[data-slot=input-group-addon]")).to_have_text("%")
     check(card.get_by_role("textbox").count() == 2, "the default card shows a header row")
     check(card.locator("input[type='password']").count() == 0, "default headers render a secret")
     expect(card.get_by_role("button", name=re.compile(accessible(telemetry["addHeader"])))).to_have_count(1)
@@ -257,14 +257,14 @@ def test_telemetry_export(page, context, server, artifacts, report, locale, fixt
     expect(decrease).to_have_count(1)
 
     def click_step(target):
-        card.locator(".ant-input-number-affix-wrapper").hover()
+        ratio.hover()
         target.click(force=True)
 
     click_step(decrease)
     expect(ratio).to_have_value(str(stepped_from - 1))
     click_step(increase)
     expect(ratio).to_have_value(str(stepped_from))
-    check(card.locator(".ant-slider").count() == 0, "the sample ratio rendered a slider")
+    check(card.locator("[role=slider]").count() == 0, "the sample ratio rendered a slider")
     check(card.get_by_role("spinbutton").count() == 1, "the sample ratio has a second linked input")
     ratio.fill("0")
     expect(ratio).to_have_value("0")
@@ -350,7 +350,7 @@ def test_telemetry_export(page, context, server, artifacts, report, locale, fixt
     failed_result = failed_test.value.json()
     check(failed_result["ok"] is False and failed_result.get("error"),
           f"the failing collector was reported as success: {failed_result}")
-    expect(card.locator(".ant-alert-error").filter(has_text=telemetry["testFailed"])).to_be_visible()
+    expect(card.locator("[data-slot=alert][data-status=danger]").filter(has_text=telemetry["testFailed"])).to_be_visible()
     expect(card.get_by_text(failed_result["error"], exact=False).first).to_be_visible()
     failed_calls = fixture.snapshot()
     check(len(failed_calls) == 2 and failed_calls[1]["path"] == "/fail/v1/traces"
@@ -369,10 +369,10 @@ def test_telemetry_export(page, context, server, artifacts, report, locale, fixt
     expect(ratio).to_have_value("50")
     expect(trace_link_input).to_have_value(trace_link)
     expect(switch).not_to_be_checked()
-    expect(card.locator(".ant-alert-error").filter(has_text=telemetry["testFailed"])).to_be_visible()
-    body_space = card.locator(".settings-section-body > .ant-space")
+    expect(card.locator("[data-slot=alert][data-status=danger]").filter(has_text=telemetry["testFailed"])).to_be_visible()
+    body_space = card.locator(".settings-section-body > div")
     expect(body_space).to_have_count(1)
-    expect(body_space).to_have_class(re.compile(r"\bant-space-vertical\b"))
+    expect(body_space).to_have_css("flex-direction", "column")
     endpoint.fill(fixture.base)
     expect(test_button).to_be_enabled()
     with page.expect_response(lambda r: urlsplit(r.url).path == TEST
@@ -415,9 +415,9 @@ def test_telemetry_export(page, context, server, artifacts, report, locale, fixt
 
     page.route("**" + TELEMETRY, hold_put)
     save_button.click()
-    inflight = card.locator("button.ant-btn-primary")
-    expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    inflight.click()
+    inflight = card.locator('button[aria-busy="true"]')
+    expect(inflight).to_have_attribute("aria-busy", "true")
+    inflight.click(force=True)
     endpoint.press("Enter")
     check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
     check(held[0].request.post_data_json == expected_put, "held telemetry body differs")

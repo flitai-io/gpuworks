@@ -1,10 +1,12 @@
 import { createContext, useContext, useMemo, type ReactNode } from "react";
 import { useSearchParams } from "react-router-dom";
-import { DatePicker, Segmented, Space, Switch, Tooltip, Typography } from "antd";
-import dayjs, { type Dayjs } from "dayjs";
+import { Switch } from "../../ui-kit/Switch";
+import { Tooltip } from "../../components/ui/tooltip";
 import { useTranslation } from "react-i18next";
 import type { MonitorRange } from "../../api";
-import { MONITOR_PRESETS, customRange, isPreset, pickedBounds, type MonitorPreset } from "../../monitorRange";
+import { MONITOR_PRESETS, customRange, isPreset, pickedBounds, rangeBounds, type MonitorPreset } from "../../monitorRange";
+import { DateTimeRange } from "../../ui-kit/DateTimeRange";
+import { Segmented } from "../../ui-kit/Segmented";
 import { formatTime } from "../../i18n/datetime";
 
 // The monitor pages share one time range + "follow latest" toggle, carried in
@@ -73,9 +75,10 @@ export function useTimeRange(): TimeRangeState {
   return ctx;
 }
 
-/** outsidePickable is a day the picker refuses: in the future, or before raw samples are kept. */
-export function outsidePickable(day: Dayjs, now = dayjs()): boolean {
-  return day.isAfter(now.endOf("day")) || day.isBefore(now.subtract(PICK_BACK_DAYS, "day").startOf("day"));
+/** pickableBounds is what can be picked: from the first day raw samples are kept until now. */
+export function pickableBounds(now = Date.now()): { min: number; max: number } {
+  const first = new Date(now);
+  return { min: new Date(first.getFullYear(), first.getMonth(), first.getDate() - PICK_BACK_DAYS).getTime(), max: now };
 }
 
 // TimeRangeControl is the header widget: the presets, a picker for any other
@@ -85,10 +88,11 @@ export function outsidePickable(day: Dayjs, now = dayjs()): boolean {
 export default function TimeRangeControl() {
   const { t } = useTranslation("monitoring");
   const { range, picked, follow, setRange, setPicked, setFollow } = useTimeRange();
+  const toggle = <Switch label={t("range.follow")} checked={follow} disabled={!!picked} onCheckedChange={setFollow} />;
   return (
-    <Space size={12} align="center" wrap>
+    <div className="flex flex-wrap items-center gap-3">
       <Segmented
-        size="small"
+        label={t("requests.timeRange")}
         value={picked ? "custom" : range}
         onChange={(value) => {
           if (value !== "custom") setRange(value as MonitorPreset);
@@ -98,28 +102,18 @@ export default function TimeRangeControl() {
           ...(picked ? [{ label: t("range.custom"), value: "custom" }] : []),
         ]}
       />
-      <DatePicker.RangePicker
-        size="small"
-        showTime={{ format: "HH:mm" }}
-        format="MM-DD HH:mm"
-        allowClear={false}
-        style={{ width: 240 }}
-        aria-label={t("range.pick")}
-        placeholder={[t("range.pickFrom"), t("range.pickTo")]}
-        value={picked ? [dayjs(picked.from), dayjs(picked.to)] : null}
-        disabledDate={(day) => outsidePickable(day)}
-        onChange={(values) => {
-          const [from, to] = values ?? [];
-          if (from && to && to.valueOf() > from.valueOf()) setPicked(from.valueOf(), Math.min(to.valueOf(), Date.now()));
-        }}
+      <DateTimeRange
+        size="sm"
+        precision="minute"
+        label={t("range.pick")}
+        value={picked}
+        startFrom={rangeBounds(range)}
+        limits={() => pickableBounds()}
+        onChange={({ from, to }) => setPicked(from, to)}
       />
-      <Tooltip title={picked ? t("range.pickedNoFollow") : undefined}>
-        <Space size={6} align="center">
-          <Switch size="small" checked={follow} disabled={!!picked} onChange={setFollow} aria-label={t("range.follow")} />
-          <Typography.Text style={{ fontSize: 12 }}>{t("range.follow")}</Typography.Text>
-        </Space>
-      </Tooltip>
-    </Space>
+      {/* A disabled switch takes no focus, so its reason hangs on what holds it. */}
+      {picked ? <Tooltip content={t("range.pickedNoFollow")}><span className="inline-flex" tabIndex={0}>{toggle}</span></Tooltip> : toggle}
+    </div>
   );
 }
 
@@ -130,8 +124,8 @@ export function PickedRangeNote() {
   const { picked } = useTimeRange();
   if (!picked) return null;
   return (
-    <Typography.Text type="secondary" style={{ display: "block", marginBottom: 8, fontSize: 12 }}>
+    <span className="mb-2 block text-label text-fg-subtle">
       {t("range.pickedNote", { from: formatTime(new Date(picked.from).toISOString()), to: formatTime(new Date(picked.to).toISOString()) })}
-    </Typography.Text>
+    </span>
   );
 }

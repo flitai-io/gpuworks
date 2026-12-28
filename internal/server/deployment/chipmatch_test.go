@@ -48,7 +48,7 @@ func TestSelectInferenceSpecByNameDoesNotRequirePreviewHardware(t *testing.T) {
 	}
 }
 
-func TestQwen3VL4BSGLangRTX3090Profile(t *testing.T) {
+func TestQwen3VL4BSGLang24GBCardProfile(t *testing.T) {
 	const modelID = "qwen/qwen3-vl-4b-instruct"
 	const dedicated = "bf16-sglang-nvidia-rtx-3090"
 	catalog, err := seed.Catalog()
@@ -65,9 +65,16 @@ func TestQwen3VL4BSGLangRTX3090Profile(t *testing.T) {
 	}
 	model := rows[0]
 
-	for _, name := range []string{"GeForce RTX 3090", "GA102 [GeForce RTX 3090]"} {
-		t.Run(name, func(t *testing.T) {
-			gpu := chipmatch.ReportedGPU(name, "nvidia", "", "8.6")
+	for _, card := range []struct{ name, cc string }{
+		{"GeForce RTX 3090", "8.6"},
+		{"GA102 [GeForce RTX 3090]", "8.6"},
+		{"GeForce RTX 3090 Ti", "8.6"},
+		{"GeForce RTX 4090", "8.9"},
+		{"GeForce RTX 4090 D", "8.9"},
+		{"NVIDIA RTX A5000", "8.6"},
+	} {
+		t.Run(card.name, func(t *testing.T) {
+			gpu := chipmatch.ReportedGPU(card.name, "nvidia", "", card.cc)
 			spec, _, err := selectInferenceSpec(model, "upstream", "", gpu, deploy.EngineSGLang, "balanced")
 			if err != nil {
 				t.Fatal(err)
@@ -90,8 +97,9 @@ func TestQwen3VL4BSGLangRTX3090Profile(t *testing.T) {
 	}
 
 	for _, card := range []struct{ name, cc string }{
-		{"GeForce RTX 3090 Ti", "8.6"},
-		{"GeForce RTX 4090", "8.9"},
+		{"NVIDIA RTX A6000", "8.6"},
+		{"NVIDIA L40S", "8.9"},
+		{"GeForce RTX 5090", "12.0"},
 		{"NVIDIA A100-SXM4-80GB", "8.0"},
 	} {
 		t.Run(card.name, func(t *testing.T) {

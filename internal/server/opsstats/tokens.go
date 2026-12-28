@@ -53,7 +53,10 @@ type tokenWriter struct {
 	// pending and pendingStats are earlier writes whose commit outcome was
 	// unknown, oldest first: the next write of either kind resolves both
 	// against metering_writers.last_flush_ms before advancing the stamp.
+	// pendingFiles are the sealed spool segments backing pending, removed
+	// once a subsequent write succeeds and resolves them.
 	pending      []PendingUsage
+	pendingFiles []string
 	pendingStats []PendingStats
 	// pendingSince is when the oldest pending write was made; warned is
 	// whether the log has said it is older than unresolvedWarnAfter.
@@ -68,27 +71,41 @@ type tokenWriter struct {
 	finalGivenUp bool
 }
 
-func newTokenWriter(st TokenStore) *tokenWriter {
+func newWriterID() string {
 	var id [16]byte
 	_, _ = rand.Read(id[:]) // never fails (crypto/rand)
+	return hex.EncodeToString(id[:])
+}
+
+func newTokenWriter(st TokenStore) *tokenWriter {
 	return &tokenWriter{
-		id:         hex.EncodeToString(id[:]),
+		id:         newWriterID(),
 		write:      st.FlushTokenUsage,
 		statsWrite: st.FlushStats,
 		member:     func() int64 { return 0 },
 	}
 }
 
+func (w *tokenWriter) isFinalGivenUp() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.finalGivenUp
+}
+
 // StartTokenWrites is the first write of a business start, made before the
-// gateway takes requests: it registers this process's row, so an hour stays
-// open until this process has written it. member names the cluster member
-// for this and every later write.
+// gateway takes requests: it replays any un-flushed token usage left on disk
+// by an earlier crashed process and registers this process's row, so an hour
+// stays open until this process has written it. member names the cluster
+// member for this and every later write.
 func (s *Service) StartTokenWrites(ctx context.Context, member func() int64) {
 	s.tokens.mu.Lock()
 	s.tokens.member = member
 	s.tokens.mu.Unlock()
 	ctx, cancel := context.WithTimeout(ctx, tokenWriteFirstTime)
 	defer cancel()
+	if err := s.RecoverUsageSpool(ctx); err != nil {
+		s.log.Warn("token usage crash recovery incomplete; the next write tries again", "err", err)
+	}
 	if err := s.FlushUsage(ctx, false); err != nil {
 		s.log.Warn("token usage writer not registered; the next write tries again", "err", err)
 	}
@@ -106,6 +123,11 @@ func (s *Service) RunTokenWrites(ctx context.Context) {
 		case <-tick.C:
 			if ctx.Err() != nil {
 				return
+			}
+			if s.spool != nil && s.spool.HasPendingRecovery() {
+				if err := s.RecoverUsageSpool(ctx); err != nil {
+					s.log.Warn("token usage crash recovery failed; kept for the next one", "err", err)
+				}
 			}
 			if err := s.FlushUsage(ctx, false); err != nil {
 				s.log.Warn("token usage flush failed; kept for the next one", "err", err)
@@ -126,9 +148,19 @@ func (s *Service) FlushUsage(ctx context.Context, final bool) error {
 		return nil
 	}
 	started := s.now()
+	s.usageGate.Lock()
 	delta := s.requests.TakeUsage()
 	stamp := metering.NextStamp(started.UnixMilli(), w.lastStamp)
 	w.lastStamp = stamp
+	var detached detachedSpool
+	if s.spool != nil {
+		detached = s.spool.DetachActive()
+	}
+	s.usageGate.Unlock()
+	var sealed []sealedSpoolFile
+	if s.spool != nil {
+		sealed = s.spool.SealDetached(detached, stamp, w.rowSeen)
+	}
 	rows, late := len(delta), 0
 	memberID := w.member()
 	out, err := w.write(ctx, TokenFlush{
@@ -137,6 +169,17 @@ func (s *Service) FlushUsage(ctx context.Context, final bool) error {
 	})
 	switch {
 	case err == nil:
+		if s.spool != nil {
+			s.spool.RemoveFiles(w.pendingFiles)
+			if len(sealed) > 0 {
+				paths := make([]string, len(sealed))
+				for i, sf := range sealed {
+					paths[i] = sf.flushing
+				}
+				s.spool.RemoveFiles(paths)
+			}
+		}
+		w.pendingFiles = nil
 		w.pending, w.pendingStats, w.rowSeen = nil, nil, true
 		rows, late = out.Rows, out.LateRows
 		if out.Dropped > 0 {
@@ -153,6 +196,9 @@ func (s *Service) FlushUsage(ctx context.Context, final bool) error {
 		}
 	case errors.Is(err, ErrTokenWriteRolledBack):
 		s.requests.GiveBackUsage(delta)
+		if s.spool != nil && len(sealed) > 0 {
+			s.spool.Unseal(sealed)
+		}
 		if final && errors.Is(err, ErrStopWriteNotSent) {
 			w.finalGivenUp = true
 		}
@@ -161,6 +207,17 @@ func (s *Service) FlushUsage(ctx context.Context, final bool) error {
 			w.pendingSince = started
 		}
 		w.pending = append(w.pending, PendingUsage{Stamp: stamp, Delta: delta})
+		for _, sf := range sealed {
+			w.pendingFiles = append(w.pendingFiles, sf.flushing)
+		}
+	case len(sealed) > 0 && s.spool != nil:
+		// Empty delta with stale/empty sealed segments: remove them so they
+		// are not leaked on disk after an unknown-outcome empty flush.
+		paths := make([]string, len(sealed))
+		for i, sf := range sealed {
+			paths[i] = sf.flushing
+		}
+		s.spool.RemoveFiles(paths)
 	}
 	since := s.trackUnresolvedLocked(w)
 	s.mu.Lock()
@@ -212,6 +269,10 @@ func (s *Service) FlushReplicatedStats(ctx context.Context, final, dropOnFail bo
 	})
 	switch {
 	case err == nil:
+		if s.spool != nil {
+			s.spool.RemoveFiles(w.pendingFiles)
+		}
+		w.pendingFiles = nil
 		w.pending, w.pendingStats, w.rowSeen = nil, nil, true
 		if out.DroppedUsage > 0 {
 			s.log.Warn("token usage writes of unknown outcome dropped: this writer's row was forgotten, so whether they committed cannot be told",

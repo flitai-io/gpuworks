@@ -158,11 +158,11 @@ def test_template_edit(page, context, server, artifacts, report, locale, case,
     artifacts.start_trace(context)
     page.reload()
     page.get_by_placeholder(t["flat"]["search"], exact=True).fill(title)
-    action(page, title).click()
+    page.get_by_role("link", name=title, exact=True).click()
     expect(page.get_by_role("heading", name=title, exact=True)).to_be_visible()
-    expect(page.get_by_role("rowheader", name=t["detail"]["operations"], exact=True)).to_be_visible()
-    expect(page.get_by_role("rowheader", name=t["detail"]["inputModalities"], exact=True)).to_be_visible()
-    source_row = page.get_by_role("row").filter(has=page.get_by_role("rowheader", name=t["detail"]["source"], exact=True))
+    expect(page.get_by_text(t["detail"]["operations"], exact=True)).to_be_visible()
+    expect(page.get_by_text(t["detail"]["inputModalities"], exact=True)).to_be_visible()
+    source_row = page.get_by_text(t["detail"]["source"], exact=True).locator("..")
     expect(source_row.get_by_text(t["flat"]["userSource"], exact=True)).to_be_visible()
     report["evidence_layer"] = "ui"
     edit_trigger = action(page, t["flat"]["edit"])
@@ -305,8 +305,8 @@ def test_template_edit(page, context, server, artifacts, report, locale, case,
     page.route(import_route, hold_import)
     save.click()
     report["last_step"] = "yaml-inflight-loading"
-    expect(save).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    save.click()
+    expect(save).to_have_attribute("aria-busy", "true")
+    save.click(force=True)
     check(len(held) == 1, "duplicate YAML import while the first request is held")
     check(parse_qs(urlsplit(held[0].request.url).query) == {"overwrite": ["true"]}, "held import query differs")
     post = held[0].request.post_data
@@ -330,7 +330,7 @@ def test_template_edit(page, context, server, artifacts, report, locale, case,
     bad[:] = [item for item in bad if item.get("status") != 502]
     console_errors[:] = [text for text in console_errors if "502" not in text]
     expect(save).to_be_enabled()
-    expect(save).not_to_have_class(re.compile(r"\bant-btn-loading\b"))
+    expect(save).not_to_have_attribute("aria-busy", "true")
     report["last_step"] = "yaml-inflight-rejected"
     report["evidence"].append({"layer": "ui", "inflight_posts": 1, "confirm_loading": True,
                                "failure_status": 502, "draft_retained": True, "failure_reason_visible": True})

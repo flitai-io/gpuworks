@@ -93,10 +93,10 @@ func TestMayaConsumerSpecsShareOneEngineAndWeightSet(t *testing.T) {
 	}
 }
 
-// Each spec matches only its own card family by name, and its resolver
-// accepts the card's real memory (what nvidia-smi reports in GiB) while
-// refusing the other variants of the family, so the 32 GB and 96 GB RTX 5090
-// are never both admitted and a 24 GB RTX 4090 is refused.
+// The Ampere and Ada specs take every card of those architectures and the
+// GB202 specs their cards by name; the engine has no kernels for A100, Hopper
+// or sm_100. The resolver then tells the memory sizes apart (what nvidia-smi
+// reports in GiB), so at most one spec admits a given set of cards.
 func TestMayaConsumerSpecsGateOnTheCardAndItsMemory(t *testing.T) {
 	cards := []struct {
 		raw, cc string
@@ -108,20 +108,29 @@ func TestMayaConsumerSpecsGateOnTheCardAndItsMemory(t *testing.T) {
 		{"NVIDIA GeForce RTX 5080", "12.0"},
 		{"NVIDIA RTX PRO 6000 Blackwell Server Edition", "12.0"},
 		{"NVIDIA A100-SXM4-80GB", "8.0"},
+		{"NVIDIA H100 80GB HBM3", "9.0"},
+		{"NVIDIA B200", "10.0"},
+		{"NVIDIA RTX A6000", "8.6"},
+		{"NVIDIA RTX 6000 Ada Generation", "8.9"},
+		{"NVIDIA L40S", "8.9"},
 		{"NVIDIA GB10", "12.1"},
 	}
-	byName := map[string]string{
-		"maya-xs-nvidia-rtx4090-48g": "NVIDIA GeForce RTX 4090",
-		"maya-xs-nvidia-rtx3090-x2":  "NVIDIA GeForce RTX 3090",
-		"maya-xs-nvidia-rtx5090-32g": "NVIDIA GeForce RTX 5090",
-		"maya-xs-nvidia-rtx5090-96g": "NVIDIA GeForce RTX 5090",
+	ampereAda := []string{
+		"NVIDIA GeForce RTX 3090", "NVIDIA GeForce RTX 3080", "NVIDIA GeForce RTX 4090",
+		"NVIDIA RTX A6000", "NVIDIA RTX 6000 Ada Generation", "NVIDIA L40S",
 	}
-	for name, card := range byName {
+	matches := map[string][]string{
+		"maya-xs-nvidia-rtx4090-48g": ampereAda,
+		"maya-xs-nvidia-rtx3090-x2":  ampereAda,
+		"maya-xs-nvidia-rtx5090-32g": {"NVIDIA GeForce RTX 5090"},
+		"maya-xs-nvidia-rtx5090-96g": {"NVIDIA GeForce RTX 5090", "NVIDIA RTX PRO 6000 Blackwell Server Edition"},
+	}
+	for name, wanted := range matches {
 		_, spec := catalogSpec(t, mayaModel, name)
 		predicate := chipmatch.Predicate{Vendor: spec.GPUs.Vendor, CC: spec.GPUs.CC, Name: spec.GPUs.Name}
 		for _, c := range cards {
 			gpu := chipmatch.ReportedGPU(accelerator.NormalizeGPUName(c.raw), "nvidia", "", c.cc)
-			if got := chipmatch.Evaluate(gpu, predicate).Matched; got != (c.raw == card) {
+			if got := chipmatch.Evaluate(gpu, predicate).Matched; got != slices.Contains(wanted, c.raw) {
 				t.Errorf("%s on %s: matched = %v", name, c.raw, got)
 			}
 		}
@@ -144,9 +153,15 @@ func TestMayaConsumerSpecsGateOnTheCardAndItsMemory(t *testing.T) {
 		accept int64 // admitted MiB per card, 0 for a refusal
 	}{
 		{"maya-xs-nvidia-rtx4090-48g", 1, 47.99, 44032},
-		{"maya-xs-nvidia-rtx4090-48g", 1, 23.99, 0}, // the 24 GB card
+		{"maya-xs-nvidia-rtx4090-48g", 1, 44.99, 40960}, // L40S and A40 report 46068 MiB
+		{"maya-xs-nvidia-rtx4090-48g", 1, 23.99, 0},     // the 24 GB card
 		{"maya-xs-nvidia-rtx4090-48g", 2, 47.99, 0},
 		{"maya-xs-nvidia-rtx3090-x2", 2, 24, 22016},
+		{"maya-xs-nvidia-rtx3090-x2", 2, 23.99, 22016}, // RTX 4090, RTX A5000
+		{"maya-xs-nvidia-rtx3090-x2", 2, 22.49, 0},     // A10, L4: the claim would not fit
+		{"maya-xs-nvidia-rtx3090-x2", 2, 31.99, 28672}, // RTX 5000 Ada
+		{"maya-xs-nvidia-rtx3090-x2", 2, 44.99, 40960},
+		{"maya-xs-nvidia-rtx3090-x2", 2, 47.99, 44032},
 		{"maya-xs-nvidia-rtx3090-x2", 1, 24, 0},
 		{"maya-xs-nvidia-rtx3090-x2", 4, 24, 0},
 		{"maya-xs-nvidia-rtx5090-32g", 1, 31.84, 28672},

@@ -49,7 +49,7 @@ func (x snapshot) selected(now time.Time, ref dto.CommunityRelease) (Plan, error
 func (s *Service) display(ctx context.Context, h Hub, plan Detail) (*dto.CommunityDisplay, error) {
 	path := "plans/" + url.PathEscape(plan.PlanID) + "/display?release_id=" + url.QueryEscape(plan.ReleaseID)
 	raw, err := s.get(ctx, h, path)
-	if errors.Is(err, ErrUnavailable) {
+	if errors.Is(err, ErrUnavailable) && ctx.Err() == nil {
 		return nil, nil
 	}
 	if err != nil {

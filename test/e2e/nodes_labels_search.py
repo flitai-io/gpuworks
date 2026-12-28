@@ -122,8 +122,8 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
     node_a, node_b = nodes
 
     page.reload()
-    row_a = page.get_by_role("row").filter(has_text=name_a)
-    row_b = page.get_by_role("row").filter(has_text=name_b)
+    row_a = page.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=name_a)
+    row_b = page.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=name_b)
     expect(row_a).to_have_count(1)
     expect(row_b).to_have_count(1)
 
@@ -143,8 +143,11 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
 
     clean_before = len(clean_queries())
     search = page.get_by_label(ui["page"]["search"], exact=True)
-    search.fill(report["run_id"])
-    search.press("Enter")
+    # Both rows match already, so only the request itself shows the search ran.
+    with page.expect_response(lambda r: urlsplit(r.url).path == NODES
+                              and parse_qs(urlsplit(r.url).query).get("q") == [report["run_id"]]):
+        search.fill(report["run_id"])
+        search.press("Enter")
     expect(row_a).to_have_count(1)
     expect(row_b).to_have_count(1)
     partial = page.request.get(server.base + NODES + "?q=" + quote(report["run_id"]))
@@ -202,7 +205,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
     modal = page.get_by_role("dialog")
     expect(modal).to_be_visible()
     add_label = action(modal, ui["labels"]["add"])
-    assert_dialog_shell(page, modal, add_label, modal.locator(".ant-modal-footer .ant-btn-primary"))
+    assert_dialog_shell(page, modal, add_label, button(modal, ui["action"]["save"]))
     modal = exercise_label_dismissals(page, modal, name_a, node_a["uuid"], server.base, ui, requests, report)
     report["evidence"].append({
         "layer": "ui", "dialog_shell": ui["labels"]["title"], "viewport": "1440x900"})
@@ -223,7 +226,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
     labels_path = NODES + f"/{node_a['uuid']}/labels"
     key_input = modal.get_by_label(ui["labels"]["key"], exact=True)
     value_input = modal.get_by_label(ui["labels"]["value"], exact=True)
-    save_button = modal.locator(".ant-modal-footer .ant-btn-primary")
+    save_button = button(modal, ui["action"]["save"])
     # 2.2: an empty key never leaves the browser. A whitespace-only key and a
     # key with surrounding spaces are rejected by the server and are not trimmed
     # into a stored key. The value field is still "alpha" and is not saved.
@@ -270,7 +273,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
     check(key_fields.count() == 2, "adding a second label row did not render it")
     key_fields.nth(1).fill("gpuworks.ai/reserved")
     value_fields.nth(1).fill("true")
-    save_button = modal.locator(".ant-modal-footer .ant-btn-primary")
+    save_button = button(modal, ui["action"]["save"])
     with page.expect_response(lambda r: urlsplit(r.url).path == labels_path
                               and r.request.method == "PUT") as rejected:
         save_button.click()
@@ -299,8 +302,10 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
 
     page.route("**" + labels_path, hold_put)
     save_button.click()
-    expect(save_button).to_have_class(re.compile(r"\bant-btn-loading\b"))
-    save_button.click()
+    expect(save_button).to_have_attribute("aria-busy", "true")
+    # Disabled while busy: the forced click proves the control itself ignores it.
+    expect(save_button).to_be_disabled()
+    save_button.click(force=True)
     check(len(held) == 1, "duplicate label save while the first request is held")
     check(held[0].request.post_data_json == {"labels": {"team": "alpha"}}, "held label body differs")
     with page.expect_response(lambda r: urlsplit(r.url).path == labels_path
@@ -336,11 +341,11 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
           f"labels body differs: {saved.value.request.post_data_json}")
     expect(page.get_by_text(ui["labels"]["saved"], exact=True).first).to_be_visible()
     report["last_step"] = "labels-saved"
-    row_a = page.get_by_role("row").filter(has_text=name_a)
+    row_a = page.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=name_a)
     expect(row_a.get_by_text("team=alpha", exact=True)).to_be_visible()
 
     page.reload()
-    row_a = page.get_by_role("row").filter(has_text=name_a)
+    row_a = page.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=name_a)
     expect(row_a.get_by_text("team=alpha", exact=True)).to_be_visible()
     independent = page.request.get(server.base + NODES + f"/{node_a['uuid']}")
     check(independent.status == 200, f"independent node GET HTTP {independent.status}")
@@ -355,7 +360,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
     report["label_inventory"]["persisted"] = independent.json()["labels"]
 
     def open_labels():
-        page.get_by_role("row").filter(has_text=name_a).get_by_role(
+        page.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=name_a).get_by_role(
             "button", name=ui["action"]["more"], exact=True).click()
         page.get_by_role("menuitem").filter(has_text=ui["labels"]["edit"]).click()
         dialog = page.get_by_role("dialog")
@@ -372,7 +377,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
         dialog.get_by_label(ui["labels"]["value"], exact=True).fill(value)
         with page.expect_response(lambda r: urlsplit(r.url).path == labels_path
                                   and r.request.method == "PUT") as saved_value:
-            dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+            button(dialog, ui["action"]["save"]).click()
         body = {"labels": {"team": value}}
         check(saved_value.value.status == 200, f"label value {value!r} HTTP {saved_value.value.status}")
         check(saved_value.value.request.post_data_json == body,
@@ -412,7 +417,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
         rows_value.nth(0).fill(value_text)
         with page.expect_response(lambda r: urlsplit(r.url).path == labels_path
                                   and r.request.method == "PUT") as refused:
-            dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+            button(dialog, ui["action"]["save"]).click()
         check(refused.value.status == 400,
               f"{why}: the product answered {refused.value.status}, not a refusal")
         after = page.request.get(server.base + NODES + f"/{node_a['uuid']}")
@@ -420,7 +425,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
         check(after.json()["labels"] == stored_before,
               f"{why}: the rejected write changed the stored labels "
               f"{stored_before!r} -> {after.json().get('labels')!r}")
-        dialog.locator(".ant-modal-footer .ant-btn-default").click()
+        button(dialog, ui["action"]["cancel"]).click()
         return {"refused_status": refused.value.status,
                 "stored_before": stored_before,
                 "stored_after": after.json()["labels"],
@@ -442,7 +447,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
     corrected.get_by_label(ui["labels"]["value"], exact=True).nth(0).fill("alpha")
     with page.expect_response(lambda r: urlsplit(r.url).path == labels_path
                               and r.request.method == "PUT") as recovered:
-        corrected.locator(".ant-modal-footer .ant-btn-primary").click()
+        button(corrected, ui["action"]["save"]).click()
     check(recovered.value.status == 200,
           f"the corrected save over a stored label HTTP {recovered.value.status}")
     check(recovered.value.request.post_data_json == {"labels": {"team": "alpha"}},
@@ -472,7 +477,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
     report["label_length"] = length["observed"]
     report["label_length_puts"] = length["extra_puts"]
     report["last_step"] = "label-length"
-    expect(page.get_by_role("row").filter(has_text=name_a).get_by_text(
+    expect(page.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=name_a).get_by_text(
         "team=alpha", exact=True)).to_be_visible()
 
     # 2.6: paste, keyboard clear and keyboard edit. A newline is not stored.
@@ -481,7 +486,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
     report["label_text_edit"] = edited["observed"]
     report["label_text_puts"] = edited["extra_puts"]
     report["last_step"] = "label-text-edit"
-    expect(page.get_by_role("row").filter(has_text=name_a).get_by_text(
+    expect(page.locator("[data-slot=table-body] [data-proximity-index]").filter(has_text=name_a).get_by_text(
         "team=alpha", exact=True)).to_be_visible()
 
     minimal = exercise_minimal_label(page, server.base, node_b, ui)
@@ -494,7 +499,7 @@ def test_node_labels_search(page, context, server, artifacts, report, locale):
     filter_select.fill("missing-label")
     expect(page.get_by_text(ui["labelFilter"]["none"], exact=True)).to_be_visible()
     filter_select.fill("team=al")
-    visible_options = page.locator(".ant-select-dropdown:visible .ant-select-item-option")
+    visible_options = page.locator("[role=option]:visible")
     expect(visible_options).to_have_text(["team=alpha"])
     expect(visible_options.filter(has_text="team=beta")).to_have_count(0)
     # AntD keeps a hidden ARIA listbox beside the visible virtual dropdown; the

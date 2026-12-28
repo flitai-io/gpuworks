@@ -149,13 +149,13 @@ func (t *Tests) Plan(req TestRequest) (TestPlan, error) {
 	}
 	if CardTest(kind) {
 		card, err := PlanCardTest(kind, pattern, netplan.CardProtocol(tested.Type), st.rails(tested, pattern, plan.NodeUUIDs))
+		if card.Probes == 0 {
+			return TestPlan{}, invalidTest(messages.ErrorNetworkTestNoProbes, "no card pairs can be probed between the selected nodes", nil)
+		}
 		var tooLong *CardTestTooLongError
 		if errors.As(err, &tooLong) {
 			return TestPlan{}, invalidTest(messages.ErrorNetworkTestTooLong, err.Error(),
 				map[string]any{"rounds": card.Rounds, "seconds": card.Seconds, "maximum": card.MaxSeconds})
-		}
-		if card.Probes == 0 {
-			return TestPlan{}, invalidTest(messages.ErrorNetworkTestNoProbes, "no card pairs can be probed between the selected nodes", nil)
 		}
 		plan.Card, plan.PairCount = &card, card.Pairs
 		return plan, nil

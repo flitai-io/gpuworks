@@ -30,6 +30,10 @@ func TestRequestedAuditObjects(t *testing.T) {
 		auditObjectAPIKey:            {[]string{"gw-012345678"}, []string{"gw-0123456789", "gw-01", "sk-012345678"}},
 		auditObjectSetting:           {[]string{"network", "auth_policy", "branding"}, []string{"scheduling.owner", "my_password"}},
 		auditObjectPriorityClass:     {[]string{"gold"}, []string{"Not a name"}},
+		auditObjectComputeContainer:  {[]string{"cc-0123456789ab"}, []string{"train", "cc-0123", "vol-0123456789ab"}},
+		auditObjectVolume:            {[]string{"vol-0123456789ab"}, []string{"data", "cc-0123456789ab"}},
+		auditObjectSSHKey:            {[]string{"4"}, []string{"ssh-ed25519"}},
+		auditObjectSharedDir:         {[]string{"4"}, []string{"datasets"}},
 		auditObjectEvent:             {nil, []string{"1"}},
 		"gadget":                     {nil, []string{"1"}},
 	} {

@@ -54,15 +54,17 @@ export default function MFAProofForm({ submitLabel, onSubmit, onCancel, errorAct
   }
 
   return (
-    <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex flex-col gap-4">
-      {failure && <Notice tone="danger" title={failure.text} action={failure.action} />}
-      {children}
-      <FormField control={form.control} name="code" required label={t("mfa.code")}>
-        {(binding) => <Input {...binding} inputMode="numeric" autoComplete="one-time-code" spellCheck={false} disabled={saving} />}
-      </FormField>
-      <FormField control={form.control} name="password" required label={t("mfa.currentPassword")}>
-        {(binding) => <PasswordInput {...binding} autoComplete="current-password" disabled={saving} />}
-      </FormField>
+    <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex min-h-0 flex-col gap-4">
+      <div className="-mx-1 flex min-h-0 flex-col gap-4 overflow-y-auto px-1 pb-1">
+        {failure && <Notice tone="danger" title={failure.text} action={failure.action} />}
+        {children}
+        <FormField control={form.control} name="code" required label={t("mfa.code")}>
+          {(binding) => <Input {...binding} inputMode="numeric" autoComplete="one-time-code" spellCheck={false} disabled={saving} />}
+        </FormField>
+        <FormField control={form.control} name="password" required label={t("mfa.currentPassword")}>
+          {(binding) => <PasswordInput {...binding} autoComplete="current-password" disabled={saving} />}
+        </FormField>
+      </div>
       <div className="flex justify-end gap-2">
         <Button variant="ghost" onClick={onCancel} disabled={saving}>{tCommon("actions.cancel")}</Button>
         <Button type="submit" variant="primary" loading={saving}>{submitLabel}</Button>

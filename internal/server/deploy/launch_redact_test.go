@@ -4,6 +4,8 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // A flag's secret is every word up to the next flag: vLLM reads several keys
@@ -52,5 +54,16 @@ func TestRedactLaunchValues(t *testing.T) {
 	}
 	if in["api_key"] != "a" || RedactLaunchValues(nil) != nil {
 		t.Fatal("the values given were changed, or nil became an object")
+	}
+}
+
+func TestRedactResolvedLaunchMasksMultiValueFlagsInDockerArgs(t *testing.T) {
+	in := proto.ResolvedLaunch{
+		DockerArgs: []string{"--api-key", "CANARY_KEY1", "CANARY_KEY2", "--hf-token", "CANARY_HF", "--port", "8000"},
+	}
+	got := RedactResolvedLaunch(in)
+	want := []string{"--api-key", RedactedValue, RedactedValue, "--hf-token", RedactedValue, "--port", "8000"}
+	if !slices.Equal(got.DockerArgs, want) {
+		t.Fatalf("DockerArgs = %q, want %q", got.DockerArgs, want)
 	}
 }

@@ -32,7 +32,7 @@ const sched = i18n.getResourceBundle("en", "nodes").scheduling;
 const { act, cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
-const { APIError } = await import("../src/apiError.ts");
+const { APIError, apiErrorText } = await import("../src/apiError.ts");
 const { NodeSchedulingModal, NodeSchedulingTag } = await import("../src/components/NodeSchedulingModal.tsx");
 
 const apiAny = api as unknown as Record<string, unknown>;
@@ -150,15 +150,16 @@ test("draining lists what a drain moves and warns about what it leaves; evicting
 
   await user.click(screen.getByRole("button", { name: sched.action.evict }));
   const confirm = await screen.findByText(sched.action.evictConfirm);
-  const popover = confirm.closest(".ant-popover") as HTMLElement;
+  const popover = confirm.closest("[role=dialog]") as HTMLElement;
   await user.click(within(popover).getByRole("button", { name: sched.action.evict }));
   await waitFor(() => assert.equal(evicted, 1));
 
-  // The buttons show a spinner while the eviction's reload runs; jsdom never
-  // finishes the spinner's leave motion, so its label stays in the name.
-  await waitFor(() => assert.equal(document.querySelectorAll(".ant-btn-loading").length, 0));
+  // The confirmation closes and the buttons come back once the reload is in.
+  await waitFor(() => assert.equal(screen.queryByText(sched.action.evictConfirm), null));
   await user.click(screen.getByRole("button", { name: new RegExp(`${sched.action.uncordon}$`) }));
   await waitFor(() => assert.deepEqual(set, ["draining", "schedulable"]));
+  // The button pressed is gone; the keyboard goes on from the dialog.
+  await waitFor(() => assert.ok(screen.getByRole("dialog").contains(document.activeElement)));
 });
 
 test("loading nothing, and a refused change, say so", async () => {
@@ -169,7 +170,8 @@ test("loading nothing, and a refused change, say so", async () => {
   await screen.findByText(sched.empty);
   assert.equal(screen.queryByRole("button", { name: sched.action.evict }), null, "nothing to evict");
   await user.click(screen.getByRole("button", { name: sched.action.drain }));
-  await waitFor(() => assert.ok(document.querySelector(".ant-alert-error")));
+  const refused = i18n.t("common:apiError.FIELD_INVALID", { field: "scheduling", detail: "x" });
+  await waitFor(() => assert.equal(screen.queryByRole("alert")?.textContent, refused));
 });
 
 // A node the platform cordoned because its runtime cannot give a container
@@ -189,7 +191,7 @@ test("un-cordoning a node whose runtime cannot use its cards warns with the reas
 
     await user.click(await screen.findByRole("button", { name: new RegExp(`${sched.action.uncordon}$`) }));
     const title = await screen.findByText(sched.blocked.title);
-    const popover = title.closest(".ant-popover") as HTMLElement;
+    const popover = title.closest("[role=dialog]") as HTMLElement;
     const warning = popover.textContent ?? "";
     for (const name of tc.names) {
       assert.ok(warning.includes(name), `${tc.code} warning does not name ${name}: ${warning}`);
@@ -213,7 +215,7 @@ test("a reason this client does not know is shown as the code", async () => {
   render(<I18nextProvider i18n={i18n}><NodeSchedulingModal node={blocked} onClose={() => {}} onChanged={() => {}} /></I18nextProvider>);
   await user.click(await screen.findByRole("button", { name: new RegExp(`${sched.action.uncordon}$`) }));
   const title = await screen.findByText(sched.blocked.title);
-  assert.ok((title.closest(".ant-popover") as HTMLElement).textContent?.includes("gpu_from_the_future"));
+  assert.ok((title.closest("[role=dialog]") as HTMLElement).textContent?.includes("gpu_from_the_future"));
 });
 
 // Whether turning scheduling back on warns first is the server's call
@@ -236,7 +238,7 @@ test("the server's uncordon decides whether making a node schedulable warns firs
   render(<I18nextProvider i18n={i18n}><NodeSchedulingModal node={kube} onClose={() => {}} onChanged={() => {}} /></I18nextProvider>);
   await user.click(await screen.findByRole("button", { name: new RegExp(`${sched.action.uncordon}$`) }));
   const title = await screen.findByText(sched.recordon.title);
-  const popover = title.closest(".ant-popover") as HTMLElement;
+  const popover = title.closest("[role=dialog]") as HTMLElement;
   assert.ok(popover.textContent?.includes(sched.cordonReason.kube_unschedulable), popover.textContent ?? "");
   assert.deepEqual(set, [], "nothing changed before the operator confirmed");
   await user.click(within(popover).getByRole("button", { name: sched.action.uncordonAnyway }));
@@ -266,8 +268,8 @@ test("a held node cannot be made schedulable and says why", async () => {
   // An extension's own code this client has no text for falls back to its
   // English message on the tag.
   render(<I18nextProvider i18n={i18n}><NodeSchedulingTag node={{ ...(held as object), cordon_message: { code: "SITE_MAINTENANCE", message: "maintenance until 06:00" } } as never} /></I18nextProvider>);
-  await user.hover(screen.getByText(sched.state.cordoned));
-  assert.ok((await screen.findByRole("tooltip")).textContent?.includes("maintenance until 06:00"));
+  await user.tab();
+  assert.ok((await screen.findByRole("tooltip")).textContent?.includes("maintenance until 06:00"), "the keyboard reaches the reason");
 });
 
 test("a waiting pool drain exposes scheduler feedback and stops without enabling scheduling", async () => {
@@ -306,4 +308,29 @@ test("offline removal warning refreshes and clears after agent reconnection", as
     cleanup();
     window.setInterval = originalInterval;
   }
+});
+
+test("Escape closes the confirmation first and the dialog second", async () => {
+  apiAny.nodeReplicas = async () => ({ scheduling: "cordoned", items });
+  let closed = 0;
+  let evicted = 0;
+  apiAny.evictNode = async () => { evicted++; return { evicted: [] }; };
+  const user = userEvent.setup({ document: dom.window.document });
+  render(<I18nextProvider i18n={i18n}><NodeSchedulingModal node={node} onClose={() => { closed++; }} onChanged={() => {}} /></I18nextProvider>);
+  await user.click(await screen.findByRole("button", { name: sched.action.evict }));
+  await screen.findByText(sched.action.evictConfirm);
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryByText(sched.action.evictConfirm), null));
+  assert.deepEqual([closed, evicted], [0, 0], "only the confirmation closed");
+  await user.keyboard("{Escape}");
+  assert.equal(closed, 1);
+});
+
+// Not knowing what runs on a node is not the same as nothing running on it.
+test("a list that could not be read shows the error, never an empty node", async () => {
+  apiAny.nodeReplicas = async () => { throw new APIError("INTERNAL", {}, "boom", 500); };
+  show();
+  assert.equal((await screen.findByRole("alert")).textContent, apiErrorText(i18n.getFixedT("en", "common"), new APIError("INTERNAL", {}, "boom", 500)));
+  assert.equal(screen.queryByText(sched.empty), null);
+  assert.equal(screen.queryByText(sched.completed), null);
 });

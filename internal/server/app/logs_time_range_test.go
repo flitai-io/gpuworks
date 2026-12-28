@@ -153,4 +153,34 @@ func TestLogsTimeRangesWithRealStore(t *testing.T) {
 			}
 		})
 	}
+
+	// Invalid numeric bounds and inverted windows must be rejected with 400
+	// rather than falling back to an unrestricted scan of the populated store
+	// (GWKS-1241).
+	t.Run("rejects-invalid-bounds-and-inverted-window", func(t *testing.T) {
+		for _, tc := range []struct {
+			rawURL   string
+			wantCode string
+		}{
+			{"/api/v1/logs/search?source=instance&from=abc&to=def&limit=abc&with_total=1", api.ErrorFieldInvalid},
+			{"/api/v1/logs/histogram?source=instance&from=abc&to=def", api.ErrorFieldInvalid},
+			{"/api/v1/logs/search?source=instance&from=1797867963610&to=1000", api.ErrorQueryWindowInvalid},
+			{"/api/v1/logs/histogram?source=instance&from=1797867963610&to=1000", api.ErrorQueryWindowInvalid},
+		} {
+			req := httptest.NewRequest(http.MethodGet, tc.rawURL, nil)
+			req.Header.Set("Authorization", "Bearer "+token)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("%s: status=%d body=%s, want 400", tc.rawURL, rec.Code, rec.Body.String())
+			}
+			var body map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("%s: decode body: %v", tc.rawURL, err)
+			}
+			if body["code"] != tc.wantCode {
+				t.Fatalf("%s: code=%v, want %s (body=%s)", tc.rawURL, body["code"], tc.wantCode, rec.Body.String())
+			}
+		}
+	})
 }

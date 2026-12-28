@@ -28,15 +28,20 @@ var (
 )
 
 // StorageUserIDs lists what keeps a storage from being removed or changed:
-// the deployments and the live instances. A refusal names them with
+// the deployments, the live instances, and the data volumes and shared
+// directories of compute containers. A refusal names them with
 // STORAGE_IN_USE (storageInUse, Store.StorageInUse).
 type StorageUserIDs struct {
 	DeploymentIDs []uint
 	InstanceUUIDs []string
+	VolumeIDs     []string
+	SharedDirIDs  []uint
 }
 
 // Any reports whether there are users.
-func (u StorageUserIDs) Any() bool { return len(u.DeploymentIDs) > 0 || len(u.InstanceUUIDs) > 0 }
+func (u StorageUserIDs) Any() bool {
+	return len(u.DeploymentIDs) > 0 || len(u.InstanceUUIDs) > 0 || len(u.VolumeIDs) > 0 || len(u.SharedDirIDs) > 0
+}
 
 // ListStorages returns every storage, the default first.
 func (s *Store) ListStorages() ([]Storage, error) {
@@ -485,6 +490,9 @@ func checkStorageIdle(tx *gorm.DB, storageID uint, bound bool) error {
 		return err
 	}
 	inUse.InstanceUUIDs = uuids
+	if err := addStorageComputeContainerUsers(tx, storageID, &inUse); err != nil {
+		return err
+	}
 	if bound {
 		if inUse.DeploymentIDs, err = deploymentsUsingStorage(tx, storageID, deps); err != nil {
 			return err

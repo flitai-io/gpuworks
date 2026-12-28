@@ -208,6 +208,7 @@ type fakeLedgerReader struct {
 	nodes     map[uint]*store.Node
 	policy    store.DeploymentPolicy
 	topo      *topoparse.Topology
+	claims    map[uint]map[int]string
 }
 
 func (f fakeLedgerReader) InstancesForNode(nodeID uint) ([]store.Instance, error) {
@@ -325,6 +326,7 @@ type fakeHeldGPUsReader struct {
 	awake    map[uint]map[int]bool
 	sleepers []store.Instance
 	sharing  []store.Deployment
+	claims   map[uint]map[int]string
 }
 
 func (f fakeHeldGPUsReader) AwakeGPUHolders() (map[uint]map[int]bool, error) {
@@ -455,3 +457,9 @@ func TestCachePlanDBFree(t *testing.T) {
 		t.Fatalf("CachePlan result = %+v, want evict entry 42", res)
 	}
 }
+
+func (f fakeLedgerReader) CardClaimsForNode(nodeID uint) (map[int]string, error) {
+	return f.claims[nodeID], nil
+}
+
+func (f fakeHeldGPUsReader) CardClaimsByNode() (map[uint]map[int]string, error) { return f.claims, nil }

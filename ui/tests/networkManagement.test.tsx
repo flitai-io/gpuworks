@@ -1,3 +1,4 @@
+import { clickable } from "./helpers/zeronSelect.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -38,7 +39,6 @@ const { act, cleanup, render, screen, waitFor, within, fireEvent } = await impor
 const userEventModule = await import("@testing-library/user-event");
 const userEvent = userEventModule.default ?? userEventModule;
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
-const { ConfigProvider } = await import("antd");
 const apiModule = await import("../src/api.ts");
 const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const NetworksPage = (await import("../src/pages/networks/NetworksPage.tsx")).default;
@@ -117,6 +117,9 @@ test("the management network is listed first and cannot be edited or deleted", a
   assert.equal(within(row).queryByRole("button", { name: n.actions.delete }), null);
   const userRow = screen.getByRole("link", { name: "ib-a" }).closest("tr")!;
   assert.ok(within(userRow).getByRole("button", { name: n.actions.edit }));
+  // A label attachment is told apart from a node of the same name.
+  const label = userItem().attachments.find((a: { target: string }) => a.target === "label");
+  assert.ok(userRow.textContent?.includes(`${label.label_key}=${label.label_value}${n.source.label}`));
 });
 
 const mgmtNodes = [
@@ -259,10 +262,7 @@ test("internal test node search recovers from no results and submits only the se
 
 test("network pair dialogs restore their trigger after Escape and Close without retaining another pair", async () => {
   const user = userEvent.setup();
-  // JSDOM does not emit CSS animationend; browser E2E exercises real motion.
-  wrap(<ConfigProvider theme={{ token: { motion: false } }}>
-    <NetworkTestResult network={detailFixture} run={detailFixture.latest_test} onChanged={() => {}} />
-  </ConfigProvider>);
+  wrap(<NetworkTestResult network={detailFixture} run={detailFixture.latest_test} onChanged={() => {}} />);
   for (const [index, closeWithEscape] of [[0, true], [1, false], [0, false], [1, true]] as const) {
     const pair = detailFixture.latest_test.pairs[index];
     const other = detailFixture.latest_test.pairs[1 - index];
@@ -500,8 +500,7 @@ test("an administrator filters by search and label, selects the result and sets 
 
   const choose = async (role: "serving" | "compute", label: string) => {
     await userEvent.click(screen.getByRole("combobox", { name: `${n.management.bulk.title} ${n.role[role]}` }));
-    const options = await screen.findAllByRole("option", { name: label });
-    await userEvent.click(options[options.length - 1]);
+    await userEvent.click(await clickable(() => screen.queryAllByRole("option", { name: label }).at(-1)));
   };
   await choose("compute", n.management.bulk.deny);
   await choose("serving", n.management.bulk.allow);
@@ -578,4 +577,136 @@ test("members see the management roles read-only, and an old agent has no addres
     assert.equal(screen.getByRole("switch", { name: n.management.roleSwitch[role] }).getAttribute("aria-disabled"), "true");
   }
   assert.equal(screen.queryByText(n.management.nat), null);
+});
+
+async function openNodePorts(onClose = () => {}) {
+  wrap(<NetworkDetailDrawer id={1} onTab={() => {}} onClose={onClose} onChanged={() => {}} />);
+  await screen.findByText("Loaded nodes (2)");
+  for (const button of await screen.findAllByRole("button", { name: "Expand row" })) await userEvent.click(button);
+  const row = screen.getByRole("link", { name: "h20-05" }).closest("tr")!;
+  return row.nextElementSibling as HTMLElement;
+}
+
+test("deleting a network waits for the confirmation, and a refusal keeps it listed with the reason", async () => {
+  const deleted: number[] = [];
+  let reads = 0;
+  let refuse = true;
+  stub("networks", async () => { reads++; return { items: [userItem()], roles: [], types: [], type_roles: typeRoles } as never; });
+  stub("deleteNetwork", async (id) => { deleted.push(id); if (refuse) throw new Error("still in use"); return undefined as never; });
+  const user = userEvent.setup();
+  wrap(<NetworksPage />);
+  const row = (await screen.findByRole("link", { name: "ib-a" })).closest("tr")!;
+  const trigger = within(row).getByRole("button", { name: n.actions.delete });
+  const question = "Delete network ib-a? Running instances keep the network they started with.";
+  await user.click(trigger);
+  let ask = (await screen.findByText(question)).closest('[role="dialog"]') as HTMLElement;
+  await user.click(within(ask).getByRole("button", { name: n.actions.cancel }));
+  await waitFor(() => assert.ok(!screen.queryByText(question)));
+  assert.deepEqual(deleted, [], "cancelling deletes nothing");
+
+  const before = reads;
+  await user.click(trigger);
+  ask = (await screen.findByText(question)).closest('[role="dialog"]') as HTMLElement;
+  await user.click(within(ask).getByRole("button", { name: n.actions.delete }));
+  assert.ok(await screen.findByText("Failed: still in use"));
+  assert.equal(reads, before, "a refusal does not read the list again");
+  await waitFor(() => assert.ok(!screen.queryByText(question)));
+
+  refuse = false;
+  await user.click(trigger);
+  ask = (await screen.findByText(question)).closest('[role="dialog"]') as HTMLElement;
+  await user.click(within(ask).getByRole("button", { name: n.actions.delete }));
+  assert.ok(await screen.findByText(n.message.deleted));
+  assert.deepEqual(deleted, [userItem().id, userItem().id]);
+  await waitFor(() => assert.equal(reads, before + 1));
+});
+
+test("removing an HCA starts from every node again each time it is asked", async () => {
+  const calls: unknown[] = [];
+  stub("network", async () => detailFixture);
+  stub("editNetworkHCAs", async (_id, body) => { calls.push(body); return detailFixture; });
+  const user = userEvent.setup();
+  const ports = await openNodePorts();
+  const trigger = within(ports).getByRole("button", { name: "Remove mlx5_2:1" });
+  const onlyThis = () => screen.findByRole("checkbox", { name: /From h20-05 only/ });
+  await user.click(trigger);
+  await user.click(await onlyThis());
+  assert.equal((await onlyThis()).getAttribute("aria-checked"), "true");
+  await user.click(screen.getByRole("button", { name: n.actions.cancel }));
+  await waitFor(() => assert.ok(!screen.queryByRole("checkbox", { name: /From h20-05 only/ })));
+  assert.deepEqual(calls, []);
+  await user.click(trigger);
+  assert.equal((await onlyThis()).getAttribute("aria-checked"), "false");
+  await user.click(screen.getByRole("button", { name: n.rail.confirm }));
+  await waitFor(() => assert.deepEqual(calls, [{ op: "remove", hca: "mlx5_2:1", node_uuid: undefined }]));
+});
+
+test("the port picker can be left while it loads, retried after a failure and closed without a change", async () => {
+  const calls: unknown[] = [];
+  let answer: { resolve: (value: unknown) => void; reject: (cause: Error) => void } | null = null;
+  stub("network", async () => detailFixture);
+  stub("nodeNetworks", (() => new Promise((resolve, reject) => { answer = { resolve, reject }; })) as never);
+  stub("editNetworkHCAs", async (_id, body) => { calls.push(body); throw new Error("agent offline"); });
+  const user = userEvent.setup();
+  const closed: string[] = [];
+  const ports = await openNodePorts(() => closed.push("drawer"));
+  const add = () => within(ports).findByRole("button", { name: n.rail.add });
+  await user.click(await add());
+  assert.ok(within(ports).getByText(n.rail.inventoryLoading));
+  await user.keyboard("{Escape}");
+  assert.ok(await add(), "Escape leaves the picker while it loads");
+  assert.deepEqual(closed, [], "and not the drawer around it");
+  answer!.reject(new Error("too late"));
+  await user.click(await add());
+  answer!.reject(new Error("timeout"));
+  assert.equal((await within(ports).findByRole("alert")).textContent, n.rail.inventoryReadFailed);
+  await user.click(within(ports).getByRole("button", { name: n.detail.retry }));
+  assert.ok(await within(ports).findByText(n.rail.inventoryLoading));
+  await user.click(within(ports).getByRole("button", { name: n.actions.cancel }));
+  answer!.reject(new Error("too late"));
+
+  const inventory = { ...nodeNetworks({}), rdma_ports: [{ device: "mlx5_9", port: 1, state: "ACTIVE", link_layer: "InfiniBand", rate_gbps: 400, netdev: "", ip: "" }] };
+  await user.click(await add());
+  answer!.resolve(inventory);
+  assert.ok(await screen.findByRole("option", { name: "mlx5_9:1 · —" }));
+  await user.keyboard("{Escape}");
+  await add();
+  assert.deepEqual(closed, [], "Escape closes the picker, not the drawer");
+  assert.deepEqual(calls, []);
+
+  // The keyboard alone picks one; a refusal says why and the port can be added again.
+  await user.click(await add());
+  answer!.resolve(inventory);
+  await screen.findByRole("option", { name: "mlx5_9:1 · —" });
+  await waitFor(() => assert.ok(Boolean(document.activeElement !== document.body && document.activeElement?.querySelector("[role=option]")), "the list has the focus"));
+  await user.keyboard("{ArrowDown}{Enter}");
+  await waitFor(() => assert.deepEqual(calls, [{ op: "add", hca: "mlx5_9:1", node_uuid: "uuid-h5" }]));
+  assert.ok(await screen.findByText("Failed: agent offline"));
+  await waitFor(async () => assert.ok(!((await add()) as HTMLButtonElement).disabled));
+});
+
+test("a refresh behind the network form leaves what is being typed alone, and another network starts afresh", async () => {
+  const { default: NetworkFormModal } = await import("../src/pages/networks/NetworkFormModal.tsx");
+  const form = (network: unknown, open = true) => <I18nextProvider i18n={i18n}><NetworkFormModal open={open} network={network as never}
+    roleOptions={["compute"]} typeOptions={["host_ethernet", "host_rdma"]} onClose={() => {}} onSaved={() => {}} /></I18nextProvider>;
+  const name = () => screen.getByRole("textbox", { name: /^Name/ }) as HTMLInputElement;
+  const user = userEvent.setup({ document: dom.window.document });
+
+  // Each render hands over new arrays and objects, as a refresh does.
+  const view = render(form(null));
+  await user.type(name(), "storage-net");
+  view.rerender(form(null));
+  assert.equal(name().value, "storage-net");
+
+  const saved = { ...detailFixture, name: "saved" };
+  view.rerender(form(null, false));
+  view.rerender(form(saved));
+  await waitFor(() => assert.equal(name().value, "saved"));
+  await user.type(name(), "-edited");
+  view.rerender(form({ ...saved }));
+  assert.equal(name().value, "saved-edited");
+
+  view.rerender(form(saved, false));
+  view.rerender(form(saved));
+  await waitFor(() => assert.equal(name().value, "saved"));
 });

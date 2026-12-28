@@ -13,7 +13,8 @@ import { Badge } from "./ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "./ui/card";
 import { DetailList, DetailListItem, DetailListLabel, DetailListValue } from "./ui/detail-list";
 import { Skeleton } from "./ui/skeleton";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "./ui/table";
+import { FramedTable } from "../ui-kit/FramedTable";
 import { Tooltip } from "./ui/tooltip";
 
 const CODE = "rounded-sm bg-emphasis px-1 font-mono text-label";
@@ -38,7 +39,7 @@ function FactTable<T>({ caption, rows, rowKey, columns }: { caption?: ReactNode;
   return (
     <div className="flex min-w-0 flex-col gap-1">
       {caption && <div className="font-medium">{caption}</div>}
-      <Table size="md" containerClassName="overflow-x-auto">
+      <FramedTable size="md">
         <TableHeader>
           <TableRow>{columns.map((c) => <TableHead key={c.key} className="whitespace-nowrap">{c.title}</TableHead>)}</TableRow>
         </TableHeader>
@@ -47,7 +48,7 @@ function FactTable<T>({ caption, rows, rowKey, columns }: { caption?: ReactNode;
             <TableRow key={rowKey(row)}>{columns.map((c) => <TableCell key={c.key} className="whitespace-nowrap">{c.render(row)}</TableCell>)}</TableRow>
           ))}
         </TableBody>
-      </Table>
+      </FramedTable>
     </div>
   );
 }

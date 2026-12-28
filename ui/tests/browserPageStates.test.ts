@@ -13,7 +13,7 @@ test("browser walker yields a full-page detail before returning to the parent", 
     url: () => url,
     on: () => {}, evaluate: async () => {},
     waitForTimeout: async (ms: number) => { t.mock.timers.tick(ms); },
-    locator: (selector: string) => selector.startsWith("tbody") ? { first: () => firstLink } : { count: async () => 0 },
+    locator: (selector: string) => selector.startsWith("tbody") ? { first: () => firstLink } : { count: async () => 0, locator: () => ({ count: async () => 0 }) },
   };
   const walk = states(page, "http://example.test", "/monitor");
   assert.deepEqual((await walk.next()).value, { id: "/monitor", kind: "page" });
@@ -21,4 +21,27 @@ test("browser walker yields a full-page detail before returning to the parent", 
   assert.equal(url, "http://example.test/monitor/d/7");
   assert.equal((await walk.next()).done, true);
   assert.deepEqual(visits, ["http://example.test/monitor", "http://example.test/monitor"]);
+});
+
+test("browser walker opens a page's first two expandable rows one at a time and leaves them closed", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: 1 });
+  const open = [false, false, false];
+  const button = (i: number) => ({ click: async () => { open[i] = !open[i]; }, getAttribute: async () => String(open[i]) });
+  let asked = "";
+  const page = {
+    goto: async () => {}, url: () => "http://example.test/providers", on: () => {}, evaluate: async () => {},
+    waitForTimeout: async (ms: number) => { t.mock.timers.tick(ms); },
+    locator: (selector: string) => selector === "main"
+      ? { locator: (rows: string) => { asked = rows; return { count: async () => open.length, nth: (i: number) => ({ elementHandle: async () => button(i) }) }; } }
+      : { first: () => ({ count: async () => 0 }), count: async () => 0 },
+  };
+  const seen: [string, boolean[]][] = [];
+  for await (const state of states(page, "http://example.test", "/providers")) seen.push([state.id, [...open]]);
+  assert.deepEqual(seen, [
+    ["/providers", [false, false, false]],
+    ["/providers · expanded row 1", [true, false, false]],
+    ["/providers · expanded row 2", [false, true, false]],
+  ]);
+  assert.deepEqual(open, [false, false, false]);
+  assert.match(asked, /:not\(\[aria-haspopup\]\)/, "a row's menu button is not an expandable row");
 });

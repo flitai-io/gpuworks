@@ -474,15 +474,14 @@ func TestNodeTerminalClosesWebSocketBeforeSlowAuditWrite(t *testing.T) {
 		Store: rig.st, Bus: rig.st.Bus, AuthSigner: rig.signer,
 		Online:   func(string) bool { return true },
 		NodeCaps: func(string) []string { return []string{proto.CapWebterm} },
-		Terminal: webterm.New(bs),
-		OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+		Terminal: TerminalHooks{Sessions: webterm.New(bs), Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
 			serverSide, agentSide := net.Pipe()
 			go func() {
 				<-cutAgent
 				_ = agentSide.Close()
 			}()
 			return serverSide, nil
-		},
+		}},
 	})
 	srv := httptest.NewServer(h)
 	defer srv.Close()

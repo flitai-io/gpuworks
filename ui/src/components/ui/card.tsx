@@ -1,6 +1,6 @@
 "use client";
 import { Children, cloneElement, createContext, forwardRef, isValidElement, useContext, useEffect, useMemo, useRef, type HTMLAttributes, type ReactElement, type ReactNode, } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence } from "motion/react";
 import { cn } from "@/lib/utils";
 import { spring } from "@/lib/springs";
 import { useIcon, type IconComponent } from "@/lib/icon-context";
@@ -36,6 +36,7 @@ interface CardGroupContextValue {
     /** Inner hairline dividers are drawn between adjacent cards. */
     divided: boolean;
     outlined: boolean;
+    proximityHover: boolean;
 }
 const CardGroupContext = createContext<CardGroupContextValue | null>(null);
 // ── Per-card context ─────────────────────────────────────
@@ -110,6 +111,7 @@ const CardGroup = forwardRef<HTMLDivElement, CardGroupProps>(({ orientation = "c
         separated,
         divided,
         outlined,
+        proximityHover,
     }), [
         registerItem,
         activeIndex,
@@ -120,8 +122,9 @@ const CardGroup = forwardRef<HTMLDivElement, CardGroupProps>(({ orientation = "c
         separated,
         divided,
         outlined,
+        proximityHover,
     ]);
-    const activeRect = proximityHover && activeIndex !== null ? itemRects[activeIndex] : null;
+    const activeRect = proximityHover && !separated && activeIndex !== null ? itemRects[activeIndex] : null;
     return (<CardGroupContext.Provider value={contextValue}>
         <div ref={(node) => {
             (containerRef as React.MutableRefObject<HTMLDivElement | null>).current =
@@ -130,26 +133,27 @@ const CardGroup = forwardRef<HTMLDivElement, CardGroupProps>(({ orientation = "c
                 ref(node);
             else if (ref)
                 (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
-        }} {...props} data-slot="card-group" data-orientation={orientation} className={cn("relative grid", 
+        }} {...props} data-slot="card-group" data-orientation={orientation} className={cn("relative grid", !separated && "bg-card rounded-xl", 
         // A shared frame clips the highlight + dividers to its rounded
         // corners; separated tiles clip themselves.
         outlined && !separated && `border border-border-subtle overflow-hidden rounded-xl`, separated ? "gap-2" : "gap-0", className)} style={{
             gridTemplateColumns: `repeat(${Math.max(1, columns)}, minmax(0, 1fr))`,
             ...style,
-        }} onMouseEnter={proximityHover ? handlers.onMouseEnter : undefined} onMouseMove={proximityHover ? handlers.onMouseMove : undefined} onMouseLeave={proximityHover ? handlers.onMouseLeave : undefined}>
-          {/* Proximity highlight — a single magnetic layer that springs to the
-            card nearest the cursor, previewing where a click will land. */}
+        }} onMouseEnter={proximityHover && !separated ? handlers.onMouseEnter : undefined} onMouseMove={proximityHover && !separated ? handlers.onMouseMove : undefined} onMouseLeave={proximityHover && !separated ? handlers.onMouseLeave : undefined}>
+          {/* Proximity highlight — for seamless (non-separated) groups only,
+            so the sliding layer never crosses or flashes inside a gap between
+            separated cards. */}
           <AnimatePresence>
-            {activeRect && (<motion.div key={sessionRef.current} aria-hidden className={cn("absolute bg-hover pointer-events-none z-base", "rounded-xl")} initial={{
+            {activeRect && (<motion.div key={sessionRef.current} aria-hidden className={cn("pointer-events-none absolute left-0 top-0 z-base bg-hover", "rounded-xl")} initial={{
                 opacity: 0,
-                top: activeRect.top,
-                left: activeRect.left,
+                x: activeRect.left,
+                y: activeRect.top,
                 width: activeRect.width,
                 height: activeRect.height,
             }} animate={{
                 opacity: 1,
-                top: activeRect.top,
-                left: activeRect.left,
+                x: activeRect.left,
+                y: activeRect.top,
                 width: activeRect.width,
                 height: activeRect.height,
             }} exit={{ opacity: 0, transition: spring.fast.exit }} transition={{ ...spring.fast, opacity: { duration: spring.fast.duration } }}/>)}
@@ -292,7 +296,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(({ onClick, href, renderLink,
                 ref(node);
             else if (ref)
                 (ref as React.MutableRefObject<HTMLDivElement | null>).current = node;
-        }} data-slot="card" data-proximity-index={index} data-selected={selected || undefined} data-orientation={orientation} aria-disabled={disabled || undefined} className={cn("group/card relative z-content min-w-0 min-h-[60px] bg-card", inlineImage
+        }} data-slot="card" data-proximity-index={index} data-selected={selected || undefined} data-orientation={orientation} aria-disabled={disabled || undefined} className={cn("group/card relative z-content min-w-0 min-h-[60px] bg-card", group && !separated && "bg-transparent", inlineImage
             ? // Image on the left; the text + actions ride in a centred
                 // column beside it (see the wrapper in the body below).
                 "flex flex-row items-center gap-3"
@@ -302,6 +306,7 @@ const Card = forwardRef<HTMLDivElement, CardProps>(({ onClick, href, renderLink,
         // Standalone (no group) cards can't lean on the group highlight, so
         // they carry their own hover tint when interactive.
         !group && clickable && !disabled && "transition-colors duration-fast hover:bg-hover", tileShape, disabled && "opacity-50 pointer-events-none", className)} {...props}>
+          {group && separated && group.proximityHover && !disabled && (<span aria-hidden className="pointer-events-none absolute inset-0 z-underlay rounded-[inherit] bg-hover opacity-0 transition-opacity duration-fast group-hover/card:opacity-100"/>)}
           {/* Persistent selected fill + dividers sit behind the static content
             (z-underlay); the stretched overlay (z-raised) sits above content so the
             whole card is clickable, and actions/dismiss (z-action) rise above the

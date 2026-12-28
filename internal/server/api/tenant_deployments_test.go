@@ -127,8 +127,8 @@ func TestTenantCallersSeeOnlyTheirTenantsDeploymentsAndInstances(t *testing.T) {
 			}
 			rec = httptest.NewRecorder()
 			h.deploymentEvents(rec, as(withID(httptest.NewRequest(http.MethodGet, "/api/v1/deployments/x/events", nil), c.otherDep), c.claims))
-			if rec.Code != http.StatusOK || strings.Contains(rec.Body.String(), "INSTANCE_CREATED") {
-				t.Fatalf("%s: another tenant's deployment events = %d %s, want an empty page", name, rec.Code, rec.Body)
+			if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "INSTANCE_CREATED") {
+				t.Fatalf("%s: another tenant's deployment events = %d %s, want 404", name, rec.Code, rec.Body)
 			}
 		}
 	}

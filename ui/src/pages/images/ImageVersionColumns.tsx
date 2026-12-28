@@ -1,8 +1,8 @@
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import { Tooltip } from "../../components/ui/tooltip";
-import { DetailList, DetailListItem, DetailListLabel, DetailListValue } from "../../components/ui/detail-list";
+import { Facts } from "../../ui-kit/Facts";
 import { formatBytes } from "../../format";
 import CopyButton from "../../components/CopyButton";
 import type { ResourceColumn } from "../../components/resourceTable/ResourceTable";
@@ -120,20 +120,13 @@ export function VersionExtra({ row, t }: { row: ImageCatalogEntry; t: TFunction 
     [t("versionTable.column.downloadBytes"), row.download_size_bytes == null ? "—" : formatBytes(row.download_size_bytes)],
     [t("versionTable.column.arch"), row.arch || "multi"],
   ];
-  return (
-    <DetailList>
-      {fields.map(([label, value]) => (
-        <DetailListItem key={label}>
-          <DetailListLabel>{label}</DetailListLabel><DetailListValue>{value}</DetailListValue>
-        </DetailListItem>
-      ))}
-      <DetailListItem>
-        <DetailListLabel>{t("versionTable.column.ref")}</DetailListLabel>
-        <DetailListValue className="flex items-center gap-1">
-          <code className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{row.image_ref}</code>
-          <CopyButton text={row.image_ref} label={t("versionTable.copyRef")} size="xs" />
-        </DetailListValue>
-      </DetailListItem>
-    </DetailList>
-  );
+  return <Facts columns={2} framed={false} items={[
+    ...fields.map(([label, value]) => ({ key: label, label, value })),
+    { key: "ref", label: t("versionTable.column.ref"), wide: true, value: (
+      <div className="flex items-center gap-1">
+        <code className="min-w-0 whitespace-normal [overflow-wrap:anywhere]">{row.image_ref}</code>
+        <CopyButton text={row.image_ref} label={t("versionTable.copyRef")} size="xs" />
+      </div>
+    ) },
+  ]} />;
 }

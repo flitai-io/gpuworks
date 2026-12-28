@@ -80,7 +80,7 @@ export function LinkDialog({ onClose }: { onClose: () => void }) {
   }
 
   return <Dialog open onOpenChange={open => { if (!open) close(); }}>
-    <DialogContent size="lg" closeButtonLabel={t("online.close")}>
+    <DialogContent nestedBackdrop size="lg" closeButtonLabel={t("online.close")}>
       <DialogHeader>
         <DialogTitle>{t("importLink.title")}</DialogTitle>
         <DialogDescription>{t("importLink.hint")}</DialogDescription>

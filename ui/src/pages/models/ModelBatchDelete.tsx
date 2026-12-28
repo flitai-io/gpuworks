@@ -86,7 +86,7 @@ export default function ModelBatchDelete({ selectedIDs, pageRows, total, limit, 
       </DialogContent>
     </Dialog>
     {result && <Dialog open onOpenChange={(open) => { if (!open && !busy) setResult(null); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex max-h-[calc(100dvh-32px)] flex-col gap-4">
+      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
         <DialogHeader><DialogTitle>{t("batch.resultTitle")}</DialogTitle></DialogHeader>
         <Notice tone="warning" title={summary(result)} />
         {error && <Notice tone="danger" title={error} />}

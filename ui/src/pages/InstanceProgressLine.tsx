@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from "react";
-import { Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { formatBytes } from "../format";
 
@@ -57,8 +56,8 @@ export default function InstanceProgressLine({
 
   const hasBytes = total > 0 || reported > 0 || rate > 0;
   return (
-    <Typography.Text type="secondary" style={{ fontSize: "var(--font-size-label)" }}>
+    <span className="text-fg-muted" style={{ fontSize: "var(--font-size-label)" }}>
       {hasBytes ? <>{formatSize(displayed)} / {formatSize(total)}{rate > 0 && ` · ${formatSize(rate)}/s`}</> : t("instance.bytesUnknown")}
-    </Typography.Text>
+    </span>
   );
 }

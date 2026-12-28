@@ -8,7 +8,8 @@ import { createI18n, dom } from "./helpers/dom.ts";
 const { i18n, locale } = await createI18n(["deploy"], "en");
 const { cleanup, render, screen } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
+const { DeployForm } = await import("../src/ui-kit/form/DeployForm.tsx");
+const { createDeployForm } = await import("../src/ui-kit/form/deployFormStore.ts");
 const DeploySubmitBar = (await import("../src/pages/deploy/DeploySubmitBar.tsx")).default;
 const Summary = (await import("../src/pages/deploy/DeployStepSummary.tsx")).default;
 afterEach(cleanup); after(() => dom.window.close());
@@ -89,7 +90,7 @@ test("an unknown image with no task flag shows a warning without blocking deploy
     { code: "POOLING_TASK_UNSELECTED", severity: "warning", params: { engine: "vllm" } },
   ]);
   setup(result);
-  render(<I18nextProvider i18n={i18n}><Form><Summary result={result} error={null} loading={false} /></Form></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><DeployForm form={createDeployForm()}><Summary result={result} error={null} loading={false} /></DeployForm></I18nextProvider>);
   const text = i18n.t("warning.POOLING_TASK_UNSELECTED", { ns: "deploy", engine: "vllm" });
   assert.equal(screen.queryAllByText(text).length, 1, "localized task warning");
   assert.equal(screen.queryAllByText(locale.deploy.summary.risk).length, 1, "risk summary");
@@ -112,7 +113,7 @@ test("edit review requires every flag and an unchanged edit still blocks", async
 test("automatic pooling conversion is localized in Summary without a risk warning", () => {
   const from = "--runner pooling", to = "--task embed";
   const result = evaluated("sglang:old", [{ code: "POOLING_TASK_CHANGED", severity: "warning", params: { from, to } }]);
-  render(<I18nextProvider i18n={i18n}><Form initialValues={{ replicas: 1 }}><Summary result={result} error={null} loading={false} /></Form></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><DeployForm form={createDeployForm({ replicas: 1 })}><Summary result={result} error={null} loading={false} /></DeployForm></I18nextProvider>);
   const message = i18n.t("warning.POOLING_TASK_CHANGED", { ns: "deploy", from, to });
   const notice = screen.getByRole("status");
   const messageNode = screen.getByText(message);

@@ -8,9 +8,12 @@ Object.defineProperty(dom.window, "CSS", { value: { escape: (text: string) => te
 Object.defineProperty(globalThis, "KeyboardEvent", { value: dom.window.KeyboardEvent, configurable: true });
 
 const { i18n, locale } = await createI18n(["deploy"], "en");
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { cleanup, render, screen, within } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { ConfigProvider } = await import("antd");
 const { default: DeployEditConfirmModal } = await import("../src/pages/deploy/DeployEditConfirmModal.tsx");
 const { APIError } = await import("../src/apiError.ts");
 type Review = import("../src/pages/deploy/useDeployEditSubmit.ts").EditReview;
@@ -37,12 +40,12 @@ function mount(review: Review, handlers: { save?: (choice: Choice) => void; relo
   let cancels = 0;
   render(
     <I18nextProvider i18n={i18n}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
+      <>
         <DeployEditConfirmModal
           review={review} saving={false} reloading={false}
           onCancel={() => { cancels++; }} onSave={(choice) => saves.push(choice)} onReload={() => { reloads++; }}
         />
-      </ConfigProvider>
+      </>
     </I18nextProvider>,
   );
   return { saves, reloads: () => reloads, cancels: () => cancels, user: userEvent.setup({ document: dom.window.document }) };
@@ -85,7 +88,7 @@ test("non-JSON and scalar text stays verbatim beside a structured value", async 
 test("the server's default apply is preselected and the primary button names the choice", async () => {
   const { saves, user } = mount({ plan: plan(), body: {} });
   const dialog = await screen.findByRole("dialog");
-  const checked = () => within(dialog).getAllByRole("radio").filter((radio) => (radio as HTMLInputElement).checked).map((radio) => radio.getAttribute("value"));
+  const checked = () => within(dialog).getAllByRole("radio").filter((radio) => (radio as HTMLInputElement).getAttribute("aria-checked") === "true").map((radio) => radio.getAttribute("data-value"));
   assert.deepEqual(checked(), ["rolling"]);
   await user.click(within(dialog).getByRole("button", { name: edit.ok.rolling }));
   assert.deepEqual(saves, [{ apply: "rolling" }]);
@@ -99,7 +102,7 @@ test("a partition change says why it cannot roll: all at once is the default and
   const { saves, user } = mount({ plan: plan({ apply_options: ["all", "none"], default_apply: "all", apply_note: "partition_change" }), body: {} });
   const dialog = await screen.findByRole("dialog");
   assert.ok(within(dialog).getByText(edit.applyNote.partition_change));
-  assert.deepEqual(within(dialog).getAllByRole("radio").map((radio) => radio.getAttribute("value")), ["all", "none"]);
+  assert.deepEqual(within(dialog).getAllByRole("radio").map((radio) => radio.getAttribute("data-value")), ["all", "none"]);
   await user.click(within(dialog).getByRole("button", { name: edit.ok.all }));
   assert.deepEqual(saves, [{ apply: "all" }]);
 });
@@ -172,7 +175,7 @@ test("with nothing changed but instances on an earlier configuration, the dialog
   const { saves, user } = mount({ plan: plan({ changes: [], restart: false, outdated_instances: 2, default_apply: "none" }), body: {} });
   const dialog = await screen.findByRole("dialog");
   assert.ok(within(dialog).getByText(edit.confirm.outdated_other.replace("{{count}}", "2")));
-  assert.deepEqual(within(dialog).getAllByRole("radio").map((radio) => radio.getAttribute("value")), ["rolling", "all", "none"]);
+  assert.deepEqual(within(dialog).getAllByRole("radio").map((radio) => radio.getAttribute("data-value")), ["rolling", "all", "none"]);
   assert.equal((within(dialog).getByRole("button", { name: edit.ok.save }) as HTMLButtonElement).disabled, true, "none with nothing changed has nothing to save");
   await user.click(within(dialog).getByRole("radio", { name: new RegExp(`^${edit.apply.all.label}`) }));
   await user.click(within(dialog).getByRole("button", { name: edit.ok.all }));
@@ -192,7 +195,29 @@ test("the dialog asks how to reach the instances only when the server offers way
   // choice is offered as sent.
   mount({ plan: plan({ changes: [], restart: false, apply_options: ["all", "none"], default_apply: "none" }), body: {} });
   dialog = await screen.findByRole("dialog");
-  assert.deepEqual(within(dialog).getAllByRole("radio").map((radio) => radio.getAttribute("value")), ["all", "none"]);
+  assert.deepEqual(within(dialog).getAllByRole("radio").map((radio) => radio.getAttribute("data-value")), ["all", "none"]);
   await user.click(within(dialog).getByRole("radio", { name: new RegExp(`^${edit.apply.all.label}`) }));
   assert.equal((within(dialog).getByRole("button", { name: edit.ok.all }) as HTMLButtonElement).disabled, false);
+});
+
+test("refreshing a plan preserves the chosen apply mode and saving locks the dialog", async () => {
+  let cancels = 0;
+  let saves = 0;
+  const view = (saving: boolean) => (
+    <I18nextProvider i18n={i18n}>
+      <DeployEditConfirmModal review={{ plan: plan(), body: {} }} saving={saving} reloading={false}
+        onSave={() => saves++} onCancel={() => cancels++} onReload={() => {}} />
+    </I18nextProvider>
+  );
+  const { rerender } = render(view(false));
+  const user = userEvent.setup();
+  const all = () => screen.getByRole("radio", { name: new RegExp(`^${edit.apply.all.label}`) });
+  await user.click(all());
+  rerender(view(true));
+  assert.equal(all().getAttribute("aria-checked"), "true");
+  await user.keyboard("{Escape}");
+  await user.click(screen.getByRole("button", { name: edit.confirm.cancel }));
+  await user.click(screen.getByRole("button", { name: edit.ok.all }));
+  assert.equal(cancels, 0);
+  assert.equal(saves, 0);
 });

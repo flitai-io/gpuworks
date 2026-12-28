@@ -27,7 +27,6 @@ const { i18n, locale } = await createI18n(["common", ...namespaces.filter((ns) =
 const { act, cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter } = await import("react-router-dom");
-const { ConfigProvider } = await import("antd");
 const { default: App } = await import("../src/App.tsx");
 const { navGroups, navGroupsFor } = await import("../src/navigation.tsx");
 const { firstPageOf } = await import("../src/app/FirstPage.tsx");
@@ -81,9 +80,7 @@ after(() => closeChannels());
 function mount(path: string) {
   render(
     <I18nextProvider i18n={i18n}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
-        <MemoryRouter initialEntries={[path]}><App /></MemoryRouter>
-      </ConfigProvider>
+      <MemoryRouter initialEntries={[path]}><App /></MemoryRouter>
     </I18nextProvider>,
   );
 }

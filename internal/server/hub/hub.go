@@ -58,10 +58,11 @@ type Hub struct {
 	onLogsWait        func(ctx context.Context, nodeUUID string, lines []proto.LogLine) error // telemetry.go
 	onBenchmarkDetail BenchmarkDetailSink
 	// onCardChecks and onNodeGone: card_checks.go.
-	onCardChecks  func(nodeUUID string, nodeID uint, at time.Time, gpus []proto.GPUInfo)
-	onNodeGone    func(nodeUUID string)
-	accessAddress *AccessAddressHooks
-	transferHooks atomic.Pointer[TransferHooks]
+	onCardChecks      func(nodeUUID string, nodeID uint, at time.Time, gpus []proto.GPUInfo)
+	onNodeGone        func(nodeUUID string)
+	accessAddress     *AccessAddressHooks
+	computeContainers ComputeContainers // compute_containers.go
+	transferHooks     atomic.Pointer[TransferHooks]
 
 	// The node queues persist per-node reports (status, heartbeats, image
 	// presence, storage) off the session read loops; see statusqueue.go for

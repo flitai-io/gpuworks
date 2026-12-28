@@ -91,8 +91,19 @@ type ResidueReader interface {
 	GetModel(id uint) (*store.Model, error)
 }
 
+// CardClaimReader reads the cards of one node held whole outside instances.
+type CardClaimReader interface {
+	CardClaimsForNode(nodeID uint) (map[int]string, error)
+}
+
+// FleetCardClaimReader is CardClaimReader for every node at once.
+type FleetCardClaimReader interface {
+	CardClaimsByNode() (map[uint]map[int]string, error)
+}
+
 // GPUAllocationsReader reads the facts needed to derive one node's GPU ledger.
 type GPUAllocationsReader interface {
+	CardClaimReader
 	ResidueReader
 	DeploymentInstancesReader
 	InstancesForNode(nodeID uint) ([]store.Instance, error)
@@ -108,6 +119,7 @@ type NodeSnapshotReader interface {
 // FleetAllocationsReader reads the facts needed to derive per-GPU allocations
 // across a fleet from preloaded instances and deployments.
 type FleetAllocationsReader interface {
+	FleetCardClaimReader
 	ResidueReader
 	LedgerModels(ids []uint) ([]store.Model, error)
 }
@@ -126,6 +138,7 @@ type SharingDeploymentsReader interface {
 
 // HeldGPUsReader reads awake and sleeping card holders across the fleet.
 type HeldGPUsReader interface {
+	FleetCardClaimReader
 	SharingDeploymentsReader
 	AwakeGPUHolders() (map[uint]map[int]bool, error)
 	SleepingGPUHolders() ([]store.Instance, error)

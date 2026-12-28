@@ -1,6 +1,6 @@
 # ADR 0091: While the Whole Server Is Limited, Writes That Only Reduce Usage Are Served: a Closed List of Routes, Judged From the Body Where the Effect Depends on It
 
-Date: 2026-12-01 · Status: Accepted (adds to the route classification of the whole server's availability in [Extension Points](../dev/extensions.md#整台-server-的可用性); read with [ADR 0071](0071-installable-extensions.md) decision 13, "running work is never interrupted"); amended 2026-12-04: while read-only, the upkeep writes (settings, API keys, waking) are served too
+Date: 2026-12-01 · Status: Accepted (adds to the route classification of the whole server's availability in [Extension Points](../dev/extensions.md#整台-server-的可用性); read with [ADR 0071](0071-installable-extensions.md) decision 13, "running work is never interrupted"); amended 2026-12-04: while read-only, the upkeep writes (settings, API keys, waking) are served too; amended 2026-12-26: stopping and deleting a compute container join the list
 
 ## Background
 
@@ -12,18 +12,20 @@ The availability authority that sets the limit (outside this repository) has dec
 
 ## Decision
 
-1. **Reducing writes are a closed category.** A write that only lowers what the server runs, or what it offers to new work, is served while read-only and while locked. The category is decided only by routes named one by one, never inferred from a method or a route name; the list is in `internal/server/api/platform_limit_reducing.go` (`platformReducingWrites`) and today holds these six:
+1. **Reducing writes are a closed category.** A write that only lowers what the server runs, or what it offers to new work, is served while read-only and while locked. The category is decided only by routes named one by one, never inferred from a method or a route name; the list is in `internal/server/api/platform_limit_reducing.go` (`platformReducingWrites`) and today holds these eight:
 
    | Route | What it reduces | How it is judged |
    |---|---|---|
    | `POST /api/v1/deployments/{id}/stop` | Stops a deployment: the record stays, nothing runs | Unconditionally |
    | `DELETE /api/v1/deployments/{id}` | Deletes a deployment and its instances (including `force=true`) | Unconditionally |
+   | `POST /api/v1/compute-containers/{id}/stop` | Stops a compute container: its files stay, its cards are given back ([ADR 0173](0173-native-compute-containers.md)) | Unconditionally |
+   | `DELETE /api/v1/compute-containers/{id}` | Deletes a compute container; its data volume and saved images stay | Unconditionally |
    | `PUT /api/v1/deployments/{id}/replicas` | Fewer replicas for a single-node deployment | From the body, see decision 3 |
    | `DELETE /api/v1/nodes/{uuid}` | The node leaves the platform; the handler still refuses while instances remain | Unconditionally |
    | `PUT /api/v1/nodes/{uuid}/scheduling` | Cordons or drains a node | From the body: `cordoned` or `draining` |
    | `PUT /api/v1/nodes/{uuid}/gpus/scheduling` | Stops one card's scheduling | From the body: `stopped` |
 
-   The writes that add or grow on the same resources are still changes and stay refused: creating and starting a deployment, scaling up or to the same count, writing replicas with `units` or `place_on`, adding and installing a node, making a node or a card schedulable again. A write not on the list is a change; adding one is a new decision and changes this list, its tests and this page.
+   The writes that add or grow on the same resources are still changes and stay refused: creating and starting a deployment or a compute container, restarting a compute container, saving one as an image, scaling up or to the same count, writing replicas with `units` or `place_on`, adding and installing a node, making a node or a card schedulable again. A write not on the list is a change; adding one is a new decision and changes this list, its tests and this page.
 
 2. **The caller is authenticated, then the guard reads the body and fails closed.** A route on the list whose effect depends on its body carries a judge. The guard first authenticates the caller as management routes do: a request that has not signed in, or whose session is not valid, gets 401 at once and not one byte of its body is read. Then, before any handler, the guard reads the body (at most 256 KiB), decodes it by the handler's own rule (one JSON value; unknown fields and keys stated twice refused), serves the request only when the judge confirms it asks only for a reduction, and hands the bytes it read back to the handler unchanged. A body that cannot be read, is too long, does not decode or asks for anything else (an empty body included) is refused as a change, with the limit's code. A judge accepts only the fields it names: `replicas` and `remove` of a replicas request, `scheduling` of a node's scheduling, `pcie_bdf`, `uuid` and `scheduling` of a card's scheduling; every other field must be zero (an empty list counts as none). A field added to these requests later is therefore refused while limited until it is classified as reducing, neutral or growing (`TestEveryReducingJudgedFieldIsClassified` fails while a field is unclassified). Without a limit the guard reads no body, and behaviour is byte-for-byte as before.
 
@@ -113,11 +115,11 @@ The availability authority that sets the limit has decided: while read-only, wak
 
 Implemented: `platformUpkeepWrites` and the `platformUpkeep` class, the classification in `classifyPlatformRoute` and `platformClass.allows`, the core and contract tests, and the descriptions in [Extension Points](../dev/extensions.md#整台-server-的可用性), the [API reference](../reference/api.md) and `CONTEXT.md`.
 
-<!-- translation-source-sha256: 110852954b3b43c715bc9f6ca0f16fc3f3aec7d4c639026eda6c8cfacb4c03ec # ADR 0091: While the Whole Server Is Limited, Writes That Only Reduce Usage Are Served: a Closed List of Routes, Judged From the Body Where the Effect Depends on It -->
+<!-- translation-source-sha256: a67dfcc369145a321029a93c98fa475364c133c6487f23e97dce65c4109a91a3 # ADR 0091: While the Whole Server Is Limited, Writes That Only Reduce Usage Are Served: a Closed List of Routes, Judged From the Body Where the Effect Depends on It -->
 
 <!-- translation-source-sha256: acf87c06212c1ba7b9138ca013c4209273c6322df96a6cac4c31535e5b823b43 ## Background -->
 
-<!-- translation-source-sha256: 0493acfbfbe1fd7c8548ac457e3154cfdd54c252b87bf88c60d55bbf1198f156 ## Decision -->
+<!-- translation-source-sha256: 510acdd8a83940087292db27f88856ccf5f845c35fc34e02357a14f3c25139ba ## Decision -->
 
 <!-- translation-source-sha256: 6ac93a13297a02d6fe1e48663f23f30ba9ffcf32b941b28403cea8158980835a ## Extension level -->
 

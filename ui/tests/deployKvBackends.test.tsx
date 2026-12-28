@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import { createI18n } from "./helpers/dom.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -7,9 +8,10 @@ import type { EngineParamSpec, EngineProfile, KVBackendProfile } from "../src/ap
 
 const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
 const { api } = await import("../src/api.ts");
 const { list } = await import("./helpers/listPage.ts");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployKvOffloadSection = (await import("../src/pages/deploy/DeployKvOffloadSection.tsx")).default;
 const KVTierPanel = (await import("../src/components/KVTierPanel.tsx")).default;
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
@@ -35,13 +37,13 @@ const profile = {
   kv_backends: [synthetic],
 } as unknown as EngineProfile;
 
-let form: import("antd").FormInstance;
+let form: DeployFormInstance;
 function Host({ backends, values = {}, tiers = true }: { backends?: KVBackendProfile[]; values?: Record<string, unknown>; tiers?: boolean }) {
-  [form] = Form.useForm();
+  form = useDeployForm(values);
   return (
-    <Form form={form} initialValues={values}>
+    <DeploymentForm form={form}>
       <DeployKvOffloadSection kvMemorySpec={tiers ? memorySpec : undefined} kvDiskSpec={tiers ? diskSpec : undefined} kvDiskCompanionSpecs={tiers ? [dirSpec] : []} manualCommand={false} backends={backends} />
-    </Form>
+    </DeploymentForm>
   );
 }
 function mount(backends?: KVBackendProfile[], values?: Record<string, unknown>, tiers = true) {
@@ -150,9 +152,9 @@ test("the instance panel names the backend that keeps the cache", async () => {
 test("a memory-only image offers CPU capacity and omits stale disk and backend values", () => {
   const values = { engine: "engine-x", kv_offloading_size: 8, kv_disk_offload: true, shared_kv_dir: "/cache", kv_offload_backend: synthetic.id };
   render(<I18nextProvider i18n={i18n}>
-    <Form initialValues={values}>
+    <DeploymentForm form={createDeployForm(values)}>
       <DeployKvOffloadSection kvMemorySpec={memorySpec} kvDiskCompanionSpecs={[]} manualCommand={false} />
-    </Form>
+    </DeploymentForm>
   </I18nextProvider>);
   assert.equal(card(locale.deploy.workbench.kv.memory).disabled, false);
   assert.equal(active(locale.deploy.workbench.kv.memory), true);

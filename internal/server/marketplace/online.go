@@ -57,6 +57,7 @@ func OpenConfigured(ctx context.Context, db PreviewStore, inventory Inventory, o
 		return p, err
 	}
 	online.now = p.catalog.now
+	online.log = p.catalog.log
 	p.marketOrigin, _ = splitMarketURL(origin)
 	p.catalog = online
 	p.receipts = cfg.Receipts
@@ -152,7 +153,7 @@ func (p *Previews) refreshCatalog(ctx context.Context, hub string, reason refres
 	}
 	if state == nil || state.cancel == nil {
 		// Browsers and the background poller can leave independently.
-		child, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+		child, cancel := context.WithTimeout(context.Background(), catalogRefreshTimeout)
 		state = &refreshState{done: make(chan struct{}), cancel: cancel}
 		gate.hubs[hub] = state
 		go p.runRefresh(child, hub, state)
@@ -177,7 +178,11 @@ func (p *Previews) refreshCatalog(ctx context.Context, hub string, reason refres
 
 func (p *Previews) runRefresh(ctx context.Context, hub string, state *refreshState) {
 	s := p.catalog
+	started := time.Now()
 	expires, err := s.refresh(ctx, hub)
+	if err != nil {
+		logCatalogFailure(s.log, "marketplace catalog refresh failed", "hub", hub, s.hubs[hub].Endpoint, err, started)
+	}
 	until := s.now()
 	if err == nil {
 		until = until.Add(5 * time.Minute)
@@ -191,6 +196,24 @@ func (p *Previews) runRefresh(ctx context.Context, hub string, state *refreshSta
 	state.err = err
 	state.until = until
 	close(state.done)
+	p.refresh.mu.Unlock()
+}
+
+// markFresh records a freshly discovered snapshot in the browsing TTL window
+// so the request that triggered discovery does not immediately refetch the
+// same signed streams.
+func (p *Previews) markFresh(hub string, expires time.Time) {
+	until := p.catalog.now().Add(5 * time.Minute)
+	if !expires.IsZero() && expires.Before(until) {
+		until = expires
+	}
+	done := make(chan struct{})
+	close(done)
+	p.refresh.mu.Lock()
+	if p.refresh.hubs == nil {
+		p.refresh.hubs = make(map[string]*refreshState)
+	}
+	p.refresh.hubs[hub] = &refreshState{done: done, until: until}
 	p.refresh.mu.Unlock()
 }
 

@@ -131,6 +131,7 @@ func TestResultFilterMatchesGoRule(t *testing.T) {
 		"status-500-closed": func(r *uxrecord.Request) { r.Status, r.Outcome = 500, uxrecord.OutcomeClientClosed },
 		"upstream-err":      func(r *uxrecord.Request) { r.Status, r.Outcome = 502, uxrecord.OutcomeUpstreamError },
 		"closed":            func(r *uxrecord.Request) { r.Outcome = uxrecord.OutcomeClientClosed },
+		"closed-pre-header": func(r *uxrecord.Request) { r.Status, r.Outcome = 0, uxrecord.OutcomeClientClosed },
 		"closed-at-length":  func(r *uxrecord.Request) { r.Outcome, r.FinishReason = uxrecord.OutcomeClientClosed, "length" },
 		"truncated":         func(r *uxrecord.Request) { r.Outcome = uxrecord.OutcomeTruncated },
 	}

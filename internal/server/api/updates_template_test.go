@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync"
 	"testing"
@@ -17,6 +18,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 )
 
 func templateUpdateFixture(t *testing.T) ([]byte, string) {
@@ -222,5 +224,176 @@ func TestCatalogUpdateCheckErrorWireContract(t *testing.T) {
 	got, err := json.Marshal(catalog)
 	if err != nil || string(got) != wire {
 		t.Fatalf("catalog wire = %s, %v", got, err)
+	}
+}
+
+func TestTemplateUpdateCheckDoesNotBlockCachedReadsDuringDownload(t *testing.T) {
+	channel := newTestChannel(t)
+	archive, digest := templateUpdateFixture(t)
+	channel.publishTemplateCatalog(archive, digest, inferencecatalog.PackageSchemaVersion)
+	started, release := make(chan struct{}), make(chan struct{})
+	var startOnce, releaseOnce sync.Once
+	unblock := func() { releaseOnce.Do(func() { close(release) }) }
+	t.Cleanup(unblock)
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimPrefix(r.URL.Path, "/") == channel.templatePath {
+			startOnce.Do(func() { close(started) })
+			select {
+			case <-release:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		channel.serve(w, r)
+	}))
+	t.Cleanup(source.Close)
+	client := channel.sources().channel()
+	client.Sources = []string{source.URL}
+	fetched, err := client.FetchIndex(context.Background(), "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	var check templateUpdateCheck
+	done := make(chan error, 1)
+	go func() {
+		compatible, err := check.check(context.Background(), client, fetched, true)
+		if err == nil && !compatible {
+			err = errors.New("expected compatible")
+		}
+		done <- err
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		t.Fatal("template download never started")
+	}
+
+	// Non-blocking cached read must return immediately while download is in flight.
+	readStart := time.Now()
+	if compatible, err, fresh, ok := check.cached(fetched); ok || fresh || compatible || err != nil {
+		t.Fatalf("cached during download = compatible:%v err:%v fresh:%v ok:%v", compatible, err, fresh, ok)
+	}
+	if waited := time.Since(readStart); waited > 200*time.Millisecond {
+		t.Fatalf("cached() blocked for %s during template download", waited)
+	}
+
+	// A second caller timing out must not block on the download or cancel the first caller.
+	shortCtx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	if _, err := check.check(shortCtx, client, fetched, true); !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("short waiter err = %v, want DeadlineExceeded", err)
+	}
+
+	unblock()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("first template check failed: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("first template check did not complete")
+	}
+	if compatible, err, fresh, ok := check.cached(fetched); !ok || !fresh || !compatible || err != nil {
+		t.Fatalf("cached after download = compatible:%v err:%v fresh:%v ok:%v", compatible, err, fresh, ok)
+	}
+}
+
+func TestTemplateUpdateCheckOutOfOrderDoesNotOverwriteNewerResult(t *testing.T) {
+	channel := newTestChannel(t)
+	archive, digest := templateUpdateFixture(t)
+	channel.publishTemplateCatalog(archive, digest, inferencecatalog.PackageSchemaVersion)
+	client := channel.sources().channel()
+
+	fetchedOld, err := client.FetchIndex(context.Background(), "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fetchedNew, err := client.FetchIndex(context.Background(), "nightly")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	oldStarted, releaseOld := make(chan struct{}), make(chan struct{})
+	var reqCount int
+	var mu sync.Mutex
+	source := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.TrimPrefix(r.URL.Path, "/") == channel.templatePath {
+			mu.Lock()
+			reqCount++
+			n := reqCount
+			mu.Unlock()
+			if n == 1 {
+				close(oldStarted)
+				select {
+				case <-releaseOld:
+				case <-r.Context().Done():
+					return
+				}
+			}
+		}
+		channel.serve(w, r)
+	}))
+	t.Cleanup(source.Close)
+	fetchedOld.Source = source.URL
+	fetchedNew.Source = source.URL
+
+	var check templateUpdateCheck
+	oldDone := make(chan error, 1)
+	go func() {
+		_, err := check.check(context.Background(), client, fetchedOld, true)
+		oldDone <- err
+	}()
+	select {
+	case <-oldStarted:
+	case <-time.After(5 * time.Second):
+		t.Fatal("old template check never started")
+	}
+
+	// Complete a newer probe's template check first.
+	if compatible, err := check.check(context.Background(), client, fetchedNew, true); err != nil || !compatible {
+		t.Fatalf("newer template check = %v, %v", compatible, err)
+	}
+	// Release the older check: it must NOT overwrite fetchedNew in check.fetched.
+	close(releaseOld)
+	if err := <-oldDone; err != nil {
+		t.Fatalf("older template check failed: %v", err)
+	}
+	if _, _, _, ok := check.cached(fetchedNew); !ok {
+		t.Fatal("older template check overwrote newer cached verdict")
+	}
+	if _, _, _, ok := check.cached(fetchedOld); ok {
+		t.Fatal("older template check replaced newer fetched pointer")
+	}
+}
+
+func TestUpdatesSkipsTemplateDownloadWhenAlreadyUpToDate(t *testing.T) {
+	run := newImageManifestRun(t)
+	pkgStore, err := packages.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.deps.CatalogPackages = pkgStore
+	archive, digest := templateUpdateFixture(t)
+	channel := newTestChannel(t)
+	channel.publishTemplateCatalog(archive, digest, inferencecatalog.PackageSchemaVersion)
+	run.useChannel(channel)
+	if rec := run.do(http.MethodPost, "/api/v1/inference-templates/sync", "", ""); rec.Code != http.StatusOK {
+		t.Fatalf("sync = %d %s", rec.Code, rec.Body.String())
+	}
+	beforeRequests := len(channel.requested())
+	// Even if the remote archive fails now, checking updates must not download it
+	// because this server already runs that exact digest.
+	channel.fail(channel.templatePath, http.StatusInternalServerError)
+	rec := run.do(http.MethodGet, "/api/v1/updates?refresh=true", "", "")
+	var status dto.UpdateStatus
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &status) != nil {
+		t.Fatalf("refresh = %d %s", rec.Code, rec.Body.String())
+	}
+	if c := status.TemplateCatalog; c.UpdateAvailable || !c.Compatible || c.CheckError != nil {
+		t.Fatalf("up-to-date template catalog = %+v", c)
+	}
+	if got := channel.requested()[beforeRequests:]; strings.Join(got, ",") != "nightly/index.json" {
+		t.Fatalf("up-to-date refresh downloaded template archive: %v", got)
 	}
 }

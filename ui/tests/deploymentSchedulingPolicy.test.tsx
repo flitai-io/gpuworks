@@ -1,3 +1,4 @@
+import { clickable } from "./helpers/zeronSelect.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -16,6 +17,7 @@ const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["deployments", "deploy"]);
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { yieldPolicyApi } = await import("../src/yieldPolicyApi.ts");
 const { deploymentScheduleApi } = await import("../src/deploymentScheduleApi.ts");
@@ -85,7 +87,7 @@ function Host() {
 
 function mount(dep = deployment()) {
   current = dep;
-  render(<I18nextProvider i18n={i18n}><Host /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><Host /></I18nextProvider>);
   return userEvent.setup();
 }
 
@@ -97,9 +99,10 @@ const level = (value: string) => [y.summaryLabel, value];
 async function expectPolicyRows(...expected: string[][]) {
   await waitFor(() => {
     const region = screen.getByLabelText(p.title, { selector: "section" });
-    assert.equal(within(region).getByRole("rowheader").textContent, p.title);
+    const hidden = Boolean(screen.queryByRole("dialog"));
+    assert.equal(within(region).getByRole("rowheader", { hidden }).textContent, p.title);
     const summary = expected.map(([label, value]) => i18n.t("deployments:schedulingPolicy.item", { label, value })).join(p.separator);
-    assert.equal(within(region).getByRole("cell").textContent?.trim().replace(/\s*Edit$/, ""), summary);
+    assert.equal(within(region).getByRole("cell", { hidden }).textContent?.trim().replace(/\s*Edit$/, ""), summary);
   });
 }
 const labelled = (scope: ReturnType<typeof within>, text: string) => scope.getByText(text).closest("button") as HTMLButtonElement;
@@ -177,7 +180,7 @@ test("a read-only user sees the summary and no edit action; so does the card of 
   role = "viewer";
   mount();
   await expectPolicyRows(failover("10 min"), schedule(p.none), level(y.policy.name.never));
-  await waitFor(() => assert.equal(screen.queryByRole("button", { name: p.edit }), null));
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("button", { name: p.edit })), false));
   cleanup();
   role = "admin";
   mount(deployment({ desired_state: "deleting" }));
@@ -197,12 +200,12 @@ test("the edit action opens the dialog from the keyboard, with a tab for each po
   // The long explanations are not on the page any more.
   assert.equal(screen.queryByText(/回来|returns before the moved replica/), null);
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", keyCode: 27 });
-  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog")), false));
   edit.focus();
   await user.keyboard(" ");
   await screen.findByRole("dialog");
   await user.click(screen.getByRole("button", { name: p.close }));
-  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  await waitFor(() => assert.equal(Boolean(screen.queryByRole("dialog")), false));
   cleanup();
 
   const user2 = mount(deployment({ sleepable: false, ...shapes.notSleepableSingleNode }));
@@ -220,28 +223,35 @@ test("saving the wait on the first tab calls the node replacement API and update
   await user.click(await screen.findByRole("button", { name: p.edit }));
   const dialog = within(await screen.findByRole("dialog"));
   fireEvent.change(dialog.getByLabelText(n.minutes), { target: { value: "30" } });
-  await user.click(labelled(dialog, n.save));
+  await user.click(dialog.getByRole("button", { name: n.save }));
   await waitFor(() => assert.deepEqual(saved, [{ after_sec: 1800 }]));
   await screen.findByText(n.saved);
   assert.equal(changed, 1);
   await expectPolicyRows(failover("30 min"), schedule(p.none), level(y.policy.name.never));
   // Turning it off.
   fireEvent.change(dialog.getByLabelText(n.minutes), { target: { value: "0" } });
-  await user.click(labelled(dialog, n.save));
+  await user.click(dialog.getByRole("button", { name: n.save }));
   await expectPolicyRows(failover(p.off), schedule(p.none), level(y.policy.name.never));
 });
 
 test("saving the yield policy on its tab calls the yield policy API and updates the summary", async () => {
   stub();
   const saved: unknown[] = [];
+  let reads = 0;
+  yieldPolicyApi.dictionary = async () => { reads++; return structuredClone(dictionary); };
   const set = yieldPolicyApi.set;
   yieldPolicyApi.set = async (id, body) => { saved.push(body); return set(id, body); };
   const user = mount();
   await user.click(await screen.findByRole("button", { name: p.edit }));
-  await user.click(within(await screen.findByRole("dialog")).getByRole("tab", { name: y.title }));
+  assert.equal(reads, 0);
+  const tabs = within(await screen.findByRole("dialog"));
+  await user.click(tabs.getByRole("tab", { name: y.title }));
   const section = within(await screen.findByRole("region", { name: y.title }));
   await user.click(await section.findByRole("combobox", { name: y.policyLabel }));
-  await user.click(await screen.findByText(`${y.policy.name.idle} - ${y.policy.description.idle}`));
+  await user.click(await clickable(() => screen.queryByText(`${y.policy.name.idle} - ${y.policy.description.idle}`)));
+  await user.click(tabs.getByRole("tab", { name: n.title }));
+  await user.click(tabs.getByRole("tab", { name: y.title }));
+  assert.equal(reads, 1);
   await user.click(labelled(section, a.save));
   await waitFor(() => assert.deepEqual(saved, [{ policy: "idle", idle_sec: 60, sleep_level: "auto", hold_max_sec: 300 }]));
   await expectPolicyRows(failover("10 min"), schedule(p.none), level("Yield when idle · yields after 1 min idle"));
@@ -256,6 +266,7 @@ test("adding an order on the schedule tab reloads the list and the summary", asy
   const section = within(await screen.findByRole("region", { name: a.schedule.title }));
   await section.findByText(a.schedule.empty);
   await user.click(section.getByRole("button", { name: a.schedule.add }));
+  assert.equal(document.querySelectorAll('[data-slot="dialog-backdrop"]').length, 2);
   const form = within(dialogs().at(-1) as HTMLElement);
   fireEvent.change(form.getByLabelText(a.schedule.field.time), { target: { value: "23:30" } });
   await user.click(form.getByRole("button", { name: a.schedule.save }));
@@ -276,14 +287,57 @@ test("a refused save is shown and leaves the summary as it was", async () => {
   const dialog = within(await screen.findByRole("dialog"));
   fireEvent.change(dialog.getByLabelText(n.minutes), { target: { value: "0.5" } });
   fireEvent.change(dialog.getByLabelText(n.minutes), { target: { value: "1" } });
-  await user.click(labelled(dialog, n.save));
+  await user.click(dialog.getByRole("button", { name: n.save }));
   await screen.findByText(i18n.t("deployments:nodeReplacement.saveFailed", { detail: i18n.t("common:apiError.NODE_REPLACEMENT_INVALID", { minimum: 60, maximum: 604800 }) }));
   await user.click(dialog.getByRole("tab", { name: y.title }));
   const section = within(await screen.findByRole("region", { name: y.title }));
   await user.click(await section.findByRole("combobox", { name: y.policyLabel }));
-  await user.click(await screen.findByText(`${y.policy.name.anytime} - ${y.policy.description.anytime}`));
+  await user.click(await clickable(() => screen.queryByText(`${y.policy.name.anytime} - ${y.policy.description.anytime}`)));
   await user.click(labelled(section, a.save));
   await screen.findByText(i18n.t("deployments:yieldPolicy.saveFailed", { detail: i18n.t("common:apiError.SLEEP_NOT_ENABLED") }));
   assert.equal(changed, 0);
   await expectPolicyRows(failover("10 min"), schedule(p.none), level(y.policy.name.never));
+});
+
+test("node replacement settles at seven days before saving", async () => {
+  stub();
+  const saved: unknown[] = [];
+  const set = api.setNodeReplacement;
+  api.setNodeReplacement = async (id, body) => { saved.push(body); return set(id, body); };
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: p.edit }));
+  const dialog = within(await screen.findByRole("dialog"));
+  const input = dialog.getByLabelText(n.minutes);
+  await user.clear(input);
+  await user.type(input, "10081");
+  await user.click(dialog.getByRole("button", { name: n.save }));
+  await waitFor(() => assert.deepEqual(saved, [{ after_sec: 604800 }]));
+});
+
+test("a pending yield save blocks dismissal and keeps the rejected draft", async () => {
+  stub();
+  let fail!: () => void;
+  yieldPolicyApi.set = () => new Promise((_, reject) => { fail = () => reject(new Error("policy refused")); });
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: p.edit }));
+  const modal = await screen.findByRole("dialog");
+  const tabs = within(modal);
+  await user.click(tabs.getByRole("tab", { name: y.title }));
+  const section = within(await screen.findByRole("region", { name: y.title }));
+  const choice = await section.findByRole("combobox", { name: y.policyLabel });
+  await user.click(choice);
+  await user.click(await clickable(() => screen.queryByText(`${y.policy.name.idle} - ${y.policy.description.idle}`)));
+  await user.click(labelled(section, a.save));
+  await user.keyboard("{Escape}");
+  assert.equal(modal.isConnected, true);
+  for (const close of tabs.getAllByRole("button").filter(button => button.textContent === p.close || button.getAttribute("aria-label") === locale.common.actions.close)) {
+    assert.equal((close as HTMLButtonElement).disabled, true);
+  }
+  await user.click(document.querySelector('[data-slot="dialog-backdrop"]')!);
+  assert.equal(modal.isConnected, true);
+  fail();
+  assert.ok((await section.findByRole("alert")).textContent?.includes("policy refused"));
+  assert.ok(choice.textContent?.includes(y.policy.name.idle));
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(modal.isConnected, false));
 });

@@ -283,12 +283,16 @@ func (t *TenantStore) ListBatchesAfter(owner BatchOwnerFilter, after string, lim
 }
 
 // ListBatchesPage lists one page of the tenant's batches newest first with
-// the number that match, those in one of statuses when any is given (the
-// console's list).
-func (t *TenantStore) ListBatchesPage(owner BatchOwnerFilter, statuses []string, offset, limit int) ([]Batch, int, error) {
+// the number that match (the console's list): those in one of statuses when
+// any is given, and whose id or model contains search when it is.
+func (t *TenantStore) ListBatchesPage(owner BatchOwnerFilter, statuses []string, search string, offset, limit int) ([]Batch, int, error) {
 	q := owner.apply(t.batches(t.reader()))
 	if len(statuses) > 0 {
 		q = q.Where("status IN ?", statuses)
+	}
+	if search != "" {
+		pattern := likeContains(search)
+		q = q.Where(`(id LIKE ? ESCAPE '\' OR model_override LIKE ? ESCAPE '\')`, pattern, pattern)
 	}
 	var total int64
 	if err := q.Count(&total).Error; err != nil {

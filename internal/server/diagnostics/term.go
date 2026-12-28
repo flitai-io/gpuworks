@@ -37,13 +37,17 @@ func (m *Manager) RunTerm(ctx context.Context, finalWrite time.Duration) {
 			keep = m.current.session.ID
 		}
 		m.mu.Unlock()
-		ended, err := m.records.EndOpenDebugSessions(ctx, keep, reason, m.now())
+		endedAt := m.now()
+		ended, err := m.records.EndOpenDebugSessions(ctx, keep, reason, endedAt)
 		m.recordsMu.Unlock()
 		if err != nil {
 			if ctx.Err() == nil {
 				m.log.Warn("debug sessions an earlier term left open not ended", "err", err)
 			}
 		} else if len(ended) > 0 {
+			for _, id := range ended {
+				m.repairSessionManifest(id, reason, endedAt)
+			}
 			m.log.Warn("debug sessions an earlier term left open ended", "sessions", strings.Join(ended, ","), "reason", reason)
 		}
 	}

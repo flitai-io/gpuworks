@@ -8,8 +8,8 @@ import (
 )
 
 // The model transfer endpoints reach the controller's transfers: each answers
-// what the controller says of a node it does not know, not that model sync
-// is not configured, as an API left without them would.
+// what the controller says of a model/node it does not know (404 NOT_FOUND),
+// not that model sync is not configured (503), as an API left without them would.
 func TestTheAPIsModelTransfersAreTheControllers(t *testing.T) {
 	_, handler, token := wiredApp(t)
 	for _, path := range []string{
@@ -21,8 +21,8 @@ func TestTheAPIsModelTransfersAreTheControllers(t *testing.T) {
 		req.Header.Set("Authorization", "Bearer "+token)
 		rec := httptest.NewRecorder()
 		handler.ServeHTTP(rec, req)
-		if rec.Code == http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "not configured") || rec.Code != http.StatusConflict {
-			t.Fatalf("POST %s = %d %s; want the controller's conflict", path, rec.Code, rec.Body)
+		if rec.Code == http.StatusServiceUnavailable || strings.Contains(rec.Body.String(), "not configured") || rec.Code != http.StatusNotFound {
+			t.Fatalf("POST %s = %d %s; want the controller's 404 not found", path, rec.Code, rec.Body)
 		}
 	}
 }

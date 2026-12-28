@@ -86,6 +86,15 @@ var tenantActionProofs = map[Action][]string{
 		"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogImagesCountOnlyTheTenantsReferences",
 		"internal/server/store/image_references_test.go:TestTenantImageReferenceCountsHoldOnlyTheTenantsOwn",
 	},
+	ActionComputeContainersRead: {
+		"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer",
+		"internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant",
+	},
+	ActionComputeContainersCreate:    {"internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant"},
+	ActionComputeContainersOperate:   {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant"},
+	ActionComputeContainersDelete:    {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant"},
+	ActionComputeContainersManageAll: {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_containers_tenant_test.go:TestQuotasAreSetWithinTheTenant"},
+	ActionSSHKeysManage:              {"internal/server/api/compute_containers_tenant_test.go:TestSSHKeysStayWithTheirAccount"},
 }
 
 // pendingTenantActions are the actions of tenant or catalog scope that are

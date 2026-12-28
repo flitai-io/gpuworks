@@ -87,7 +87,7 @@ func TestRouteInventoryPrintsCoreActions(t *testing.T) {
 // of their routes (ADR 0100, 0102, 0104, 0105); an action leaves this list
 // in the change that adds its route, or the test fails.
 var (
-	handlerActions = []auth.Action{auth.ActionBatchesReadAll, auth.ActionAPIKeysManageAll}
+	handlerActions = []auth.Action{auth.ActionBatchesReadAll, auth.ActionAPIKeysManageAll, auth.ActionComputeContainersManageAll}
 	hostActions    = []auth.Action{auth.ActionAuditRead, auth.ActionAuditVerify, auth.ActionAuditRetentionSet} // Host audit methods (ADR 0104)
 	awaitingRoutes = []auth.Action{
 		auth.ActionHeldActionsRead, auth.ActionHeldActionsCancel, auth.ActionHeldActionsCollect, auth.ActionHeldActionsDecide}

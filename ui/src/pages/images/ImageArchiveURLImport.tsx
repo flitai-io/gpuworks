@@ -21,7 +21,7 @@ export function ArchiveAddressField({ id, name, url, onChange, onResolve, loadin
   const { t } = useTranslation("images");
   return (
     <Field>
-      <FieldLabel htmlFor={id}>{t("import.url.label")}</FieldLabel>
+      <FieldLabel className="w-fit max-w-full" htmlFor={id}>{t("import.url.label")}</FieldLabel>
       <div className="flex items-center gap-2">
         <Input id={id} name={name} value={url} disabled={disabled} readOnly={readOnly}
           placeholder="https://containerimages.example/runner.tar"

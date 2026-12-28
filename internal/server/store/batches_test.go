@@ -84,6 +84,7 @@ func TestBatchCreateListMetadataAndCursor(t *testing.T) {
 		var meta map[string]string
 		if i == 3 {
 			meta = map[string]string{"team": "nlp", "run": "7"}
+			b.ModelOverride = "Qwen3-8B"
 		}
 		if err := st.InTenant(DefaultTenantID).CreateBatch(testAudit(), b, meta); err != nil {
 			t.Fatal(err)
@@ -98,15 +99,24 @@ func TestBatchCreateListMetadataAndCursor(t *testing.T) {
 		t.Fatal("no event after the commit")
 	}
 	two := uint(2)
-	mine, total, err := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &two}, nil, 0, 10)
+	mine, total, err := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &two}, nil, "", 0, 10)
 	if err != nil || total != 2 || len(mine) != 2 || mine[0].ID != "batch_3" {
 		t.Fatalf("user 2 batches = %+v total=%d err=%v", mine, total, err)
 	}
-	pg, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, 1, 2)
+	pg, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, "", 1, 2)
 	if total != 5 || len(pg) != 2 || pg[0].ID != "batch_3" || pg[1].ID != "batch_2" {
 		t.Fatalf("page = %+v total=%d", pg, total)
 	}
-	none, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, []string{BatchCompleted, BatchFailed}, 0, 10)
+	for search, want := range map[string]int{"batch_3": 1, "BATCH": 5, "qwen3": 1, "batch%3": 0, "no-such-model": 0} {
+		found, total, err := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, search, 0, 10)
+		if err != nil || total != want || len(found) != want {
+			t.Errorf("search %q = %d of %d, %v, want %d", search, len(found), total, err, want)
+		}
+	}
+	if found, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &two}, nil, "batch_2", 0, 10); total != 0 || len(found) != 0 {
+		t.Errorf("a search found another user's batch: %+v", found)
+	}
+	none, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, []string{BatchCompleted, BatchFailed}, "", 0, 10)
 	if total != 0 || len(none) != 0 {
 		t.Fatalf("completed = %+v", none)
 	}
@@ -279,12 +289,12 @@ func TestBatchQueriesUseIndexes(t *testing.T) {
 	one := uint(1)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchesAfter(BatchOwnerFilter{UserID: &one}, "batch_05", 20)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchesAfter(BatchOwnerFilter{}, "", 20)
-	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &one}, nil, 0, 20)
-	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, 20, 20)
+	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &one}, nil, "", 0, 20)
+	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, "", 20, 20)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchFiles(BatchOwnerFilter{UserID: &one}, BatchFilePurposeOutput, "file-05", 20)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchFiles(BatchOwnerFilter{}, "", "", 20)
 	zero, key := uint(0), uint(7)
-	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &zero, APIKeyID: &key}, nil, 0, 20)
+	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &zero, APIKeyID: &key}, nil, "", 0, 20)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchFiles(BatchOwnerFilter{UserID: &zero, APIKeyID: &key}, "", "", 20)
 	_, _ = st.UnfinishedBatches()
 	_, _ = st.DeleteBatchOutputsBefore(now.Add(-time.Hour))

@@ -58,7 +58,7 @@ export async function rowActions(scope: HTMLElement): Promise<{ shown: string[];
   const shown = within(group).getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? "");
   if (!(await moreOf(group))) return { shown, folded: [] };
   const menu = await openMore(scope);
-  const folded = within(menu).getAllByRole("menuitem").map((item) => item.getAttribute("aria-label") ?? "");
+  const folded = within(menu).getAllByRole("menuitem").map((item) => item.textContent ?? "");
   await closeMenu();
   return { shown, folded };
 }

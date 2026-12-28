@@ -31,7 +31,8 @@ func (a *apiHandlers) downloadBenchmarkReport(w http.ResponseWriter, r *http.Req
 	}
 	snapshot := json.RawMessage(run.TargetSnapshot)
 	if !a.readsLaunchSecrets(r) {
-		// The report's own redaction hides one word after a credential flag.
+		// Callers who may not edit deployments also get every environment
+		// value hidden, not only credential-named ones.
 		snapshot = maskTargetSnapshot(snapshot)
 	}
 	input := benchreport.Run{

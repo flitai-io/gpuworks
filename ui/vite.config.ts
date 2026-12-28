@@ -2,6 +2,7 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import { resolve } from "path";
+import { browserFloor } from "./vite-browser-floor";
 
 // Vite builds directly into the Go embed directory so `make ui` produces the
 // exact tree that go:embed bundles into the server binary. A console built with
@@ -19,8 +20,18 @@ const outDir = resolve(__dirname, "..", process.env.GPUWORKS_UI_OUT_DIR || "inte
 
 export default defineConfig({
   resolve: { alias: { "@": resolve(__dirname, "src") } },
-  plugins: [react(), tailwindcss()],
+  plugins: [browserFloor(), react(), tailwindcss(), {
+    name: "reject-antd",
+    apply: "build",
+    moduleParsed({ id }) {
+      if (/\/node_modules\/(?:antd|@ant-design)\//.test(id.replaceAll("\\", "/"))) {
+        this.error("Ant Design is not allowed in console chunks: " + id);
+      }
+    },
+  }],
   build: {
+    // The browser floor (docs/dev/ui.md).
+    target: ["chrome121", "firefox123"],
     outDir,
     emptyOutDir: true,
     rollupOptions: {

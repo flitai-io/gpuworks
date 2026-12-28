@@ -106,6 +106,9 @@
     "settings": {
       "manage": "Change settings"
     },
+    "ssh_keys": {
+      "manage": "Manage SSH public keys"
+    },
     "storages": {
       "files": "Manage storage files",
       "manage": "Manage storage"
@@ -130,11 +133,19 @@
       "rename": "Rename user",
       "reset_mfa": "Reset user two-factor authentication",
       "reset_password": "Reset user password",
+      "reset_compute_container_quota": "Reset user compute container quota",
       "revoke_admin": "Revoke administrator role",
       "revoke_api_keys": "Revoke user inference tokens",
       "set_display_name": "Set user display name",
+      "set_compute_container_quota": "Set user compute container quota",
       "unlink_identity": "Unlink external identity",
       "unlock": "Unlock user"
+    },
+    "compute_containers": {
+      "configure": "Configure compute containers",
+      "create": "Create compute container or data volume",
+      "delete": "Delete compute container or data volume",
+      "operate": "Operate compute container"
     }
   },
   "objectKind": {
@@ -173,11 +184,15 @@
     "pull_source_rule": "Pull source rule",
     "setting": "Setting",
     "slurm_cluster": "Slurm cluster",
+    "ssh_key": "SSH public key",
     "storage": "Storage",
     "sync_group": "Sync group",
     "tenant": "Tenant",
     "terminal_session": "Terminal session",
-    "user": "User"
+    "user": "User",
+    "compute_container": "Compute container",
+    "compute_container_shared_dir": "Shared directory",
+    "compute_container_volume": "Data volume"
   },
   "result": {
     "ok": "Succeeded",

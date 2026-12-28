@@ -123,7 +123,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if a.d.OpenTerminal == nil || a.d.Terminal == nil {
+	if a.d.Terminal.Open == nil || a.d.Terminal.Sessions == nil {
 		writeErr(w, http.StatusServiceUnavailable, unavailable(errTerminalUnavailable))
 		return
 	}
@@ -196,7 +196,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	rows := termDimension(r.URL.Query().Get("rows"), 24)
 	cols := termDimension(r.URL.Query().Get("cols"), 80)
 
-	sess, err := a.d.Terminal.Begin(webterm.Request{
+	sess, err := a.d.Terminal.Sessions.Begin(webterm.Request{
 		UserID:       id.claims.UserID,
 		Username:     id.claims.Username,
 		NodeUUID:     node.UUID,
@@ -221,7 +221,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	c.SetReadLimit(termMaxClientMsg)
 
-	stream, err := a.d.OpenTerminal(node.UUID, target, ref, rows, cols, int(sess.Grace.Seconds()))
+	stream, err := a.d.Terminal.Open(node.UUID, target, ref, rows, cols, int(sess.Grace.Seconds()))
 	if err != nil {
 		writeTermServerMsg(r.Context(), c, termServerMsg{Type: "error", Message: err.Error()})
 		_ = c.Close(websocket.StatusInternalError, "open terminal")
@@ -308,13 +308,13 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
 	cfg := a.d.Store.TerminalSettings()
 	total, node := 0, 0
-	if a.d.Terminal != nil {
-		total, node = a.d.Terminal.Active(uuid)
+	if a.d.Terminal.Sessions != nil {
+		total, node = a.d.Terminal.Sessions.Active(uuid)
 	}
 
 	canOpen, reason := true, ""
 	switch {
-	case a.d.OpenTerminal == nil || a.d.Terminal == nil:
+	case a.d.Terminal.Open == nil || a.d.Terminal.Sessions == nil:
 		canOpen, reason = false, errTerminalUnavailable.Error()
 	case !cfg.Enabled:
 		canOpen, reason = false, webterm.ErrDisabled.Error()

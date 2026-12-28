@@ -49,7 +49,7 @@ func accessLogHandlerFor(log *slog.Logger, dataDir string, next http.Handler) ht
 // serverAccessLog is accessLogHandlerFor that names the client of a
 // management write as proxies say (auth.ProxyTrust.ClientAddr, the address
 // the login throttle uses), so the write can be traced to who sent it.
-func serverAccessLog(log *slog.Logger, dataDir string, proxies *auth.ProxyTrust, next http.Handler) http.Handler {
+func serverAccessLog(log *slog.Logger, dataDir string, proxies *auth.ProxyTrust, next http.Handler, forcedClosing ...func() bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
 		requestID := requestid.Next()
@@ -69,7 +69,8 @@ func serverAccessLog(log *slog.Logger, dataDir string, proxies *auth.ProxyTrust,
 				message = "http stream closed"
 			}
 			status := rw.statusCode()
-			clientClosed := errors.Is(r.Context().Err(), context.Canceled) && !rw.readEnded
+			serverStopped := rw.serverShutdown || (len(forcedClosing) > 0 && forcedClosing[0]())
+			clientClosed := errors.Is(r.Context().Err(), context.Canceled) && !rw.readEnded && !serverStopped
 			if clientClosed && !rw.written {
 				// Nothing was answered: the client went away first. 499 is
 				// the status logs conventionally give such a request.
@@ -83,6 +84,8 @@ func serverAccessLog(log *slog.Logger, dataDir string, proxies *auth.ProxyTrust,
 				// any, is neither a refusal nor an unknown outcome (ADR
 				// 0147 decision 3 B).
 				attrs = append(attrs, "outcome", "client_closed")
+			} else if serverStopped && (rw.serverShutdown || errors.Is(r.Context().Err(), context.Canceled)) {
+				attrs = append(attrs, "outcome", "interrupted")
 			}
 			if params != "" {
 				attrs = append(attrs, "params", params)
@@ -236,7 +239,8 @@ type accessResponseWriter struct {
 	// readEnded marks a request whose body the server stopped reading
 	// itself (api.noteServerEndedRead): net/http canceled its context with
 	// that read, and the client did not go away.
-	readEnded bool
+	readEnded      bool
+	serverShutdown bool
 	// hijacked marks a connection handed off via http.Hijacker (e.g. WebSocket).
 	hijacked bool
 }
@@ -257,6 +261,9 @@ func (w *accessResponseWriter) ServerDataDir() string { return w.dataDir }
 // NoteServerEndedRead records that the server ended the request body's
 // read itself.
 func (w *accessResponseWriter) NoteServerEndedRead() { w.readEnded = true }
+
+// NoteServerShutdown records that the server cut this request short on stop.
+func (w *accessResponseWriter) NoteServerShutdown() { w.serverShutdown = true }
 
 // NoteProductError records the product error the response carries.
 func (w *accessResponseWriter) NoteProductError(code string, params map[string]any) {

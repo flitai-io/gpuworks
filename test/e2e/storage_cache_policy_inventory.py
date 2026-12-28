@@ -10,24 +10,24 @@ from playwright.sync_api import expect
 
 def exercise_node_policy_inventory(dialog, cm, cp):
     """Labels, control types, defaults, and the bordered usage list."""
-    desc = dialog.locator(".ant-descriptions-bordered")
+    desc = dialog.locator("[data-slot=detail-list]")
     expect(desc).to_have_count(1)
     expect(desc).to_be_visible()
-    expect(desc).to_have_class(re.compile(r"\bant-descriptions-bordered\b"))
-    expect(desc).to_have_class(re.compile(r"\bant-descriptions-small\b"))
+    expect(desc).to_have_css("border-top-style", "solid")
+    expect(desc).to_have_css("padding", "0px")
     for label in (cm["used"], cm["protected"], cm["reclaimable"], cm["diskFree"]):
-        expect(desc.locator("th.ant-descriptions-item-label").filter(has_text=label)).to_have_count(1)
+        expect(desc.locator("[data-slot=detail-list-label]").filter(has_text=label)).to_have_count(1)
     expect(desc.get_by_text(cm["unknown"], exact=True)).to_have_count(3)
     expect(desc.get_by_text(cm["unverified"], exact=True)).to_have_count(1)
 
-    path_group = dialog.locator(f'.ant-radio-group[aria-label="{cm["pathMode"]}"]')
+    path_group = dialog.locator(f'[role=radiogroup][aria-label="{cm["pathMode"]}"]')
     expect(path_group).to_have_count(1)
     expect(path_group.get_by_role("radio", name=cm["keep"], exact=True)).to_be_checked()
     expect(path_group.get_by_role("radio", name=cm["followPath"], exact=True)).not_to_be_checked()
     expect(path_group.get_by_role("radio", name=cm["customPath"], exact=True)).not_to_be_checked()
     directory = dialog.get_by_label(cm["pathValue"], exact=True)
     expect(directory).to_be_disabled()
-    expect(directory).to_have_attribute("type", "text")
+    expect(directory).to_have_js_property("type", "text")
     shown = directory.input_value()
     check(shown.startswith("/"), "the cache directory is not absolute")
     expect(dialog.get_by_text(cm["defaultPathValue"].replace("{{path}}", shown), exact=True)).to_be_visible()
@@ -39,7 +39,7 @@ def exercise_node_policy_inventory(dialog, cm, cp):
     expect(limit.get_by_role("radio", name=cp["inherit"], exact=True)).not_to_be_checked()
     expect(dialog.get_by_role("spinbutton")).to_have_count(0)
     expect(dialog.get_by_role("combobox")).to_have_count(0)
-    expect(dialog.locator(".ant-input-group-addon")).to_have_count(0)
+    expect(dialog.locator("[data-slot=input-group-addon]")).to_have_count(0)
     expect(dialog.get_by_role("checkbox")).to_have_count(0)
     expect(dialog.get_by_text(cm["budgetHelp"], exact=True)).to_be_visible()
     expect(dialog.get_by_text(cm["cachedModels"], exact=True)).to_be_visible()
@@ -78,7 +78,7 @@ def exercise_node_path_required(page, dialog, cm, cp, persisted):
     before = persisted()
     before_path = before["cache_path"]
     check(before_path.startswith("/"), "the stored default directory is not absolute")
-    path_group = dialog.locator(f'.ant-radio-group[aria-label="{cm["pathMode"]}"]')
+    path_group = dialog.locator(f'[role=radiogroup][aria-label="{cm["pathMode"]}"]')
     path_group.get_by_role("radio", name=cm["customPath"], exact=True).check()
     directory = dialog.get_by_label(cm["pathValue"], exact=True)
     expect(directory).to_be_enabled()

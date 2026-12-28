@@ -1,12 +1,12 @@
-import { Table, Tag, Typography } from "antd";
-import type { ColumnsType } from "antd/es/table";
 import { useTranslation } from "react-i18next";
 import type { GpuGroupBy } from "../../analyticsApi";
+import { Badge } from "../../components/ui/badge";
 import { formatBytes } from "../../format";
 import { colors } from "../../theme/tokens";
 import { DASH, fmtCelsius, fmtPct, fmtWatts } from "./format";
 import { NameCell } from "./names";
 import { isIdle, type GpuRow } from "./gpuModel";
+import StatsTable, { type StatsColumn } from "./StatsTable";
 
 const cmp = (a: number | null, b: number | null) => (a ?? -1) - (b ?? -1);
 
@@ -18,57 +18,56 @@ export default function GpuTable({ rows, group }: { rows: GpuRow[]; group: GpuGr
     bytes == null ? DASH : (
       <div>
         {formatBytes(bytes)}
-        <div><Typography.Text type="secondary" style={{ fontSize: 12 }}>{fmtPct(percent)}</Typography.Text></div>
+        <div><span className="text-label text-fg-muted">{fmtPct(percent)}</span></div>
       </div>
     );
-  const columns: ColumnsType<GpuRow> = [
+  const columns: StatsColumn<GpuRow>[] = [
     {
       key: "unit",
       title: t(`gpus.table.unit.${group}`),
       width: 240,
-      sorter: (a, b) => a.title.localeCompare(b.title),
-      render: (_, r) => (
+      compare: (a, b) => a.title.localeCompare(b.title),
+      render: (r) => (
         <NameCell
           title={r.title}
           sub={r.sub}
           tags={<>
-            {isIdle(r.utilAvg) && <Tag style={{ marginLeft: 8 }}>{t("gpus.table.idle")}</Tag>}
-            {r.nodeDeleted && <Tag color="warning" style={{ marginLeft: 8 }}>{t("gpus.table.nodeDeleted")}</Tag>}
-            {r.removed > 0 && !r.nodeDeleted && <Tag style={{ marginLeft: 8 }}>{group === "gpu" ? t("gpus.table.removed") : t("gpus.table.removedCount", { count: r.removed })}</Tag>}
+            {isIdle(r.utilAvg) && <Badge size="sm">{t("gpus.table.idle")}</Badge>}
+            {r.nodeDeleted && <Badge size="sm" status="warning">{t("gpus.table.nodeDeleted")}</Badge>}
+            {r.removed > 0 && !r.nodeDeleted && <Badge size="sm">{group === "gpu" ? t("gpus.table.removed") : t("gpus.table.removedCount", { count: r.removed })}</Badge>}
           </>}
         />
       ),
     },
-    { key: "util", title: t("gpus.table.utilAvg"), align: "right", defaultSortOrder: "descend", sorter: (a, b) => cmp(a.utilAvg, b.utilAvg), render: (_, r) => fmtPct(r.utilAvg) },
-    { key: "utilMax", title: t("gpus.table.utilMax"), align: "right", sorter: (a, b) => cmp(a.utilMax, b.utilMax), render: (_, r) => fmtPct(r.utilMax) },
-    { key: "mem", title: t("gpus.table.memAvg"), align: "right", sorter: (a, b) => cmp(a.memAvg, b.memAvg), render: (_, r) => mem(r.memAvg, r.memAvgPercent) },
-    { key: "memMax", title: t("gpus.table.memMax"), align: "right", sorter: (a, b) => cmp(a.memMax, b.memMax), render: (_, r) => mem(r.memMax, r.memMaxPercent) },
-    { key: "power", title: group === "gpu" ? t("gpus.table.power") : t("gpus.table.powerPerCard"), align: "right", sorter: (a, b) => cmp(a.powerAvg, b.powerAvg), render: (_, r) => fmtWatts(r.powerAvg) },
-    { key: "temp", title: t("gpus.table.tempMax"), align: "right", sorter: (a, b) => cmp(a.tempMax, b.tempMax), render: (_, r) => fmtCelsius(r.tempMax) },
+    { key: "util", title: t("gpus.table.utilAvg"), compare: (a, b) => cmp(a.utilAvg, b.utilAvg), render: (r) => fmtPct(r.utilAvg) },
+    { key: "utilMax", title: t("gpus.table.utilMax"), compare: (a, b) => cmp(a.utilMax, b.utilMax), render: (r) => fmtPct(r.utilMax) },
+    { key: "mem", title: t("gpus.table.memAvg"), compare: (a, b) => cmp(a.memAvg, b.memAvg), render: (r) => mem(r.memAvg, r.memAvgPercent) },
+    { key: "memMax", title: t("gpus.table.memMax"), compare: (a, b) => cmp(a.memMax, b.memMax), render: (r) => mem(r.memMax, r.memMaxPercent) },
+    { key: "power", title: group === "gpu" ? t("gpus.table.power") : t("gpus.table.powerPerCard"), compare: (a, b) => cmp(a.powerAvg, b.powerAvg), render: (r) => fmtWatts(r.powerAvg) },
+    { key: "temp", title: t("gpus.table.tempMax"), compare: (a, b) => cmp(a.tempMax, b.tempMax), render: (r) => fmtCelsius(r.tempMax) },
     {
       key: "deployments",
       title: t("gpus.table.deployments"),
       width: 220,
-      render: (_, r) => (
+      render: (r) => (
         <div>
           {r.deployments.map((d) => (
-            <div key={d.name}>{d.name}{r.cardCount > 1 && <Typography.Text type="secondary" style={{ fontSize: 12 }}> × {d.cards}</Typography.Text>}</div>
+            <div key={d.name}>{d.name}{r.cardCount > 1 && <span className="text-label text-fg-muted"> × {d.cards}</span>}</div>
           ))}
-          {r.unassigned > 0 && <div><Typography.Text type="secondary">{t("gpus.table.unassigned")}{r.cardCount > 1 ? ` × ${r.unassigned}` : ""}</Typography.Text></div>}
+          {r.unassigned > 0 && <div><span className="text-fg-muted">{t("gpus.table.unassigned")}{r.cardCount > 1 ? ` × ${r.unassigned}` : ""}</span></div>}
         </div>
       ),
     },
   ];
   return (
-    <Table<GpuRow>
-      rowKey="id"
-      size="middle"
+    <StatsTable<GpuRow>
+      label={t(`gpus.table.title.${group}`)}
       columns={columns}
-      dataSource={rows}
-      pagination={rows.length > 50 ? { pageSize: 50, showSizeChanger: false } : false}
-      scroll={{ x: 1100 }}
-      onRow={(r) => ({ style: isIdle(r.utilAvg) ? { background: colors.canvas } : undefined })}
-      locale={{ emptyText: t("state.noRows") }}
+      rows={rows}
+      rowKey={(r) => r.id}
+      sortBy="util"
+      minWidth={1100}
+      rowStyle={(r) => (isIdle(r.utilAvg) ? { background: colors.canvas } : undefined)}
     />
   );
 }

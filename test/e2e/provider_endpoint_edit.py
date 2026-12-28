@@ -30,8 +30,8 @@ from provider_secret_error_checks import exercise_provider_secret_errors
 from provider_boundary_checks import exercise_name_boundaries, with_boundary_calls, boundary_http_errors
 from provider_url_checks import exercise_provider_urls, needs_default_fixture
 from provider_form_checks import (
-    NAME_SUFFIX, form_action, observe_mutations, text_contract, clipboard_editing, secret_create,
-    literal_name, concurrent_names, CHECK_FAMILIES, family_enabled, expected_upstream)
+    NAME_SUFFIX, field, form_action, form_item, visibility_toggle, observe_mutations, text_contract, clipboard_editing, secret_create,
+    literal_name, concurrent_names, confirm_delete, open_delete, first_sync, generic_error_text, CHECK_FAMILIES, family_enabled, expected_upstream)
 
 CONTRACT = "gpuworks/providers/endpoint-edit-roundtrip"
 
@@ -67,7 +67,7 @@ def exercise_table_id_isolation(page, common, copy, report):
     drawer_button = table.get_by_role("button", name=labels["settings"], exact=True)
     expect(drawer_button).to_have_count(1)
     drawer_button.click()
-    drawer = page.get_by_role("dialog", name=labels["settingsTitle"], exact=True)
+    drawer = page.get_by_role("dialog", name=labels["settings"], exact=True)
     expect(drawer).to_be_visible()
     boxes = drawer.get_by_role("checkbox")
     movable = [box for box in boxes.all() if box.is_enabled()]
@@ -125,8 +125,7 @@ def exercise_column_preferences(page, common, copy, report, writes, errors):
     # assumed. Public and private clouds now share one list (CloudProvidersPage.tsx:308).
     table_id = "providers"
     keys_of = {columns["name"]: "name", columns["type"]: "kind",
-               columns["instances"]: "instance_count", columns["updatedAt"]: "updated_at",
-               columns["status"]: "state"}
+               columns["nodes"]: "nodes", columns["status"]: "state"}
 
     def headers():
         return [th.inner_text().strip() for th in table.locator("thead th").all()]
@@ -153,8 +152,9 @@ def exercise_column_preferences(page, common, copy, report, writes, errors):
 
     # This runs on a list that already holds the account this case created, so the content-layout check
     # below reads a real row rather than an empty-state placeholder. The dialog closed on save, so the
-    # reload is what puts the new row on the page.
-    page.reload(wait_until="domcontentloaded")
+    # reload is what puts the new row on the page. The create left the row expanded through the address;
+    # opening the bare list keeps the instances table inside it out of the header reads.
+    page.goto(page.url.split("?")[0], wait_until="domcontentloaded")
     expect(table.locator('[data-slot="table-body"] [data-proximity-index]').first).to_be_visible(timeout=20000)
     default_shown = shown()
     check(shown() == default_shown, "the provider table did not start from its default layout")
@@ -206,7 +206,7 @@ def exercise_column_preferences(page, common, copy, report, writes, errors):
     # 11.3: the name and actions columns are locked - the drawer renders them as checked, disabled
     # checkboxes and offers no hide or drag control for them, so they can be neither hidden nor moved.
     table.get_by_role("button", name=labels["settings"], exact=True).click()
-    drawer = page.get_by_role("dialog", name=labels["settingsTitle"], exact=True)
+    drawer = page.get_by_role("dialog", name=labels["settings"], exact=True)
     expect(drawer).to_be_visible()
     for locked in (columns["name"], labels["actions"]):
         box = drawer.get_by_role("checkbox", name=locked, exact=True)
@@ -228,11 +228,12 @@ def exercise_column_preferences(page, common, copy, report, writes, errors):
     page.keyboard.press("Escape")
     expect(drawer).not_to_be_visible()
     hidden = shown()
+    # The updated column starts hidden and stays so.
     check(columns["status"] not in hidden,
           f"the status column was still rendered after being hidden: {hidden}")
     check(hidden == [title for title in visible_before if title != columns["status"]],
           f"hiding one column changed the rest of the header row: {hidden}")
-    check(((stored() or {}).get("hidden") or []) == [keys_of[columns["status"]]],
+    check(((stored() or {}).get("hidden") or []) == ["updated_at", keys_of[columns["status"]]],
           f"the hidden column was not written to the stored layout: {stored()}")
     page.reload(wait_until="domcontentloaded")
     expect(table.locator("thead th").first).to_be_visible(timeout=20000)
@@ -269,7 +270,7 @@ def exercise_column_preferences(page, common, copy, report, writes, errors):
     source = drag_handle.bounding_box()
     target = drawer.get_by_role(
         "button",
-        name=labels["dragColumn"].replace("{{name}}", columns["instances"]),
+        name=labels["dragColumn"].replace("{{name}}", columns["nodes"]),
         exact=True).bounding_box()
     check(source is not None and target is not None, "the reorder handles have no geometry")
     page.mouse.move(source["x"] + source["width"] / 2, source["y"] + source["height"] / 2)
@@ -283,14 +284,14 @@ def exercise_column_preferences(page, common, copy, report, writes, errors):
     page.wait_for_timeout(700)
     report['reorder_pointer'] = {"before": before, "after": (stored() or {}).get("order")}
     order = (stored() or {}).get("order") or []
-    check(order.index(keys_of[columns["type"]]) == order.index(keys_of[columns["instances"]]) + 1,
-          f"the drag did not move the type column after the instances column: {order}")
+    check(order.index(keys_of[columns["type"]]) == order.index(keys_of[columns["nodes"]]) + 1,
+          f"the drag did not move the type column after the nodes column: {order}")
     page.keyboard.press("Escape")
     expect(drawer).not_to_be_visible()
     check(sorted(shown()) == sorted(visible_before),
           f"showing the column again did not restore the full column set: {shown()}")
     reordered = shown()
-    check(reordered.index(columns["type"]) == reordered.index(columns["instances"]) + 1,
+    check(reordered.index(columns["type"]) == reordered.index(columns["nodes"]) + 1,
           f"the moved column was not rendered in its new slot: {reordered}")
     page.reload(wait_until="domcontentloaded")
     expect(table.locator("thead th").first).to_be_visible(timeout=20000)
@@ -335,7 +336,7 @@ def exercise_column_preferences(page, common, copy, report, writes, errors):
     # public and private pages merged; it is not in the injected order, so it keeps its declared
     # place after the named ones.
     check(movable == [columns["status"], columns["type"], columns["category"],
-                      columns["instances"], columns["updatedAt"]],
+                      columns["resources"], columns["nodes"]],
           f"the surviving saved order was not applied to the movable columns: {migrated}")
     check(width_of(columns["status"]) == 140,
           "the saved width of a known column was not applied next to an unknown one")
@@ -379,15 +380,14 @@ def _separated(first, second):
 
 def exercise_provider_label_keyboard(page, dialog, copy, label):
     """Left label column, Tab through the add dialog, Enter sends no POST."""
-    name_input = dialog.get_by_label(copy["config"]["name"], exact=True)
-    endpoint_input = dialog.get_by_label(label("endpoint"), exact=True)
-    key_input = dialog.get_by_label(label("api_key"), exact=True)
-    name_item = name_input.locator(
-        "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
-    label_col = name_item.locator(".ant-form-item-label")
-    expect(label_col).to_have_class(re.compile(r"\bant-form-item-label-left\b"), timeout=12000)
-    align = label_col.evaluate("element => getComputedStyle(element).textAlign")
-    check(align == "start", f"name label alignment is {align}")
+    name_input = field(dialog, copy["config"]["name"])
+    endpoint_input = field(dialog, label("endpoint"))
+    key_input = field(dialog, label("api_key"))
+    name_item = form_item(name_input)
+    # The label is above its control, starting at the same left edge.
+    label_box, control_box = _box(name_item.locator("label")), _box(name_input)
+    check(abs(label_box["left"] - control_box["left"]) <= 1 and label_box["bottom"] <= control_box["top"],
+          f"name label is not above its control: {label_box} {control_box}")
     kind = dialog.get_by_role("combobox")
     kind.focus()
     expect(kind).to_be_focused()
@@ -396,6 +396,8 @@ def exercise_provider_label_keyboard(page, dialog, copy, label):
     name_input.press("Tab")
     expect(key_input).to_be_focused()
     key_input.press("Tab")
+    expect(visibility_toggle(key_input)).to_be_focused()
+    page.keyboard.press("Tab")
     expect(endpoint_input).to_be_focused()
     add = form_action(dialog, copy["config"]["add"])
     cancel = button(dialog, copy["config"]["cancel"])
@@ -421,8 +423,8 @@ def exercise_provider_label_keyboard(page, dialog, copy, label):
     name_box, add_box = _box(name_input), _box(add)
     check(name_box["width"] > 0 and add_box["width"] > 0, "name or Add has no box")
     check(_separated(name_box, add_box), "name overlaps Add")
-    return {"label_class": "ant-form-item-label-left", "text_align": align,
-            "tab": ["type", "name", "api key", "endpoint"], "add_focused": True,
+    return {"label_above_control": True,
+            "tab": ["type", "name", "api key", "show key", "endpoint"], "add_focused": True,
             "enter_submitted": False, "viewport": view, "overlaps_add": False}
 
 
@@ -440,16 +442,14 @@ def _provider_mutation(page, action):
 
 def exercise_provider_no_colon_dismiss(page, dialog, copy, label, locale, edit, read, endpoint, saved_name):
     """No-colon name label, then Escape, close, and Cancel each leave the saved account."""
-    name_input = dialog.get_by_label(copy["config"]["name"], exact=True)
-    name_item = name_input.locator(
-        "xpath=ancestor::*[contains(concat(' ', normalize-space(@class), ' '), ' ant-form-item ')][1]")
-    name_label = name_item.locator("label")
-    expect(name_label).to_have_class(re.compile(r"\bant-form-item-no-colon\b"), timeout=12000)
-    endpoint_input = dialog.get_by_label(label("endpoint"), exact=True)
-    # rc-dialog keeps aria-label "Close" on the button. The localized word sits on the icon wrapper.
-    close = dialog.locator("button.ant-modal-close")
+    name_input = field(dialog, copy["config"]["name"])
+    name_item = form_item(name_input)
+    name_label = name_item.locator("label").inner_text()
+    check(not name_label.rstrip(" *").endswith((":", "：")), f"the name label ends with a colon: {name_label!r}")
+    endpoint_input = field(dialog, label("endpoint"))
     close_label = "关闭" if locale == "zh" else "Close"
-    expect(close.locator(".ant-modal-close-x")).to_have_attribute("aria-label", close_label, timeout=12000)
+    close = dialog.get_by_role("button", name=close_label, exact=True)
+    expect(close).to_have_count(1, timeout=12000)
     cancel = button(dialog, copy["config"]["cancel"])
     discarded = "https://discarded.invalid/v2"
 
@@ -463,13 +463,12 @@ def exercise_provider_no_colon_dismiss(page, dialog, copy, label, locale, edit, 
 
     dismiss(lambda: None, lambda: page.keyboard.press("Escape"))
     edit(endpoint, saved_name)
-    dismiss(lambda: expect(close.locator(".ant-modal-close-x")).to_have_attribute(
-                "aria-label", close_label, timeout=12000),
+    dismiss(lambda: expect(close).to_be_visible(timeout=12000),
             lambda: close.click(timeout=12000))
     edit(endpoint, saved_name)
     dismiss(lambda: expect(cancel).to_be_visible(timeout=12000),
             lambda: cancel.click(timeout=12000))
-    return {"label_class": "ant-form-item-no-colon", "close_label": close_label,
+    return {"label_without_colon": True, "close_label": close_label,
             "dismissed": ["escape", "close", "cancel"], "mutation": False}
 
 
@@ -495,7 +494,11 @@ def test_provider_endpoint_edit(page, context, server, artifacts, report, locale
     exercise_table_id_isolation(page, json.loads((texts / "common.json").read_text()), copy, report)
     page.on("console", lambda msg: console_errors.append(msg.text) if msg.type == "error" else None)
     page.on("response", lambda r: bad_http.append({"path": urlsplit(r.url).path, "status": r.status, "method": r.request.method}) if r.status >= 400 else None)
-    kinds = collection(page.request.get(server.base + "/api/v1/providers/kinds"))
+    # A collection plus what the console groups and filters it by.
+    listed = page.request.get(server.base + "/api/v1/providers/kinds").json()
+    check(set(listed) == {"items", "total", "categories", "states"} and listed["total"] == len(listed["items"]),
+          "unexpected provider kinds envelope")
+    kinds = listed["items"]
     runpod = next(kind for kind in kinds if kind["kind"] == "runpod")
     fields = {field["name"]: field for field in runpod["credential_fields"]}
     check(fields["endpoint"]["secret"] is False and fields["api_key"]["secret"] is True, "RunPod credential contract changed")
@@ -528,18 +531,18 @@ def test_provider_endpoint_edit(page, context, server, artifacts, report, locale
         report["provider_create_inventory"] = exercise_provider_create_inventory(
             dialog, copy, label, endpoint_default,
             fields["endpoint"]["placeholder"][locale], fields["api_key"]["placeholder"][locale])
-        expect(dialog.locator(".ant-select-selection-item")).to_have_text(copy["kind"]["runpod"])
-        expect(dialog.get_by_label(copy["config"]["name"], exact=True)).to_have_value("")
-        expect(dialog.get_by_label(label("endpoint"), exact=True)).to_have_value(endpoint_default)
-        expect(dialog.get_by_label(label("api_key"), exact=True)).to_have_value("")
+        expect(dialog.get_by_role("combobox")).to_have_text(copy["kind"]["runpod"])
+        expect(field(dialog, copy["config"]["name"])).to_have_value("")
+        expect(field(dialog, label("endpoint"))).to_have_value(endpoint_default)
+        expect(field(dialog, label("api_key"))).to_have_value("")
         report["evidence"].append({"layer": "ui", "first_open": {"kind": "runpod", "name_empty": True,
             "endpoint_default": endpoint_default, "api_key_empty": True}})
         text_contract(dialog, copy, label, fields, report, editing=False)
         secret_create(page, server, dialog, copy, label, name, endpoints[0], secret, writes, errors, report)
         clipboard_editing(page, context, server, dialog, copy, label, name, endpoints[0], secret, writes, report)
-        dialog.get_by_label(copy["config"]["name"], exact=True).fill(name)
-        dialog.get_by_label(label("endpoint"), exact=True).fill(endpoints[0])
-        dialog.get_by_label(label("api_key"), exact=True).fill(secret)
+        field(dialog, copy["config"]["name"]).fill(name)
+        field(dialog, label("endpoint")).fill(endpoints[0])
+        field(dialog, label("api_key")).fill(secret)
         expected_create = {"name": name, "kind": "runpod", "endpoint": endpoints[0], "api_key": secret}
         held = []
 
@@ -551,13 +554,14 @@ def test_provider_endpoint_edit(page, context, server, artifacts, report, locale
 
         page.route("**/api/v1/providers", hold_post)
         form_action(dialog, copy["config"]["add"]).click()
-        inflight = dialog.locator(".ant-modal-footer button.ant-btn-primary")
-        expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-        inflight.click()
-        dialog.get_by_label(copy["config"]["name"], exact=True).press("Enter")
+        inflight = form_action(dialog, copy["config"]["add"])
+        expect(inflight).to_have_attribute("aria-busy", "true")
+        expect(inflight).to_be_disabled()
+        inflight.click(force=True)
+        field(dialog, copy["config"]["name"]).press("Enter")
         check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
         check(held[0].request.post_data_json == expected_create, "held provider body differs")
-        with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/providers" and r.request.method == "POST") as created:
+        with first_sync(page), page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/providers" and r.request.method == "POST") as created:
             held[0].continue_()
         page.unroute("**/api/v1/providers", hold_post)
         check(created.value.status == 201, f"POST /api/v1/providers: expected 201, received {created.value.status}")
@@ -602,18 +606,18 @@ def test_provider_endpoint_edit(page, context, server, artifacts, report, locale
                     if time.monotonic() > deadline:
                         raise AssertionError("edit configuration read did not start")
                     page.wait_for_timeout(50)
-                expect(dialog.get_by_label(label("endpoint"), exact=True)).to_have_value("")
-                expect(dialog.get_by_label(label("api_key"), exact=True)).to_have_value("")
-                held_save = dialog.locator(".ant-modal-footer button.ant-btn-primary")
+                expect(field(dialog, label("endpoint"))).to_have_value("")
+                expect(field(dialog, label("api_key"))).to_have_value("")
+                held_save = form_action(dialog, copy["config"]["save"])
                 expect(held_save).to_be_disabled()
                 text_contract(dialog, copy, label, fields, report, editing=True, ready=False)
                 with page.expect_response(lambda r: urlsplit(r.url).path == path and r.request.method == "GET") as loaded:
                     gate["held"].continue_()
                     gate["held"] = None
                 check(loaded.value.status == 200, "edit configuration read failed")
-                expect(dialog.get_by_label(label("endpoint"), exact=True)).to_have_value(endpoint)
-                expect(dialog.get_by_label(label("api_key"), exact=True)).to_have_value("")
-                expect(dialog.get_by_label(copy["config"]["name"], exact=True)).to_have_value(expected_name)
+                expect(field(dialog, label("endpoint"))).to_have_value(endpoint)
+                expect(field(dialog, label("api_key"))).to_have_value("")
+                expect(field(dialog, copy["config"]["name"])).to_have_value(expected_name)
                 expect(form_action(dialog, copy["config"]["save"])).to_be_enabled()
                 text_contract(dialog, copy, label, fields, report, editing=True)
                 literal_name(page, dialog, copy, expected_name, report)
@@ -632,20 +636,21 @@ def test_provider_endpoint_edit(page, context, server, artifacts, report, locale
                                       "expected_status": status, "body": response.request.post_data_json,
                                       "response_text": response.text()}
             check(response.status == status, f"PUT {path}: expected {status}, received {response.status}")
-            expected_body = {"name": expected_name, "endpoint": endpoint, **(credentials or {})}
+            # A cleared field is left out of the request, and the server keeps what it stores.
+            expected_body = {"name": expected_name, **({"endpoint": endpoint} if endpoint else {}), **(credentials or {})}
             check(response.request.post_data_json == expected_body, "edit credential wire differs")
             report["evidence"].append({"layer": "request", "method": "PUT", "path": path, "body": response.request.post_data_json, "status": status})
             if status == 200:
                 expect(dialog).not_to_be_visible()
             else:
-                # This legacy provider error is a plain writeErr response, without a ProductError code.
+                # The driver's own text, under the code writeErr gives every plain 400.
                 reason = "credential validation failed: runpod: invalid credentials (status 401)"
-                check(response.json() == {"error": reason}, "provider validation error body differs")
+                check(response.json() == {"code": "BAD_REQUEST", "error": reason}, "provider validation error body differs")
                 expect(dialog).to_be_visible()
-                expect(dialog.get_by_label(label("endpoint"), exact=True)).to_have_value(endpoint)
+                expect(field(dialog, label("endpoint"))).to_have_value(endpoint)
                 message = (copy["config"]["operationFailed"]
                            .replace("{{operation}}", copy["config"]["operation"]["update"])
-                           .replace("{{detail}}", reason))
+                           .replace("{{detail}}", generic_error_text(report["locale"], "BAD_REQUEST", reason)))
                 expect(page.get_by_text(message, exact=True)).to_be_visible()
                 # Left labels, Tab, Enter and viewport already passed. The visible
                 # rejection is the remaining 1.15 clause.
@@ -665,24 +670,24 @@ def test_provider_endpoint_edit(page, context, server, artifacts, report, locale
         literal_name(page, None, copy, name, report)
         edit(endpoints[0], name)
         renamed = name + "-renamed"
-        dialog.get_by_label(copy["config"]["name"], exact=True).fill(renamed)
+        field(dialog, copy["config"]["name"]).fill(renamed)
         save(endpoints[0], renamed, 200)
         read(endpoints[0], renamed)
         edit(endpoints[0], renamed)
         if family_enabled(report, "secret"):
             report["last_step"] = "provider-secret-whitespace-edit-retained"
-            dialog.get_by_label(label("api_key"), exact=True).fill("   ")
+            field(dialog, label("api_key")).fill("   ")
             save(endpoints[0], renamed, 200, credentials={"api_key": "   "})
             read(endpoints[0], renamed)
             report["secret_edit_whitespace_retained"] = True
             edit(endpoints[0], renamed)
             report["last_step"] = "provider-endpoint-clear-retained"
-            dialog.get_by_label(label("endpoint"), exact=True).fill("")
+            field(dialog, label("endpoint")).fill("")
             save("", renamed, 200)
             read(endpoints[0], renamed)
             report["endpoint_clear_retained"] = True
             edit(endpoints[0], renamed)
-        dialog.get_by_label(label("endpoint"), exact=True).fill(endpoints[1])
+        field(dialog, label("endpoint")).fill(endpoints[1])
         fixture.reject = True
         save(endpoints[1], renamed, 400)
         read(endpoints[0], renamed)
@@ -698,9 +703,9 @@ def test_provider_endpoint_edit(page, context, server, artifacts, report, locale
         report["provider_no_colon"] = True
         literal_name(page, None, copy, renamed, report)
         row = page.get_by_role("row").filter(has=page.get_by_text(renamed, exact=True))
-        button(row, copy["table"]["delete"]).click()
+        open_delete(row, copy)
         with page.expect_response(lambda r: urlsplit(r.url).path == path and r.request.method == "DELETE") as deleted:
-            button(page.get_by_role("tooltip"), copy["table"]["delete"]).click()
+            confirm_delete(page, copy).click()
         check(deleted.value.status == 200, "provider cleanup failed")
         check(not any(p["id"] == provider_id for p in collection(page.request.get(server.base + "/api/v1/providers"))), "fixture account leaked")
         check([(r["method"], r["path"], r["status"], r["authorized"]) for r in fixture.requests]
@@ -824,7 +829,7 @@ def main():
                 # Capture only action labels/state, never credential inputs.
                 try:
                     report["failure_dialog_actions"] = page.locator(
-                        '[role="dialog"] .ant-modal-footer button').evaluate_all(
+                        '[role="dialog"] button').evaluate_all(
                         '(buttons) => buttons.map(b => ({text: b.textContent, '
                         'aria: b.getAttribute("aria-label"), disabled: b.disabled, '
                         'classes: b.className, tree: b.outerHTML}))')

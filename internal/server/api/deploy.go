@@ -218,9 +218,13 @@ func (a *apiHandlers) deploymentEvents(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tenant := a.inTenant(r)
-	evs, err := tenant.DeploymentTimelineIn(id, window, before, limit)
+	evs, found, err := tenant.DeploymentTimelineLookupIn(id, window, before, limit)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	if !found {
+		writeErr(w, http.StatusNotFound, store.ErrNotFound)
 		return
 	}
 	items, err := a.instanceEventDTOs(tenant, evs)

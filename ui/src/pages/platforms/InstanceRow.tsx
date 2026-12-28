@@ -1,8 +1,8 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useTranslation } from "react-i18next";
 import type { ProviderInstance } from "../../api";
 import CopyButton from "../../components/CopyButton";
 import { Badge } from "../../components/ui/badge";
-import { Button } from "../../components/ui/button";
 import { TableCell, TableRow } from "../../components/ui/table";
 import { localizedText } from "../../i18n/localizedText";
 import { isCommandChannel } from "../../providerConnections";
@@ -118,12 +118,12 @@ export default function InstanceRow({ inst, index, columns, indent, powering, on
               confirmText={t("instances.powerOff")}
               cancelText={t("instances.cancel")}
               onConfirm={() => onPower("off")}
-              trigger={<Button variant="link" size="sm" loading={powering === "off"}>{t("instances.powerOff")}</Button>}
+              trigger={<TableAction icon="stop" label={t("instances.powerOff")} loading={powering === "off"} />}
             />
           )}
-          {power === "on" && <Button variant="link" size="sm" loading={powering === "on"} onClick={() => void onPower("on")}>{t("instances.powerOn")}</Button>}
+          {power === "on" && <TableAction icon="start" label={t("instances.powerOn")} loading={powering === "on"} onClick={() => void onPower("on")} />}
           {actions.includes("install")
-            ? <Button variant="link" size="sm" onClick={onInstall}>{t("instances.installAgent")}</Button>
+            ? <TableAction label={t("instances.installAgent")} onClick={onInstall} />
             : <Badge status="success">{t("instances.onboarded")}</Badge>}
         </div>
       </TableCell>

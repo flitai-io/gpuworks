@@ -6,7 +6,6 @@ import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { Notice } from "../../ui-kit/Notice";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
-import { Pager } from "../../ui-kit/Pager";
 import type {
   ImageCatalogEntry,
   ImageInspection,
@@ -22,7 +21,6 @@ import ImageBuiltInConfig from "./ImageBuiltInConfig";
 import { digestMismatchNodes } from "./ImagePageHelpers";
 import { useTranslation } from "react-i18next";
 
-const VERSIONS_PER_PAGE = 8;
 type Props = {
   detail: ImageSeries | null;
   onClose: () => void;
@@ -108,9 +106,6 @@ export default function ImageDetailDrawer({
 }: Props) {
   const { t } = useTranslation("images");
   const [tab, setTab] = useState("versions");
-  const [page, setPage] = useState(1);
-  const versionPage = Math.min(page, Math.max(1, Math.ceil(detailVersions.length / VERSIONS_PER_PAGE)));
-  useEffect(() => setPage(1), [detail?.id]);
   // Picking a version, by its row or its link, is asking where it is: the
   // node tab opens on it. A series opened on a version (after an import)
   // opens there too.
@@ -174,13 +169,13 @@ export default function ImageDetailDrawer({
                       {t("detail.versionHint")}
                     </p>
                     <ResourceTable
+                      key={detail?.id}
                       tableId="image-versions"
                       rowKey="id"
-                      columnSettings={false}
+                      embedded
                       columns={versionColumns}
-                      data={detailVersions.slice((versionPage - 1) * VERSIONS_PER_PAGE, versionPage * VERSIONS_PER_PAGE)}
+                      data={detailVersions}
                       expandable={{ expandedRowRender: row => <VersionExtra row={row} t={t} /> }}
-                      pagination={false}
                       onRow={row => ({
                         onClick: () => openVersion(row),
                         className: [
@@ -190,9 +185,6 @@ export default function ImageDetailDrawer({
                         ].filter(Boolean).join(" "),
                       })}
                     />
-                    {detailVersions.length > VERSIONS_PER_PAGE && (
-                      <Pager page={versionPage} pageSize={VERSIONS_PER_PAGE} total={detailVersions.length} onChange={setPage} />
-                    )}
                   </>
                 ),
               },

@@ -31,8 +31,8 @@ def _pin(server, template_id, spec_name, name):
     conn = _db(server)
     try:
         cur = conn.execute(
-            "INSERT INTO deployments (name, template_id, template_spec_source, template_spec_name, desired_state) "
-            "VALUES (?, ?, 'user', ?, 'active')",
+            "INSERT INTO deployments (tenant_id, owner_account_id, name, template_id, template_spec_source, template_spec_name, desired_state) "
+            "VALUES (1, 0, ?, ?, 'user', ?, 'active')",
             (name, template_id, spec_name))
         dep_id = cur.lastrowid
         conn.commit()
@@ -111,7 +111,7 @@ def exercise_spec_delete_blocks(page, server, editor, spec_name, read, open_conf
         check(pin_error.startswith(PIN_ERROR) and pin_name in pin_error, f"reference block error {pin_error}")
         check(parse_qs(urlsplit(pinned.url).query) == {"model_id": [model_id], "spec": [spec_name]},
               "reference block targeted another spec")
-        expect(page.locator(".ant-message")).to_contain_text(pin_name)
+        expect(page.get_by_role("alert")).to_contain_text(pin_name)
         check(read() == baseline, "reference block changed the model")
         check(_count(server, "SELECT COUNT(*) FROM deployments WHERE id = ?", (dep_id,)) == 1,
               "reference block removed the deployment")
@@ -122,7 +122,7 @@ def exercise_spec_delete_blocks(page, server, editor, spec_name, read, open_conf
         component_error = mounted.json().get("error", "")
         check(component_error.startswith(COMPONENT_ERROR) and owner_model_id in component_error and model_id in component_error,
               f"component block error {component_error}")
-        expect(page.locator(".ant-message")).to_contain_text(owner_model_id)
+        expect(page.get_by_role("alert")).to_contain_text(owner_model_id)
         check(read() == baseline, "component block changed the model")
         _clear_mount(server, spec_id)
         return {"layer": "ui", "delete_confirmation": editor["deleteSpecBody"].replace("{{name}}", spec_name),

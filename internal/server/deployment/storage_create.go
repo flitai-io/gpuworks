@@ -44,10 +44,11 @@ func NewStorageCreator(st StorageCreateStore, probe *StorageProber, sync SyncReq
 // never saved, and one no node can write to is saved disabled (read-only) and
 // is not the default.
 //
-// It is KindInvalid for a definition that breaks a rule and KindConflict when
-// the probe could not run or failed (StorageProber.Probe) or when the name or
-// the export is taken; a failed write is KindInternal. A refused create saves
-// nothing, and a definition that breaks a rule reaches no node.
+// It is KindInvalid for a definition that breaks a rule, KindNotFound when a
+// named probe node does not exist, and KindConflict when the probe could not
+// run or failed (StorageProber.Probe) or when the name or the export is taken;
+// a failed write is KindInternal. A refused create saves nothing, and a
+// definition that breaks a rule reaches no node.
 //
 // Once the storage is saved, a sync is requested for every connected node it
 // applies to, without waiting; nodes that cannot be read are left out.

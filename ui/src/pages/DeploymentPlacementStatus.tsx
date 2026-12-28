@@ -1,5 +1,8 @@
+import ResourceTable from "../components/resourceTable/ResourceTable";
+import { useIcon } from "../lib/icon-context";
 import { Segmented } from "../ui-kit/Segmented";
-import { Modal, Space, Table, Tooltip, Typography } from "antd";
+import { Tooltip } from "../components/ui/tooltip";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Alert, Tag } from "../pages/DeploymentControls";
 import { Button } from "../components/ui/button";
 import AIAssistant from "../components/AIAssistant";
@@ -33,10 +36,10 @@ export function RequirementTags({ dep }: { dep: Deployment }) {
   const { t } = useTranslation("deployments");
   const { t: tNodes } = useTranslation("nodes");
   const entries = Object.entries(dep.node_requirements ?? {});
-  if (entries.length === 0) return <Typography.Text type="secondary">{t("detail.placement.noRequirements")}</Typography.Text>;
+  if (entries.length === 0) return <span className="text-fg-muted">{t("detail.placement.noRequirements")}</span>;
   const described = new Map((dep.node_requirement_labels ?? []).map((label) => [`${label.key}=${label.value}`, label]));
   return (
-    <Space size={[4, 4]} wrap>
+    <div className="inline-flex items-center gap-1 flex-wrap">
       {entries.map(([key, values]) => {
         const labels = values.map((value) => described.get(`${key}=${value}`));
         if (labels.some((label) => !label)) return <Tag className="deployment-requirement-tag" key={key}>{`${key}=${values.join(" | ")}`}</Tag>;
@@ -47,12 +50,12 @@ export function RequirementTags({ dep }: { dep: Deployment }) {
           return label!.nodes === 0 ? `${text} (${t("detail.placement.noNode")})` : text;
         });
         return (
-          <Tooltip key={key} title={`${key}=${values.join(" | ")}`}>
-            <Tag className="deployment-requirement-tag" color={missing ? "warning" : undefined}>{`${name}: ${shown.join(" | ")}`}</Tag>
+          <Tooltip key={key} content={`${key}=${values.join(" | ")}`}>
+            <span className="inline-flex min-w-0"><Tag className="deployment-requirement-tag" color={missing ? "warning" : undefined}>{`${name}: ${shown.join(" | ")}`}</Tag></span>
           </Tooltip>
         );
       })}
-    </Space>
+    </div>
   );
 }
 
@@ -93,28 +96,28 @@ export function PlacementStatusAlert({ dep }: { dep: Deployment }) {
         type={failed ? "error" : preparing && !preparing.preparation?.reason ? "info" : "warning"}
         message={headline}
         description={(preparing || blocked || reason || closest.length > 0 || at) && (
-          <Space direction="vertical" size={4} style={{ width: "100%" }}>
-            {preparing && <Typography.Text><PreparationLabel item={preparing} /></Typography.Text>}
-            {blocked && <Typography.Text><PreparationLabel item={blocked} /></Typography.Text>}
+          <div className="inline-flex flex-col gap-1" style={{ width: "100%" }}>
+            {preparing && <span><PreparationLabel item={preparing} /></span>}
+            {blocked && <span><PreparationLabel item={blocked} /></span>}
             {/* The agent's own words: the part that says whether a retry can work. */}
-            {blocked?.message && <Typography.Text code>{blocked.message}</Typography.Text>}
-            {failed && <Typography.Text type="secondary">{t("preparation.noAutoRetry")}</Typography.Text>}
-            {reason && <Typography.Text>{reason}</Typography.Text>}
+            {blocked?.message && <span className="font-mono">{blocked.message}</span>}
+            {failed && <span className="text-fg-muted">{t("preparation.noAutoRetry")}</span>}
+            {reason && <span>{reason}</span>}
             {closest.length > 0 && (
               <div>
-                <Typography.Text type="secondary">{t("detail.placement.closest")}</Typography.Text>
+                <span className="text-fg-muted">{t("detail.placement.closest")}</span>
                 <ul style={{ margin: "4px 0 0", paddingInlineStart: 20 }}>
                   {closest.map((item) => (
                     <li key={item.node ?? item.name}>
-                      <Typography.Text strong>{item.name ?? item.node}</Typography.Text>
+                      <span className="font-semibold">{item.name ?? item.node}</span>
                       {item.reason ? ` — ${render(item.reason)}` : ""}
                     </li>
                   ))}
                 </ul>
               </div>
             )}
-            {at && <Typography.Text type="secondary" style={{ fontSize: "var(--font-size-label)" }}>{t("detail.placement.recorded", { time: at })}</Typography.Text>}
-          </Space>
+            {at && <span className="text-fg-muted" style={{ fontSize: "var(--font-size-label)" }}>{t("detail.placement.recorded", { time: at })}</span>}
+          </div>
         )}
         action={
           <>
@@ -173,6 +176,14 @@ export function CandidatesModal({ dep, onClose }: { dep: Deployment; onClose: ()
     };
   }, [dep.id, filter, page, tCommon]);
 
+  // Keep direct page selection and five-page jumps for large clusters.
+  const Previous = useIcon("chevron-left");
+  const Next = useIcon("chevron-right");
+  const pages = Math.ceil((data?.total ?? 0) / PAGE_SIZE);
+  const current = Math.min(page, pages);
+  const first = Math.max(1, Math.min(current - 2, pages - 4));
+  const numbers = pages <= 7 ? Array.from({ length: pages }, (_, i) => i + 1)
+    : [...new Set([1, first, first + 1, first + 2, first + 3, first + 4, pages])];
   const counts = data?.counts;
   const options = (["all", "room", "busy", "unmet", "cordoned", "offline"] as const).map((value) => ({
     value,
@@ -183,52 +194,77 @@ export function CandidatesModal({ dep, onClose }: { dep: Deployment; onClose: ()
   }));
 
   return (
-    <Modal open title={t("detail.placement.candidates")} onCancel={onClose} footer={null} width={860}>
-      <Space direction="vertical" style={{ width: "100%" }}>
-        <Space size={4} wrap>
-          <Typography.Text type="secondary">{t("detail.placement.requirements")}:</Typography.Text>
-          <RequirementTags dep={dep} />
-          {dep.placement_strategy && <Tag color="blue">{t(`detail.placement.strategy.${dep.placement_strategy}`, { defaultValue: dep.placement_strategy })}</Tag>}
-        </Space>
-        <Segmented label={t("detail.placement.view")}
-          options={options}
-          value={filter}
-          onChange={(value) => {
-            setFilter(value as DeploymentCandidateStatus | "all");
-            setPage(1);
-          }}
-        />
-        {error && <Alert type="error" showIcon message={t("detail.placement.loadFailed", { detail: error })} />}
-        <Table<DeploymentCandidate>
-          rowKey="uuid"
-          size="small"
-          loading={loading}
-          dataSource={data?.items ?? []}
-          pagination={{ current: page, pageSize: PAGE_SIZE, total: data?.total ?? 0, showSizeChanger: false, onChange: setPage }}
-          columns={[
-            { title: t("detail.placement.columns.rank"), dataIndex: "rank", width: 64, render: (rank?: number) => rank ?? "—" },
-            { title: t("detail.placement.columns.node"), dataIndex: "name" },
-            {
-              title: t("detail.placement.columns.status"),
-              dataIndex: "status",
-              render: (value: DeploymentCandidateStatus) => <Tag color={statusColor[value]}>{t(`detail.placement.status.${value}`)}</Tag>,
-            },
-            { title: t("detail.placement.columns.replicas"), dataIndex: "replicas", width: 96 },
-            {
-              title: t("detail.placement.columns.gpus"),
-              key: "gpus",
-              width: 120,
-              render: (_: unknown, row: DeploymentCandidate) => `${row.free_gpus} / ${row.gpus}`,
-            },
-            { title: t("detail.placement.columns.model"), dataIndex: "model", width: 96, render: (value: string) => t(`detail.placement.model.${value}`) },
-            {
-              title: t("detail.placement.columns.detail"),
-              key: "detail",
-              render: (_: unknown, row: DeploymentCandidate) => (row.reason ? scheduleText(tDeploy, row.reason) : (row.detail ?? "")),
-            },
-          ]}
-        />
-      </Space>
-    </Modal>
+    <Dialog open onOpenChange={open => { if (!open) onClose(); }}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} className="flex flex-col" style={{ width: 860, maxWidth: "calc(100vw - 32px)" }}>
+        <DialogHeader><DialogTitle>{t("detail.placement.candidates")}</DialogTitle></DialogHeader>
+        <div className="flex min-h-0 flex-col gap-2 overflow-auto" style={{ width: "100%" }}>
+          <div className="inline-flex items-center gap-1 flex-wrap">
+            <span className="text-fg-muted">{t("detail.placement.requirements")}:</span>
+            <RequirementTags dep={dep} />
+            {dep.placement_strategy && <Tag color="blue">{t(`detail.placement.strategy.${dep.placement_strategy}`, { defaultValue: dep.placement_strategy })}</Tag>}
+          </div>
+          <Segmented label={t("detail.placement.view")}
+            options={options}
+            value={filter}
+            onChange={(value) => {
+              setFilter(value as DeploymentCandidateStatus | "all");
+              setPage(1);
+            }}
+          />
+          {error && <Alert type="error" showIcon message={t("detail.placement.loadFailed", { detail: error })} />}
+          <ResourceTable<DeploymentCandidate> embedded tableId="deployment-candidates"
+            rowKey="uuid"
+            loading={loading}
+            data={data?.items ?? []}
+            pagination={false}
+            columns={[
+              { title: t("detail.placement.columns.rank"), key: "rank", dataIndex: "rank", width: 64, render: (rank?: number) => rank ?? "—" },
+              { title: t("detail.placement.columns.node"), key: "name", dataIndex: "name", width: 150, render: (_, row) => <span title={row.name}>{row.name}</span> },
+              {
+                title: t("detail.placement.columns.status"),
+                key: "status", dataIndex: "status", width: 108,
+                render: (value: DeploymentCandidateStatus) => <Tag color={statusColor[value]}>{t(`detail.placement.status.${value}`)}</Tag>,
+              },
+              { title: t("detail.placement.columns.replicas"), key: "replicas", dataIndex: "replicas", width: 96 },
+              {
+                title: t("detail.placement.columns.gpus"),
+                key: "gpus",
+                width: 120,
+                render: (_: unknown, row: DeploymentCandidate) => `${row.free_gpus} / ${row.gpus}`,
+              },
+              { title: t("detail.placement.columns.model"), key: "model", dataIndex: "model", width: 96, render: (value: string) => t(`detail.placement.model.${value}`) },
+              {
+                title: t("detail.placement.columns.detail"),
+                key: "detail", width: 220,
+                className: "whitespace-normal break-words",
+                render: (_: unknown, row: DeploymentCandidate) => (row.reason ? scheduleText(tDeploy, row.reason) : (row.detail ?? "")),
+              },
+            ]}
+          />
+          {pages > 0 && (
+            <nav className="flex flex-wrap items-center justify-end gap-1" aria-label={tCommon("resourceTable.pageSummary", { current, count: pages })}>
+              <Button iconOnly variant="tertiary" size="sm" aria-label={tCommon("resourceTable.previousPage")} disabled={loading || current === 1} onClick={() => setPage(current - 1)}>
+                <Previous aria-hidden />
+              </Button>
+              {numbers.map((number, index) => {
+                const jump = number === pages ? Math.min(pages, current + 5) : Math.max(1, current - 5);
+                return (
+                  <span key={number} className="inline-flex gap-1">
+                    {index > 0 && number > numbers[index - 1] + 1 && (
+                      <Button size="sm" disabled={loading} variant="ghost" aria-label={tCommon("resourceTable.pageSummary", { current: jump, count: pages })} onClick={() => setPage(jump)}>…</Button>
+                    )}
+                    <Button size="sm" disabled={loading} variant={number === current ? "primary" : "tertiary"} title={String(number)}
+                      aria-current={number === current ? "page" : undefined} onClick={() => setPage(number)}>{number}</Button>
+                  </span>
+                );
+              })}
+              <Button iconOnly variant="tertiary" size="sm" aria-label={tCommon("resourceTable.nextPage")} disabled={loading || current === pages} onClick={() => setPage(current + 1)}>
+                <Next aria-hidden />
+              </Button>
+            </nav>
+          )}
+        </div>
+      </DialogContent>
+    </Dialog>
   );
 }

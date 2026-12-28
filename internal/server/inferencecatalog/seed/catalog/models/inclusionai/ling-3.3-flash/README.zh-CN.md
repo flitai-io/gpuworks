@@ -55,4 +55,4 @@ InclusionAI（百灵）开源的 560B 总参 / 25B 激活混合架构多模态 M
 - 单副本所用加速卡须位于同一 ICN 互联域内（16 卡双路 PPU-ZW810E 服务器勿跨 Socket 组 TP8/TP4）。
 - 如需完整 **1M（`1,048,576`）上下文**，请选用 8 卡 `w4a8-sglang-ppu-810e-tp8-dspark`（**1.75M** 原生 BF16 KV 池）或 `w4a8-sglang-ppu-810e-tp8-throughput`（**2.27M** 原生 BF16 KV 池）；8 卡 INT8 档位（`572K` KV）适合追求近无损路由专家精度的场景，4 卡 W4A8 档位（`360K` KV）适合半机部署或单机双副本部署。
 - 模板已挂载 `/root/.cache/sglang` 与 `/root/.cache/ppu_rtccache` 持久化缓存目录：首次全新启动会一次性 JIT 编译 SAIL DeepGEMM 核（约 5–8 分钟），后续重启直接命中缓存，本地存储约 165–280 秒就绪。
-- DSpark 草稿模型（`inclusionAI/Ling-3.3-flash-dspark`，11.97 GiB）当前仅托管于 Hugging Face；若站点无法直连 Hugging Face，可先将其镜像到本地模型库，或直接选用无需草稿模型的 `w4a8-sglang-ppu-810e-tp8-throughput`（目标权重同时支持 ModelScope 与 Hugging Face）。
+- 目标权重（`inclusionAI/Ling-3.3-flash`，527.79 GiB）与 DSpark 草稿权重（11.97 GiB，ModelScope [`gpuworks/Ling-3.3-flash-dspark`](https://modelscope.cn/models/gpuworks/Ling-3.3-flash-dspark) / Hugging Face `inclusionAI/Ling-3.3-flash-dspark`）均已支持 ModelScope 与 Hugging Face 双源。

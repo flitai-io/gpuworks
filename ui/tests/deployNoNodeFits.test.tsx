@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
@@ -12,7 +13,8 @@ import { createI18n, dom } from "./helpers/dom.ts";
 
 const { i18n, locale } = await createI18n(["deploy", "nodes"], "en");
 const { cleanup, render, renderHook, act, screen, waitFor, fireEvent } = await import("@testing-library/react");
-const { Form, message } = await import("antd");
+const { useDeployForm, DeployField, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
+const { message, FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const NodeSection = (await import("../src/pages/deploy/DeployNodeSection.tsx")).default;
 const { default: useDeploySubmit } = await import("../src/pages/deploy/useDeploySubmit.ts");
 const { api } = await import("../src/api.ts");
@@ -47,14 +49,14 @@ async function renderCard(result: EvaluateResponse | null, known: Array<typeof a
   const fleet = await fake.nodeFacets({ state: ["online"] });
   const knownNodes = new Map(known.map((node) => [node.uuid, node as never]));
   function Harness() {
-    const [form] = Form.useForm();
+    const form = useDeployForm({ node_selection_mode: "auto", target_vendor: "nvidia" });
     return (
-      <Form form={form} initialValues={{ node_selection_mode: "auto", target_vendor: "nvidia" }}>
+      <DeploymentForm form={form}>
         <NodeSection fleet={fleet} knownNodes={knownNodes} selection={undefined as never} modelReady result={result} loading={false} onNodeMode={() => {}} />
-      </Form>
+      </DeploymentForm>
     );
   }
-  render(<I18nextProvider i18n={i18n}><Harness /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><Harness /></I18nextProvider>);
 }
 
 test("with no candidates at all the card keeps saying no online node matches the chip", async () => {
@@ -67,7 +69,7 @@ test("with candidates all turned down the card lists each node with its reason",
   await renderCard(evaluated({ candidates: [chipRefused, diskRefused, planFailed] }));
   assert.ok(screen.getByText(workbench.noNodeFits));
   assert.ok(screen.queryByText(workbench.noCompatibleOnline) === null, "nodes did match; the misleading line is gone");
-  const items = [...document.querySelectorAll(".deploy-node-refusals li")].map((li) => li.textContent);
+  const items = [...document.querySelectorAll(".deploy-node-refusals li:not([hidden] *)")].map((li) => li.textContent);
   // Planned nodes list before the ones turned down at the eligibility pass.
   assert.deepEqual(items, [
     `a40-150g: ${schedule.insufficient_disk}`,
@@ -81,7 +83,7 @@ test("with candidates all turned down the card lists each node with its reason",
 test("a cordoned node is refused in the form's words, not a replica's", async () => {
   const cordoned = { node_uuid: "n-c", node_name: "cordoned-1", ok: false, reason: { code: "node_cordoned", params: { node: "cordoned-1" } } };
   await renderCard(evaluated({ candidates: [cordoned] }));
-  const items = [...document.querySelectorAll(".deploy-node-refusals li")].map((li) => li.textContent);
+  const items = [...document.querySelectorAll(".deploy-node-refusals li:not([hidden] *)")].map((li) => li.textContent);
   assert.deepEqual(items, [`cordoned-1: ${deploy.placementReason.node_cordoned}`]);
   assert.notEqual(deploy.placementReason.node_cordoned, deploy.schedule.node_cordoned);
 });
@@ -89,10 +91,10 @@ test("a cordoned node is refused in the form's words, not a replica's", async ()
 test("a long list of refusals shows the first few and counts the rest", async () => {
   const many = Array.from({ length: 8 }, (_, index) => ({ ...diskRefused, node_uuid: `n${index}`, node_name: `node-${index}` }));
   await renderCard(evaluated({ candidates: many }));
-  const items = [...document.querySelectorAll(".deploy-node-refusals li")].map((li) => li.textContent ?? "");
+  const items = [...document.querySelectorAll(".deploy-node-refusals li:not([hidden] *)")].map((li) => li.textContent ?? "");
   assert.equal(items.length, 5);
   fireEvent.click(screen.getByRole("button", { name: new RegExp(workbench.moreRefused.replace("{{count}}", "3")) }));
-  assert.equal(document.querySelectorAll(".deploy-node-refusals li").length, 8);
+  assert.equal(document.querySelectorAll(".deploy-node-refusals li:not([hidden] *)").length, 8);
 });
 
 test("a selected node still renders as before, with no refusal list", async () => {
@@ -116,7 +118,7 @@ test("a selected node the viewer cannot read is shown by the name evaluate gives
   assert.ok(screen.getByText(workbench.schedulerSelected));
   assert.ok(screen.queryByText(workbench.schedulerWaiting) === null);
   assert.ok(screen.getByText("a40-150g"));
-  assert.equal(document.querySelectorAll(".deploy-node-refusals li").length, 0);
+  assert.equal(document.querySelectorAll(".deploy-node-refusals li:not([hidden] *)").length, 0);
   assert.ok(screen.queryByText(workbench.noNodeFits) === null);
   assert.ok(screen.queryByText(workbench.noCompatibleOnline) === null);
 });
@@ -131,12 +133,12 @@ function mountSubmit(evalResult: EvaluateResponse, evaluating = false) {
   const created: unknown[] = [];
   api.createDeployment = (async (body: unknown) => { created.push(body); return { id: 1 }; }) as never;
   const hook = renderHook(() => {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm();
     const submit = useDeploySubmit({
       form: instance, nodes: [], evalErr: null, evaluating, onCreated: () => {}, evalResult,
     });
     return { instance, ...submit };
-  }, { wrapper: ({ children }) => <I18nextProvider i18n={i18n}>{children}</I18nextProvider> });
+  }, { wrapper: ({ children }) => <I18nextProvider i18n={i18n}><FeedbackHost />{children}</I18nextProvider> });
   hook.result.current.instance.setFieldsValue({ model_id: 3, name: "demo", node_selection_mode: "auto", nnodes: 1 });
   const press = () => act(async () => { await hook.result.current.submit(); });
   return { created, press };
@@ -192,12 +194,12 @@ test("the manual node list titles a refused node with its localized reason", asy
   const EligibleNodePicker = (await import("../src/pages/deploy/EligibleNodePicker.tsx")).default;
   installFleet(api as never, [a40, h100] as never);
   render(
-    <I18nextProvider i18n={i18n}>
-      <Form>
-        <Form.Item name="node_uuid">
+    <I18nextProvider i18n={i18n}><FeedbackHost />
+      <DeploymentForm form={createDeployForm()}>
+        <DeployField name="node_uuid">
           <EligibleNodePicker aria-label="Node" eligibleNodes={[{ uuid: a40.uuid, eligible: false, reasons: [{ code: "node_cordoned", params: { node: a40.name } }] }, { uuid: h100.uuid, eligible: true }] as never} />
-        </Form.Item>
-      </Form>
+        </DeployField>
+      </DeploymentForm>
     </I18nextProvider>,
   );
   const option = await findNodeOption(screen.getByRole("combobox", { name: "Node" }), /a40-150g/);

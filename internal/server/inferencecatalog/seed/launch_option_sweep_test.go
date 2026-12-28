@@ -214,7 +214,11 @@ func resolveOnSomePlacement(engine deploy.Engine, vendor string, spec inferencec
 
 // Try a real two-node topology for resolvers that inspect the engine degrees.
 // The launch must use the same global degree that the placement rule accepted.
+// A spec that declares a multi-node layout is offered the node count it states.
 func releasePlacementNodeCounts(spec inferencecatalog.InferenceSpec) []int {
+	if layout := spec.MultiNode.Effective(); layout != nil {
+		return []int{layout.Nodes}
+	}
 	if spec.Placement != nil && placement.UsesLaunchParallelism(spec.Placement.Resolver) {
 		return []int{1, 2}
 	}
@@ -226,17 +230,21 @@ func resolveOnNodeCount(engine deploy.Engine, vendor string, spec inferencecatal
 	if err != nil {
 		return err
 	}
+	pp := 1
+	if layout := spec.MultiNode.Effective(); layout != nil {
+		pp = layout.PP
+	}
 	var first error
 	for _, gpus := range placementGPUCounts {
-		if (gpus*nodes)%dp != 0 {
+		if (gpus*nodes)%(dp*pp) != 0 {
 			continue
 		}
-		tp := gpus * nodes / dp
+		tp := gpus * nodes / (dp * pp)
 		var variables map[string]any
 		if spec.Placement != nil && strings.TrimSpace(spec.Placement.Resolver) != "" {
 			accepted := false
 			for _, memory := range sweepCardMemoriesGiB {
-				card := placement.GPU{Count: gpus, NNodes: nodes, TensorParallel: tp, PipelineParallel: 1, DataParallel: dp, Vendor: vendor, Automatic: true, MinMemoryGiB: memory}
+				card := placement.GPU{Count: gpus, NNodes: nodes, TensorParallel: tp, PipelineParallel: pp, DataParallel: dp, Vendor: vendor, Automatic: true, MinMemoryGiB: memory}
 				for index := 0; index < gpus; index++ {
 					card.Indexes = append(card.Indexes, index)
 					card.Names = append(card.Names, spec.GPUs.Name)
@@ -268,6 +276,7 @@ func resolveOnNodeCount(engine deploy.Engine, vendor string, spec inferencecatal
 		input.Params.ImageKV = imageKV
 		if nodes > 1 {
 			input.Params.NNodes, input.Params.MasterAddr, input.Params.MasterPort = nodes, "192.0.2.1", 29500
+			input.Params.PipelineParallel = pp
 		}
 		_, _, err := deploy.ResolveLaunchWithWarnings(input)
 		if err == nil {

@@ -3,12 +3,12 @@ import { useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import PageHeader from "../components/PageHeader";
 import ResourceTable, { type ResourceColumn } from "../components/resourceTable/ResourceTable";
+import { TableAction, TableMenuItem } from "../components/resourceTable/TableAction";
 import { UserMFATag } from "../components/mfa/UserMFAAdmin";
 import { useSessionUser } from "../components/sessionUser";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { DropdownContent, DropdownMenu, DropdownTrigger } from "../components/ui/dropdown";
-import { MenuItem } from "../components/ui/menu-item";
 import { ConfirmPopover } from "../ui-kit/ConfirmPopover";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { confirm, message } from "../ui-kit/feedback";
@@ -155,7 +155,7 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
     {
       key: "actions", role: "actions", title: t("column.actions"), width: 220,
       render: (_, user) => {
-        const menuItems: { key: string; label: string; onSelect: () => void }[] = [
+        const menuItems: { key: string; label: string; danger?: boolean; onSelect: () => void }[] = [
           { key: "identities", label: t("action.identities"), onSelect: () => setIdentitiesFor(user) },
         ];
         if (canManage) {
@@ -179,7 +179,7 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
           }
           if (user.actions.can_disable) {
             menuItems.push({
-              key: "disable", label: t("action.disable"),
+              key: "disable", label: t("action.disable"), danger: true,
               onSelect: () => confirmAction({
                 title: t("disableConfirm.title", { username: user.username }),
                 effect: t("disableConfirm.effect"),
@@ -202,7 +202,7 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
           }
           if (user.actions.can_revoke_api_keys) {
             menuItems.push({
-              key: "revokeKeys", label: t("action.revokeAPIKeys"),
+              key: "revokeKeys", label: t("action.revokeAPIKeys"), danger: true,
               onSelect: () => confirmAction({
                 title: t("revokeKeysConfirm.title", { username: user.username }),
                 effect: t("revokeKeysConfirm.effect"),
@@ -232,7 +232,7 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
           <div className="flex items-center gap-1">
             {canManage && user.actions.can_grant_admin && (
               <ConfirmPopover
-                trigger={<Button variant="ghost" size="sm" aria-label={t("grantAdminFor", { username: user.username })}>{t("grantAdmin")}</Button>}
+                trigger={<TableAction label={t("grantAdmin")} aria-label={t("grantAdminFor", { username: user.username })} />}
                 title={t("grantAdminConfirm.title", { username: user.username })}
                 confirmText={t("grantAdmin")}
                 onConfirm={async () => {
@@ -246,7 +246,7 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
             )}
             {canManage && user.actions.can_revoke_admin && (
               <ConfirmPopover
-                trigger={<Button variant="ghost" size="sm" aria-label={t("revokeAdminFor", { username: user.username })}>{t("revokeAdmin")}</Button>}
+                trigger={<TableAction label={t("revokeAdmin")} aria-label={t("revokeAdminFor", { username: user.username })} />}
                 title={t("revokeAdminConfirm.title", { username: user.username })}
                 confirmText={t("revokeAdmin")}
                 onConfirm={async () => {
@@ -259,9 +259,9 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
               </ConfirmPopover>
             )}
             <DropdownMenu>
-              <DropdownTrigger render={<Button variant="ghost" size="sm" leadingIcon={ConsoleIcon.more} aria-label={t("moreActions", { username: user.username })} />} />
+              <DropdownTrigger render={<TableAction icon="more" label={tCommon("actions.more")} aria-label={t("moreActions", { username: user.username })} />} />
               <DropdownContent align="end">
-                {menuItems.map((item, index) => <MenuItem key={item.key} index={index} label={item.label} onSelect={item.onSelect} />)}
+                {menuItems.map((item, index) => <TableMenuItem key={item.key} index={index} label={item.label} danger={item.danger} onSelect={item.onSelect} />)}
               </DropdownContent>
             </DropdownMenu>
           </div>
@@ -275,7 +275,6 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
     <div>
       <PageHeader
         title={t("title")}
-        description={t("description")}
         extra={canManage ? <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => setCreating(true)}>{t("create")}</Button> : undefined}
       />
       {showTenants && (
@@ -294,6 +293,7 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
           {tenantsError && <span role="alert" className="text-body text-fg-danger">{t("tenantLoadFailed")}</span>}
         </div>
       )}
+      {/* No table search: GET /api/v1/users is read a page at a time and takes no q. */}
       <ResourceTable<ManagedUser>
         tableId="accounts"
         rowKey="id"

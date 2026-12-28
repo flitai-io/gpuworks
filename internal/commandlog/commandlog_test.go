@@ -93,3 +93,35 @@ func TestRedactOwnCommandKeepsPrefixedFlags(t *testing.T) {
 		t.Errorf("RedactArgv = %q, want %q", got, all)
 	}
 }
+
+func TestRedactHidesEveryValueOfMultiValueFlagsInText(t *testing.T) {
+	for _, tc := range []struct{ in, want string }{
+		{"vllm serve --api-key CANARY_KEY1 CANARY_KEY2 --hf-token CANARY_HF --port 8000", "vllm serve --api-key <redacted> <redacted> --hf-token <redacted> --port 8000"},
+		{`vllm serve --api-key 'key one' "key two" --port 8000`, "vllm serve --api-key <redacted> <redacted> --port 8000"},
+		{"sh -c 'vllm serve --api-key K1 K2'", "sh -c 'vllm serve --api-key <redacted> <redacted>'"},
+		{"vllm serve --api-key --hf-token CANARY_HF", "vllm serve --api-key --hf-token <redacted>"},
+		{"vllm serve --api-key=K1 /model", "vllm serve --api-key=<redacted> /model"},
+		{"vllm serve --api-key K1 K2\necho ok", "vllm serve --api-key <redacted> <redacted>\necho ok"},
+	} {
+		if got := Redact(tc.in); got != tc.want {
+			t.Errorf("Redact(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if got := RedactArgv([]string{"--api-key", "--hf-token", "CANARY_HF"}); strings.Join(got, " ") != "--api-key --hf-token <redacted>" {
+		t.Errorf("RedactArgv = %q", got)
+	}
+	if got := RedactLaunchArgv([]string{"sh", "-c", "vllm serve --api-key K1 K2 --port 8000"}); got[2] != "vllm serve --api-key <redacted> <redacted> --port 8000" {
+		t.Errorf("RedactLaunchArgv script = %q", got)
+	}
+	// Non-credential flags whose single value was redacted for its own content
+	// (JSON secret or token shape) must not swallow following positional args.
+	for _, argv := range [][]string{
+		{"--config", `{"api_key":"secret-json"}`, "/models/qwen"},
+		{"--model", "hf_" + strings.Repeat("a", 24), "/models/qwen"},
+	} {
+		got := RedactLaunchArgv(argv)
+		if len(got) != 3 || got[1] != Redacted || got[2] != "/models/qwen" {
+			t.Errorf("RedactLaunchArgv(%q) = %q, want positional /models/qwen preserved", argv, got)
+		}
+	}
+}

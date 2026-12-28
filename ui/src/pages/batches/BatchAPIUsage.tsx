@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { Tabs, TabsList, TabItem, TabPanel } from "../../components/ui/tabs";
+import { Tabs, TabsList, TabItem, TabPanel } from "../../ui-kit/Tabs";
 import { SideDrawer } from "../../ui-kit/SideDrawer";
 import CopyButton from "../../components/CopyButton";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
@@ -57,9 +57,9 @@ export default function BatchAPIUsage({ open, onClose }: { open: boolean; onClos
   return <SideDrawer open={open} onClose={onClose} title={t("api.drawerTitle")}>
     <div className="batch-api-intro">
       <p className="text-fg-muted">{t("api.summary")}</p>
-      <Link to="/apikeys" onClick={onClose} className="inline-flex items-center gap-1">{t("api.tokenLink")}<ConsoleIcon.external size={14} aria-hidden /></Link>
+      <Link to="/apikeys?tab=inference" onClick={onClose} className="inline-flex items-center gap-1">{t("api.tokenLink")}<ConsoleIcon.external size={14} aria-hidden /></Link>
     </div>
-    <Tabs value={tab} onValueChange={setTab} variant="underline" color="brand">
+    <Tabs value={tab} onValueChange={setTab} variant="underline">
       <TabsList aria-label={t("api.examples")}>
         <TabItem value="curl" label="cURL" />
         <TabItem value="python" label="Python SDK" />

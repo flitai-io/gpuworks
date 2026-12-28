@@ -4,26 +4,23 @@ import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
 import { Checkbox } from "../ui/checkbox";
 import { Skeleton } from "../ui/skeleton";
-import { Table, TableHeader, TableHead, TableBody, TableRow, TableCell } from "../ui/table";
+import { TableHeader, TableHead, TableBody, TableRow, TableCell } from "../ui/table";
 import { useDataTable, DataTablePagination, DataTableColumnHeader } from "../ui/data-table";
 import { ColumnFilter } from "../../ui-kit/ColumnFilter";
+import { FramedTable, RowExpandButton } from "../../ui-kit/FramedTable";
+import { SearchField } from "../../ui-kit/SearchField";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 
 const ClearIcon = ConsoleIcon.close;
 const RefreshIcon = ConsoleIcon.refresh;
 const ColumnsIcon = ConsoleIcon.settings;
-const ExpandedIcon = ConsoleIcon.chevronDown;
-const CollapsedIcon = ConsoleIcon.chevronRight;
 import { Spinner } from "../../ui-kit/Spinner";
 import EmptyState, { type EmptyStateKind } from "../EmptyState";
 import { formatClock, formatTime } from "../../i18n/datetime";
 import ColumnSettingsDrawer from "./ColumnSettingsDrawer";
 import { PAGE_SIZE_OPTIONS, arrangeColumns, defaultColumnPrefs, loadColumnPrefs, minWidthOf, saveColumnPrefs, widthOf, type ColumnPrefs } from "./columnPrefs";
+import { watchScrollEdges } from "./scrollEdges";
 export type SortValue = string | number | null | undefined;
-
-// The table contract ResourceTable and the detail tables accept: the fields
-// their callers pass today, named after the old antd ones so a column, a
-// pager or an expand config reads the same while pages move off antd.
 
 /** One choice in a column's filter menu. */
 export interface ResourceColumnFilter {
@@ -83,6 +80,36 @@ export interface ResourceRowSelection<T> {
   selectAll?: { label: string };
 }
 
+interface ResourceSearchBase {
+  /** Names the fields it looks in; the placeholder and the accessible name. */
+  label: string;
+  /** What the table says when no row matches. */
+  emptyDescription: string;
+}
+
+/** Searches the rows in data as the user types. Client-side lists only, like selectAll. */
+export interface ResourceLocalSearch<T> extends ResourceSearchBase {
+  /** What the row shows in those fields. */
+  text: (record: T) => (string | null | undefined)[];
+}
+
+/** The owner searches, usually by asking the server: data already holds the rows found. */
+export interface ResourceOwnerSearch extends ResourceSearchBase {
+  value: string;
+  /** Called once typing rests, or at once on Enter or when the box is cleared. */
+  onChange: (value: string) => void;
+  /** The owner filters rows it already holds, so it hears every change as it is typed. */
+  instant?: boolean;
+}
+
+/** The search box at the start of the toolbar. */
+export type ResourceSearch<T> = ResourceLocalSearch<T> | ResourceOwnerSearch;
+
+/** How long typing rests before an owner's search is asked. */
+export const SEARCH_SETTLE_MS = 300;
+/** An embedded table shows its pager only past this many rows. */
+const EMBEDDED_PAGER_ROWS = 10;
+
 export interface ResourceExpandIconProps<T> {
   prefixCls: string;
   expanded: boolean;
@@ -139,7 +166,7 @@ function titleWidth(label: string, sortable: boolean, filterable: boolean) {
   const key = `${sortable ? 1 : 0}${filterable ? 1 : 0}${label}`;
   const known = titleWidths.get(key);
   if (known !== undefined) return known;
-  if (!titleWidths.size) measureContext.font = `600 14px ${getComputedStyle(document.body).fontFamily}`;
+  if (!titleWidths.size) measureContext.font = `500 14px ${getComputedStyle(document.body).fontFamily}`;
   const width = Math.ceil(measureContext.measureText(label).width) + 24 + (sortable ? 28 : 0) + (filterable ? 28 : 0) + 8;
   titleWidths.set(key, width);
   return width;
@@ -157,6 +184,8 @@ export type ResourceColumn<T> = ResourceColumnBase<T> & {
   minWidth?: number;
   /** The column's name in the settings drawer when the title is not plain text. */
   label?: string;
+  /** A help mark beside the title. A sortable title is a button, so the mark cannot be part of it. */
+  help?: ReactNode;
   role?: "name" | "actions";
   /** A key column whose text must be read whole (an image reference, a path): it wraps onto up to this many lines instead of ending in an ellipsis. */
   lines?: number;
@@ -196,15 +225,29 @@ export function compareSortValues(a: SortValue, b: SortValue): number {
 }
 
 
+/** As a block the checkbox centres in its row, as in Zeron's DataTable; inline it sits on the text baseline, 3px high. */
+
+/**
+ * Whether a click is on the row itself. React also hands a row the clicks in a
+ * popover, menu or dialog opened from one of its cells, though they are drawn
+ * elsewhere on the page; and a button or link in the row has its own action.
+ */
+function isRowClick(event: MouseEvent<HTMLTableRowElement>): boolean {
+  return event.target instanceof Element && event.currentTarget.contains(event.target)
+    && !event.target.closest("button,a,input,select,textarea,label,[role=button],[role=checkbox],[role=switch],[role=combobox],[role=radio]");
+}
+const CHECKBOX_CELL = "[&>[data-slot=checkbox]]:block";
 const EMPTY_ROWS: never[] = [];
 const EMPTY_FILTERS: ToolbarFilter[] = [];
 export default function ResourceTable<T extends object>({ tableId, columns, data, rowKey, loading, loadingRows = 0, error, errorContent, onRefresh, updatedAt,
-  toolbar, toolbarExtra, pagination, pageResetKey, sort, onSortChange, onFiltersChange, onFilterStateChange, rowSelection, expandable, onRow,
-  emptyDescription, emptyKind = "data", emptyAction, filteredEmptyDescription, columnSettings = true, extraFilters = EMPTY_FILTERS,
+  search, toolbar, toolbarExtra, pagination, pageResetKey, sort, onSortChange, onFiltersChange, onFilterStateChange, rowSelection, expandable, onRow,
+  emptyDescription, emptyKind = "data", emptyAction, filteredEmptyDescription, embedded = false, columnSettings = !embedded, extraFilters = EMPTY_FILTERS,
 }: {
+  /** A short table inside a drawer, a dialog or a card: no column settings, and a pager only past ten rows. */
+  embedded?: boolean;
   tableId: string; columns: ResourceColumn<T>[]; data?: T[]; rowKey: ResourceRowKey<T>;
   loading?: boolean; loadingRows?: number; error?: Error | null; errorContent?: ReactNode; onRefresh?: () => void; updatedAt?: Date | null;
-  toolbar?: ReactNode; toolbarExtra?: ReactNode; pagination?: ResourcePagination | false;
+  search?: ResourceSearch<T>; toolbar?: ReactNode; toolbarExtra?: ReactNode; pagination?: ResourcePagination | false;
   /** A new external search starts the locally paginated result set at page one. */
   pageResetKey?: string;
   sort?: ServerSort | null; onSortChange?: (sort: ServerSort | null) => void;
@@ -222,14 +265,33 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
   if (rowSelection?.selectAll && pagination) {
     throw new Error("ResourceTable: rowSelection.selectAll cannot be used with server pagination");
   }
+  const ownerSearch = search && "onChange" in search ? search : undefined;
+  const localSearch = search && "text" in search ? search : undefined;
+  if (localSearch && pagination) {
+    throw new Error("ResourceTable: a search over data cannot be used with server pagination, where it would only see the loaded page");
+  }
   const { t } = useTranslation("common");
-  const rows = data ?? EMPTY_ROWS;
+  const [query, setQuery] = useState("");
+  const allRows = data ?? EMPTY_ROWS;
+  const words = localSearch ? query.trim().toLowerCase().split(/\s+/).filter(Boolean) : [];
+  // Every word has to be somewhere in the row's searched fields. A new array only while searching: the table reads data by identity.
+  const searchKey = words.join(" ");
+  const rows = useMemo(() => {
+    if (!localSearch || !searchKey) return allRows;
+    return allRows.filter((record) => {
+      const text = localSearch.text(record).filter(Boolean).join("\n").toLowerCase();
+      return searchKey.split(" ").every((word) => text.includes(word));
+    });
+  }, [allRows, localSearch, searchKey]);
+  const searching = !!(ownerSearch ? ownerSearch.value.trim() : searchKey);
+  const clearSearch = () => { setQuery(""); ownerSearch?.onChange(""); };
   const [prefs, setPrefs] = useState<ColumnPrefs>(() => loadColumnPrefs(tableId, columns));
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [localPage, setLocalPage] = useState({ pageIndex: 0, pageSize: prefs.pageSize ?? 20 });
   useEffect(() => {
     if (pageResetKey !== undefined) setLocalPage(page => page.pageIndex ? { ...page, pageIndex: 0 } : page);
   }, [pageResetKey]);
+  useEffect(() => { setLocalPage(page => page.pageIndex ? { ...page, pageIndex: 0 } : page); }, [searchKey, ownerSearch?.value]);
   const [localSort, setLocalSort] = useState<SortingState>([]);
   // A column's defaultFilteredValue is where its filter starts; the user changes it from there.
   const [filters, setFilters] = useState<ColumnFiltersState>(() => columns.filter((column) => column.defaultFilteredValue?.length).map((column) => ({ id: column.key, value: column.defaultFilteredValue })));
@@ -256,7 +318,8 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
       const path = Array.isArray(column.dataIndex) ? column.dataIndex : [column.dataIndex ?? column.key];
       return path.reduce<unknown>((value, key) => value && typeof value === "object" ? (value as Record<string, unknown>)[String(key)] : undefined, record);
     },
-    enableSorting: onSortChange ? !!column.serverSort : !!column.sortValue,
+    // Without onSortChange, a list paged by the server cannot be sorted: only the loaded page would be.
+    enableSorting: onSortChange ? !!column.serverSort : !!column.sortValue && !pagination,
     // Columns are shown and hidden in the column settings drawer, not from a header menu.
     enableHiding: false,
     sortDescFirst: false, sortingFn: (a, b, id) => compareSortValues(a.getValue(id), b.getValue(id)),
@@ -303,10 +366,10 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
     onRowSelectionChange: (updater) => {
       const next = typeof updater === "function" ? updater(selection) : updater;
       setLocalSelection(next);
-      const knownKeys = new Map(rows.map((record, index) => [String(keyOf(record, index)), keyOf(record, index)]));
+      const knownKeys = new Map(allRows.map((record, index) => [String(keyOf(record, index)), keyOf(record, index)]));
       selectedKeys?.forEach((key) => knownKeys.set(String(key), key));
       const keys = Object.keys(next).filter((key) => next[key]).map((key) => knownKeys.get(key) ?? key);
-      rowSelection?.onChange?.(keys, rows.filter((record, index) => next[String(keyOf(record, index))]), { type: "multiple" });
+      rowSelection?.onChange?.(keys, allRows.filter((record, index) => next[String(keyOf(record, index))]), { type: "multiple" });
     },
   });
   useEffect(() => {
@@ -344,10 +407,14 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
   </Button>;
   // A table with nothing to put above it (no search, filters, refresh or column settings) starts at its header.
   const skeletonLoading = !!loading && loadingRows > 0 && !updatedAt && rows.length === 0;
-  const hasToolbar = toolbar != null || chipCount > 0 || toolbarExtra != null || !!updatedAt || !!onRefresh || !!columnSettings;
+  const localCount = table.getFilteredRowModel().rows.length;
+  const showPager = pagination !== false && !skeletonLoading && !error && (!embedded || (pagination ? pagination.total ?? rows.length : localCount) > EMBEDDED_PAGER_ROWS);
+  const hasToolbar = !!search || toolbar != null || chipCount > 0 || toolbarExtra != null || !!updatedAt || !!onRefresh || !!columnSettings;
   return <div className="resource-table">
     {hasToolbar && <div className="resource-table-toolbar">
-      <div className="resource-table-toolbar-left">{toolbar}
+      <div className="resource-table-toolbar-left">
+        {search && <SearchField label={search.label} value={ownerSearch ? ownerSearch.value : query} onChange={ownerSearch ? ownerSearch.onChange : setQuery} settle={ownerSearch && !ownerSearch.instant ? SEARCH_SETTLE_MS : 0} />}
+        {toolbar}
         {/* Filters are set from the column header funnels; the ones in effect are listed here
             as "column: values" so a filter on an off-screen column is never invisible. */}
         {chipCount > 0 && <div className="resource-table-filters flex flex-wrap items-center gap-1.5" role="group" aria-label={t("resourceTable.activeFilters")}>
@@ -373,21 +440,22 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
           never falls back to 12px; second lines are 12px by their own class. */}
       {/* Separate borders: with collapsed ones Chrome paints row rules under the
           opaque sticky cells, so the name and action columns lost them. */}
-      <Table variant="bordered" size="md" className="border-separate border-spacing-0" containerClassName="max-w-full overflow-x-auto [container-type:inline-size]" style={{ tableLayout: "fixed", width: totalWidth, minWidth: "100%" }} aria-busy={loading}>
+      <FramedTable ref={watchScrollEdges} size="md" className="border-separate border-spacing-0" containerClassName="[container-type:inline-size]" style={{ tableLayout: "fixed", width: totalWidth, minWidth: "100%" }} aria-busy={loading}>
         <TableHeader><TableRow>
-          {rowSelection && <TableHead style={{ width: 48, position: "sticky", left: 0, zIndex: 2, background: "var(--surface-raised)" }}>{rowSelection.selectAll ? <SelectAllRows table={table} label={rowSelection.selectAll.label} /> : <Checkbox aria-label={t("resourceTable.selectPage")} checked={table.getIsAllPageRowsSelected()} indeterminate={table.getIsSomePageRowsSelected()} onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)} />}</TableHead>}
-          {expandable && <TableHead style={{ width: 36, position: "sticky", left: rowSelection ? 48 : 0, zIndex: 2, background: "var(--surface-raised)" }} />}
+          {rowSelection && <TableHead className={`resource-table-head ${CHECKBOX_CELL}`} style={{ width: 48, position: "sticky", left: 0, zIndex: 2, background: "var(--surface-floating)" }}>{rowSelection.selectAll ? <SelectAllRows table={table} label={rowSelection.selectAll.label} /> : <Checkbox aria-label={t("resourceTable.selectPage")} checked={table.getIsAllPageRowsSelected()} indeterminate={table.getIsSomePageRowsSelected()} onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)} />}</TableHead>}
+          {expandable && <TableHead className="resource-table-head" style={{ width: 36, position: "sticky", left: rowSelection ? 48 : 0, zIndex: 2, background: "var(--surface-floating)" }} />}
           {arranged.map((column, index) => {
             const control = table.getColumn(column.key)!;
-            return <TableHead key={column.key} className={column.role === "name" ? "resource-table-name" : undefined} style={{ ...pinnedStyle(column, index), ...(column.role === "name" || column.role === "actions" ? { backgroundColor: "var(--surface-raised)" } : {}) }} aria-label={labelOf(column)} aria-sort={control.getIsSorted() === "asc" ? "ascending" : control.getIsSorted() === "desc" ? "descending" : undefined}>
+            return <TableHead key={column.key} className={column.role === "name" ? "resource-table-head resource-table-name" : column.role === "actions" ? "resource-table-head resource-table-actions" : "resource-table-head"} style={pinnedStyle(column, index)} aria-label={labelOf(column)} aria-sort={control.getIsSorted() === "asc" ? "ascending" : control.getIsSorted() === "desc" ? "descending" : undefined}>
               {/* A title longer than its column is cut with an ellipsis (full text on hover), never drawn over the next one. */}
               <div className="relative flex min-w-0 items-center gap-1">
                 {/* Sortable titles carry Zeron's up/down mark and its sort menu, so they read as controls (ui-guidelines 3). */}
                 {control.getCanSort()
                   // A rich title (with a help tooltip) renders as-is; Zeron only places the label.
                   ? <DataTableColumnHeader column={control} label={titleOf(column) as string} aria-label={labelOf(column)} title={labelOf(column)}
-                    className="min-w-0 max-w-full font-semibold [&_span]:min-w-0 [&_svg]:shrink-0 [&_[data-slot=button-label]]:truncate" labels={{ ascending: t("resourceTable.sortAscending"), descending: t("resourceTable.sortDescending"), resetSorting: t("resourceTable.sortReset") }} />
+                    className="min-w-0 max-w-full font-medium [&_span]:min-w-0 [&_svg]:shrink-0 [&_[data-slot=button-label]]:truncate" labels={{ ascending: t("resourceTable.sortAscending"), descending: t("resourceTable.sortDescending"), resetSorting: t("resourceTable.sortReset") }} />
                   : <span className="min-w-0 truncate" title={labelOf(column)}>{titleOf(column)}</span>}
+                {column.help}
                 {column.filters && <ColumnFilter column={control} title={t("resourceTable.filterByColumn", { name: labelOf(column) })} multiple={column.filterMultiple !== false} clearLabel={t("resourceTable.clearFilters")} search={column.filterSearch ? t("resourceTable.searchOptions") : undefined}
                   options={column.filters.map((item) => ({ value: String(item.value), label: typeof item.text === "string" ? item.text : String(item.value) }))} />}
 
@@ -416,32 +484,37 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
             const checkboxProps = rowSelection?.getCheckboxProps?.(row.original);
             const expand = () => { expandable?.onExpand?.(!row.getIsExpanded(), row.original); row.toggleExpanded(); };
             return <Fragment key={row.id}><TableRow {...props} className={[props.className, "border-b-0"].filter(Boolean).join(" ")} index={index} data-row-key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}
-              onClick={(event) => { props.onClick?.(event); if (expandable?.expandRowByClick && row.getCanExpand() && !(event.target as HTMLElement).closest("button,a,input,[role=checkbox]")) expand(); }}>
-              {rowSelection && <TableCell className="resource-table-pinned resource-table-cell" style={{ position: "sticky", left: 0, zIndex: 1, backgroundColor: "var(--surface-floating)" }}><Checkbox title={checkboxProps?.title} aria-label={checkboxProps?.["aria-label"] ?? t("resourceTable.selectRow", { name: row.id })} checked={row.getIsSelected()} disabled={!row.getCanSelect()} onCheckedChange={(checked) => row.toggleSelected(checked)} onClick={(event) => event.stopPropagation()} /></TableCell>}
-              {expandable && <TableCell className="resource-table-pinned resource-table-cell" style={{ position: "sticky", left: rowSelection ? 48 : 0, zIndex: 1, backgroundColor: "var(--surface-floating)" }}>{row.getCanExpand() && (expandable.expandIcon ? expandable.expandIcon({ prefixCls: "resource-table", expanded: row.getIsExpanded(), expandable: true, record: row.original, onExpand: (_record, event) => { event.stopPropagation(); expand(); } }) : <Button size="xs" variant="ghost" iconOnly aria-label={t(row.getIsExpanded() ? "resourceTable.collapseRow" : "resourceTable.expandRow")} aria-expanded={row.getIsExpanded()} onClick={(event) => { event.stopPropagation(); expand(); }}>{row.getIsExpanded() ? <ExpandedIcon size={16} /> : <CollapsedIcon size={16} />}</Button>)}</TableCell>}
-              {row.getVisibleCells().map((cell, cellIndex) => <TableCell key={cell.id} className={["resource-table-cell", arranged[cellIndex].lines ? "resource-table-wrap" : "whitespace-nowrap", arranged[cellIndex].role === "actions" || arranged[cellIndex].lines ? "" : "overflow-hidden text-ellipsis", arranged[cellIndex].role === "name" ? "resource-table-name" : "", arranged[cellIndex].role === "name" || arranged[cellIndex].role === "actions" ? "resource-table-pinned" : "", arranged[cellIndex].className].filter(Boolean).join(" ")} style={pinnedStyle(arranged[cellIndex], cellIndex)}>{(() => {
+              onClick={(event) => { if (!isRowClick(event)) return; props.onClick?.(event); if (expandable?.expandRowByClick && row.getCanExpand()) expand(); }}>
+              {rowSelection && <TableCell className={`resource-table-pinned resource-table-cell ${CHECKBOX_CELL}`} style={{ position: "sticky", left: 0, zIndex: 1, backgroundColor: "var(--surface-floating)" }}><Checkbox title={checkboxProps?.title} aria-label={checkboxProps?.["aria-label"] ?? t("resourceTable.selectRow", { name: row.id })} checked={row.getIsSelected()} disabled={!row.getCanSelect()} onCheckedChange={(checked) => row.toggleSelected(checked)} onClick={(event) => event.stopPropagation()} /></TableCell>}
+              {expandable && <TableCell className="resource-table-pinned resource-table-cell" style={{ position: "sticky", left: rowSelection ? 48 : 0, zIndex: 1, backgroundColor: "var(--surface-floating)" }}>{row.getCanExpand() && (expandable.expandIcon ? expandable.expandIcon({ prefixCls: "resource-table", expanded: row.getIsExpanded(), expandable: true, record: row.original, onExpand: (_record, event) => { event.stopPropagation(); expand(); } }) : (
+                <RowExpandButton expanded={row.getIsExpanded()} onToggle={expand}
+                  label={t(row.getIsExpanded() ? "resourceTable.collapseRow" : "resourceTable.expandRow")} />
+              ))}</TableCell>}
+              {row.getVisibleCells().map((cell, cellIndex) => <TableCell key={cell.id} className={["resource-table-cell", arranged[cellIndex].lines ? "resource-table-wrap" : "whitespace-nowrap", arranged[cellIndex].role === "actions" || arranged[cellIndex].lines ? "" : "overflow-hidden text-ellipsis", arranged[cellIndex].role === "name" ? "resource-table-name" : arranged[cellIndex].role === "actions" ? "resource-table-actions" : "", arranged[cellIndex].role === "name" || arranged[cellIndex].role === "actions" ? "resource-table-pinned" : "", arranged[cellIndex].className].filter(Boolean).join(" ")} style={pinnedStyle(arranged[cellIndex], cellIndex)}>{(() => {
                 const content = typeof cell.column.columnDef.cell === "function" ? cell.column.columnDef.cell(cell.getContext()) : cell.column.columnDef.cell;
                 const lines = arranged[cellIndex].lines;
                 return lines ? <div className="resource-table-lines" style={{ WebkitLineClamp: lines }}>{content}</div> : content;
               })()}</TableCell>)}
             </TableRow>{row.getIsExpanded() && expandable?.expandedRowRender && <TableRow><TableCell colSpan={arranged.length + (rowSelection ? 1 : 0) + 1}>
               {/* A row's detail holds to the visible part of a table wider than its container, as the empty state does: its far side is never scrolled out of view. */}
-              <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">{expandable.expandedRowRender(row.original, row.index, 0, true)}</div>
+              <div data-row-detail={rowSelection ? "selectable" : ""} className="sticky left-3 w-[calc(100cqw-1.5rem)]">{expandable.expandedRowRender(row.original, row.index, 0, true)}</div>
             </TableCell></TableRow>}</Fragment>;
           })}
           {!skeletonLoading && !error && !table.getRowModel().rows.length && <TableRow><TableCell colSpan={arranged.length + (rowSelection ? 1 : 0) + (expandable ? 1 : 0)}>{/* The empty state holds to the visible part of a table wider than its container (100cqw
               is the container's width, the cell pads 12px a side), so it centers in what the user sees. */}
             {/* Filtered down to nothing is not "no data": say the filters match nothing, and offer to clear them. */}
-            {!loading && <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">{filtered && filteredEmptyDescription
+            {!loading && <div className="sticky left-3 w-[calc(100cqw-1.5rem)]">{search && searching && (ownerSearch || allRows.length > 0)
+              ? <EmptyState kind={emptyKind} description={search.emptyDescription} action={<Button variant="secondary" onClick={() => { clearSearch(); if (filtered) clearAll(); }}>{t("picker.clear")}</Button>} />
+              : filtered && filteredEmptyDescription
               ? <EmptyState kind={emptyKind} description={filteredEmptyDescription} action={<Button variant="secondary" onClick={clearAll}>{t("resourceTable.clearFilters")}</Button>} />
               : <EmptyState kind={emptyKind} description={emptyDescription ?? t("dataTable.empty")} action={emptyAction} />}</div>}</TableCell></TableRow>}
         </TableBody>
-      </Table>
+      </FramedTable>
       {/* One footer row: the total on the left, Zeron's pager on the right, both in its 12px label size. */}
-      {pagination !== false && !skeletonLoading && !error && <div className="resource-table-footer flex items-center justify-between gap-4 pt-2"><span className="shrink-0 whitespace-nowrap text-label tabular-nums text-fg-muted">{t("resourceTable.total", { count: pagination ? pagination.total ?? rows.length : table.getFilteredRowModel().rows.length })}</span><DataTablePagination className="w-auto min-w-0 flex-1 px-0 py-0" table={table} pageSizeOptions={PAGE_SIZE_OPTIONS} labels={{
+      {showPager && <div className="resource-table-footer flex items-center justify-between gap-4 pt-2"><span className="shrink-0 whitespace-nowrap text-label tabular-nums text-fg-muted">{t("resourceTable.total", { count: pagination ? pagination.total ?? rows.length : localCount })}</span><DataTablePagination className="w-auto min-w-0 flex-1 px-0 py-0" table={table} pageSizeOptions={PAGE_SIZE_OPTIONS} labels={{
         firstPage: t("resourceTable.firstPage"), lastPage: t("resourceTable.lastPage"), nextPage: t("resourceTable.nextPage"), previousPage: t("resourceTable.previousPage"), rowsPerPage: t("resourceTable.rowsPerPage"),
         pageSummary: (current, count) => t("resourceTable.pageSummary", { current, count }),
-        selectedRows: (_selected, total) => t("resourceTable.total", { count: pagination ? pagination.total ?? total : table.getFilteredRowModel().rows.length }),
+        selectedRows: (_selected, total) => t("resourceTable.total", { count: pagination ? pagination.total ?? total : localCount }),
       }} /></div>}
       <ColumnSettingsDrawer open={settingsOpen} columns={columns.map((column) => ({ key: column.key, role: column.role, label: labelOf(column) }))} prefs={prefs} onChange={update} onReset={() => update({ ...defaultColumnPrefs(columns), ...(prefs.pageSize ? { pageSize: prefs.pageSize } : {}) })} onClose={() => setSettingsOpen(false)} />
     </>}

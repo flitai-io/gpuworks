@@ -1,16 +1,14 @@
-import { useCallback, useMemo, useState } from "react";
+import { TableAction } from "@/components/resourceTable/TableAction";
+import { useCallback } from "react";
 import { useTranslation } from "react-i18next";
 import type { ImageSeries } from "../../api";
 import VendorLogo, { logoVendor } from "../../components/VendorLogo";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
-import { Switch } from "../../components/ui/switch";
-import { Tooltip } from "../../components/ui/tooltip";
+import { Switch } from "../../ui-kit/Switch";
 import { useVendorDictionary } from "../../hooks/useVendorDictionary";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
-import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { compareVendors } from "../../vendors";
 import { vendorName } from "../../vendorName";
 
@@ -34,18 +32,6 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
     (vendor: string) => vendorName(vendor, tc),
     [tc, vendors],
   );
-  const [query, setQuery] = useState("");
-  const filteredRows = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return rows;
-    return rows.filter((row) => {
-      const vendor = logoVendor(row.framework);
-      return [row.name, row.engine, row.framework, vendor, vendorLabel(vendor)]
-        .filter(Boolean)
-        .some((field) => field!.toLowerCase().includes(q));
-    });
-  }, [rows, query, vendorLabel, vendors]);
-
   const vendorFilters = [...new Set(rows.map((row) => logoVendor(row.framework)))]
     .sort((a, b) => compareVendors(a, b))
     .map((value) => ({ value, text: vendorLabel(value) }));
@@ -127,17 +113,7 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
       width: 100,
       render: (_value, row) => (
         <div className="inline-flex items-center gap-1">
-          <Tooltip content={t("seriesTable.details")}>
-            <Button
-              variant="ghost"
-              size="sm"
-              iconOnly
-              aria-label={t("seriesTable.details")}
-              onClick={() => onOpen(row)}
-            >
-              <ConsoleIcon.manifest />
-            </Button>
-          </Tooltip>
+          <TableAction icon="manifest" label={t("seriesTable.details")} onClick={() => onOpen(row)} />
           {/* Official series come from the catalog and are not deleted here. */}
           {onDelete && row.source !== "official" && (
             <ConfirmPopover
@@ -146,18 +122,7 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
               confirmText={t("common.delete")}
               cancelText={t("common.cancel")}
               onConfirm={() => onDelete(row)}
-              trigger={
-                <Button
-                  variant="ghost"
-                  size="sm"
-                  iconOnly
-                  title={t("common.delete")}
-                  className="text-fg-danger hover:text-fg-danger"
-                  aria-label={t("common.delete")}
-                >
-                  <ConsoleIcon.delete />
-                </Button>
-              }
+              trigger={<TableAction icon="delete" label={t("common.delete")} />}
             >
               <p className="m-0 text-label text-fg-muted">{t("seriesTable.deleteDescription")}</p>
             </ConfirmPopover>
@@ -172,20 +137,10 @@ export default function ImageSeriesTable({ rows, loading, updatedAt, onRefresh, 
       tableId="image-series"
       rowKey="id"
       loading={loading}
-      data={filteredRows}
-      pageResetKey={query}
+      data={rows}
       columns={columns}
-      toolbar={
-        <Input
-          type="search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t("seriesTable.searchPlaceholder")}
-          aria-label={t("seriesTable.searchPlaceholder")}
-          size="sm"
-          className="w-64 max-w-full"
-        />
-      }
+      search={{ label: t("seriesTable.searchPlaceholder"), emptyDescription: t("seriesTable.noMatch"),
+        text: (row) => [row.name, row.engine, row.framework, logoVendor(row.framework), vendorLabel(logoVendor(row.framework))] }}
       updatedAt={updatedAt}
       onRefresh={onRefresh}
     />

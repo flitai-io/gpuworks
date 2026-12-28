@@ -175,7 +175,7 @@ func (a *apiHandlers) syncProvider(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	insts, err := a.d.Providers.SyncAudited(r.Context(), a.audit(r), id)
 	if err != nil {
-		writeErr(w, statusProviderFailed, err)
+		writeProviderOpErr(w, err)
 		return
 	}
 	// What a sync found is what the account's instance list shows: its own instances, as stored.
@@ -204,6 +204,15 @@ func (a *apiHandlers) syncProvider(w http.ResponseWriter, r *http.Request) {
 // /hpc-clusters).
 func (a *apiHandlers) providerInstances(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
+	p, err := a.d.Store.GetProvider(id)
+	if err != nil {
+		status := http.StatusInternalServerError
+		if errors.Is(err, store.ErrNotFound) {
+			status = http.StatusNotFound
+		}
+		writeErr(w, status, err)
+		return
+	}
 	pis, err := a.d.Store.AccountInstances(id)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -211,9 +220,7 @@ func (a *apiHandlers) providerInstances(w http.ResponseWriter, r *http.Request) 
 	}
 	var caps provider.Capabilities
 	if a.d.Providers != nil {
-		if p, err := a.d.Store.GetProvider(id); err == nil {
-			caps, _ = a.d.Providers.KindCapabilities(p.Kind)
-		}
+		caps, _ = a.d.Providers.KindCapabilities(p.Kind)
 	}
 	type instanceDTO struct {
 		ExternalID     string                   `json:"external_id"`
@@ -342,6 +349,10 @@ func (a *apiHandlers) resizeProviderInstance(w http.ResponseWriter, r *http.Requ
 const statusProviderFailed = http.StatusFailedDependency
 
 func writeProviderOpErr(w http.ResponseWriter, err error) {
+	if errors.Is(err, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, err)
+		return
+	}
 	var inCluster *provider.InstanceInClusterError
 	if errors.As(err, &inCluster) {
 		writeErr(w, http.StatusConflict, wrapProductError(ErrorProviderInstanceInCluster, err.Error(), map[string]any{"cluster": inCluster.Cluster}, err))

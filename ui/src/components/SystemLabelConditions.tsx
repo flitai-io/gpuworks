@@ -1,7 +1,9 @@
+import { DeployField } from "../ui-kit/form/DeployForm";
 import { useMemo } from "react";
-import { Form, Select } from "antd";
 import { useTranslation } from "react-i18next";
 import type { NodeFacets } from "../api";
+import { parseRequirementPicks, type RequirementParseResult } from "../nodes/nodeRequirements";
+import { MultiSelect } from "../ui-kit/MultiSelect";
 import { systemLabelName, systemLabelValue } from "./SystemLabelTags";
 
 // The keys a deploy form's hardware and network conditions offer. The node
@@ -11,19 +13,9 @@ const SYSTEM_NODE_KEY = "gpuworks.ai/node";
 const SYSTEM_VENDOR_KEY = "gpuworks.ai/vendor";
 
 // systemConditionsToRequirements turns the control's "key=value" picks into
-// node requirements: values of one key are alternatives.
-export function systemConditionsToRequirements(values: unknown): Record<string, string[]> {
-  const out: Record<string, string[]> = {};
-  if (!Array.isArray(values)) return out;
-  for (const raw of values) {
-    if (typeof raw !== "string") continue;
-    const split = raw.indexOf("=");
-    if (split <= 0) continue;
-    const key = raw.slice(0, split);
-    const value = raw.slice(split + 1);
-    out[key] = [...(out[key] ?? []), value];
-  }
-  return out;
+// node requirements and reports malformed picks instead of dropping them.
+export function systemConditionsToRequirements(values: unknown): RequirementParseResult {
+  return parseRequirementPicks(values);
 }
 
 // SystemLabelConditions picks the hardware and network a deployment's
@@ -52,8 +44,8 @@ export default function SystemLabelConditions({ facets, disabled }: { facets?: N
     [facets, t, tNodes],
   );
   return (
-    <Form.Item name="system_conditions" label={t("workbench.node.systemConditions")} extra={t("workbench.node.systemConditionsHelp")}>
-      <Select mode="multiple" allowClear disabled={disabled} options={options} placeholder={t("workbench.node.systemConditionsPlaceholder")} optionFilterProp="label" />
-    </Form.Item>
+    <DeployField name="system_conditions" label={t("workbench.node.systemConditions")} extra={t("workbench.node.systemConditionsHelp")}>
+      <MultiSelect disabled={disabled} options={options} placeholder={t("workbench.node.systemConditionsPlaceholder")} />
+    </DeployField>
   );
 }

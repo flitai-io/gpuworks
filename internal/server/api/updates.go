@@ -144,16 +144,24 @@ func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	cacheOnly, _ := strconv.ParseBool(r.URL.Query().Get("cache_only"))
 	refresh, _ := strconv.ParseBool(r.URL.Query().Get("refresh"))
 	// With automatic checks off the sources are asked only when an
 	// administrator asks, and they are told nothing then either; a page load
-	// shows what an earlier manual check found.
+	// shows what an earlier manual check found. cache_only=true answers from
+	// local state and cached probes without waiting on any network I/O.
 	var fetched *distribution.Fetched
 	var checkedAt time.Time
-	if auto || refresh {
+	if !cacheOnly && (auto || refresh) {
 		a.refreshNotices()
 	}
 	switch {
+	case cacheOnly:
+		var fresh bool
+		fetched, err, checkedAt, _, fresh, _ = a.updates.Snapshot(channel)
+		if auto && !fresh {
+			status.CheckPending = true
+		}
 	case auto:
 		fetched, err, checkedAt = a.updates.Probe(ctx, a.d.Outside.channel(), channel, refresh, a.fleetReporter())
 	case refresh:
@@ -174,6 +182,14 @@ func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 	case errors.As(err, &sourcesErr):
 		attempts = sourcesErr.Attempts
 		status.UnavailableReason = sourcesErr.Reason()
+	case cacheOnly:
+		if auto {
+			status.CheckPending = true
+		} else {
+			status.UnavailableReason = distribution.ReasonUnreachable
+		}
+		writeJSON(w, http.StatusOK, status)
+		return
 	default:
 		writeProductError(w, http.StatusBadGateway, ErrorUpdateSourcesUnavailable, err.Error(), map[string]any{"detail": err.Error()})
 		return
@@ -223,12 +239,28 @@ func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 		status.TemplateCatalog.Latest = catalog.Version
 		status.TemplateCatalog.UpdateAvailable = catalog.PackageDigest != currentDigest && !catalogsBehind
 		status.TemplateCatalog.Compatible = catalog.SchemaVersion <= inferencecatalog.PackageSchemaVersion
-		if status.TemplateCatalog.Compatible {
-			compatible, err := a.templateUpdate.check(ctx, a.d.Outside.channel(), fetched, auto || refresh)
-			if err != nil {
+		if status.TemplateCatalog.Compatible && status.TemplateCatalog.UpdateAvailable {
+			var compatible bool
+			var tplErr error
+			if cacheOnly {
+				var tplFresh, tplOK bool
+				compatible, tplErr, tplFresh, tplOK = a.templateUpdate.cached(fetched)
+				if !tplOK {
+					compatible = false
+					status.TemplateCatalog.CheckPending = true
+				} else if auto && !tplFresh && tplErr == nil {
+					status.TemplateCatalog.CheckPending = true
+				}
+				if auto && !tplFresh {
+					status.CheckPending = true
+				}
+			} else {
+				compatible, tplErr = a.templateUpdate.check(ctx, a.d.Outside.channel(), fetched, auto || refresh)
+			}
+			if tplErr != nil {
 				status.TemplateCatalog.CheckError = &dto.ProductMessage{
-					Code: ErrorUpdateDownloadFailed, Message: "the published inference template catalog could not be checked: " + err.Error(),
-					Params: map[string]any{"file": catalog.Path, "detail": err.Error()},
+					Code: ErrorUpdateDownloadFailed, Message: "the published inference template catalog could not be checked: " + tplErr.Error(),
+					Params: map[string]any{"file": catalog.Path, "detail": tplErr.Error()},
 				}
 			}
 			status.TemplateCatalog.Compatible = compatible

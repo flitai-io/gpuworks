@@ -50,7 +50,6 @@
   },
   "page": {
     "title": "计算节点",
-    "description": "查看接入计算节点的硬件、健康状态和互联拓扑",
     "resourceBreadcrumb": "资源",
     "count": "{{filtered}}/{{total}} 个计算节点",
     "search": "按名称、主机名或 ID 搜索"
@@ -622,7 +621,9 @@
     "placementHelp": "所有标签必须同时匹配；在匹配范围内选择节点，硬件和资源继续单独校验。",
     "placeholder": "例如 pool=inference",
     "noMatch": "没有匹配这些标签的节点，请修改约束或节点标签。",
-    "matches": "匹配 {{count}} 个节点：{{nodes}}"
+    "matches": "匹配 {{count}} 个节点：{{nodes}}",
+    "invalidFormat": "标签格式应为 key=value：{{items}}",
+    "invalidSeparator": "、"
   },
   "scheduling": {
     "menu": "调度与驱逐",

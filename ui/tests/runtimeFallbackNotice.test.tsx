@@ -32,7 +32,7 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
-const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const { default: RuntimeFallbackNotice, runtimeFallbackCommand } = await import("../src/components/RuntimeFallbackNotice.tsx");
 
 const { FeedbackHost, message: zeronMessage } = await import("../src/ui-kit/feedback");
@@ -219,4 +219,35 @@ test("a socket cause this client does not know is shown as its code and still co
   renderNotice(socketNode({ cause: "something_new", socket: "/var/run/docker.sock", command: "sudo fix-it" }));
   assert.equal(screen.getByRole("alert").textContent, "docker: socket_permission_denied (something_new)");
   assert.ok(screen.getByRole("button", { name: /Copy the command/ }));
+});
+
+test("an unconfigured daemon copies its configure command and confirms with a toast", async () => {
+  let copied = "";
+  Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: async (text: string) => { copied = text; } }, configurable: true });
+  renderNotice({ gpu_vendor: "nvidia", runtime_fallback_from: "docker", runtime_fallback_reason: "gpu_runtime_unconfigured", runtime_fallback_plugin: plugin });
+  fireEvent.click(screen.getByRole("button", { name: /Copy configure command/ }));
+  await screen.findByText("Configure command copied");
+  assert.equal(copied, "sudo nvidia-ctk runtime configure --runtime=docker\nsudo systemctl restart docker");
+});
+
+test("copy failure opens the manual copy dialog and Done closes it for both standard and socket fallback notices", async () => {
+  Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: async () => { throw new Error("denied"); } }, configurable: true });
+  Object.defineProperty(globalThis.document, "execCommand", { value: () => false, configurable: true });
+
+  renderNotice({ gpu_vendor: "nvidia", runtime_fallback_from: "docker", runtime_fallback_reason: "gpu_plugin_missing", runtime_fallback_plugin: plugin });
+  fireEvent.click(screen.getByRole("button", { name: /Copy install command/ }));
+  await screen.findByRole("dialog", { name: "Copy plugin install command" });
+  const installText = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+  assert.match(installText.value, /nvidia-container-toolkit/);
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  cleanup();
+
+  renderNotice({ gpu_vendor: "nvidia", ...socketNode(deniedSocket) });
+  fireEvent.click(screen.getByRole("button", { name: /Copy the command/ }));
+  await screen.findByRole("dialog", { name: "Copy the command" });
+  const socketText = (await screen.findByRole("textbox")) as HTMLTextAreaElement;
+  assert.equal(socketText.value, deniedSocket.command);
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
 });

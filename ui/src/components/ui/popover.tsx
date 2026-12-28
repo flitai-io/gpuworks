@@ -1,7 +1,7 @@
 "use client";
-import { createContext, forwardRef, useContext, useId, type ComponentProps, type HTMLAttributes, type ReactNode, } from "react";
+import { createContext, forwardRef, useContext, useId, type ComponentProps, type ReactNode, } from "react";
 import { Popover as PopoverPrimitive } from "@base-ui/react/popover";
-import { motion, useReducedMotion } from "framer-motion";
+import { motion, useReducedMotion } from "motion/react";
 import { cn } from "@/lib/utils";
 import { spring } from "@/lib/springs";
 import { resolveSurface, SurfaceProvider, useSurface, } from "@/lib/surface-context";
@@ -54,10 +54,11 @@ const PopoverTrigger = forwardRef<HTMLButtonElement, PopoverTriggerProps>(({ clo
     return (<PopoverPrimitive.Trigger ref={ref} closeDelay={closeDelay ?? (hover ? visual?.closeDelay : undefined)} delay={delay ?? (hover ? visual?.hoverDelay : undefined)} openOnHover={hover} {...props}/>);
 });
 PopoverTrigger.displayName = "PopoverTrigger";
-function PopoverPortalContainer({ children, value, }: {
+export interface PopoverPortalContainerProps {
     children: ReactNode;
     value: HTMLElement | null;
-}) {
+}
+function PopoverPortalContainer({ children, value }: PopoverPortalContainerProps) {
     return (<PopoverPortalContainerContext.Provider value={value}>
       {children}
     </PopoverPortalContainerContext.Provider>);
@@ -120,7 +121,7 @@ export interface PopoverContentProps extends Omit<PopoverPrimitive.Popup.Props, 
     side?: PopoverSide;
     sideOffset?: number;
 }
-const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(({ align = "center", alignOffset = 0, children, className, surfaceClassName, surfaceShadow = "floating", collisionPadding = 12, container, anchor, liquid, side = "bottom", sideOffset = 10, ...props }, ref) => {
+const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(({ align = "center", alignOffset = 0, children, className, surfaceClassName, surfaceShadow = "floating", collisionPadding = 12, container, anchor, liquid, side = "bottom", sideOffset = 6, ...props }, ref) => {
     const visual = useContext(PopoverVisualContext);
     const ambientPortal = useContext(PopoverPortalContainerContext);
     const fullscreenPortal = usePortalContainer();
@@ -136,8 +137,8 @@ const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(({ align 
             const exiting = state.transitionStatus === "ending";
             const offset = motionOffset(state.side as PopoverSide);
             const { className: _primitiveClassName, style: baseStyle, onDrag: _onDrag, onDragStart: _onDragStart, onDragEnd: _onDragEnd, onAnimationStart: _onAnimationStart, onAnimationEnd: _onAnimationEnd, onAnimationIteration: _onAnimationIteration, ...rest } = popupProps as React.HTMLAttributes<HTMLDivElement>;
-            return (<motion.div {...rest} className={cn("relative isolate w-max min-w-48 max-w-[min(92vw,22rem)] p-4 text-body text-fg-default outline-none", className)} data-slot="popover-content" initial={{ opacity: 0, scale: 0.96, ...offset }} animate={exiting
-                    ? { opacity: 0, scale: 0.97, ...offset }
+            return (<motion.div {...rest} className={cn("relative isolate w-max min-w-48 max-w-[min(92vw,22rem)] p-4 text-body text-fg-default outline-none", className)} data-slot="popover-content" initial={reduceMotion ? false : { opacity: 0, scale: 0.96, ...offset }} animate={exiting
+                    ? reduceMotion ? { opacity: 0 } : { opacity: 0, scale: 0.97, ...offset }
                     : { opacity: 1, scale: 1, x: 0, y: 0 }} style={{
                     ...(baseStyle as React.CSSProperties | undefined),
                     transformOrigin: "var(--transform-origin)",
@@ -161,7 +162,7 @@ const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(({ align 
                       <div className={cn("absolute inset-0", surfaceClasses(surface), "rounded-xl")}/>
                       <motion.span animate={exiting
                         ? { opacity: 0, scaleX: 0.45, scaleY: 0.45 }
-                        : { opacity: 1, scaleX: 1, scaleY: 1 }} className={cn("absolute rounded-full", surfaceClasses(surface, "floating"))} initial={{ opacity: 0, scaleX: 0.35, scaleY: 0.35 }} style={{
+                        : { opacity: 1, scaleX: 1, scaleY: 1 }} className={cn("absolute rounded-full", surfaceClasses(surface))} initial={reduceMotion ? false : { opacity: 0, scaleX: 0.35, scaleY: 0.35 }} style={{
                         ...bridgePosition(state.side as PopoverSide, state.align as PopoverAlign, sideOffset),
                         ...bridgeTransform(state.side as PopoverSide),
                     }} transition={reduceMotion
@@ -178,14 +179,19 @@ const PopoverContent = forwardRef<HTMLDivElement, PopoverContentProps>(({ align 
       </PopoverPrimitive.Portal>);
 });
 PopoverContent.displayName = "PopoverContent";
+export type PopoverTitleProps = PopoverPrimitive.Title.Props;
+export type PopoverDescriptionProps = PopoverPrimitive.Description.Props;
+export type PopoverHeaderProps = ComponentProps<"div">;
+export type PopoverFooterProps = ComponentProps<"div">;
+export type PopoverCloseProps = ComponentProps<typeof PopoverPrimitive.Close>;
 const PopoverTitle = forwardRef<HTMLHeadingElement, PopoverPrimitive.Title.Props>(({ className, ...props }, ref) => (<PopoverPrimitive.Title ref={ref} className={cn("text-body font-medium text-fg-default", className)} {...props}/>));
 PopoverTitle.displayName = "PopoverTitle";
 const PopoverDescription = forwardRef<HTMLParagraphElement, PopoverPrimitive.Description.Props>(({ className, ...props }, ref) => (<PopoverPrimitive.Description ref={ref} className={cn("text-body text-fg-muted", className)} {...props}/>));
 PopoverDescription.displayName = "PopoverDescription";
-function PopoverHeader({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+function PopoverHeader({ className, ...props }: PopoverHeaderProps) {
     return <div className={cn("flex flex-col gap-1", className)} {...props}/>;
 }
-function PopoverFooter({ className, ...props }: HTMLAttributes<HTMLDivElement>) {
+function PopoverFooter({ className, ...props }: PopoverFooterProps) {
     return (<div className={cn("mt-4 flex items-center justify-end gap-2", className)} {...props}/>);
 }
 const PopoverClose = PopoverPrimitive.Close;

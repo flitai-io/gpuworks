@@ -1,6 +1,24 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { QuestionCircleOutlined, SearchOutlined, UploadOutlined } from "@ant-design/icons";
-import { Alert, Button, Card, Checkbox, Col, Collapse, Drawer, Form, Input, InputNumber, Modal, Radio, Row, Select, Space, Steps, Tooltip, Typography, Upload, message } from "antd";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Accordion, AccordionItem, AccordionContent, AccordionTrigger } from "../../components/ui/accordion";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog";
+import { WizardSteps } from "../../ui-kit/WizardSteps";
+import { Field, FieldLabel } from "../../components/ui/field";
+import { Input } from "../../components/ui/input";
+import { RadioGroup, RadioGroupItem } from "../../components/ui/radio-group";
+import { FormField } from "../../ui-kit/form/FormField";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { HelpTip } from "../../ui-kit/HelpTip";
+import { SideDrawer } from "../../ui-kit/SideDrawer";
+import { PasswordInput } from "../../ui-kit/PasswordInput";
+import { Notice } from "../../ui-kit/Notice";
+import { NumberInput } from "../../ui-kit/NumberInput";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { message } from "../../ui-kit/feedback";
+import { Controller, useForm, FormProvider } from "react-hook-form";
+import { z } from "zod";
+import { BenchmarkTargetChoice } from "./BenchmarkTargetChoice";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import type { BenchmarkMeta, BenchmarkRun, Deployment, DeploymentListItem, Node } from "../../api";
 import { api } from "../../api";
 import { APIError } from "../../apiError";
@@ -22,47 +40,10 @@ import { classLabel } from "../settings/PrioritySettingsCard";
 const DEFAULT_CLASS = "__default__";
 import AgenticLoadSummary from "./AgenticLoadSummary";
 import TokenizerSourceFields from "./TokenizerSourceFields";
-import { ENGINE_REF, type TokenizerSource } from "./tokenizerSource";
+import { ENGINE_REF } from "./tokenizerSource";
 import { tokenizerFormState, tokenizerReference, tokenizerSourceOrDefault } from "./tokenizerSource";
 
-type Values = {
-	name?: string;
-	mode: BenchmarkRun["mode"];
-	target_kind: "instance" | "external";
-	deployment_id?: number;
-	base_url?: string;
-	api_key?: string;
-	model?: string;
-	load_origin: string;
-	priority_class?: string;
-	num_gpus?: number;
-	dataset: string;
-	agentic_mean_input?: number;
-	agentic_preset?: string;
-	agentic_turns?: number;
-	isl: string;
-	osl: string;
-	concurrency: string;
-	max_concurrency?: number;
-	min_throughput_gain?: number;
-	requests_per_point_multiplier: number;
-	objective?: "output_tps" | "total_tps" | "rps";
-	keep_detail: boolean;
-	detail_cap_mb: number;
-	warmup_requests: number;
-	request_timeout_s: number;
-	ignore_eos: boolean;
-	load_mode: "closed" | "open";
-	request_rates?: string;
-	burstiness?: number;
-	max_in_flight?: number;
-	point_duration_s?: number;
-	tokenizer_source: TokenizerSource;
-	tokenizer_repo?: string;
-	tokenizer_ref?: string;
-	[key: string]: unknown;
-};
-
+import { submittedValues, type Values } from "./benchmarkWizardValues";
 export type WizardPreset = { mode?: BenchmarkRun["mode"]; deploymentID?: number; sourceRun?: BenchmarkRun; maxConcurrency?: number };
 
 // Admission refusals the user may override. They are matched by code and never
@@ -103,18 +84,40 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 }) {
 	const { t, i18n } = useTranslation("evaluations");
 	const language = i18n.resolvedLanguage || i18n.language;
-	const [form] = Form.useForm<Values>();
+	const form = useForm<Values>({ mode: "onChange" });
+	const queueButton = useRef<HTMLButtonElement>(null);
+	const { control, watch, setValue, getValues } = form;
+	const [conflict, setConflict] = useState<React.ReactNode>();
+	const sending = useRef(false);
+	const datasetFile = useRef<HTMLInputElement>(null);
+	const [advanced, setAdvanced] = useState(false);
 	const [step, setStep] = useState(0);
+	const seedID = useId();
+	const [invalidField, setInvalidField] = useState<string>();
+	// The field stays mounted, but cannot receive focus until its step and panel are visible.
+	useEffect(() => {
+		if (!invalidField) return;
+		form.setFocus(invalidField);
+		setInvalidField(undefined);
+	}, [form, invalidField]);
 	const [models, setModels] = useState<string[]>([]);
 	const [probing, setProbing] = useState(false);
 	const [submitting, setSubmitting] = useState(false);
 	const [probeNotice, setProbeNotice] = useState<string>();
 	const [importedDataset, setImportedDataset] = useState<BenchmarkRun["dataset"]>();
+	const importDataset = (file?: File) => {
+		if (!file) return;
+		void api.importBenchmarkDataset(file).then((result) => {
+			setImportedDataset(result);
+			message.success(t("wizard.samplesImported", { count: result.samples.length }));
+		}).catch((error) => message.error((error as Error).message));
+	};
 	const initializedPreset = useRef("");
-	const mode = Form.useWatch("mode", form) || "saturation";
-	const targetKind = Form.useWatch("target_kind", form) || "instance";
-	const deploymentID = Form.useWatch("deployment_id", form);
-	const [loadOrigin, baseURL] = Form.useWatch((values: Values) => [values.load_origin, values.base_url], { form, preserve: true }) || [];
+	const mode = watch("mode") || "saturation";
+	const targetKind = watch("target_kind") || "instance";
+	const deploymentID = watch("deployment_id");
+	const loadOrigin = watch("load_origin");
+	const baseURL = watch("base_url");
 	const access = useOutboundHostAccess([baseURL || ""], open && targetKind === "external" && loadOrigin === "server");
 	// A class applies only to requests that go through the gateway: a managed
 	// deployment measured from the server (the server refuses any other run
@@ -123,27 +126,27 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 	const priorityClasses = usePriorityClasses();
 	const defaultClass = priorityClasses?.items.find((c) => c.default);
 	// A rerun of a run whose class was deleted since asks for the default.
-	const chosenClass = Form.useWatch("priority_class", form) as string | undefined;
+	const chosenClass = watch("priority_class") as string | undefined;
 	useEffect(() => {
-		if (priorityClasses && chosenClass && chosenClass !== DEFAULT_CLASS && !priorityClasses.items.some((c) => c.name === chosenClass)) form.setFieldValue("priority_class", DEFAULT_CLASS);
-	}, [priorityClasses, chosenClass, form]);
-	const keepDetail = Form.useWatch("keep_detail", form);
-	const dataset = Form.useWatch("dataset", form) || "random";
-	const concurrencyRaw = Form.useWatch("concurrency", form) || "1";
-	const agenticMeanInput = Form.useWatch("agentic_mean_input", form) || meta.agentic_presets.find((item) => item.value === meta.agentic_defaults.preset)?.mean_input_tokens || 80_000;
-	const agenticTurns = Form.useWatch("agentic_turns", form) || meta.agentic_defaults.turns;
+		if (priorityClasses && chosenClass && chosenClass !== DEFAULT_CLASS && !priorityClasses.items.some((c) => c.name === chosenClass)) setValue("priority_class", DEFAULT_CLASS);
+	}, [priorityClasses, chosenClass, setValue]);
+	const keepDetail = watch("keep_detail");
+	const dataset = watch("dataset") || "random";
+	const concurrencyRaw = watch("concurrency") || "1";
+	const agenticMeanInput = watch("agentic_mean_input") || meta.agentic_presets.find((item) => item.value === meta.agentic_defaults.preset)?.mean_input_tokens || 80_000;
+	const agenticTurns = watch("agentic_turns") || meta.agentic_defaults.turns;
 	const agenticConcurrencies = useMemo(() => parseNumbers(concurrencyRaw), [concurrencyRaw]);
 	const agenticSummary = useMemo(() => summarizeAgenticLoad(agenticMeanInput, agenticTurns, meta, agenticConcurrencies.length ? agenticConcurrencies : meta.agentic_defaults.concurrency), [agenticConcurrencies, agenticMeanInput, agenticTurns, meta]);
-	const tokenizerSource = Form.useWatch("tokenizer_source", form) || (targetKind === "instance" ? "auto" : "estimate");
-	const tokenizerRef = Form.useWatch("tokenizer_ref", form);
-	const islRaw = Form.useWatch("isl", form) || "1";
-	const oslRaw = Form.useWatch("osl", form) || "1";
-	const maxConcurrency = Form.useWatch("max_concurrency", form);
-	const multiplier = Form.useWatch("requests_per_point_multiplier", form) || 10;
-	const loadMode = Form.useWatch("load_mode", form) || "closed";
+	const tokenizerSource = watch("tokenizer_source") || (targetKind === "instance" ? "auto" : "estimate");
+	const tokenizerRef = watch("tokenizer_ref");
+	const islRaw = watch("isl") || "1";
+	const oslRaw = watch("osl") || "1";
+	const maxConcurrency = watch("max_concurrency");
+	const multiplier = watch("requests_per_point_multiplier") || 10;
+	const loadMode = watch("load_mode") || "closed";
 	const openLoop = mode === "grid" && loadMode === "open";
-	const ratesRaw = Form.useWatch("request_rates", form) || "";
-	const pointDuration = Form.useWatch("point_duration_s", form) || meta.load_defaults.point_duration_s;
+	const ratesRaw = watch("request_rates") || "";
+	const pointDuration = watch("point_duration_s") || meta.load_defaults.point_duration_s;
 	const ignoreEOSOffered = meta.load_defaults.ignore_eos_datasets.includes(dataset);
 	const [legacySLA, setLegacySLA] = useState(false);
 	const datasetProfile = dataset === "imported" ? importedDataset?.profile : meta.dataset_profiles?.[dataset];
@@ -170,8 +173,9 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 		const sourceSearch = { ...(source?.search || {}) };
 		for (const key of LEGACY_SLA_KEYS) delete sourceSearch[key];
 		setLegacySLA(LEGACY_SLA_KEYS.some((key) => source?.search?.[key] != null));
-		form.resetFields();
-		form.setFieldsValue({
+		setConflict(undefined);
+		setAdvanced(false);
+		form.reset({
 			...defaults,
 			...sourceSearch,
 			name: source ? `${source.name} - ${t("wizard.rerunSuffix")}` : undefined,
@@ -279,11 +283,11 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 			api.node(uuid).then((node) => {
 				if (alive) setKnownNodes((known) => new Map(known).set(node.uuid, node));
 			}).catch(() => {
-				if (alive && form.getFieldValue("load_origin") === uuid) form.setFieldValue("load_origin", "server");
+				if (alive && getValues("load_origin") === uuid) setValue("load_origin", "server");
 			});
 		}
 		return () => { alive = false; };
-	}, [open, targetKind, targetNodeUUIDs, nodes, form]);
+	}, [open, targetKind, targetNodeUUIDs, nodes, getValues, setValue]);
 	const deploymentOptions = useMemo(() => {
 		const shown = selectedDeployment && !deployments.some((item) => item.id === selectedDeployment.id) ? [selectedDeployment, ...deployments] : deployments;
 		return shown.map((deployment) => ({ value: deployment.id, label: deployment.name, disabled: !hasOperation(deployment.operations, "openai.chat") }));
@@ -314,9 +318,9 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 		// A valid leader may be absent from the searched node page. Keep the
 		// selection while its metadata loads rather than silently changing paths.
 		if (!targetNodeUUIDs.includes(loadOrigin) || (node && (node.state !== "online" || !node.caps?.includes("bench")))) {
-			form.setFieldValue("load_origin", "server");
+			setValue("load_origin", "server");
 		}
-	}, [open, targetKind, originLoading, originError, deploymentDetail, deploymentID, targetNodeUUIDs, knownNodes, loadOrigin, form]);
+	}, [open, targetKind, originLoading, originError, deploymentDetail, deploymentID, targetNodeUUIDs, knownNodes, loadOrigin, setValue]);
 
 	const estimate = estimateRequests(mode, parseNumbers(concurrencyRaw), multiplier, maxConcurrency, dataset === "random" ? parseNumbers(islRaw).length : 1, dataset === "random" || dataset === "multiturn" ? parseNumbers(oslRaw).length : 1);
 	const openEstimate = openLoop ? estimateOpenLoop(parseRates(ratesRaw), pointDuration, meta.load_defaults.min_open_loop_requests, dataset === "random" ? parseNumbers(islRaw).length : 1, dataset === "random" || dataset === "multiturn" ? parseNumbers(oslRaw).length : 1) : undefined;
@@ -331,22 +335,25 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 	const reusesSamples = dataset !== "random" && !!datasetProfile?.sample_count && plannedConcurrency * multiplier > datasetProfile.sample_count;
 
 	const chooseMode = (nextMode: BenchmarkRun["mode"]) => {
-		form.setFieldsValue({ ...modeFormReset(meta, nextMode), dataset: "random", load_mode: "closed" });
+		form.reset({ ...getValues(), ...modeFormReset(meta, nextMode), dataset: "random", load_mode: "closed" });
 		setStep(1);
 	};
 
 	const probe = async () => {
-		const values = form.getFieldsValue();
+		const values = getValues();
 		if (!values.base_url) return message.warning(t("wizard.urlRequired"));
 		const normalized = normalizeEndpointURL(values.base_url);
-		form.setFieldValue("base_url", normalized.url);
+		setValue("base_url", normalized.url);
 		setProbing(true);
 		try {
 			await access.authorize();
 			const result = await api.benchmarkModels({ node_uuid: values.load_origin, url: normalized.url, api_key: values.api_key });
 			setModels(result.models);
-			form.setFieldValue("model", result.models[0]);
-			if (!values.tokenizer_repo) form.setFieldValue("tokenizer_repo", result.models[0]);
+			setValue("model", result.models[0], { shouldValidate: true });
+			// Only an active repository field can override the model from this probe.
+			if (!values.tokenizer_repo || (values.tokenizer_source !== "huggingface" && values.tokenizer_source !== "modelscope")) {
+				setValue("tokenizer_repo", result.models[0], { shouldValidate: true });
+			}
 			setProbeNotice(result.notice || (normalized.strippedV1 ? t("wizard.v1Removed") : t("wizard.probeSuccess", { count: result.models.length })));
 		} catch (error) {
 			setProbeNotice(undefined);
@@ -362,39 +369,44 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 	const confirmConflict = (error: APIError, resend: (policy: ConflictPolicy) => void) => {
 		const params = error.params || {};
 		const kind = String(params.kind || "server_active");
-		const originLabel = originOptions.find((item) => item.value === form.getFieldValue("load_origin"))?.label;
+		const originLabel = originOptions.find((item) => item.value === getValues("load_origin"))?.label;
 		const targetNode = targetNodeUUID ? knownNodes.get(targetNodeUUID) : undefined;
 		const position = Number(params.queue_position) || 1;
-		const dialog = Modal.confirm({
-			title: t("wizard.conflictTitle"),
-			content: <div className="flex flex-col gap-1">
+		setConflict(<DialogContent nestedBackdrop initialFocus={queueButton} showCloseButton={false}>
+			<DialogHeader><DialogTitle>{t("wizard.conflictTitle")}</DialogTitle></DialogHeader>
+			<div className="flex flex-col gap-1">
 				<div>
 					{t(`wizard.conflictKind.${kind}`, {
-						origin: originLabel || form.getFieldValue("load_origin"),
-						deployment: selectedDeployment?.name || `#${form.getFieldValue("deployment_id")}`,
+						origin: originLabel || getValues("load_origin"),
+						deployment: selectedDeployment?.name || `#${getValues("deployment_id")}`,
 						node: targetNode?.name || targetNode?.hostname || targetNodeUUID || "",
 					})}
 				</div>
 				<div className="text-fg-muted">{t(Number(params.count || 1) > 1 ? "wizard.conflictRuns" : "wizard.conflictRun", { id: params.run_id, name: String(params.run_name || "").trim() || t("wizard.unnamedRun"), count: params.count })}</div>
-			</div>,
-			okText: t("wizard.conflictQueue", { position, wait: durationText(t, meta.queue_max_wait_s * 1000) }),
-			cancelText: t("wizard.conflictCancel"),
-			onOk: () => resend("queue"),
-			// Starting anyway sits between the two: it is today's override, and
-			// the run carries the distortion warning. The queue button says how
-			// long a queued run may wait.
-			footer: (_, { OkBtn, CancelBtn }) => <>
-				<CancelBtn />
-				<Button onClick={() => { dialog.destroy(); resend("start"); }}>{t("wizard.conflictStart")}</Button>
-				<OkBtn />
-			</>,
-		});
+			</div>
+			<DialogFooter>
+				<Button variant="ghost" onClick={() => setConflict(undefined)}>{t("wizard.conflictCancel")}</Button>
+				<Button variant="secondary" onClick={() => { setConflict(undefined); resend("start"); }}>{t("wizard.conflictStart")}</Button>
+				<Button ref={queueButton} variant="primary" onClick={() => { setConflict(undefined); resend("queue"); }}>{t("wizard.conflictQueue", { position, wait: durationText(t, meta.queue_max_wait_s * 1000) })}</Button>
+			</DialogFooter>
+		</DialogContent>);
 	};
 
 	const submit = async (conflictPolicy?: ConflictPolicy) => {
+		if (sending.current) return;
+		sending.current = true;
 		setSubmitting(true);
 		try {
-			const values = await form.validateFields();
+			if (!await form.trigger()) {
+				const invalid = Object.keys(getValues()).find(key => form.getFieldState(key).invalid);
+				if (invalid) {
+					if (["deployment_id", "base_url", "load_origin", "model"].includes(invalid)) setStep(1);
+					if (["agentic_turns", "tokenizer_ref", "tokenizer_repo"].includes(invalid)) setAdvanced(true);
+					setInvalidField(invalid);
+				}
+				return;
+			}
+			const values = submittedValues(getValues());
 			const concurrency = parseNumbers(values.concurrency);
 			const rates = parseRates(values.request_rates);
 			const isl = parseNumbers(values.isl), osl = parseNumbers(values.osl);
@@ -444,85 +456,139 @@ export default function BenchmarkWizard({ open, meta, deployments, nodes, onSear
 				return;
 			}
 			message.error((error as Error).message);
-		} finally { setSubmitting(false); }
+		} finally { sending.current = false; setSubmitting(false); }
 	};
 
 	return (
-			<Drawer title={t("wizard.title")} width={760} open={open} onClose={onClose} destroyOnHidden={false} footer={<Space style={{ width: "100%", justifyContent: "space-between" }}><Typography.Text type="secondary">{estimateText}</Typography.Text><Space><Button disabled={step === 0} onClick={() => setStep(step - 1)}>{t("wizard.previous")}</Button>{step < 2 ? <Button type="primary" onClick={async () => { try { if (step === 1) await form.validateFields(targetKind === "instance" ? ["deployment_id", "load_origin"] : ["base_url", "model", "load_origin"]); setStep(step + 1); } catch { /* form renders errors */ } }}>{t("wizard.next")}</Button> : <Button type="primary" loading={submitting} onClick={() => { void submit(); }}>{t("wizard.start")}</Button>}</Space></Space>}>
-			<Steps current={step} items={[{ title: t("wizard.step.question") }, { title: t("wizard.step.target") }, { title: t("wizard.step.load") }]} style={{ marginBottom: 24 }} />
-			<Form form={form} layout="vertical">
-				<Form.Item name="mode" hidden><Input /></Form.Item>
-				<div hidden={step !== 0}>
-					<Row gutter={[12, 12]}>{meta.modes.map((item) => <Col xs={24} md={8} key={item.value}><Card hoverable onClick={() => chooseMode(item.value as BenchmarkRun["mode"])} title={localizedText(item.label, language)} style={{ height: "100%" }}><Typography.Text type="secondary">{localizedText(item.description, language)}</Typography.Text></Card></Col>)}</Row>
+		<SideDrawer title={t("wizard.title")} width={760} open={open} onClose={onClose} busy={submitting} footer={
+			<div className="flex w-full flex-wrap items-center justify-between gap-2">
+				<span className="text-fg-muted">{estimateText}</span>
+				<div className="flex gap-2">
+					<Button variant="secondary" disabled={step === 0} onClick={() => setStep(step - 1)}>{t("wizard.previous")}</Button>
+					{step < 2 ? <Button variant="primary" onClick={async () => {
+						if (step === 0 || await form.trigger(targetKind === "instance" ? ["deployment_id", "load_origin"] : ["base_url", "model", "load_origin"], { shouldFocus: true })) setStep(step + 1);
+					}}>{t("wizard.next")}</Button> : <Button variant="primary" loading={submitting} onClick={() => void submit()}>{t("wizard.start")}</Button>}
 				</div>
-				<div hidden={step !== 1}>
-					<Form.Item name="name" label={t("wizard.name")}><Input placeholder={t("wizard.autoGenerated")} /></Form.Item>
-					<Form.Item name="target_kind" label={t("wizard.target")}><Radio.Group optionType="button" buttonStyle="solid" options={[{ label: t("wizard.managedInstance"), value: "instance" }, { label: t("wizard.externalEndpoint"), value: "external" }]} onChange={(event) => {
-						// Start a newly selected external target from the default origin.
-						if (event.target.value === "external") form.setFieldValue("load_origin", "server");
-					}} /></Form.Item>
-					{targetKind === "instance" ? <Form.Item name="deployment_id" label={t("wizard.service")} rules={[{ required: true, message: t("wizard.serviceRequired") }, { validator: async (_, id) => {
-						const selected = knownDeployments.get(id) || deployments.find((item) => item.id === id);
-						if (selected && !hasOperation(selected.operations, "openai.chat")) throw new Error(t("wizard.chatRequired"));
-					} }]} extra={t("wizard.chatRequired")}><Select showSearch {...(onSearchDeployments ? { filterOption: false, onSearch: onSearchDeployments } : { optionFilterProp: "label" })} options={deploymentOptions} /></Form.Item> : <>
-						<Form.Item name="base_url" label={t("wizard.baseUrl")} rules={[{ required: true, whitespace: true }]} extra={t("wizard.baseUrlHelp")}><Input placeholder={t("wizard.baseUrlPlaceholder")} /></Form.Item>
+			</div>}>
+			<Dialog open={!!conflict} onOpenChange={next => { if (!next) setConflict(undefined); }} disablePointerDismissal>{conflict}</Dialog>
+			<WizardSteps current={step} className="mb-6" titles={[t("wizard.step.question"), t("wizard.step.target"), t("wizard.step.load")]} />
+			<FormProvider {...form}>
+				<div hidden={step !== 0}>
+					<div className="grid gap-3 md:grid-cols-3">{meta.modes.map(item =>
+						<button key={item.value} type="button" className="rounded-xl border border-border p-4 text-left hover:bg-hover" onClick={() => chooseMode(item.value as BenchmarkRun["mode"])}>
+							<strong className="block">{localizedText(item.label, language)}</strong>
+							<span className="text-fg-muted">{localizedText(item.description, language)}</span>
+						</button>)}</div>
+				</div>
+				<div hidden={step !== 1} className="space-y-4">
+					<FormField control={control} name="name" label={t("wizard.name")}>{f => <Input {...f} value={f.value ?? ""} placeholder={t("wizard.autoGenerated")} />}</FormField>
+					<FormField control={control} name="target_kind" label={t("wizard.target")}>{f =>
+						<RadioGroup aria-label={t("wizard.target")} className="flex flex-wrap gap-4" value={f.value} onValueChange={value => {
+							f.onChange(value);
+							if (value === "external") setValue("load_origin", "server");
+						}}>
+							<label className="flex items-center gap-2"><RadioGroupItem aria-label={t("wizard.managedInstance")} value="instance" />{t("wizard.managedInstance")}</label>
+							<label className="flex items-center gap-2"><RadioGroupItem aria-label={t("wizard.externalEndpoint")} value="external" />{t("wizard.externalEndpoint")}</label>
+						</RadioGroup>}
+					</FormField>
+					{targetKind === "instance" ? <FormField control={control} name="deployment_id" required label={t("wizard.service")} description={t("wizard.chatRequired")}
+						rules={{ required: t("wizard.serviceRequired"), validate: id => {
+							const selected = id == null ? undefined : knownDeployments.get(id) || deployments.find(item => item.id === id);
+							return !selected || hasOperation(selected.operations, "openai.chat") || t("wizard.chatRequired");
+						} }}>
+						{f => <BenchmarkTargetChoice {...f} options={deploymentOptions} label={t("wizard.service")} onSearch={onSearchDeployments} />}
+					</FormField> : <>
+						<FormField control={control} name="base_url" label={t("wizard.baseUrl")} required rules={{ validate: value => z.string().trim().min(1).safeParse(value).success || t("wizard.urlRequired") }} description={t("wizard.baseUrlHelp")}>
+							{f => <Input {...f} value={f.value ?? ""} placeholder={t("wizard.baseUrlPlaceholder")} />}
+						</FormField>
 						<OutboundHostAccess access={access} />
-						<Form.Item name="api_key" label="API Key"><Input.Password /></Form.Item>
+						<FormField control={control} name="api_key" label="API Key">{f => <PasswordInput id={f.id} ref={input => {
+							f.ref(input);
+							if (input && input.value !== (f.value ?? "")) input.value = f.value ?? "";
+						}} onChange={f.onChange} onBlur={f.onBlur} />}</FormField>
 					</>}
-					<Form.Item name="load_origin" label={t("wizard.loadOrigin")} extra={targetKind === "instance" && originError ? t("wizard.originLoadFailed") : undefined} rules={[{ required: true }, { validator: async (_, value) => {
-						if (targetKind === "instance" && value !== "server" && (originLoading || !originOptions.some((option) => option.value === value && !option.disabled))) throw new Error(t("wizard.originUnavailable"));
-					} }]}><Select loading={targetKind === "instance" && originLoading} showSearch {...(onSearchNodes ? { filterOption: false, onSearch: onSearchNodes } : { optionFilterProp: "label" })} options={originOptions} /></Form.Item>
-					{targetKind === "instance" && <Form.Item name="priority_class" label={t("wizard.priorityClass")} extra={!priorityApplies ? t("wizard.priorityClassGateway") : deploymentDetail?.id === deploymentID && deploymentDetail?.priority_scheduling === false ? t("wizard.priorityClassNotScheduled") : t("wizard.priorityClassHelp")}>
-						<Select disabled={!priorityApplies || !priorityClasses} loading={!priorityClasses} options={[
+					<FormField control={control} name="load_origin" required label={t("wizard.loadOrigin")} description={targetKind === "instance" && originError ? t("wizard.originLoadFailed") : undefined}
+						rules={{ required: true, validate: value => targetKind !== "instance" || value === "server" || (!originLoading && originOptions.some(option => option.value === value && !option.disabled)) || t("wizard.originUnavailable") }}>
+						{f => <BenchmarkTargetChoice {...f} options={originOptions} label={t("wizard.loadOrigin")} loading={targetKind === "instance" && originLoading} onSearch={onSearchNodes} />}
+					</FormField>
+					{targetKind === "instance" && <FormField control={control} name="priority_class" label={t("wizard.priorityClass")} description={!priorityApplies ? t("wizard.priorityClassGateway") : deploymentDetail?.id === deploymentID && deploymentDetail?.priority_scheduling === false ? t("wizard.priorityClassNotScheduled") : t("wizard.priorityClassHelp")}>
+						{f => <OptionSelect {...f} aria-label={t("wizard.priorityClass")} disabled={!priorityApplies || !priorityClasses} aria-busy={!priorityClasses} options={[
 							{ value: DEFAULT_CLASS, label: t("wizard.priorityClassDefault", { name: defaultClass ? classLabel(defaultClass) : "" }) },
 							...(priorityClasses?.items ?? []).map((c) => ({ value: c.name, label: `${classLabel(c)} (${c.value})` })),
-						]} />
-					</Form.Item>}
-					{targetKind === "external" && <Form.Item label={t("wizard.model")} required><Space.Compact style={{ width: "100%" }}><Form.Item name="model" noStyle rules={[{ required: true, message: t("wizard.modelProbeRequired") }]}><Select showSearch options={models.map((model) => ({ value: model, label: model }))} /></Form.Item><Button icon={<SearchOutlined />} loading={probing} onClick={probe}>{t("wizard.probe")}</Button></Space.Compact></Form.Item>}
-					{probeNotice && <Alert showIcon type="success" message={probeNotice} />}
+						]} />}
+					</FormField>}
+					{targetKind === "external" && <FormField name="model" control={control} label={t("wizard.model")} required rules={{ required: t("wizard.modelProbeRequired") }}>
+						{f => <div className="grid grid-cols-[1fr_auto] gap-2">
+							<BenchmarkTargetChoice {...f} label={t("wizard.model")} options={models.map(model => ({ value: model, label: model }))} />
+							<Button leadingIcon={ConsoleIcon.search} variant="secondary" loading={probing} onClick={probe}>{t("wizard.probe")}</Button>
+						</div>}
+					</FormField>}
+					{probeNotice && <Notice role="alert" tone="success" title={probeNotice} />}
 				</div>
-				<div hidden={step !== 2}>
-					<Alert type="info" showIcon message={t("wizard.currentQuestion", { question: localizedText(meta.modes.find((item) => item.value === mode)?.label, language) })} style={{ marginBottom: 16 }} />
-					<Form.Item name="dataset" label={t("wizard.dataset")}><Select onChange={(value) => {
+				<div hidden={step !== 2} className="space-y-4">
+					<Notice role="alert" tone="info" title={t("wizard.currentQuestion", { question: localizedText(meta.modes.find((item) => item.value === mode)?.label, language) })}  />
+					<FormField control={control} name="dataset" label={t("wizard.dataset")}>{f => <OptionSelect {...f} onChange={(value) => {
+						f.onChange(value);
 						if (value !== "imported") setImportedDataset(undefined);
 						if (value === "agentic") {
 							const selected = meta.agentic_presets.find((item) => item.value === meta.agentic_defaults.preset);
-							form.setFieldsValue({ agentic_preset: meta.agentic_defaults.preset, agentic_mean_input: selected?.mean_input_tokens, agentic_turns: meta.agentic_defaults.turns, concurrency: meta.agentic_defaults.concurrency.join(", "), max_concurrency: Math.max(...meta.agentic_defaults.concurrency), tokenizer_source: tokenizerSource === "estimate" ? (targetKind === "instance" ? "auto" : "huggingface") : tokenizerSource });
+							form.reset({ ...getValues(), agentic_preset: meta.agentic_defaults.preset, agentic_mean_input: selected?.mean_input_tokens, agentic_turns: meta.agentic_defaults.turns, concurrency: meta.agentic_defaults.concurrency.join(", "), max_concurrency: Math.max(...meta.agentic_defaults.concurrency), tokenizer_source: tokenizerSource === "estimate" ? (targetKind === "instance" ? "auto" : "huggingface") : tokenizerSource });
 						} else if (value === "random") {
 							const defaults = modeFormReset(meta, mode);
-							form.setFieldsValue({ concurrency: defaults.concurrency, max_concurrency: defaults.max_concurrency, isl: defaults.isl, osl: defaults.osl, tokenizer_source: tokenizerSource === "estimate" ? (targetKind === "instance" ? "auto" : "huggingface") : tokenizerSource });
+							form.reset({ ...getValues(), concurrency: defaults.concurrency, max_concurrency: defaults.max_concurrency, isl: defaults.isl, osl: defaults.osl, tokenizer_source: tokenizerSource === "estimate" ? (targetKind === "instance" ? "auto" : "huggingface") : tokenizerSource });
 						}
-					}} options={meta.datasets.map((item) => ({ ...item, label: localizedText(item.label, language) }))} /></Form.Item>
+					}} options={meta.datasets.map((item) => ({ ...item, label: localizedText(item.label, language) }))} />}</FormField>
 					{dataset === "agentic" && <AgenticLoadSummary summary={agenticSummary} meta={meta} onPresetChange={(value) => {
 						const selected = meta.agentic_presets.find((item) => item.value === value);
-						if (selected) form.setFieldValue("agentic_mean_input", selected.mean_input_tokens);
+						if (selected) setValue("agentic_mean_input", selected.mean_input_tokens);
 					}} />}
-					{dataset === "imported" && <Upload accept=".jsonl,.txt" showUploadList={false} beforeUpload={(file) => { void api.importBenchmarkDataset(file).then((result) => { setImportedDataset(result); message.success(t("wizard.samplesImported", { count: result.samples.length })); }).catch((error) => message.error((error as Error).message)); return false; }}><Button icon={<UploadOutlined />}>{t("wizard.importJsonl")}</Button></Upload>}
-					{dataset !== "agentic" && dataset !== "random" && datasetProfile && <Alert style={{ marginBottom: 16, marginTop: dataset === "imported" ? 12 : 0 }} type="info" showIcon message={t("wizard.datasetProfile", { count: datasetProfile.sample_count, input: datasetProfile.max_input_tokens || "—", output: datasetProfile.max_output_tokens || "—" })} />}
-					<Row gutter={12}>
-						{dataset === "random" && <Col span={12}><Form.Item name="isl" label={t("wizard.isl")}><Input /></Form.Item></Col>}
-						{(dataset === "random" || dataset === "multiturn") && <Col span={12}><Form.Item name="osl" label={t(dataset === "multiturn" ? "wizard.outputLimit" : "wizard.osl")}><Input /></Form.Item></Col>}
-					</Row>
-					{legacySLA && <Alert style={{ marginBottom: 16 }} type="warning" showIcon message={t("wizard.legacySLADropped")} />}
-					{dataset !== "agentic" && !openLoop && <Row gutter={12}><Col span={12}><Form.Item name="requests_per_point_multiplier" label={t("wizard.samplesPerChannel")} extra={<Space size={6}><span>{t(dataset === "random" ? "wizard.samplesPerChannelRandomHelp" : "wizard.samplesPerChannelDatasetHelp")}</span><Tooltip title={t("wizard.sampleHelp")}><QuestionCircleOutlined /></Tooltip></Space>}><InputNumber min={1} max={1000} style={{ width: "100%" }} /></Form.Item></Col></Row>}
-					{openLoop && <Row gutter={12}><Col span={12}><Form.Item name="request_rates" label={<Space size={4}>{t("wizard.requestRates")}<Tooltip title={t("wizard.requestRatesHelp")}><QuestionCircleOutlined /></Tooltip></Space>} rules={[{ validator: (_, value) => { const rates = parseRates(value); return rates.length && rates.length <= meta.load_defaults.max_request_rates && rates.every((rate) => rate <= meta.load_defaults.max_request_rate) ? Promise.resolve() : Promise.reject(new Error(t("wizard.requestRatesInvalid", { max: meta.load_defaults.max_request_rate, count: meta.load_defaults.max_request_rates }))); } }]}><Input placeholder="1, 2, 4, 8" /></Form.Item></Col><Col span={12}><Form.Item name="point_duration_s" label={<Space size={4}>{t("wizard.pointDuration")}<Tooltip title={t("wizard.pointDurationHelp", { min: meta.load_defaults.min_open_loop_requests })}><QuestionCircleOutlined /></Tooltip></Space>}><InputNumber min={meta.load_defaults.min_point_duration_s} max={meta.load_defaults.max_point_duration_s} addonAfter="s" style={{ width: "100%" }} /></Form.Item></Col></Row>}
+					{dataset === "imported" && <>
+						<input hidden ref={datasetFile} type="file" accept=".jsonl,.txt" onChange={event => { importDataset(event.target.files?.[0]); event.target.value = ""; }} />
+						<Button variant="secondary" leadingIcon={ConsoleIcon.upload} onClick={() => datasetFile.current?.click()}
+							onDragOver={event => event.preventDefault()}
+							onDrop={event => { event.preventDefault(); importDataset(event.dataTransfer.files[0]); }}
+						>{t("wizard.importJsonl")}</Button>
+					</>}
+					{dataset !== "agentic" && dataset !== "random" && datasetProfile && <Notice role="alert"  tone="info" title={t("wizard.datasetProfile", { count: datasetProfile.sample_count, input: datasetProfile.max_input_tokens || "—", output: datasetProfile.max_output_tokens || "—" })} />}
+					<div className="grid grid-cols-2 gap-3">
+						{dataset === "random" && <div><FormField control={control} name="isl" label={t("wizard.isl")}>{f => <Input {...f} value={f.value ?? ""} />}</FormField></div>}
+						{(dataset === "random" || dataset === "multiturn") && <div><FormField control={control} name="osl" label={t(dataset === "multiturn" ? "wizard.outputLimit" : "wizard.osl")}>{f => <Input {...f} value={f.value ?? ""} />}</FormField></div>}
+					</div>
+					{legacySLA && <Notice role="alert"  tone="warning" title={t("wizard.legacySLADropped")} />}
+					{dataset !== "agentic" && !openLoop && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="requests_per_point_multiplier" label={t("wizard.samplesPerChannel")} description={<span className="inline-flex items-center gap-1.5"><span>{t(dataset === "random" ? "wizard.samplesPerChannelRandomHelp" : "wizard.samplesPerChannelDatasetHelp")}</span><HelpTip content={t("wizard.sampleHelp")} /></span>}>{f => <NumberInput {...f} min={1} max={1000} />}</FormField></div></div>}
+					{openLoop && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="request_rates" label={<span className="inline-flex items-center gap-1">{t("wizard.requestRates")}<HelpTip content={t("wizard.requestRatesHelp")} /></span>} rules={{ validate: value => {
+							const rates = parseRates(value);
+							return !!rates.length && rates.length <= meta.load_defaults.max_request_rates && rates.every(rate => rate <= meta.load_defaults.max_request_rate) || t("wizard.requestRatesInvalid", { max: meta.load_defaults.max_request_rate, count: meta.load_defaults.max_request_rates });
+						} }}>{f => <Input {...f} value={f.value ?? ""} placeholder="1, 2, 4, 8" />}</FormField></div><div><FormField control={control} name="point_duration_s" label={<span className="inline-flex items-center gap-1">{t("wizard.pointDuration")}<HelpTip content={t("wizard.pointDurationHelp", { min: meta.load_defaults.min_open_loop_requests })} /></span>}>{f => <NumberInput {...f} min={meta.load_defaults.min_point_duration_s} max={meta.load_defaults.max_point_duration_s} unit="s" />}</FormField></div></div>}
 					{/* An arrival-rate scan has no concurrency list; the field's value stays in the form for switching back. */}
-					{!openLoop && <Row gutter={12}><Col span={12}><Form.Item name="concurrency" label={t(dataset === "agentic" ? "agentic.concurrency" : mode === "grid" ? "wizard.concurrencyList" : "wizard.initialConcurrency")} extra={dataset === "agentic" ? t("agentic.concurrencyHelp") : undefined}><Input /></Form.Item></Col>{dataset !== "agentic" && mode !== "grid" && <Col span={12}><Form.Item name="max_concurrency" label={t("wizard.maxConcurrency")}><InputNumber min={1} max={4096} style={{ width: "100%" }} /></Form.Item></Col>}</Row>}
-					{reusesSamples && <Alert style={{ marginBottom: 16 }} type="warning" showIcon message={t("wizard.sampleReuseWarning")} />}
-					<Collapse items={[{ key: "advanced", label: t("wizard.advanced"), forceRender: true, children: <>
-						{mode === "grid" && <Form.Item name="load_mode" label={<Space size={4}>{t("wizard.loadMode")}<Tooltip title={t("wizard.loadModeHelp")}><QuestionCircleOutlined /></Tooltip></Space>}><Radio.Group optionType="button" options={[{ value: "closed", label: t("wizard.loadModeClosed") }, { value: "open", label: t("wizard.loadModeOpen") }]} /></Form.Item>}
-						{openLoop && <Row gutter={12}><Col span={12}><Form.Item name="burstiness" label={<Space size={4}>{t("wizard.burstiness")}<Tooltip title={t("wizard.burstinessHelp")}><QuestionCircleOutlined /></Tooltip></Space>}><InputNumber min={0.01} max={meta.load_defaults.max_burstiness} step={0.1} style={{ width: "100%" }} /></Form.Item></Col><Col span={12}><Form.Item name="max_in_flight" label={<Space size={4}>{t("wizard.maxInFlight")}<Tooltip title={t("wizard.maxInFlightHelp")}><QuestionCircleOutlined /></Tooltip></Space>}><InputNumber min={0} max={meta.load_defaults.max_in_flight} style={{ width: "100%" }} /></Form.Item></Col></Row>}
-						<Row gutter={12}><Col span={12}><Form.Item name="warmup_requests" label={<Space size={4}>{t("wizard.warmupRequests")}<Tooltip title={t("wizard.warmupRequestsHelp")}><QuestionCircleOutlined /></Tooltip></Space>}><InputNumber min={0} max={meta.load_defaults.max_warmup_requests} style={{ width: "100%" }} /></Form.Item></Col><Col span={12}><Form.Item name="request_timeout_s" label={<Space size={4}>{t("wizard.requestTimeout")}<Tooltip title={t("wizard.requestTimeoutHelp")}><QuestionCircleOutlined /></Tooltip></Space>}><InputNumber min={meta.load_defaults.min_request_timeout_s} max={meta.load_defaults.max_request_timeout_s} addonAfter="s" style={{ width: "100%" }} /></Form.Item></Col></Row>
-						{ignoreEOSOffered && !importedDataset && <Form.Item name="ignore_eos" valuePropName="checked"><Checkbox>{t("wizard.ignoreEOS")} <Tooltip title={t("wizard.ignoreEOSHelp")}><QuestionCircleOutlined /></Tooltip></Checkbox></Form.Item>}
-						{dataset === "agentic" && <Row gutter={12}><Col span={12}><Form.Item name="agentic_turns" label={t("agentic.turns")} rules={[{ validator: (_, value) => summarizeAgenticLoad(agenticMeanInput, value, meta).firstPromptTokens > 0 ? Promise.resolve() : Promise.reject(new Error(t("agentic.turnsTooHigh"))) }]}><InputNumber min={2} max={64} style={{ width: "100%" }} /></Form.Item></Col><Col span={12}><Form.Item label={t("agentic.seed")}><InputNumber value={meta.agentic_defaults.seed} disabled style={{ width: "100%" }} /></Form.Item></Col></Row>}
-						{dataset !== "agentic" && mode === "saturation" && <Form.Item name="min_throughput_gain" label={t("wizard.minGain")} extra={t("wizard.minGainHelp")}><InputNumber min={.001} max={1} step={.01} addonAfter={t("wizard.ratio")} /></Form.Item>}
-						{(mode === "sla" || mode === "grid") && <><Form.Item name="objective" label={t("wizard.objective")}><Select options={meta.objectives.map((item) => ({ ...item, label: localizedText(item.label, language) }))} /></Form.Item><Row gutter={12}>{meta.sla_constraints.map((field) => <Col xs={24} md={12} key={field.key}><Form.Item name={field.key} label={`${t(field.direction === "max" ? "wizard.constraintMax" : "wizard.constraintMin", { label: localizedText(field.label, language) })}${field.unit ? ` (${field.unit})` : ""}`}><InputNumber min={field.min} max={field.max} step={field.step} style={{ width: "100%" }} /></Form.Item></Col>)}</Row></>}
-						<Form.Item name="keep_detail" valuePropName="checked"><Checkbox>{t("wizard.keepDetail")}</Checkbox></Form.Item>
-						{keepDetail && <Form.Item name="detail_cap_mb" label={t("wizard.detailLimit")}><InputNumber min={meta.detail_cap_mb.min} max={meta.detail_cap_mb.max} addonAfter="MB" /></Form.Item>}
-						<TokenizerSourceFields source={tokenizerSource} dataset={dataset} targetKind={targetKind} tokenizerRef={tokenizerRef} onUpload={(file) => { void api.importBenchmarkTokenizer(file).then((result) => { form.setFieldValue("tokenizer_ref", result.tokenizer_ref); message.success(t("wizard.tokenizerUploaded")); }).catch((error) => message.error((error as Error).message)); }} />
-					</> }]} />
+					{!openLoop && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="concurrency" label={t(dataset === "agentic" ? "agentic.concurrency" : mode === "grid" ? "wizard.concurrencyList" : "wizard.initialConcurrency")} description={dataset === "agentic" ? t("agentic.concurrencyHelp") : undefined}>{f => <Input {...f} value={f.value ?? ""} />}</FormField></div>{dataset !== "agentic" && mode !== "grid" && <div><FormField control={control} name="max_concurrency" label={t("wizard.maxConcurrency")}>{f => <NumberInput {...f} min={1} max={4096} />}</FormField></div>}</div>}
+					{reusesSamples && <Notice role="alert"  tone="warning" title={t("wizard.sampleReuseWarning")} />}
+					<Accordion type="single" collapsible value={advanced ? "advanced" : ""} onValueChange={(next: string) => setAdvanced(next === "advanced")}>
+						<AccordionItem value="advanced"><AccordionTrigger>{t("wizard.advanced")}</AccordionTrigger>
+						<AccordionContent><div className="space-y-4">
+						{mode === "grid" && <FormField control={control} name="load_mode" label={<span className="inline-flex items-center gap-1">{t("wizard.loadMode")}<HelpTip content={t("wizard.loadModeHelp")} /></span>}>{f => <RadioGroup aria-label={t("wizard.loadMode")} className="flex flex-wrap gap-3" value={f.value} onValueChange={f.onChange}>
+							<label className="flex items-center gap-2"><RadioGroupItem aria-label={t("wizard.loadModeClosed")} value="closed" />{t("wizard.loadModeClosed")}</label>
+							<label className="flex items-center gap-2"><RadioGroupItem aria-label={t("wizard.loadModeOpen")} value="open" />{t("wizard.loadModeOpen")}</label>
+						</RadioGroup>}</FormField>}
+						{openLoop && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="burstiness" label={<span className="inline-flex items-center gap-1">{t("wizard.burstiness")}<HelpTip content={t("wizard.burstinessHelp")} /></span>}>{f => <NumberInput {...f} min={0.01} max={meta.load_defaults.max_burstiness} step={0.1} />}</FormField></div><div><FormField control={control} name="max_in_flight" label={<span className="inline-flex items-center gap-1">{t("wizard.maxInFlight")}<HelpTip content={t("wizard.maxInFlightHelp")} /></span>}>{f => <NumberInput {...f} min={0} max={meta.load_defaults.max_in_flight} />}</FormField></div></div>}
+						<div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="warmup_requests" label={<span className="inline-flex items-center gap-1">{t("wizard.warmupRequests")}<HelpTip content={t("wizard.warmupRequestsHelp")} /></span>}>{f => <NumberInput {...f} min={0} max={meta.load_defaults.max_warmup_requests} />}</FormField></div><div><FormField control={control} name="request_timeout_s" label={<span className="inline-flex items-center gap-1">{t("wizard.requestTimeout")}<HelpTip content={t("wizard.requestTimeoutHelp")} /></span>}>{f => <NumberInput {...f} min={meta.load_defaults.min_request_timeout_s} max={meta.load_defaults.max_request_timeout_s} unit="s" />}</FormField></div></div>
+						{ignoreEOSOffered && !importedDataset && <Controller control={control} name="ignore_eos" render={({ field }) =>
+							<div className="flex items-center gap-2">
+								<label className="flex items-center gap-2"><Checkbox aria-label={t("wizard.ignoreEOS")} checked={!!field.value} onCheckedChange={field.onChange} />{t("wizard.ignoreEOS")}</label>
+								<HelpTip content={t("wizard.ignoreEOSHelp")} />
+							</div>} />}
+						{dataset === "agentic" && <div className="grid grid-cols-2 gap-3"><div><FormField control={control} name="agentic_turns" label={t("agentic.turns")} rules={{ validate: value => summarizeAgenticLoad(agenticMeanInput, value as number, meta).firstPromptTokens > 0 || t("agentic.turnsTooHigh") }}>{f => <NumberInput {...f} min={2} max={64} />}</FormField></div><Field><FieldLabel className="w-fit max-w-full" htmlFor={seedID}>{t("agentic.seed")}</FieldLabel><NumberInput id={seedID} value={meta.agentic_defaults.seed} disabled /></Field></div>}
+						{dataset !== "agentic" && mode === "saturation" && <FormField control={control} name="min_throughput_gain" label={t("wizard.minGain")} description={t("wizard.minGainHelp")}>{f => <NumberInput {...f} min={.001} max={1} step={.01} unit={t("wizard.ratio")} />}</FormField>}
+						{(mode === "sla" || mode === "grid") && <><FormField control={control} name="objective" label={t("wizard.objective")}>{f => <OptionSelect {...f} options={meta.objectives.map((item) => ({ ...item, label: localizedText(item.label, language) }))} />}</FormField><div className="grid grid-cols-2 gap-3">{meta.sla_constraints.map((field) => <div key={field.key}><FormField control={control} name={field.key} label={`${t(field.direction === "max" ? "wizard.constraintMax" : "wizard.constraintMin", { label: localizedText(field.label, language) })}${field.unit ? ` (${field.unit})` : ""}`}>{f => <NumberInput {...f} value={f.value as number | undefined} min={field.min} max={field.max} step={field.step} />}</FormField></div>)}</div></>}
+						<Controller control={control} name="keep_detail" render={({ field }) =>
+							<div className="flex items-center gap-2">
+								<label className="flex items-center gap-2"><Checkbox aria-label={t("wizard.keepDetail")} checked={!!field.value} onCheckedChange={field.onChange} />{t("wizard.keepDetail")}</label>
+							</div>} />
+						{keepDetail && <FormField control={control} name="detail_cap_mb" label={t("wizard.detailLimit")}>{f => <NumberInput {...f} min={meta.detail_cap_mb.min} max={meta.detail_cap_mb.max} unit="MB" />}</FormField>}
+						<TokenizerSourceFields source={tokenizerSource} dataset={dataset} targetKind={targetKind} tokenizerRef={tokenizerRef} onUpload={(file) => { void api.importBenchmarkTokenizer(file).then((result) => { setValue("tokenizer_ref", result.tokenizer_ref, { shouldValidate: true }); message.success(t("wizard.tokenizerUploaded")); }).catch((error) => message.error((error as Error).message)); }} />
+					</div></AccordionContent></AccordionItem></Accordion>
 				</div>
-			</Form>
-		</Drawer>
+			</FormProvider>
+		</SideDrawer>
 	);
 }

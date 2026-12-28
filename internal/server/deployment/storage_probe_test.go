@@ -211,7 +211,7 @@ var storageProbeRefusals = []struct {
 	{name: "no node RPC", node: "nobody", noRPC: true,
 		want: storageRefused{KindConflict, messages.ErrorNodeRPCUnavailable, "node RPC is not configured", nil}},
 	{name: "unknown node", node: "nobody",
-		want: storageRefused{KindConflict, "", store.ErrNotFound.Error(), nil}, steps: []string{"node nobody"}},
+		want: storageRefused{KindNotFound, messages.ErrorNotFound, "unknown node nobody", map[string]any{"node": "nobody"}}, steps: []string{"node nobody"}},
 	{name: "node unreadable", node: "node-2", edit: func(f *storageAddFake) { f.errs["node node-2"] = errLifecycleDisk },
 		want: storageRefused{KindConflict, "", errLifecycleDisk.Error(), nil}, steps: []string{"node node-2"}},
 	{name: "node offline", node: "node-2", edit: func(f *storageAddFake) { f.offline["node-2"] = true },

@@ -1,9 +1,14 @@
 import { useMemo, useState } from "react";
-import { Alert, Button, Select, Skeleton, Typography, message } from "antd";
 import { useTranslation } from "react-i18next";
 import { usePolling, type Deployment } from "../../api";
 import { yieldPolicyApi, type YieldPolicyDictionary, type YieldPolicyName } from "../../yieldPolicyApi";
 import { APIError, apiErrorText } from "../../apiError";
+import { Button } from "../../components/ui/button";
+import { Select, SelectContent, SelectItem, SelectTrigger } from "../../ui-kit/Select";
+import { useDisabled } from "../../ui-kit/DisabledScope";
+import { message } from "../../ui-kit/feedback";
+import { Notice } from "../../ui-kit/Notice";
+import { LoadingRows } from "../analytics/Loading";
 import YieldPolicyFields from "./YieldPolicyFields";
 import {
   draftEqual,
@@ -76,21 +81,21 @@ export default function YieldPolicyEditor({ dep, onChanged }: { dep: Deployment;
   const refusal = yieldRefusalText(t, tCommon, dep);
   return (
     <section aria-label={t("yieldPolicy.title")}>
-      <Typography.Paragraph type="secondary" style={{ margin: 0, fontSize: 12 }}>{t("yieldPolicy.hint")}</Typography.Paragraph>
-      {refusal && <Alert style={{ marginTop: 8 }} type="info" showIcon message={refusal} />}
+      <p className="m-0 text-label text-fg-muted">{t("yieldPolicy.hint")}</p>
+      {refusal && <Notice className="mt-2" title={refusal} />}
       {dictionary.data ? (
         <YieldPolicyForm dep={dep} dictionary={dictionary.data} onChanged={onChanged} />
       ) : dictionary.error ? (
-        <Alert
-          style={{ marginTop: 12 }}
-          type="error"
-          showIcon
-          message={t("yieldPolicy.dictionary.failed", { detail: dictionary.error.message })}
-          action={<Button size="small" onClick={() => void dictionary.refetch()}>{t("yieldPolicy.dictionary.retry")}</Button>}
+        <Notice
+          tone="danger"
+          role="alert"
+          className="mt-3"
+          title={t("yieldPolicy.dictionary.failed", { detail: dictionary.error.message })}
+          action={<Button variant="tertiary" size="sm" onClick={() => void dictionary.refetch()}>{t("yieldPolicy.dictionary.retry")}</Button>}
         />
       ) : (
-        <div style={{ marginTop: 12 }} role="status" aria-label={t("yieldPolicy.dictionary.loading")}>
-          <Skeleton active paragraph={{ rows: 3 }} />
+        <div className="mt-3" role="status" aria-label={t("yieldPolicy.dictionary.loading")}>
+          <LoadingRows rows={3} />
         </div>
       )}
     </section>
@@ -104,6 +109,10 @@ function YieldPolicyForm({ dep, dictionary, onChanged }: { dep: Deployment; dict
   const [draft, setDraft] = useState<YieldDraft>(() => draftOfParams(saved));
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const locked = useDisabled(busy);
+  const [choosing, setChoosing] = useState(false);
+  // Locked while its list is open: the list goes, and does not come back by itself.
+  if (locked && choosing) setChoosing(false);
   const yields = dep.yield_policy_eligible?.ok === true;
 
   const applies = applicable(dictionary, draft);
@@ -136,36 +145,31 @@ function YieldPolicyForm({ dep, dictionary, onChanged }: { dep: Deployment; dict
 
   return (
     <>
-      <div role="group" aria-label={t("yieldPolicy.policyLabel")} style={{ marginTop: 12 }}>
-        <Typography.Text strong style={{ display: "block", marginBottom: 4 }}>{t("yieldPolicy.policyLabel")}</Typography.Text>
-        <Select<YieldPolicyName>
-          size="small"
-          value={draft.policy}
-          disabled={busy}
-          aria-label={t("yieldPolicy.policyLabel")}
-          optionLabelProp="short"
-          virtual={false}
-          style={{ width: 360, maxWidth: "100%" }}
-          onChange={(policy) => change(draftOfPolicy(dictionary, policy))}
-          options={dictionary.policies.map(({ policy }) => ({
-            value: policy,
-            short: t(`yieldPolicy.policy.name.${policy}`),
-            label: `${t(`yieldPolicy.policy.name.${policy}`)} - ${t(`yieldPolicy.policy.description.${policy}`)}`,
-            disabled: !yields && policy !== "never",
-          }))}
-        />
-        <Typography.Text type="secondary" style={{ display: "block", fontSize: 12, marginTop: 4 }}>{t(`yieldPolicy.policy.description.${draft.policy}`)}</Typography.Text>
+      <div role="group" aria-label={t("yieldPolicy.policyLabel")} className="mt-3">
+        <span className="mb-1 block font-semibold text-fg-default">{t("yieldPolicy.policyLabel")}</span>
+        {/* The list explains each policy; the closed field holds its name alone, the explanation being under it. */}
+        <Select value={draft.policy} onValueChange={(policy) => change(draftOfPolicy(dictionary, policy as YieldPolicyName))} disabled={locked} size="sm" open={choosing} onOpenChange={setChoosing}>
+          <SelectTrigger aria-label={t("yieldPolicy.policyLabel")} wrapperClassName="w-[360px] max-w-full" className="w-full min-w-0" />
+          <SelectContent className="w-max max-w-[min(92vw,44rem)]">
+            {dictionary.policies.map(({ policy }) => (
+              <SelectItem key={policy} value={policy} label={t(`yieldPolicy.policy.name.${policy}`)} disabled={!yields && policy !== "never"}>
+                {`${t(`yieldPolicy.policy.name.${policy}`)} - ${t(`yieldPolicy.policy.description.${policy}`)}`}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+        <span className="mt-1 block text-label text-fg-muted">{t(`yieldPolicy.policy.description.${draft.policy}`)}</span>
       </div>
 
       <YieldPolicyFields dictionary={dictionary} draft={draft} errors={errors} modified={modified} busy={busy} onChange={change} />
 
-      {refused && <Alert style={{ marginTop: 12 }} type="error" showIcon message={t("yieldPolicy.saveFailed", { detail: refused })} />}
-      <div style={{ marginTop: 12 }}>
-        <Button size="small" type="primary" loading={busy} disabled={!dirty || errors.length > 0} onClick={() => void save()}>
+      {refused && <Notice tone="danger" role="alert" className="mt-3" title={t("yieldPolicy.saveFailed", { detail: refused })} />}
+      <div className="mt-3 flex flex-wrap gap-2">
+        <Button size="sm" loading={busy} disabled={locked || !dirty || errors.length > 0} onClick={() => void save()}>
           {t("automation.save")}
         </Button>
         {applies.size > 0 && (
-          <Button size="small" style={{ marginLeft: 8 }} disabled={busy || modified.size === 0} onClick={() => change(draftOfPolicy(dictionary, draft.policy))}>
+          <Button variant="tertiary" size="sm" disabled={locked || modified.size === 0} onClick={() => change(draftOfPolicy(dictionary, draft.policy))}>
             {t("yieldPolicy.restoreDefaults")}
           </Button>
         )}

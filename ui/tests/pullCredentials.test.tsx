@@ -38,7 +38,9 @@ function setup(credentials: Parameters<typeof installPullFake>[1] = { credential
   render(<I18nextProvider i18n={i18n}><Credentials /></I18nextProvider>);
   return { fake, user: userEvent.setup({ document: dom.window.document }) };
 }
-const rows = () => within(screen.getByRole("region", { name: text.tableLabel })).getAllByRole("row").slice(1);
+const rows = () => // The empty state is a body row of one cell, not a credential.
+  within(screen.getByRole("region", { name: text.tableLabel })).getAllByRole("row").slice(1)
+  .filter((row) => row.querySelectorAll("td").length > 1);
 const rowText = (row: HTMLElement) => row.textContent ?? "";
 
 test("the list never shows a secret, only whether one is stored", async () => {
@@ -57,7 +59,7 @@ test("loading, empty and failed states", async () => {
   fakes.push(fake);
   fake.failNext("credentials", new Error("forbidden"));
   render(<I18nextProvider i18n={i18n}><Credentials /></I18nextProvider>);
-  assert.ok(document.querySelector(".ant-spin-spinning"));
+  assert.ok(within(screen.getByRole("region", { name: text.tableLabel })).getByRole("status"));
   const user = userEvent.setup({ document: dom.window.document });
   await screen.findByText(fill("pull.loadFailed", { ns: "settings", detail: "forbidden" }));
   await user.click(screen.getByRole("button", { name: action.retry }));
@@ -73,6 +75,7 @@ test("the password is hidden by default, can be revealed by button or keyboard, 
   await user.type(within(drawer).getByLabelText(text.username), "robot");
   const secret = within(drawer).getByLabelText(text.secret) as HTMLInputElement;
   await user.type(secret, "hunter2");
+  assert.ok(!secret.getAttribute("value"), "a typed password must not be serialized");
   assert.equal(secret.type, "password");
   const toggle = within(drawer).getByRole("button", { name: text.showSecret });
   toggle.focus();
@@ -157,7 +160,7 @@ test("deleting asks first and then removes the credential", async () => {
   await user.click(screen.getByRole("button", { name: action.cancel }));
   assert.equal(fake.calls.filter((call) => call.method === "deleteCredential").length, 0);
   await user.click(screen.getByRole("button", { name: fill(text.deleteFor, { host: "nopass.example" }) }));
-  const popover = document.querySelector(".ant-popconfirm:not(.ant-popover-hidden)") as HTMLElement;
+  const popover = await screen.findByRole("dialog");
   await user.click(within(popover).getByRole("button", { name: action.delete }));
   await waitFor(() => assert.equal(rows().length, 5));
   assert.deepEqual(fake.calls.find((call) => call.method === "deleteCredential")?.args, [4]);

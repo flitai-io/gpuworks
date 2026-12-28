@@ -1,13 +1,10 @@
 import React, { useState } from "react";
 import { createRoot } from "react-dom/client";
-import { ConfigProvider, theme } from "antd";
-import { StyleProvider } from "@ant-design/cssinjs";
 import { MemoryRouter } from "react-router-dom";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { api, type Deployment } from "../../src/api";
 import { deploymentScheduleApi } from "../../src/deploymentScheduleApi";
-import { themeConfig } from "../../src/theme/tokens";
 import DetailDrawer from "../../src/components/detail/DetailDrawer";
 import DeploymentDetailOverview from "../../src/pages/DeploymentDetailOverview";
 import { Button } from "../../src/components/ui/button";
@@ -111,7 +108,7 @@ function Preview() {
   </>;
 }
 const root = createRoot(document.getElementById("root")!);
-root.render(<StyleProvider layer><I18nextProvider i18n={i18n}><ConfigProvider theme={{ ...themeConfig, algorithm: dark ? theme.darkAlgorithm : theme.defaultAlgorithm }}>
+root.render(<I18nextProvider i18n={i18n}>
   <MemoryRouter><Preview /></MemoryRouter>
-</ConfigProvider></I18nextProvider></StyleProvider>);
+</I18nextProvider>);
 Object.assign(window, { setTransferredBytes: (next: number) => { bytes = next; } });

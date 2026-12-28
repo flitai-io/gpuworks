@@ -11,8 +11,8 @@ kv_bytes_per_token:
   sglang: 589824
 specs:
 - name: fp8-vllm-nvidia-a100
-  display_name_zh_cn: A100 · FP8 · 32K 上下文
-  display_name_en: A100 · FP8 · 32K context
+  display_name_zh_cn: Ampere / Ada · FP8 · 32K 上下文
+  display_name_en: Ampere / Ada · FP8 · 32K context
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2
@@ -29,7 +29,7 @@ specs:
   runtime_weight_bytes: 120922770560
   gpus:
     vendor: nvidia
-    cc: '8.0'
+    cc: '8.0..8.9'
   args:
   - --trust-remote-code
   - --enable-auto-tool-choice

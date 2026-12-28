@@ -82,7 +82,7 @@ func (c *Conn) handleRPC(ctx context.Context, env proto.Envelope) {
 		c.handleUpgradeRPC(env.ID)
 		return
 	}
-	result, err := c.handlers.OnRPC(ctx, req.Method, req.Params)
+	result, err := c.rpc(ctx, req.Method, req.Params)
 	resp := rpcRespBody{Result: result}
 	if err != nil {
 		resp = rpcErrorBody(err)

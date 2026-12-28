@@ -44,6 +44,7 @@ const locale = read("en", "deployments");
 
 const { MemoryRouter } = await import("react-router-dom");
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
+const userEvent = (await import("@testing-library/user-event")).default;
 const { selectInstance } = await import("./helpers/selectInstance.ts");
 const { api } = await import("../src/api.ts");
 const { imageMismatch, shortImageID } = await import("../src/pages/instanceImage.ts");
@@ -178,13 +179,13 @@ test("the odd replica gets a warning icon and the list gets one alert", async ()
   assert.equal(mismatchAlerts().length, 1);
 });
 
-const shownTip = () => screen.queryAllByRole("tooltip").find((node) => !node.closest(".ant-tooltip-hidden"));
+const shownTip = () => screen.queryAllByRole("tooltip")[0];
 
 test("hovering the warning explains it", async () => {
   renderInstances([inst("r3", B), inst("r2", A), inst("r1", A)]);
   assert.equal(shownTip(), undefined, "no tooltip before the pointer arrives");
   selectInstance("r3");
-  fireEvent.mouseEnter(warning("r3")!);
+  await userEvent.setup().hover(warning("r3")!);
   await waitFor(() => assert.equal(shownTip()?.textContent, locale.instance.imageMismatch.tooltip));
 });
 
@@ -228,4 +229,11 @@ test("a deployment without instances shows the empty state and no alert", () => 
   renderInstances([]);
   assert.ok(screen.getByText(locale.detail.noInstances));
   assert.equal(mismatchAlerts().length, 0);
+});
+
+test("tapping the warning explains it without hover or focus", async () => {
+  renderInstances([inst("r3", B), inst("r2", A), inst("r1", A)]);
+  selectInstance("r3");
+  fireEvent.click(warning("r3")!);
+  assert.equal((await screen.findByRole("tooltip")).textContent, locale.instance.imageMismatch.tooltip);
 });

@@ -286,9 +286,12 @@ func physicalGPU(node *store.Node, partitionReports partitioncap.Reports, gpu *s
 		// available. RuntimeRefusal says which, so a healthy card is not
 		// shown as faulty.
 		item.AllocationState = "unusable"
-	case allocation.AllocatedBytes <= 0 && allocation.SleepingBytes <= 0:
+	case allocation.AllocatedBytes <= 0 && allocation.SleepingBytes <= 0 && foreign <= 0:
 		item.AllocationState = "available"
 	case available > 0:
+		// Includes an operator-enabled card partly held by processes outside
+		// the platform: it still offers the remaining memory to slices, but
+		// is not an empty "available" card (GWKS-1233).
 		item.AllocationState = "partial"
 	default:
 		item.AllocationState = "allocated"

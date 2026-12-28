@@ -708,7 +708,7 @@ Agent upgrades run with bounded concurrency: platform occupancy (in flight + unk
 
 ## ADR 0091
 
-While the whole server is limited (read-only or locked), writes that only reduce usage are served: a closed list named route by route (stopping a deployment, deleting a deployment, fewer replicas for a single-node deployment, deleting a node, cordoning or draining a node, stopping a card's scheduling), never inferred from the method; for a route whose effect depends on its body the guard reads the body (at most 256 KiB) and decodes it as the handler does, and a body that cannot be read, does not decode or is not a reduction is refused as a change; the handler compares a replica count with the stored one, and the write is already a compare-and-set; scaling a multi-node deployment and forced eviction are not on the list; creating, starting, scaling up, enrolling and making schedulable again stay refused; contract test `TestReducingWritesAreServedUnderAnyPlatformLimit`
+While the whole server is limited (read-only or locked), writes that only reduce usage are served: a closed list named route by route (stopping a deployment, deleting a deployment, stopping and deleting a compute container, fewer replicas for a single-node deployment, deleting a node, cordoning or draining a node, stopping a card's scheduling), never inferred from the method; for a route whose effect depends on its body the guard reads the body (at most 256 KiB) and decodes it as the handler does, and a body that cannot be read, does not decode or is not a reduction is refused as a change; the handler compares a replica count with the stored one, and the write is already a compare-and-set; scaling a multi-node deployment and forced eviction are not on the list; creating, starting, scaling up, enrolling and making schedulable again stay refused; contract test `TestReducingWritesAreServedUnderAnyPlatformLimit`
 
 [Decision record](0091-reducing-writes-under-a-platform-limit.md) · 2026-12-01
 
@@ -1186,6 +1186,14 @@ Isolates the frontend UI component kit (Zeron + `ui-kit/` wrappers retiring lega
 
 **Status** Accepted
 
+## ADR 0173
+
+Compute containers are a native platform feature; SSH goes through one gateway; container ports are dialed inside the network namespace
+
+[Decision record](0173-native-compute-containers.md) · 2026-12-26
+
+**Status** Accepted, being implemented
+
 ## Numbering history
 
 Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, and were renumbered by creation order during cleanup on 2026-09-03. Old numbers in historical commit messages and MR descriptions are no longer accurate. Similarly, the original 0024 (node network objects) was renumbered to 0030 on 2026-09-30 because it collided with the data-plane lane's 0024. Earlier references to “ADR 0024” meaning network objects were updated accordingly; “ADR 0024” in `CLAUDE.md` and `todo.md` refers to the data-plane lane. On 2026-12-13 the proposed 0141 (the node holds its own boundary when the server is compromised) and 0142 (tighter management-plane access) were withdrawn and moved out of the ADR directory as pending designs, to take new numbers when taken up; decisions 3 and 6 of 0142, on TOTP, are superseded by 0143. Numbers 0141 and 0142 are no longer used.
@@ -1368,7 +1376,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 
 <!-- translation-source-sha256: b57c6e7b5a048baf791a82165b6f979b3f477df06e85911eef31520a32b79d8e ## ADR 0090 -->
 
-<!-- translation-source-sha256: 37e010ea68a9802136c1d65e2ffe63f8a3fa1a582cc77a9d38ad45aac5b34703 ## ADR 0091 -->
+<!-- translation-source-sha256: b4b571dce11851b35112dccb0079f4c4f295f3f04ac0f243c66c53613e40e8f9 ## ADR 0091 -->
 
 <!-- translation-source-sha256: 8b763859d073bdf9c06bb76af4770f419ea9220440e474c21df6b65285c67c6d ## ADR 0092 -->
 
@@ -1487,5 +1495,7 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: ed5212c01963ac7331fb6d8698d505e480a3f6e2b439197dc776a14bea73a2f9 ## ADR 0157 -->
 
 <!-- translation-source-sha256: a131ae32ccdaa65253ed1cda31e648f793329f4278629ff8b6a55c729375ce31 ## ADR 0158 -->
+
+<!-- translation-source-sha256: 3418c25753c82600379f653f96e3ff689f9fe48f5d026d7b11ceec29baee4ea2 ## ADR 0173 -->
 
 <!-- translation-source-sha256: c4ad26c5ab5a9456bd4fa33953382dcce795d9f0a26d1bcb1e33b2e027c736a0 ## Numbering history -->

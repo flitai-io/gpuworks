@@ -1,7 +1,6 @@
 {
   "page": {
     "title": "GPU 设备",
-    "description": "集群加速卡资源、分配状态与实时负载",
     "resourceBreadcrumb": "资源",
     "physicalCount": "{{count}} 张物理 GPU"
   },
@@ -44,10 +43,11 @@
     "smClockHelp": "当前核心频率（SM 或 AI Core）和设备上报的最大值。出现「温度降频」「硬件降速」说明卡在降级运行，请检查散热和供电；「功耗封顶」是满载时的正常现象。"
   },
   "filter": {
-    "searchAria": "搜索 GPU",
-    "searchPlaceholder": "搜索节点、型号、UUID 或 BDF"
+    "searchPlaceholder": "搜索节点、型号、UUID 或 BDF",
+    "searchDGPU": "搜索部署、实例、节点或 GPU 型号"
   },
   "action": {
+    "noIdentifier": "缺少 GPU UUID 或设备序号",
     "refresh": "刷新",
     "details": "详情",
     "openNode": "查看节点",
@@ -105,6 +105,8 @@
   },
   "empty": {
     "physical": "暂无 GPU 设备",
+    "physicalFiltered": "没有符合搜索或筛选条件的 GPU",
+    "dgpuFiltered": "没有符合搜索条件的 dGPU 切片",
     "dgpu": "暂无 dGPU 切片"
   },
   "health": {

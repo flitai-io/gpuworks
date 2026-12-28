@@ -1,8 +1,10 @@
 package app
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -18,10 +20,16 @@ import (
 
 func (r *importRig) call(t *testing.T, method, path string, body any) *httptest.ResponseRecorder {
 	t.Helper()
-	raw, err := json.Marshal(body)
-	requireImport(t, err)
-	req := httptest.NewRequest(method, "/api/v1/"+path, strings.NewReader(string(raw)))
-	req.Header.Set("Content-Type", "application/json")
+	var bodyReader io.Reader
+	if body != nil {
+		raw, err := json.Marshal(body)
+		requireImport(t, err)
+		bodyReader = bytes.NewReader(raw)
+	}
+	req := httptest.NewRequest(method, "/api/v1/"+path, bodyReader)
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	req.Header.Set("Authorization", "Bearer "+r.token)
 	return r.send(req)
 }

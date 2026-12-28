@@ -1,5 +1,8 @@
-import { useMemo, type TableHTMLAttributes } from "react";
-import { Table, Tag, Typography } from "antd";
+import { useId } from "react";
+import { Spinner } from "../../ui-kit/Spinner";
+import { Badge } from "../../components/ui/badge";
+import { FramedTable } from "../../ui-kit/FramedTable";
+import { TableHeader, TableBody, TableRow, TableHead, TableCell } from "../../components/ui/table";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
@@ -58,9 +61,9 @@ function providerName(provider: string, t: TFunction<"deploy">): string {
 
 function Muted({ children }: { children: string }) {
   return (
-    <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+    <span style={{ fontSize: 12 }} className="text-fg-muted">
       {children}
-    </Typography.Text>
+    </span>
   );
 }
 
@@ -80,18 +83,18 @@ function ImageCell({
       node.image_cache_reason === "node_unselected")
   ) {
     return (
-      <Tag>
+      <Badge size="sm">
         {t(
           node.image_cache_reason === "node_offline"
             ? "workbench.nodeAcquisition.unknownOffline"
             : "workbench.nodeAcquisition.unknownUnselected",
         )}
-      </Tag>
+      </Badge>
     );
   }
   switch (node.image_plan) {
     case "present":
-      return <Tag color="green">{t("workbench.nodeAcquisition.present")}</Tag>;
+      return <Badge status="success" size="sm">{t("workbench.nodeAcquisition.present")}</Badge>;
     case "copy":
       return (
         <span>
@@ -104,7 +107,7 @@ function ImageCell({
     case "pull": {
       if (node.image_pull_error)
         return (
-          <Typography.Text type="danger">
+          <span className="text-fg-danger">
             {t("workbench.nodeAcquisition.pullError", {
               detail: apiErrorText(
                 tCommon,
@@ -116,13 +119,13 @@ function ImageCell({
                 ),
               ),
             })}
-          </Typography.Text>
+          </span>
         );
       const refs = node.image_pull_refs || [];
       return <span title={refs.join("\n")}>{pullPlanText(node, t)}</span>;
     }
     default:
-      return <Tag>{t("workbench.nodeAcquisition.unknown")}</Tag>;
+      return <Badge size="sm">{t("workbench.nodeAcquisition.unknown")}</Badge>;
   }
 }
 
@@ -139,9 +142,9 @@ function WeightsCell({
 }) {
   switch (node.weights_plan) {
     case "unavailable":
-      return <Typography.Text type="danger">{t("workbench.nodeAcquisition.unavailable", { detail: node.weights_fetch_error ? diagnosticMessageText(t, tCommon, node.weights_fetch_error) : t("workbench.nodeAcquisition.unknown") })}</Typography.Text>;
+      return <span className="text-fg-danger">{t("workbench.nodeAcquisition.unavailable", { detail: node.weights_fetch_error ? diagnosticMessageText(t, tCommon, node.weights_fetch_error) : t("workbench.nodeAcquisition.unknown") })}</span>;
     case "present":
-      return <Tag color="green">{t("workbench.nodeAcquisition.present")}</Tag>;
+      return <Badge status="success" size="sm">{t("workbench.nodeAcquisition.present")}</Badge>;
     case "copy":
       return (
         <span>
@@ -170,14 +173,14 @@ function WeightsCell({
         ].filter((provider) => provider !== chosen);
         return (
           <span>
-            <Typography.Text type="danger">
+            <span className="text-fg-danger">
               {t("workbench.nodeAcquisition.downloadError", {
                 detail: apiErrorText(
                   tCommon,
                   new APIError(error.code, error.params, error.message, 200),
                 ),
               })}
-            </Typography.Text>
+            </span>
             {error.code === "WEIGHTS_FETCH_FORBIDDEN" && others.length > 0 && (
               <>
                 {" "}
@@ -214,7 +217,7 @@ function WeightsCell({
       );
     }
     default:
-      return <Tag>{t("workbench.nodeAcquisition.unknown")}</Tag>;
+      return <Badge size="sm">{t("workbench.nodeAcquisition.unknown")}</Badge>;
   }
 }
 
@@ -246,24 +249,8 @@ export default function DeployNodeAcquisition({
   const readsSettings = manifestGrants(manifest, "settings.read");
   const { t: tCommon } = useTranslation("common");
   const nodes = acquisition?.nodes ?? [];
+  const captionID = useId();
   const caption = t("workbench.nodeAcquisition.forecastNote");
-  // The table's caption names it for assistive technology and reads as the
-  // note above the rows.
-  const components = useMemo(
-    () => ({
-      table: (props: TableHTMLAttributes<HTMLTableElement>) => (
-        <table {...props}>
-          <caption
-            style={{ captionSide: "top", textAlign: "start", padding: "0 0 8px" }}
-          >
-            <Typography.Text type="secondary">{caption}</Typography.Text>
-          </caption>
-          {props.children}
-        </table>
-      ),
-    }),
-    [caption],
-  );
   if (!acquisition) return null;
   if (nodes.length === 0 && !automatic) return null;
   return (
@@ -273,7 +260,7 @@ export default function DeployNodeAcquisition({
       </div>
       <div className="deploy-workbench-body">
         {nodes.length === 0 ? (
-          <Typography.Text type="secondary">
+          <span className="text-fg-muted">
             {t("workbench.nodeAcquisition.automatic")}
             {readsSettings && (
               <>
@@ -281,39 +268,26 @@ export default function DeployNodeAcquisition({
                 <Link to="/settings#pull">{t("workbench.nodeAcquisition.viewSettings")}</Link>
               </>
             )}
-          </Typography.Text>
+          </span>
         ) : (
-          <Table<AcquisitionNodeFact>
-            size="small"
-            rowKey="node_uuid"
-            pagination={false}
-            loading={loading}
-            dataSource={nodes}
-            components={components}
-            columns={[
-              {
-                title: t("workbench.nodeAcquisition.node"),
-                dataIndex: "node_name",
-              },
-              {
-                title: t("workbench.nodeAcquisition.image"),
-                key: "image",
-                render: (_, node) => <ImageCell node={node} t={t} tCommon={tCommon} />,
-              },
-              {
-                title: t("workbench.nodeAcquisition.weights"),
-                key: "weights",
-                render: (_, node) => (
-                  <WeightsCell
-                    node={node}
-                    t={t}
-                    tCommon={tCommon}
-                    declaredProviders={declaredProviders}
-                  />
-                ),
-              },
-            ]}
-          />
+          <div className="flex min-w-0 flex-col gap-2">
+            {loading && <Spinner label={tCommon("picker.loading")} />}
+            <div id={captionID} className="text-fg-muted">{caption}</div>
+            <FramedTable aria-busy={loading} aria-labelledby={captionID}>
+              <TableHeader><TableRow>
+                <TableHead>{t("workbench.nodeAcquisition.node")}</TableHead>
+                <TableHead>{t("workbench.nodeAcquisition.image")}</TableHead>
+                <TableHead>{t("workbench.nodeAcquisition.weights")}</TableHead>
+              </TableRow></TableHeader>
+              <TableBody>{nodes.map(node => (
+                <TableRow key={node.node_uuid}>
+                  <TableCell>{node.node_name}</TableCell>
+                  <TableCell><ImageCell node={node} t={t} tCommon={tCommon} /></TableCell>
+                  <TableCell><WeightsCell node={node} t={t} tCommon={tCommon} declaredProviders={declaredProviders} /></TableCell>
+                </TableRow>
+              ))}</TableBody>
+            </FramedTable>
+          </div>
         )}
       </div>
     </div>

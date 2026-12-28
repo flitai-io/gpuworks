@@ -1,0 +1,33 @@
+{
+  "requestReason": {
+    "format": "wrong format",
+    "too_many": "too many",
+    "too_long": "too long",
+    "reserved": "reserved by the platform",
+    "duplicate": "given twice",
+    "range": "out of the allowed range",
+    "conflict": "conflicts with another setting"
+  },
+  "quotaKind": {
+    "gpus": "GPUs",
+    "compute_containers": "containers"
+  },
+  "nodeReason": {
+    "closed": "the administrator has not opened a suitable node to compute containers",
+    "offline": "the suitable nodes are offline",
+    "agent": "the agent or container runtime of the suitable nodes does not support compute containers",
+    "batch": "Slurm hands out the GPUs of the suitable nodes, so compute containers cannot use them",
+    "cordoned": "the suitable nodes take no new work",
+    "storage": "the storage or model is not ready on a suitable node",
+    "cards": "no node has that many GPUs of this model",
+    "unmeasured": "the CPU or memory of the suitable nodes is not known yet",
+    "cards_named": "the chosen node lacks a chosen GPU",
+    "not_selected": "the chosen node is not suitable"
+  },
+  "sshKeyReason": {
+    "format": "it is not one line of an OpenSSH public key",
+    "options": "it must not carry options",
+    "type": "this key type is not supported",
+    "weak": "the key is too short to be safe"
+  }
+}

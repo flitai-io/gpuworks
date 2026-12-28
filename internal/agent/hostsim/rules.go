@@ -102,6 +102,9 @@ var rpcRules = map[string]rule{
 	// cluster's API server.
 	proto.RPCKubeNodeExists:    refuse,
 	proto.RPCKubeNodesSelected: refuse,
+
+	// A compute container is a real one, with a network on the host.
+	proto.RPCComputeContainerVolumeFiles: refuse,
 }
 
 // streamRules classifies every stream kind (TestEveryStreamIsClassified): a
@@ -119,22 +122,24 @@ var streamRules = map[string]rule{
 	// The server retiring a data lane: it touches nothing of the host.
 	proto.StreamLaneRetire: allow,
 
-	proto.StreamPeerRelaySend:    refuse,
-	proto.StreamPeerRelayReceive: refuse,
-	proto.StreamModelRead:        refuse,
-	proto.StreamModelWrite:       refuse,
-	proto.StreamImageRead:        refuse,
-	proto.StreamImageWrite:       refuse,
-	proto.StreamTerminal:         refuse,
-	proto.StreamAgentUpgrade:     refuse,
-	proto.StreamStorageUpload:    refuse,
-	proto.StreamStorageDownload:  refuse,
+	proto.StreamPeerRelaySend:          refuse,
+	proto.StreamPeerRelayReceive:       refuse,
+	proto.StreamModelRead:              refuse,
+	proto.StreamModelWrite:             refuse,
+	proto.StreamImageRead:              refuse,
+	proto.StreamImageWrite:             refuse,
+	proto.StreamTerminal:               refuse,
+	proto.StreamComputeContainerTunnel: refuse,
+	proto.StreamAgentUpgrade:           refuse,
+	proto.StreamStorageUpload:          refuse,
+	proto.StreamStorageDownload:        refuse,
 }
 
 // refusedCaps are the capabilities of what a simulated node refuses.
 var refusedCaps = map[string]bool{
 	proto.CapPeerRelayV1:             true,
 	proto.CapWebterm:                 true,
+	proto.CapComputeContainers:       true,
 	proto.CapWebtermContainer:        true,
 	proto.CapWebtermContainerUdocker: true,
 	proto.CapUpgradePush:             true,

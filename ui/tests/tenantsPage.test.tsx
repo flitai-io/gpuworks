@@ -119,6 +119,28 @@ test("the list is paged by the server: another page asks for that page", async (
   assert.deepEqual(asked, ["1/20", "2/20"]);
 });
 
+test("the search asks the server from page one, says when nothing matches, and is cleared from there", async () => {
+  allow(["tenants.manage"]);
+  const asked: string[] = [];
+  api.tenantPage = async (page: number, _size: number, search = "") => {
+    asked.push(`${page}/${search}`);
+    if (search) return listOf([defaultTenant, acme].filter((one) => one.name.includes(search)));
+    return listOf([page === 1 ? defaultTenant : acme], { page, total: 25 });
+  };
+  const user = mount();
+  await screen.findByText("Default");
+  await user.click(screen.getByRole("button", { name: common.resourceTable.nextPage }));
+  await screen.findByText("Acme");
+  const box = screen.getByRole("searchbox", { name: tenantsText.search });
+  await user.type(box, "Def");
+  assert.ok(await screen.findByText("Default"));
+  await user.type(box, "x{Enter}");
+  assert.ok(await screen.findByText(tenantsText.noMatch));
+  await user.click(within(screen.getByRole("table")).getByRole("button", { name: common.picker.clear }));
+  assert.ok(await screen.findByText("Default"));
+  assert.deepEqual(asked, ["1/", "2/", "1/Def", "1/Defx", "1/"]);
+});
+
 test("without tenants.manage in the manifest the page is not found and nothing is read", async () => {
   allow(["deployments.read"]);
   const asked = serveList(listOf([defaultTenant]));

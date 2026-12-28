@@ -7,7 +7,9 @@ import (
 	"database/sql/driver"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
+	"net"
 	"path/filepath"
 	"strings"
 	"sync/atomic"
@@ -32,6 +34,7 @@ type stoppingConnector struct {
 	drv        driver.Driver
 	gaveUp     atomic.Bool
 	loseCommit atomic.Bool
+	commitErr  atomic.Pointer[error]
 }
 
 func (c *stoppingConnector) Connect(context.Context) (driver.Conn, error) {
@@ -42,14 +45,15 @@ func (c *stoppingConnector) Connect(context.Context) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &lossyConn{Conn: conn, lose: &c.loseCommit}, nil
+	return &lossyConn{Conn: conn, lose: &c.loseCommit, commitErr: &c.commitErr}, nil
 }
 
 func (c *stoppingConnector) Driver() driver.Driver { return c.drv }
 
 type lossyConn struct {
 	driver.Conn
-	lose *atomic.Bool
+	lose      *atomic.Bool
+	commitErr *atomic.Pointer[error]
 }
 
 func (c *lossyConn) BeginTx(ctx context.Context, options driver.TxOptions) (driver.Tx, error) {
@@ -57,7 +61,7 @@ func (c *lossyConn) BeginTx(ctx context.Context, options driver.TxOptions) (driv
 	if err != nil {
 		return nil, err
 	}
-	return lossyTx{Tx: tx, lose: c.lose}, nil
+	return lossyTx{Tx: tx, lose: c.lose, commitErr: c.commitErr}, nil
 }
 
 func (c *lossyConn) PrepareContext(ctx context.Context, query string) (driver.Stmt, error) {
@@ -66,12 +70,16 @@ func (c *lossyConn) PrepareContext(ctx context.Context, query string) (driver.St
 
 type lossyTx struct {
 	driver.Tx
-	lose *atomic.Bool
+	lose      *atomic.Bool
+	commitErr *atomic.Pointer[error]
 }
 
 func (tx lossyTx) Commit() error {
 	if err := tx.Tx.Commit(); err != nil {
 		return err
+	}
+	if ptr := tx.commitErr.Load(); ptr != nil && *ptr != nil {
+		return *ptr
 	}
 	if tx.lose.Load() {
 		return driver.ErrBadConn
@@ -375,4 +383,101 @@ func TestStopGaveUpIsTheStopsOwnOutcomes(t *testing.T) {
 	if stopGaveUp(nil) {
 		t.Error("no error was reported as given up")
 	}
+}
+
+// A write whose commit fails with context.Canceled during a stop (such as
+// runJoinedMaterialLifecycle canceling background refresh loops right after
+// BoundForStop while a majority remains, or a caller canceling its own context
+// before or during COMMIT) did not lose the database leader: classify leaves
+// it as it is, records no writes_outcome_unknown, and logs no stop summary.
+// Real leader/connection/deadline commit failures during the stop still report
+// ErrStopWriteOutcomeUnknown (GWKS-1248).
+func TestAStoppingMembersCallerCanceledCommitIsNotClassifiedAsLostLeader(t *testing.T) {
+	t.Run("canceled commit errors stay unclassified", func(t *testing.T) {
+		st, conn, logged := stoppingMember(t)
+		st.BoundForStop(time.Now(), time.Now().Add(time.Hour))
+
+		for _, tc := range []struct {
+			name string
+			err  error
+		}{
+			{"direct cancel", context.Canceled},
+			{"wrapped cancel", fmt.Errorf("commit canceled: %w", context.Canceled)},
+			{"cancel joined with closed wire", errors.Join(context.Canceled, net.ErrClosed)},
+		} {
+			e := tc.err
+			conn.commitErr.Store(&e)
+			for writeName, write := range stoppingWrites {
+				err := write(st, tc.name+" "+writeName)
+				if !errors.Is(err, context.Canceled) {
+					t.Fatalf("%s (%s): got %v, want context.Canceled", tc.name, writeName, err)
+				}
+				if errors.Is(err, ErrStopWriteOutcomeUnknown) || errors.Is(err, ErrStopWriteNotSent) {
+					t.Fatalf("%s (%s): caller cancel was misclassified as stop outcome: %v", tc.name, writeName, err)
+				}
+			}
+		}
+		conn.commitErr.Store(nil)
+
+		// Canceling the transaction's own context right before COMMIT returns
+		// either context.Canceled or sql.ErrTxDone from database/sql without
+		// sending COMMIT; neither may be classified as unknown outcome.
+		ctx, cancel := context.WithCancel(t.Context())
+		err := st.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+			if err := tx.Exec("INSERT INTO usage VALUES (?)", "canceled-before-commit").Error; err != nil {
+				return err
+			}
+			cancel()
+			return nil
+		})
+		if err == nil || (!errors.Is(err, context.Canceled) && !errors.Is(err, sql.ErrTxDone)) {
+			t.Fatalf("tx canceled before COMMIT returned %v, want context.Canceled or sql.ErrTxDone", err)
+		}
+		if errors.Is(err, ErrStopWriteOutcomeUnknown) || errors.Is(err, ErrStopWriteNotSent) {
+			t.Fatalf("tx canceled before COMMIT was misclassified as stop outcome: %v", err)
+		}
+
+		if strings.Contains(logged.String(), "of the stopping member") {
+			t.Fatalf("caller-canceled commits logged stopping-member warnings:\n%s", logged.String())
+		}
+		logged.Reset()
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(logged.String(), "gave up database calls") || strings.Contains(logged.String(), "writes_outcome_unknown") {
+			t.Fatalf("closing the Store after caller-canceled commits logged a stop summary:\n%s", logged.String())
+		}
+	})
+
+	t.Run("real lost leader and deadline commit failures remain outcome unknown", func(t *testing.T) {
+		st, conn, logged := stoppingMember(t)
+		st.BoundForStop(time.Now(), time.Now().Add(time.Hour))
+
+		causes := []struct {
+			name string
+			err  error
+		}{
+			{"bad conn", driver.ErrBadConn},
+			{"deadline exceeded", context.DeadlineExceeded},
+			{"eof", io.EOF},
+			{"net closed", net.ErrClosed},
+		}
+		for _, tc := range causes {
+			e := tc.err
+			conn.commitErr.Store(&e)
+			err := stoppingWrites["in a transaction"](st, tc.name)
+			if !errors.Is(err, ErrStopWriteOutcomeUnknown) || !errors.Is(err, tc.err) {
+				t.Fatalf("%s: got %v, want ErrStopWriteOutcomeUnknown wrapping %v", tc.name, err, tc.err)
+			}
+		}
+		conn.commitErr.Store(nil)
+		logged.Reset()
+		if err := st.Close(); err != nil {
+			t.Fatal(err)
+		}
+		want := fmt.Sprintf("writes_not_sent=0 writes_outcome_unknown=%d reads_not_sent=0", len(causes))
+		if !strings.Contains(logged.String(), want) {
+			t.Fatalf("stop summary missing %q:\n%s", want, logged.String())
+		}
+	})
 }

@@ -18,7 +18,7 @@ NVIDIA 档位按 vLLM-Omni 官方 MiniMax H3 recipe 配置，每档固定卡数�
 |---|---:|---|---|---:|---|
 | 通用 | 1 | Ampere 及以上 | DiT 与文本编码器逐层 offload（容量路径，较慢） | 50 | GPUWorks vLLM-Omni 0.30 runner |
 | Blackwell | 4 | Blackwell | Ulysses 4，不 offload | 50 | 同上 |
-| RTX 4090 | 2 | RTX 4090 | TP2 + 分布式逐层 offload，常驻 12 个 DiT 块 | 50 | 同上 |
+| 2 卡 | 2 | Ampere 及以上、单卡 ≥ 24 GB（3090、4090、A100、L40S 等） | TP2 + 分布式逐层 offload，32 GB 以上的卡常驻 20 个 DiT 块、24 GB 的卡常驻 12 个 | 50 | 同上 |
 | RTX 5090 | 2 | RTX 5090 | TP2 + 分布式逐层 offload，常驻 20 个 DiT 块 | 50 | 同上 |
 | RTX PRO 5000 | 4 | RTX PRO 5000 | TP2 × Ulysses 2，不 offload | 50 | 同上 |
 | Turbo 4 步 · 2 卡 | 2 | Ampere 及以上、单卡 ≥ 24 GB（3090、4090、5090、A100、L40S 等） | TP2 + 分布式逐层 offload，32 GB 以上的卡常驻 20 个 DiT 块、24 GB 的卡常驻 12 个，加载 LightX2V Turbo LoRA | 4 | `vllm/vllm-omni:minimax-h3-image` |

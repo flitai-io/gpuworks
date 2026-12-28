@@ -24,14 +24,14 @@ export function ScopeTagList({ label, names }: { label: string; names: string[] 
   const visible = hidden > 0 ? names.slice(0, SCOPE_PREVIEW_LIMIT) : names;
   return (
     <div className="mb-1.5 flex flex-wrap items-start gap-2">
-      <span className="whitespace-nowrap text-caption leading-[22px] text-fg-muted">
+      <span className="whitespace-nowrap text-label leading-[22px] text-fg-muted">
         {label}:
       </span>
       <div
         className={`flex min-w-0 flex-1 flex-wrap items-center gap-1${expanded ? " max-h-36 overflow-y-auto" : ""}`}
       >
         {visible.map((name, idx) => (
-          <Badge key={`${name}-${idx}`} size="sm" status="neutral" className="bg-bg-surface">{name}</Badge>
+          <Badge key={`${name}-${idx}`} size="sm" status="neutral">{name}</Badge>
         ))}
         {hidden > 0 && (
           <Button size="xs" variant="tertiary" onClick={() => setExpanded(true)}>

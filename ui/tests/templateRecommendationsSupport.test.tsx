@@ -55,3 +55,16 @@ test("a failed scope query clears prior compatible recommendations", async () =>
   await screen.findByText(/node not found/);
   assert.equal(screen.queryByRole("button", { name: /AMD profile/ }) === null, true);
 });
+
+test("the chosen profile is the only one marked as chosen", async () => {
+  api.inferenceTemplateIndex = (async () => {
+    const both = index(true);
+    both.items[0].profiles.push({ ...both.items[0].profiles[0], name: "amd-other", display_name_en: "AMD other spec" });
+    return both;
+  }) as never;
+  render(<I18nextProvider i18n={i18n}><Recommendations model={model} targetVendor="amd" selectedID={2} selectedSpecName="amd-explicit" onSelect={() => {}} /></I18nextProvider>);
+  const chosen = await screen.findByRole("button", { name: /AMD explicit spec/, pressed: true });
+  // The colour is set on Zeron's own surface layer (deployWizard.css); on the button it would be covered.
+  assert.equal(chosen.querySelector(".is-selected [data-slot=button-background]") !== null, true);
+  assert.equal(screen.getByRole("button", { name: /AMD other spec/ }).getAttribute("aria-pressed"), "false");
+});

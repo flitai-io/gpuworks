@@ -1,6 +1,7 @@
 // The shared fixture installs an isolated DOM and the original cleanup hooks in each test process.
 import { assert, test, React, I18nextProvider, MemoryRouter, render, screen, waitFor, within, fireEvent, userEvent, listPage, i18n, locale, APIError, DeploymentsPage, stub, deployment, openDetail, drawer } from "./helpers/deploymentLifecycle.tsx";
 
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 test("an active deployment offers Restart and Stop, not Start; canceling the restart posts nothing", async () => {
   stub("deploymentsPage", async () => listPage([deployment()]));
   stub("deployment", async () => deployment());
@@ -9,9 +10,9 @@ test("an active deployment offers Restart and Stop, not Start; canceling the res
   await openDetail();
   assert.equal(within(drawer()).queryByRole("button", { name: locale.detail.start }), null);
   fireEvent.click(within(drawer()).getByRole("button", { name: locale.detail.restart.action }));
-  const modal = (await screen.findByText(locale.detail.restart.confirmTitle)).closest(".ant-modal") as HTMLElement;
+  const modal = (await screen.findByText(locale.detail.restart.confirmTitle)).closest('[role="dialog"]') as HTMLElement;
   // Rolling is the default and says what it does.
-  assert.ok((within(modal).getByRole("radio", { name: locale.detail.restart.strategyRolling }) as HTMLInputElement).checked);
+  assert.equal(within(modal).getByRole("radio", { name: locale.detail.restart.strategyRolling }).getAttribute("aria-checked"), "true");
   assert.ok(within(modal).getByText(locale.detail.restart.rollingDescription));
   fireEvent.click(within(modal).getByRole("button", { name: locale.detail.restart.cancel }));
   await Promise.resolve();
@@ -27,7 +28,7 @@ test("confirming the restart posts once and refetches the drawer", async () => {
   await openDetail();
   const before = loads;
   fireEvent.click(within(drawer()).getByRole("button", { name: locale.detail.restart.action }));
-  const modal = (await screen.findByText(locale.detail.restart.confirmTitle)).closest(".ant-modal") as HTMLElement;
+  const modal = (await screen.findByText(locale.detail.restart.confirmTitle)).closest('[role="dialog"]') as HTMLElement;
   fireEvent.click(within(modal).getByRole("button", { name: locale.detail.restart.confirmOk }));
   await waitFor(() => assert.deepEqual(calls, [[1, "rolling"]]));
   await waitFor(() => assert.ok(loads > before, "the drawer refetches after the restart"));
@@ -39,7 +40,7 @@ test("a refused restart is shown inside the confirm dialog", async () => {
   stub("restartDeployment", async () => { throw new APIError("DEPLOYMENT_NOT_ACTIVE", { state: "stopped" }, "only an active deployment can be restarted", 409); });
   await openDetail();
   fireEvent.click(within(drawer()).getByRole("button", { name: locale.detail.restart.action }));
-  const modal = (await screen.findByText(locale.detail.restart.confirmTitle)).closest(".ant-modal") as HTMLElement;
+  const modal = (await screen.findByText(locale.detail.restart.confirmTitle)).closest('[role="dialog"]') as HTMLElement;
   fireEvent.click(within(modal).getByRole("button", { name: locale.detail.restart.confirmOk }));
   const refusal = i18n.t("detail.restart.failed", { detail: i18n.t("common:apiError.DEPLOYMENT_NOT_ACTIVE", { state: "stopped" }) });
   await within(modal).findByText(refusal);
@@ -47,7 +48,7 @@ test("a refused restart is shown inside the confirm dialog", async () => {
   // dialog asks afresh.
   fireEvent.click(within(modal).getByText(locale.detail.cancel).closest("button") as HTMLElement);
   fireEvent.click(within(drawer()).getByRole("button", { name: locale.detail.restart.action }));
-  await waitFor(() => assert.equal(screen.queryByText(refusal), null));
+  await waitFor(() => assert.equal(Boolean(screen.queryByText(refusal)), false));
 });
 
 test("stopping keeps the drawer open and refetches it", async () => {
@@ -59,7 +60,7 @@ test("stopping keeps the drawer open and refetches it", async () => {
   await openDetail();
   const before = loads;
   fireEvent.click(within(drawer()).getByRole("button", { name: locale.detail.stop }));
-  const confirm = (await screen.findByText(locale.detail.stopConfirm)).closest(".ant-modal") as HTMLElement;
+  const confirm = (await screen.findByText(locale.detail.stopConfirm)).closest('[role="dialog"]') as HTMLElement;
   fireEvent.click(within(confirm).getByRole("button", { name: locale.detail.stop }));
   await waitFor(() => assert.equal(stopped, 1));
   await waitFor(() => assert.ok(loads > before));
@@ -74,7 +75,7 @@ test("a stopped deployment offers only Start, which posts and refetches", async 
   const calls: number[] = [];
   stub("startDeployment", async (id: number) => { calls.push(id); return deployment(); });
   render(
-    <I18nextProvider i18n={i18n}>
+    <I18nextProvider i18n={i18n}><FeedbackHost />
       <MemoryRouter initialEntries={["/deployments?deployment=1"]}>
         <DeploymentsPage />
       </MemoryRouter>
@@ -95,7 +96,7 @@ test("a start the server refuses reports why", async () => {
   stub("deployment", async () => stoppedDep);
   stub("startDeployment", async () => { throw new APIError("DEPLOYMENT_DELETING", {}, "the deployment is being deleted", 409); });
   render(
-    <I18nextProvider i18n={i18n}>
+    <I18nextProvider i18n={i18n}><FeedbackHost />
       <MemoryRouter initialEntries={["/deployments?deployment=1"]}>
         <DeploymentsPage />
       </MemoryRouter>

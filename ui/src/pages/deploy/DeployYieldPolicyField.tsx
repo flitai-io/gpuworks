@@ -1,5 +1,8 @@
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { Select, SelectTrigger, SelectContent, SelectItem } from "../../ui-kit/Select";
+import { useDisabled } from "../../ui-kit/DisabledScope";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import { useContext } from "react";
-import { Form, Select } from "antd";
 import { useTranslation } from "react-i18next";
 import { usePolling } from "../../api";
 import type { Eligibility } from "../../deploymentCapabilities";
@@ -18,9 +21,9 @@ import { DeployEditContext } from "./DeployEditContext";
 // deployment's policy is changed on its scheduling policy card, where its
 // parameters can be tuned too.
 export default function DeployYieldPolicyField({ eligibility }: { eligibility?: Eligibility }) {
-  const form = Form.useFormInstance();
+  const form = useDeployFormInstance();
   const { mode } = useContext(DeployEditContext);
-  const held = paramsOfValue(Form.useWatch("yield_policy", { form, preserve: true }))?.policy ?? "never";
+  const held = paramsOfValue(useDeployWatch("yield_policy", { form, preserve: true }))?.policy ?? "never";
   if (mode === "edit") return null;
   if (eligibility?.ok) return <YieldPolicyItem allowed />;
   if (held !== "never") return <YieldPolicyItem allowed={false} reason={eligibility?.reason} />;
@@ -40,40 +43,37 @@ function PolicySelect({ value, onChange, dictionary, loading, allowed }: {
   const { t: tPolicy } = useTranslation("deployments");
   const held = paramsOfValue(value)?.policy ?? "never";
   const names: YieldPolicyName[] = dictionary ? dictionary.policies.map((entry) => entry.policy) : [...new Set<YieldPolicyName>(["never", held])];
+  const disabled = useDisabled();
   return (
-    <Select<YieldPolicyName>
-      aria-label={t("yieldPolicy.label")}
-      loading={loading}
-      value={held}
-      optionLabelProp="short"
-      onChange={(policy) => {
-        if (policy === "never" || !dictionary) onChange?.(undefined);
-        else onChange?.(paramsOfValue(draftOfPolicy(dictionary, policy)));
-      }}
-      options={names.map((policy) => ({
-        value: policy,
-        short: tPolicy(`yieldPolicy.policy.name.${policy}`),
-        label: `${tPolicy(`yieldPolicy.policy.name.${policy}`)} - ${tPolicy(`yieldPolicy.policy.description.${policy}`)}`,
-        disabled: !allowed && policy !== "never",
-      }))}
-    />
+    <Select key={String(disabled)} value={held} disabled={disabled} onValueChange={policy => {
+      if (policy === "never" || !dictionary) onChange?.(undefined);
+      else onChange?.(paramsOfValue(draftOfPolicy(dictionary, policy as YieldPolicyName)));
+    }}>
+      <SelectTrigger aria-label={t("yieldPolicy.label")} aria-busy={loading}
+                prefix={loading && <ConsoleIcon.refresh aria-hidden className="size-4 motion-safe:animate-spin" />} />
+      <SelectContent>{names.map(policy => (
+        <SelectItem key={policy} value={policy} label={tPolicy(`yieldPolicy.policy.name.${policy}`)} disabled={!allowed && policy !== "never"}>
+          {`${tPolicy(`yieldPolicy.policy.name.${policy}`)} - ${tPolicy(`yieldPolicy.policy.description.${policy}`)}`}
+        </SelectItem>
+      ))}</SelectContent>
+    </Select>
   );
 }
 
 function YieldPolicyItem({ allowed, reason }: { allowed: boolean; reason?: string }) {
   const { t } = useTranslation("deploy");
   const { t: tCommon } = useTranslation("common");
-  const engine = String(Form.useWatch("engine", { preserve: true }) ?? "");
+  const engine = String(useDeployWatch("engine", { preserve: true }) ?? "");
   const dictionary = usePolling(yieldPolicyApi.dictionary, 0);
   const refusal = !allowed && reason ? tCommon(`apiError.${reason}`, { engine, defaultValue: reason }) : "";
   return (
-    <Form.Item
+    <DeployField
       label={t("yieldPolicy.label")}
       name="yield_policy"
       extra={refusal || (dictionary.error ? t("yieldPolicy.loadFailed", { detail: dictionary.error.message }) : t("yieldPolicy.help"))}
       validateStatus={refusal ? "error" : dictionary.error ? "warning" : undefined}
     >
       <PolicySelect dictionary={dictionary.data} loading={dictionary.loading} allowed={allowed} />
-    </Form.Item>
+    </DeployField>
   );
 }

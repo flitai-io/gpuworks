@@ -120,6 +120,7 @@ var sharedServiceStores = map[string]sharedServiceEntry{
 	"planning.ModelLogins":               readOnlyStore("model metadata fetch reads stored registry credentials read-only"),
 	"webterm.New":                        apiMemberStore("API web terminal audits sessions on the member store"),
 	"newAnalyticsAPI":                    apiMemberStore("API usage analytics reads and retention updates run on the member store"),
+	"a.newComputeContainers":             apiMemberStore("API writes, node reports and node states of compute containers run on the member store; its loop runs on the term view (WithStore, business_workers.go)"),
 	"catalogTemplates":                   apiMemberStore("API catalog template operations run on the member store"),
 }
 

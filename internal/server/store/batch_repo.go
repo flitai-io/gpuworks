@@ -228,12 +228,12 @@ func (r *BatchRepo) ListBatchesAfter(o batch.Owner, after string, limit int) ([]
 	return batchesOf(rows, in.BatchMetadataOf, in.BatchResultSegmentsOf)
 }
 
-func (r *BatchRepo) ListBatchesPage(o batch.Owner, statuses []string, offset, limit int) ([]batch.Batch, int, error) {
+func (r *BatchRepo) ListBatchesPage(o batch.Owner, statuses []string, search string, offset, limit int) ([]batch.Batch, int, error) {
 	if r == nil || r.st == nil {
 		return nil, 0, errNilBatchStore
 	}
 	in := r.in(o.TenantID)
-	rows, total, err := in.ListBatchesPage(batchOwnerFilter(o), statuses, offset, limit)
+	rows, total, err := in.ListBatchesPage(batchOwnerFilter(o), statuses, search, offset, limit)
 	if err != nil {
 		return nil, 0, err
 	}
