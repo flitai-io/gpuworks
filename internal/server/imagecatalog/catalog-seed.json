@@ -1,7 +1,7 @@
 {
   "schema_version": 10,
-  "catalog_version": "2026-12-28.5e7bec13",
-  "sha256": "fdec349d1295617dbe481ad2353fcd7b772b77c3bc27dddaa1b5ee70c37ddb4a",
+  "catalog_version": "2026-12-29.5e7bec13",
+  "sha256": "8d5616fed5cde736600378a0ed86ceb701d1c4824b8986b8fe1c79a62f4fa11f",
   "series": [
     {
       "name": "Basalt · CUDA",

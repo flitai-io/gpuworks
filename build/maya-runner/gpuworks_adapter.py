@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
-"""GPUWORKS callable adapter for Project Maya's DeepSeek engine (maya-ds4).
+"""GPUWORKS callable adapter for Project Maya's DeepSeek engine (maya-ds4) and, for a Hy4
+model folder, its Hy4 engine (maya-hy4: gpuworks_hy4.py has that model's layout and options).
 
 The platform starts the container as
 
@@ -79,6 +80,8 @@ import subprocess
 import sys
 from pathlib import Path
 
+import gpuworks_hy4 as hy4
+
 ROOT = Path(os.environ.get("GPUWORKS_MAYA_HOME") or Path(__file__).resolve().parent)
 DEFAULT_MODEL_NAME = "deepseek-v4.1-flash-1214"   # maya.py DS4_1214_MODEL_NAME
 DEFAULT_CONTEXT = 16384
@@ -117,6 +120,8 @@ def parse_args(argv: list[str]) -> tuple[argparse.Namespace, list[str]]:
     ap.add_argument("--api-key", default="")
     ap.add_argument("--state-dir", default="")
     ap.add_argument("--quant", default="")
+    ap.add_argument("--drafting", default=None)
+    ap.add_argument("--part", action="append", default=[])
     ap.add_argument("--gpu", "--gpus", dest="ignored_gpus", action="append", default=[])
     ns, rest = ap.parse_known_args(argv)
     return ns, rest
@@ -359,11 +364,7 @@ def engine_args(ns: argparse.Namespace, pack: Path, layout: Layout, extra: list[
     """maya-ds4's arguments in maya.py's order: --pack --max-context --tp [--threads on]
     [--vision off] --dspark, then --parallel, [--cpu-threads] and the user's. A flag given
     again replaces the adapter's value in place."""
-    parallel = ns.parallel
-    if not 1 <= parallel <= 8:
-        raise UsageError(f"--parallel takes 1 to 8, not {parallel}")
-    if ns.max_context < 1:
-        raise UsageError(f"--max-context must be positive, not {ns.max_context}")
+    check_limits(ns)
     groups: list[tuple[str, list[str]]] = [("--pack", [str(pack)]), ("--max-context", [str(ns.max_context)]),
                                            ("--tp", ["1"])]
     if gpus <= 1:
@@ -374,9 +375,21 @@ def engine_args(ns: argparse.Namespace, pack: Path, layout: Layout, extra: list[
     if not vision_on:
         groups.append(("--vision", ["off"]))
     groups.append(("--dspark", ["on" if on_off(ns.dspark, "--dspark") and layout.drafter else "none"]))
-    groups.append(("--parallel", [str(parallel)]))
+    groups.append(("--parallel", [str(ns.parallel)]))
     if cpu_threads:
         groups.append(("--cpu-threads", [str(cpu_threads)]))
+    return merge_args(groups, extra)
+
+
+def check_limits(ns: argparse.Namespace) -> None:
+    if not 1 <= ns.parallel <= 8:
+        raise UsageError(f"--parallel takes 1 to 8, not {ns.parallel}")
+    if ns.max_context < 1:
+        raise UsageError(f"--max-context must be positive, not {ns.max_context}")
+
+
+def merge_args(groups: list[tuple[str, list[str]]], extra: list[str]) -> list[str]:
+    """The adapter's flags, then the user's; a flag given again replaces the value in place."""
     managed = {f for f, _ in groups}
     for flag, values in flag_groups(extra):
         if flag in IGNORED_WITH_VALUE:
@@ -401,13 +414,20 @@ def served_name(requested: str) -> str:
 def build_config(ns: argparse.Namespace, pack: Path, layout: Layout, extra: list[str], log: Path, gpus: int,
                  root: Path = ROOT, cpu_threads: int | None = None) -> dict:
     """The server's config JSON (maya.py write_config_ds4's schema), with no `gpu` key."""
-    cfg = {"exe": str(root / "build" / "maya-ds4"),
-           "args": engine_args(ns, pack, layout, extra, gpus, cpu_threads),
+    return server_config(ns, root, pack, log, engine="maya-ds4", name=served_name(ns.served_model_name),
+                         args=engine_args(ns, pack, layout, extra, gpus, cpu_threads),
+                         sampling=SAMPLING, effort=REASONING_EFFORT)
+
+
+def server_config(ns: argparse.Namespace, root: Path, pack: Path, log: Path, *, engine: str, name: str,
+                  args: list[str], sampling: dict, effort: str) -> dict:
+    cfg = {"exe": str(root / "build" / engine),
+           "args": args,
            "cwd": str(root),
            "tokenizer": str(pack / "tokenizer"),
-           "model_name": served_name(ns.served_model_name),
-           "sampling": dict(SAMPLING),
-           "reasoning_effort": REASONING_EFFORT,
+           "model_name": name,
+           "sampling": dict(sampling),
+           "reasoning_effort": effort,
            "lib_dirs": [],
            "port": ns.port,
            "host": ns.host,
@@ -435,6 +455,25 @@ def start_log_follower(log: Path, pid: int) -> None:
         say(f"cannot follow {log} ({e}); the engine's output stays in that file")
 
 
+def prepare_hy4(ns: argparse.Namespace, extra: list[str], roots: list[Path], base: Path, log: Path, root: Path, run,
+                threads: int | None) -> tuple[dict, dict[str, str]]:
+    """The server's config and the engine's environment for a Hy4 model folder."""
+    check_limits(ns)
+    vision = None if ns.vision is None else on_off(ns.vision, "--vision")
+    try:
+        layout = hy4.Hy4Layout(roots, ns.quant)
+        # the options are checked before the pack is built
+        groups = hy4.engine_groups(layout, base / f"Hy4.1-Flash-{layout.quant}" / hy4.ENGINE, ns.max_context,
+                                   ns.parallel, (ns.drafting or "off").strip().lower(), vision, threads)
+        args = merge_args(groups, extra)
+        pack = hy4.ensure_pack(layout, base, root, run)
+    except hy4.ModelError as e:
+        raise UsageError(str(e)) from e
+    cfg = server_config(ns, root, pack, log, engine=hy4.ENGINE, name=ns.served_model_name.strip() or "hy4.1-flash",
+                        args=args, sampling=hy4.SAMPLING, effort=hy4.REASONING_EFFORT)
+    return cfg, hy4.state_env(base, layout.quant)
+
+
 def prepare(argv: list[str], env: dict[str, str], root: Path = ROOT, run=subprocess.run,
             cpu_quota=cgroup_cpu_quota, cpus=visible_cpus) -> tuple[list[str], dict]:
     """Everything up to the server start; returns (server command, environment)."""
@@ -443,13 +482,22 @@ def prepare(argv: list[str], env: dict[str, str], root: Path = ROOT, run=subproc
     if not models:
         raise UsageError("--model <path to the model folder> is required")
     model = Path(next((m for m in models if "/" in m), models[0]))
-    layout = find_layout(model, ns.quant)
     state = Path(ns.state_dir or env.get("GPUWORKS_MAYA_STATE") or "/var/cache/maya")
     pack, config, log = state_paths(state, model)
-    state.mkdir(parents=True, exist_ok=True)
-    ensure_pack(layout, pack, root, run=run)
     threads = quota_threads(cpu_quota(), cpus())
-    cfg = build_config(ns, pack, layout, extra, log, visible_gpu_count(env), root, cpu_threads=threads)
+    roots = [model, *map(Path, ns.part)]
+    if hy4.matches(roots):
+        cfg, engine_env = prepare_hy4(ns, extra, roots, config.parent, log, root, run, threads)
+    else:
+        if ns.drafting is not None or ns.part:
+            raise UsageError("--drafting and --part are for Hy4 models, and no Engram/Hy4*-engram-scales.bf16 "
+                             f"was found in {', '.join(map(str, roots))}")
+        layout = find_layout(model, ns.quant)
+        state.mkdir(parents=True, exist_ok=True)
+        ensure_pack(layout, pack, root, run=run)
+        cfg = build_config(ns, pack, layout, extra, log, visible_gpu_count(env), root, cpu_threads=threads)
+        # quota-bound CPU: streaming over PCIe measured slower
+        engine_env = {"MAYA_DS4_STREAM": "0"} if threads else {}
     config.parent.mkdir(parents=True, exist_ok=True)
     config.write_text(json.dumps(cfg, indent=1), encoding="utf-8")
     if log.exists() and log.stat().st_size > 8 << 20:
@@ -459,8 +507,8 @@ def prepare(argv: list[str], env: dict[str, str], root: Path = ROOT, run=subproc
     child_env = dict(env)
     child_env["MAYA_SERVER_LOG"] = "0"          # the server's own lines stay on stdout; the engine's go to the log
     child_env.setdefault("MAYA_UPDATE_CHECK", "0")
-    if threads:
-        child_env.setdefault("MAYA_DS4_STREAM", "0")  # quota-bound CPU: streaming over PCIe measured slower
+    for key, value in engine_env.items():
+        child_env.setdefault(key, value)
     if not ns.api_key:
         child_env.pop("MAYA_API_KEY", None)     # a key in the environment would lock the platform's own probes out
     return server_command(ns, config, root), child_env

@@ -37,7 +37,7 @@ offline-images/
 ├── sglang-cuda/        # NVIDIA CUDA · SGLang image archives
 ├── vllm-omni-cuda/     # NVIDIA CUDA · vLLM-Omni multimodal archives
 ├── systemone-cuda/     # System One decision model image archive
-├── maya-cuda/          # Project Maya (DeepSeek 1214 on consumer GPUs) image archive
+├── maya-cuda/          # Project Maya (DeepSeek 1214 and Hy4.1-Flash on consumer GPUs) image archive
 ├── onecat-cuda/        # 1CatRT (V100 / SM70) image archive
 ├── vllm-cann/          # Ascend CANN · vLLM archives (910b / a3 / 310p / 950)
 ├── sglang-cann/        # Ascend CANN · SGLang archives
@@ -285,7 +285,7 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 479cebd2adf6224f7b3ef765f14f5c36e50e01ec8142e85e196bea49078b19c0 ### 2. Add Compute Nodes -->
 
-<!-- translation-source-sha256: 815a71d40f7a3681dde6dfc55ad72e110abb14594b989c2fab5671effac8ede2 ### 3. Download Images on the Online Machine -->
+<!-- translation-source-sha256: 20f89efeff0d0cf8b91fd233f431b826c7964432fd7c89dfccac0e391aa5755d ### 3. Download Images on the Online Machine -->
 
 <!-- translation-source-sha256: f5911ccb32c4812b04dce043ce7a574f4831e5dc771f26458f47a49fbb5dca82 ### 4. Download Models on the Online Machine -->
 
@@ -319,7 +319,7 @@ Configuring offline sources does not disconnect the operating system from the ne
 
 <!-- translation-source-sha256: 98465786e340902f4386309b8d140a002538e2be6f7cd40ac285d8992d70a38d ## Related Guides -->
 
-<!-- translation-localized-code-block: fadddf99ac4c240a6a55629b295cf233ac8de6c034048cbf470c423639765391 fccae9746138b89dd9772b44b885f5277cfbf7b212d3e67c5e21be89b1a358a9 -->
+<!-- translation-localized-code-block: c0b9bff7f4bfd3b2f2b732773919977b758fdebadf1d908f85b8b12119c79782 a581e61634ac129bbab86c37a344adbeb7e80990f87f72f7ee680f5291f91b4e -->
 
 <!-- translation-localized-code-block: c717c0459f55443287bf882bfa1df2c29a02f63e677ed105a6b9f0cfa648769b fb1f692b5059c1a518bf7610bc04b414fbac8c14c412eb611037ff1567010f7c Translate Chinese code comments, preserving executable statements, parameter values, and paths. -->
 

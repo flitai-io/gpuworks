@@ -280,6 +280,20 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:48d1d92b5e2a9eb2dc1e083374fe09ba6384bdd9919728cad8f3e0fbd81621bb
     platforms: [linux/amd64]
     manual_only: true
+  # Project Maya v1.2.45 with its maya-hy4 engine (Hy4.1-Flash; vision and the
+  # DFly2.1 drafter are part of the binary), compiled for sm_70/75/80/86/89/90/120
+  # on CUDA 12.8 so that Volta and older drivers are covered; same recipe and
+  # adapter as cuda13.0-maya1.2.19 (build/maya-runner), same reason to stay out of
+  # the system image catalog.
+  - id: cuda12.8-maya1.2.45
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    catalog: false
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda12.8-maya1.2.45-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:08654d556e0256a0742de90d6dd9e7b07fdbf3dae984e0acd1ea343dc2adc7a7
+    platforms: [linux/amd64]
+    manual_only: true
   # Upstream ggml-org/llama.cpp server-cuda (b13499, CUDA 12.8, linux/amd64)
   # mirrored to SWR for mainland pull acceleration. GGUF callable templates
   # reference it via explicit public image_sources, so it stays out of the

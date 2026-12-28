@@ -14,7 +14,7 @@
 # The compiler is the one upstream's Dockerfile builds with (13.0.0); the runtime
 # carries cudart and cuBLAS, which are forward compatible within CUDA 13.0.
 ARG CUDA_DEVEL_VERSION=13.0.0
-ARG CUDA_RUNTIME_VERSION=13.0.3
+ARG CUDA_RUNTIME_IMAGE=nvidia/cuda:13.0.3-runtime-ubuntu24.04
 
 # ---- the release tree, pinned by commit (the commit id is the integrity check)
 FROM ubuntu:24.04 AS src
@@ -38,7 +38,7 @@ RUN git init -q /llama.cpp && cd /llama.cpp \
     && test "$(git rev-parse HEAD)" = "${LLAMA_CPP_COMMIT}" \
     && rm -rf .git
 
-# ---- compile maya-ds4
+# ---- compile the engines
 FROM nvidia/cuda:${CUDA_DEVEL_VERSION}-devel-ubuntu24.04 AS build
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
@@ -48,6 +48,9 @@ ENV CCACHE_DIR=/root/.cache/ccache CCACHE_MAXSIZE=30G CCACHE_COMPILERCHECK=conte
 # One cubin per architecture plus the PTX of the last: RTX 20 (75), A100 (80),
 # RTX 30 / A-series (86), RTX 40 (89), RTX 50 / PRO 6000 (120).
 ARG CUDA_ARCHITECTURES="75;80;86;89;120"
+# The engines to compile, separated by spaces: maya-ds4 (DeepSeek-V4.1-Flash),
+# maya-hy4 (Hy4.1-Flash and Hy4-Flash).
+ARG MAYA_ENGINES="maya-ds4"
 # nvcc takes 2-4 GB per job on the big kernels; the default is half the cores.
 ARG JOBS=""
 COPY --from=src /src /src
@@ -64,19 +67,25 @@ RUN cmake -S /src -B /build -G Ninja -DCMAKE_BUILD_TYPE=Release \
 RUN --mount=type=cache,id=maya-ccache,target=/root/.cache/ccache \
     ccache --zero-stats >/dev/null; \
     jobs="${JOBS:-$(( $(nproc) / 2 ))}"; [ "$jobs" -ge 1 ] || jobs=1; \
-    cmake --build /build --target maya-ds4 -j "$jobs" && ccache --show-stats
+    cmake --build /build --target ${MAYA_ENGINES} -j "$jobs" && ccache --show-stats
 RUN mkdir -p /out/bin /out/image \
-    && cp /build/maya-ds4 /out/bin/maya-ds4 \
+    && for e in ${MAYA_ENGINES}; do cp "/build/$e" "/out/bin/$e" || exit 1; done \
     && grep -E '^(MAYA_PORTABLE|GGML_NATIVE|GGML_AVX[A-Z0-9_]*|GGML_FMA|GGML_F16C|GGML_BMI2|GGML_AMX_[A-Z0-9_]*):' \
          /build/CMakeCache.txt > /out/image/cpu-flags.txt \
     && sed -n 's/^CMAKE_CUDA_ARCHITECTURES:[A-Z]*=//p' /build/CMakeCache.txt > /out/image/cuda-architectures.txt
 
 # ---- the runtime image
-FROM nvidia/cuda:${CUDA_RUNTIME_VERSION}-runtime-ubuntu24.04
+FROM ${CUDA_RUNTIME_IMAGE}
 # MAYA_UPDATE_CHECK=0: the dashboard's self-update is a git fast-forward.
 ENV DEBIAN_FRONTEND=noninteractive PYTHONUNBUFFERED=1 LANG=C.UTF-8 MAYA_UPDATE_CHECK=0
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates python3 python3-venv \
     && rm -rf /var/lib/apt/lists/*
+# On a -base image (cudart only): the CUDA libraries the engines link, e.g.
+# libcublas-12-8, from the NVIDIA apt repository that image is set up with.
+ARG CUDA_LIBRARY_PACKAGES=""
+RUN if [ -n "${CUDA_LIBRARY_PACKAGES}" ]; then \
+        apt-get update && apt-get install -y --no-install-recommends ${CUDA_LIBRARY_PACKAGES} \
+        && rm -rf /var/lib/apt/lists/*; fi
 # The release's files less what only the tests, the benches and other builds use.
 # The server (serve/server.py) and the pack builder (tools/ds4/pack_gguf.py) run
 # from this tree.
@@ -103,17 +112,23 @@ RUN python3 -m venv /opt/maya/.venv \
     && /opt/maya/.venv/bin/pip freeze > /opt/maya/image/pip-freeze.txt
 COPY --from=build /out/bin/ /opt/maya/build/
 COPY --from=build /out/image/ /opt/maya/image/
+# Every library resolves here except the driver's, which the host provides.
+RUN for e in /opt/maya/build/maya-*; do \
+        ! ldd "$e" | grep 'not found' | grep -vE 'libcuda\.so|libnvidia' || exit 1; done
 
 # The platform probes /health itself and supervises the process.
 HEALTHCHECK NONE
 ENV HOME=/root
 WORKDIR /opt/maya
-COPY gpuworks-entrypoint.sh gpuworks_adapter.py /opt/maya/
+COPY gpuworks-entrypoint.sh gpuworks_adapter.py gpuworks_hy4.py /opt/maya/
 RUN chmod 0755 /opt/maya/gpuworks-entrypoint.sh /opt/maya/gpuworks_adapter.py
+ARG RUNNER_BACKEND=cuda13.0
+ARG MAYA_VERSION=1.2.19
+ARG MAYA_COMMIT=f8cbd3e0ba75bd661664dc146ea64ec5ea1017fb
 LABEL ai.gpuworks.runner.engine=callable \
       ai.gpuworks.runner.framework=maya \
-      ai.gpuworks.runner.backend=cuda13.0 \
+      ai.gpuworks.runner.backend=${RUNNER_BACKEND} \
       org.opencontainers.image.source=https://github.com/mw00/project-maya \
-      org.opencontainers.image.version=1.2.19 \
-      org.opencontainers.image.revision=f8cbd3e0ba75bd661664dc146ea64ec5ea1017fb
+      org.opencontainers.image.version=${MAYA_VERSION} \
+      org.opencontainers.image.revision=${MAYA_COMMIT}
 ENTRYPOINT ["/opt/maya/gpuworks-entrypoint.sh"]
