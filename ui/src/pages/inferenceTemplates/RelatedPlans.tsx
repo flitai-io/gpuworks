@@ -80,13 +80,43 @@ function RelatedCard({ card, filters }: { card: PlanCard; filters: ProfileFilter
   </Link>;
 }
 
+function useProfileFilterPanel() {
+  const [panel, setPanel] = useState<"open" | "closed" | "scrolled">("open");
+  const header = useRef<HTMLDivElement>(null);
+  const results = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const list = results.current!;
+    let previous = 0;
+    const follow = (offset: number) => {
+      const top = Math.max(0, offset);
+      if (top > previous) setPanel("scrolled");
+      else if (top === 0 && previous > 0) setPanel("open");
+      previous = top;
+    };
+    const scrollCards = () => follow(list.scrollTop);
+    // On short screens the document scrolls. Wait until the filters stick
+    // below the app bar, ignoring scrolls inside the filter options.
+    const scrollPage = () => {
+      const bar = header.current;
+      if (!bar?.parentElement || getComputedStyle(bar).position !== "sticky") return;
+      follow(bar.getBoundingClientRect().top - bar.parentElement.getBoundingClientRect().top);
+    };
+    list.addEventListener("scroll", scrollCards);
+    window.addEventListener("scroll", scrollPage);
+    return () => {
+      list.removeEventListener("scroll", scrollCards);
+      window.removeEventListener("scroll", scrollPage);
+    };
+  }, []);
+  return { header, results, panel, setPanel };
+}
+
 export function RelatedPlans({ result }: { result: ReturnType<typeof useRelatedPlans> }) {
   const { t } = useTranslation("inferenceTemplates");
   const vendor = useVendorName();
   const { state } = useLocation();
   const [filters, setFilters] = useState<ProfileFilters>(() => state?.focusPlan ? state.profileFilters ?? {} : {});
-  const [expanded, setExpanded] = useState(true);
-  const results = useRef<HTMLDivElement>(null);
+  const { header, results, panel, setPanel } = useProfileFilterPanel();
   const update = (next: ProfileFilters) => {
     setFilters(next);
     if (results.current) results.current.scrollTop = 0;
@@ -101,12 +131,23 @@ export function RelatedPlans({ result }: { result: ReturnType<typeof useRelatedP
     source: { label: t("related.source"), display: key => t(key === "official" ? "market.official" :
       key === "community" ? "market.community" : key === "user" ? "flat.myTemplates" : "flat.builtInSource") },
   };
-  const summary = profileFields.flatMap(field => (filters[field] ?? []).map(fields[field].display));
+  const option = (field: ProfileField, value: string) => {
+    const name = fields[field].display(value);
+    return field === "context" || field === "precision" ? name : filterLabel(field, value, name);
+  };
+  const selectedOptions = profileFields.flatMap(field => (filters[field] ?? []).map(value => ({ field, value })));
+  const summary = selectedOptions.map(({ field, value }) => fields[field].display(value));
   if (filters.query) summary.push(filters.query);
   const active = summary.length > 0;
-  return <div className="template-related min-w-0">
-    {(result.cards.length > 1 || active) && <div className="template-related-filters flex min-w-0 flex-col gap-3 bg-surface-floating pb-3 pt-4">
-      <TemplateFilterSection open={expanded} onOpenChange={setExpanded} summary={summary} onClear={() => update({})}>
+  return <div className="template-related min-w-0" data-scrolled={panel === "scrolled" || undefined}>
+    {(result.cards.length > 1 || active) && <div ref={header} className="template-related-filters flex min-w-0 flex-col gap-3 bg-surface-floating pb-3 pt-4">
+      <TemplateFilterSection open={panel === "open"} onOpenChange={open => setPanel(open ? "open" : "closed")}
+        summary={summary} onClear={() => update({})} collapsedBadges={<>
+          {selectedOptions.map(({ field, value }) => <Badge key={field + ":" + value} size="sm" color="blue"
+            title={fields[field].label + " · " + fields[field].display(value)}>{option(field, value)}</Badge>)}
+          {filters.query && <Badge size="sm" color="blue" leadingIcon={<ConsoleIcon.search />} title={filters.query}
+            className="[&>[data-slot=badge-label]]:truncate">{filters.query}</Badge>}
+        </>}>
         {profileFields.map(field => {
           const counts = choices.get(field)!;
           const selected = filters[field] ?? [];
@@ -117,8 +158,7 @@ export function RelatedPlans({ result }: { result: ReturnType<typeof useRelatedP
           return <div key={field} className="template-filter-row">
             <span className="template-filter-label">{label}</span>
             <FilterChips multiple label={label} allLabel={t("filters.all")} value={selected}
-              items={values.map(value => ({ value, count: counts.get(value),
-                label: field === "context" || field === "precision" ? display(value) : filterLabel(field, value, display(value)) }))}
+              items={values.map(value => ({ value, count: counts.get(value), label: option(field, value) }))}
               onChange={keys => update({ ...filters, [field]: keys.filter(key => counts.has(key)) })} />
           </div>;
         })}

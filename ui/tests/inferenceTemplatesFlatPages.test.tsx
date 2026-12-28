@@ -1028,6 +1028,15 @@ test("a renamed clone finds the original and the second market page by the resol
   const precision = within(filters.getByRole("group", { name: "Precision" }));
   await user.click(precision.getByRole("button", { name: /^FP8/ }));
   assert.equal(filters.getAllByRole("link").length, 2, "both the built-in and the published FP8 profile");
+  const toggle = filters.getByRole("button", { name: "Filters", exact: true });
+  const results = panel.querySelector(".template-related-results")!;
+  fireEvent.scroll(results, { target: { scrollTop: 75 } });
+  assert.equal(toggle.getAttribute("aria-expanded"), "false");
+  assert.deepEqual(Array.from(toggle.querySelectorAll('[data-slot="badge"]'), el => el.textContent), ["SGLang", "vLLM", "FP8"]);
+  fireEvent.scroll(results, { target: { scrollTop: 0 } });
+  assert.equal(toggle.getAttribute("aria-expanded"), "true");
+  assert.equal(toggle.textContent, "Filters");
+  assert.equal(filters.getAllByRole("link").length, 2);
   assert.equal(engines.queryByRole("button", { name: /SGLang/ }), null, "also hide a selected option when it has no matches");
   assert.ok(engines.getByRole("button", { name: /vLLM/ }));
   await user.click(engines.getByRole("button", { name: "All" }));

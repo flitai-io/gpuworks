@@ -21,8 +21,21 @@
   overscroll-behavior: contain;
 }
 .template-related-filters .template-filter-heading { position: sticky; top: 0; z-index: var(--layer-control); }
+@container (max-width: 480px) {
+  .template-filter-heading:has(.template-filter-badges) {
+    .template-filter-clear { top: 18px; }
+    button[aria-expanded] { align-items: start; }
+    button[aria-expanded] > span:first-child { padding-right: 0; }
+    button[aria-expanded] > span:last-child { margin-top: 2px; }
+    .template-filter-summary { flex-direction: column; align-items: start; gap: 6px; }
+  }
+}
+/* If all remaining cards fit once the panel folds, keep a small return
+   scroll range. Otherwise the browser clamps scrollTop to zero mid-fold. */
 @media (max-height: 639px) {
   .template-related-body { overflow: visible; }
+  .template-related { overflow-anchor: none; }
+  .template-related[data-scrolled] { min-height: calc(100svh - var(--app-header-height) + 1rem); }
 }
 
 @media (min-height: 640px) {
@@ -39,6 +52,7 @@
   .template-related { display: flex; flex-direction: column; }
   .template-related-filters { position: static; flex: none; max-height: max(10rem, 54%); }
   .template-related-results { min-height: 0; flex: 1; overflow-y: auto; overscroll-behavior: contain; overflow-anchor: none; }
+  .template-related[data-scrolled] .template-related-results > div { min-height: calc(100% + 1rem); align-content: start; }
 }
 
 .template-detail-loading {

@@ -78,20 +78,25 @@ type FilterSectionProps = {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   summary: string[];
+  collapsedBadges?: ReactNode;
   onClear: () => void;
   children: ReactNode;
 };
 
-export function TemplateFilterSection({ open, onOpenChange, summary, onClear, children }: FilterSectionProps) {
+export function TemplateFilterSection({ open, onOpenChange, summary, collapsedBadges, onClear, children }: FilterSectionProps) {
   const { t } = useTranslation("inferenceTemplates");
   return <Accordion className="template-filter-panel" value={open ? "filters" : ""} onValueChange={(value: string) => onOpenChange(value === "filters")}>
     <AccordionItem value="filters" className="[&>div.pointer-events-none]:hidden">
       <div className="template-filter-heading">
         <div className="min-w-0 w-full">
           <AccordionTrigger className="px-3 py-2 [&>span]:min-w-0 [&>span:first-child]:grid-cols-1 [&>span:first-child]:pr-24">
-            <span className="flex min-w-0 items-center gap-3">
+            <span className="template-filter-summary flex min-w-0 items-center gap-3">
               <span className="shrink-0">{t("filters.title")}</span>
-              <span className="truncate text-label font-normal text-fg-muted" title={summary.join(" · ")}>{summary.join(" · ")}</span>
+              {collapsedBadges ? (
+                !open && summary.length > 0 && <span className="template-filter-badges flex min-w-0 flex-wrap items-center gap-1.5">{collapsedBadges}</span>
+              ) : (
+                <span className="truncate text-label font-normal text-fg-muted" title={summary.join(" · ")}>{summary.join(" · ")}</span>
+              )}
             </span>
           </AccordionTrigger>
         </div>
