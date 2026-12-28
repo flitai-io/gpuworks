@@ -11,8 +11,6 @@ All T-Head PPU-ZW810E specs consume the official [`Tencent-Hunyuan/Hy4.1-flash-I
 | `int4-sglang-ppu-810e-tp8-dfly21` | **8 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **1.07M** · DFly2.1 (`draft=8`) | **Fastest single-stream + full 1M native BF16 KV**: **307.4 tok/s** JSON (3.68×), **226.5 tok/s** math, **1,550.2 tok/s** at C=64 (`61.0 tok/s/req`) |
 | `int4-sglang-ppu-810e-tp4-dfly21` | **4 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **546K** · DFly2.1 (`draft=8`) | **Half-node / highest per-GPU efficiency**: **289.1 tok/s** JSON, **231.8 tok/s** math, **1,292.0 tok/s** at C=64 (**323 tok/s/GPU**, +67% efficiency vs TP8); deploy `replicas=2` on an 8-card node |
 | `int4-sglang-ppu-810e-tp8-throughput` | **8 × PPU-ZW810E (96 GiB)** | INT4 W4A16 + HBM Engram · BF16 KV **1.08M** · No-DFly | **Ultra-high concurrency**: **2,004.0 tok/s** E2E at C=64 (**2,735 tok/s** steady peak), **2,704.5 tok/s** E2E at C=256 (**6,074.0 tok/s** steady decode peak, 14% KV usage) |
-| `int4-vllm-rtx4090-48g-tp2-pp2-throughput` | **4 × RTX 4090 (48 GB)** | INT4 + FP8 MLA, 256K context | Short prompts, 16 running requests per replica |
-| `int4-vllm-rtx4090-48g-tp2-pp2-1m` | **4 × RTX 4090 (48 GB)** | INT4 + FP8 MLA, 1M context | Long prompts, low TTFT, 1 running request per replica |
 | `w4a8-sglang-hygon-bw-tp8-dfly21` | **8 × Hygon BW (64 GiB)** | W4A8 + CPU FP8 Engram · BF16 KV **651K** · DFly2.1 (`draft=6`) | **8-card Hygon BW low latency + >1K tok/s C=32**: **166.4 tok/s** C=1 code (**203.0** math / **177.1** code at `draft=8`), **1,012.4 tok/s** at C=32, **94%** GSM8K-100 |
 | `w4a8-sglang-hygon-bw-tp8-dfly21-fp8kv` | **8 × Hygon BW (64 GiB)** | W4A8 + CPU FP8 Engram · **Native 1M FP8 LUT KV (1.02M)** · DFly2.1 | **8-card Hygon BW native 1M context**: 256-entry L1 LUT Split-K Sparse MLA with 1,023,488-token HBM KV pool, **829.5 tok/s** at C=32, **91%** GSM8K-100 |
 | `w4a8-sglang-hygon-bw-tp4-dfly21` | **4 × Hygon BW (64 GiB)** | W4A8 + CPU FP8 Engram · BF16 KV **459K** · DFly2.1 (`draft=6`) | **4-card deployment & 2×4-card DP2 throughput**: **811.0 tok/s** single instance at C=32; `replicas=2` on 8 cards delivers **1,719.6 tok/s** at C=64 and **9,108.9 tok/s** 4K×16 prefill |
@@ -140,27 +138,3 @@ Single-node **Ascend 910B2** (64 GiB HBM2e/card, HCCS, aarch64, CANN 9.3.0, vLLM
 
 - On `w4a8-vllm-ascend-910b-tp8-dfly21`, keeping `num_speculative_tokens=5` delivers the best balance across math, code, concurrency, and graph memory (`3.07 GiB`); increasing it to `7` lifts JSON single-stream to **117.0 tok/s** and GSM8K peak to **140.9 tok/s** (`12/12` GSM8K-12).
 - On 8-card 910B nodes needing higher DFly2.1 concurrency, deploy `w4a8-vllm-ascend-910b-tp4-dfly21` with `replicas=2` (~579 tok/s steady DFly throughput + 2 × 1.41M native BF16 KV pools).
-
-## Two replicas on RTX 4090 48 GB (2026-12-27)
-
-Each TP2 × PP2 replica uses **four 48 GB RTX 4090 GPUs**. To reproduce these measurements, select **two replicas** on one eight-GPU host and keep each group of four within one NUMA node. Both profiles use [Tencent's INT4 weights](https://huggingface.co/tencent/Hy4.1-flash-INT4/tree/511b3709fccd1889fbc2f5abb8b957fbdbaf1872), the `v0.14.5-sm89` vLLM backport, FP8 MLA KV cache and DFly2.1. Text and image requests passed on both profiles.
-
-- **Short prompts, high concurrency** uses a 262,144-token context, up to 16 running requests per replica, a 576-token batch budget and 3 draft tokens. At 32 clients, the mean time to first token was 2.79 seconds. At 512 clients, throughput reached 1,249 tokens/s but the mean time to first token rose to 192 seconds. Limit the queue for interactive traffic.
-- **Long prompts, low TTFT** sets a 1,048,576-token context, 1 running request per replica, a 5,632-token batch budget and 5 draft tokens. The pre-start hook reuses temporary Indexer scores in the writable container layer. It checks source digests and compares 16 CUDA cases. The largest measured input was 200,000 tokens. Full 1M requests remain untested.
-
-Each replica keeps about 118 GiB of Engram tables in host memory. The test host had two AMD EPYC 7K62 CPUs and PCIe 4.0 with no GPU peer access. Check available RAM, page locking and the 64 GiB shared memory setting per replica. Both profiles require the 48 GB variant of the card.
-
-Each row uses one warm-up and one measured round with independent random prompts. Prefix caching was enabled and no cached tokens were reported. Clients on the compute node sent streaming chat requests round-robin to the two GPUWorks replicas. Concurrency counts clients. Running and waiting peaks are sampled separately and may include health probes. Output throughput divides all completion tokens by batch wall time including prefill. TTFT includes waiting until the first nonempty reasoning or content chunk. TPOT averages per-request time from first to last token divided by the number of output tokens minus one.
-
-| Input | Output | Clients | Peak running | Peak waiting | Output tokens/s | Mean TTFT (s) | Mean TPOT (ms) |
-| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 1,024 | 1,024 | 1 | 1 | 0 | 85.83 | 0.465 | 11.206 |
-| 1,024 | 1,024 | 8 | 8 | 2 | 428.57 | 0.969 | 13.820 |
-| 1,024 | 1,024 | 16 | 16 | 9 | 712.75 | 1.566 | 16.393 |
-| 1,024 | 1,024 | 32 | 32 | 23 | 1,092.43 | 2.792 | 21.545 |
-| 1,024 | 1,024 | 64 | 32 | 46 | 1,143.80 | 15.798 | 22.436 |
-| 1,024 | 1,024 | 128 | 32 | 96 | 1,144.67 | 40.770 | 23.733 |
-| 1,024 | 1,024 | 256 | 32 | 224 | 1,162.64 | 94.051 | 24.654 |
-| 1,024 | 1,024 | 512 | 32 | 478 | 1,249.21 | 192.436 | 24.403 |
-| 200,000 | 220 | 1 | 1 | 1 | 5.49 | 37.142 | 13.476 |
-| 200,000 | 220 | 8 | 2 | 7 | 9.75 | 103.842 | 12.919 |
