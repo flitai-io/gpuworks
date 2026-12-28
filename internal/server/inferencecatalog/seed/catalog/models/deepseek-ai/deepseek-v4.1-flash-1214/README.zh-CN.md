@@ -12,7 +12,7 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-sglang-nvidia-b200-tp4` | B200 / B300 / GB300 × 4 | SGLang `dev-dsv41`（镜像 `gpuworks/gpuworks-runner:cuda13.0-sglang0.5.19.dsv41.1214.20260911-r1`）：上游 Blackwell 低延迟命令，EP4，DSpark 投机解码（block 5），1M 上下文 |
 | `fp4-vllm-nvidia-h200-tp4-engram-host` | H200 / H20（141 GB）× 4 | vLLM 0.34：TP4，Engram 表放主机内存，1M 上下文；每卡约 79 GiB 权重。8 卡机器可以跑两个副本 |
 | `fp4-vllm-nvidia-h200-dp8-ep` | H100 / H800 / H200 / H20 × 8 | vLLM 0.34，**高吞吐**：DP8 + EP8（注意力数据并行、每卡独立 KV，专家按 EP 分片），两张 Engram 表（188.8 GiB）在 `/dev/shm` 里只放一份、8 个副本共享（`shm_bytes` 224 GiB），每卡约 46 GiB 权重，每卡最多 128 个并发序列。H200 上 8 卡共约 2.6 亿 token 的 KV |
-| `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20（141 GB）× 8 | vLLM 0.34，**低延迟**：TP8，Engram 表放 GPU，DSpark 投机解码（`--speculative-config {"method":"dspark"}`），每卡约 72 GiB 权重；单路最快，64 路以上请用 DP8 档位 |
+| `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20（141 GB）× 8 | vLLM 0.35（`cuda13.2-vllm0.35.0-r1`），**低延迟**：TP8，Engram 表放 GPU，DSpark 投机解码加自适应验证（最多 7 个草稿，随并发自动收窄），每卡约 72 GiB 权重，最多 256 个并发序列；64 路以内用这一档，256 路时吞吐低于 DP8 档位，但每个请求更快 |
 | `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80GB × 8 | vLLM 0.35（`cuda13.2-vllm0.35.0-r1`），**低延迟**：TP8，Engram 表放主机内存，DSpark 投机解码，草稿数随并发从 5 降到 1，每卡约 44 GiB 权重，最多 256 个并发序列；256 路以内用这一档 |
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80GB × 8 | vLLM 0.35，**高吞吐**：DP8 + EP8，Engram 表在 `/dev/shm` 里只放一份（`shm_bytes` 224 GiB），每卡约 58 GiB 权重，显存比例 0.95，8 卡共约 7,670 万 token 的 KV；适合 256 路以上、不在意首 token 的负载 |
 | `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16，两台、每台 8 卡 | vLLM 0.35：节点内 TP8、两台之间 PP2，前 14 层在第一台、后 26 层在第二台；Engram 表放主机内存，每卡 KV 4 GiB，128K 上下文，最多 64 个并发序列；见下文 |
@@ -69,7 +69,26 @@ Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存�
 - 选型：同样 Blackwell，vLLM 两卡的 prefill 和高并发吞吐都更好，SGLang 四卡的 DSpark 单路最快。Hopper 上用 vLLM。
 - RTX PRO 6000 的并发吞吐取决于卡间拓扑：上表来自 4 张卡两两挂在同一 PCIe 交换芯片下（`nvidia-smi topo -m` 显示 PIX）的机器；卡各自直连 CPU（NODE）或跨 CPU（SYS）的机器上，16 路只有约 190–220 tok/s。选机器时先看拓扑。
 
-## 实测：8 × H200（2026-12-17）
+## 实测：8 × H200 低延迟档升级到 vLLM 0.35（2026-12-28）
+
+8 × H200 SXM（NVSwitch 全互联，2 × Xeon Platinum 8568Y+，2 TB 内存），直接运行 vLLM 0.35.0，压测工具和负载与下一节相同。新配方跑两轮取平均，其余为单次；0.34 为 2026-12-17 在同规格机器上的结果。
+
+**1K 输入 / 1K 输出，输出吞吐（tok/s）**
+
+| `fp4-vllm-nvidia-h200-tp8-dspark` | 1 路 | 16 路 | 64 路 | 256 路 |
+| --- | ---: | ---: | ---: | ---: |
+| vLLM 0.34，固定 5 个草稿（旧配方） | 318 | 1,628 | 3,039 | 3,258 |
+| vLLM 0.35，参数不变 | 321 | 2,043 | 3,884 | 4,099 |
+| **vLLM 0.35 + 自适应验证（现配方）** | **393** | **2,484** | **4,603** | **7,997** |
+
+- 现配方首 token P50：1 路 102 ms、64 路 287 ms、256 路 410 ms；256 路 P99 约 6.7 s（旧配方 36 s）。长输入（单路）：32K 0.67 s、128K 2.42 s。
+- 单路解码按任务差别很大（关思考，temperature 0）：摘录 1,110、代码 870、数学 739、问答 408、写作 328 tok/s。
+- 自适应验证对问答和写作这类难预测的内容略慢（4%–10%），KV 约 1,306 万 token，比固定草稿少 8%。
+- GSM8K 前 100 题答对 98 题，思考开关、两轮工具调用和图片输入正常。
+- DP8 高吞吐档位也用 vLLM 0.35 测过，没有升级：参数不变时 256 / 512 路为 9,407 / 14,253 tok/s，比 0.34 慢 5% / 10%；再加自适应 DSpark，16 路 1,589、64 路 3,954、256 路 8,591、512 路 11,019，高并发仍更慢。
+- 不要设置 `--attention-config`：指定 attention backend 会关掉 0.35 为 H200 准备的专用注意力实现。H20 未实测。
+
+## 实测：8 × H200（2026-12-17，vLLM 0.34）
 
 Vast 8 × H200 SXM（NVSwitch 全互联，2 × Xeon Platinum 8568Y+，2 TB 内存），在机器上直接运行与平台生成的启动命令相同的 vLLM 命令，用 `gpuworks-agent bench`（与平台评测同一实现）发压：随机输入、`ignore_eos` 固定输出长度，每个并发点 3 倍并发数的请求（1K/8K 为 2 倍）。对照组是上面的 `fp4-vllm-nvidia-h200-tp4-engram-host`（4 卡）在同一台机器、同一负载下的结果。
 
@@ -78,7 +97,7 @@ Vast 8 × H200 SXM（NVSwitch 全互联，2 × Xeon Platinum 8568Y+，2 TB 内�
 | 配方 | 卡数 | 1 路 | 16 路 | 64 路 | 256 路 | 512 路 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | TP4 · Engram 主机内存（对照） | 4 | 134（136/用户） | 1,390 | 3,312 | 6,430（TPOT 38.7 ms） | — |
-| `fp4-vllm-nvidia-h200-tp8-dspark` | 8 | **318（309/用户，TPOT 3.2 ms）** | **1,628** | 3,039 | 3,258 | — |
+| `fp4-vllm-nvidia-h200-tp8-dspark`（旧配方） | 8 | **318（309/用户，TPOT 3.2 ms）** | **1,628** | 3,039 | 3,258 | — |
 | `fp4-vllm-nvidia-h200-dp8-ep` | 8 | — | 1,233 | **3,939** | **9,926** | **15,891（TPOT 29.6 ms）** |
 
 **DP8 档位的其他长度**
@@ -88,10 +107,10 @@ Vast 8 × H200 SXM（NVSwitch 全互联，2 × Xeon Platinum 8568Y+，2 TB 内�
 | 8K 输入 / 1K 输出：输出 / 总吞吐 | 1,110 / 10,224 | 3,256 / 29,999 | 6,615 / **60,940** |
 | 1K 输入 / 8K 输出：输出吞吐 | 1,301 | 4,298 | **10,895**（TPOT 23.3 ms） |
 
-- TP8 DSpark 档位的长输入首 token（单路）：32K 0.77 s、128K 3.03 s、200K 4.85 s；DSpark 每步平均多接受 1.65 个草稿 token。
+- TP8 DSpark 旧配方的长输入首 token（单路）：32K 0.77 s、128K 3.03 s、200K 4.85 s；DSpark 每步平均多接受 1.65 个草稿 token。
 - DP8 档位 Engram 表放 GPU（`{"cpu_offload":false,"embedding_across_dp":true}`）与放主机内存共享一份相比，吞吐只高不到 1%（512 路 16,030 对 15,891），模板选主机内存：每卡省出约 24 GiB 显存，H100 / H800（80 GB）按显存也放得下（只在 H200 上实测）。
 - 8 卡 TP 不投机时批量伸缩很差（16 路只有 714 tok/s）：单 KV 头在每张卡上各存一份，每层都要 all-reduce。高并发用 DP8，单用户用 TP8 + DSpark。
-- DSpark 在 64 路以内更快，256 路以上验证草稿反而占用算力（DP8 + DSpark 512 路只有 11,155）。
+- 固定草稿数的 DSpark 在 64 路以内更快，256 路以上验证草稿反而占用算力（DP8 + DSpark 512 路只有 11,155）。
 - MoE 计算核保持默认（humming）：`--moe-backend marlin` 慢约 25%，triton 核不支持该模型的激活；`--all2all-backend deepep_low_latency` 启动时缓冲区超限。
 - 8 卡档位需要 Docker 节点：在无 docker 的 udocker 节点上，PRoot 单线程跟踪 8 个 rank 的系统调用，启动远超一小时；`embedding_across_dp` 还依赖进程间传递文件描述符，PRoot 下不可用。
 
@@ -105,7 +124,7 @@ Vast 8 × H200 SXM（NVSwitch 全互联，2 × Xeon Platinum 8568Y+，2 TB 内�
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `fp4-vllm-nvidia-a100-tp8-dspark` | **232** | **1,339** | **2,273** | **3,199** | 4,250 | — |
 | `fp4-vllm-nvidia-a100-dp8-ep` | — | 763 | 2,148 | — | **4,440** | **6,157**（TPOT 73.6 ms） |
-| H200 TP8 DSpark（对照） | 318 | 1,628 | 3,039 | — | 3,258 | — |
+| H200 TP8 DSpark，vLLM 0.34（对照） | 318 | 1,628 | 3,039 | — | 3,258 | — |
 | H200 DP8 EP（对照） | — | 1,233 | 3,939 | — | 9,926 | 15,891 |
 
 **首 token 时间 P50（1K / 1K）**：低延迟档 1 路 125 ms、64 路 268 ms、256 路 747 ms；高吞吐档 64 路 2.0 s、256 路 3.7 s、512 路 4.0 s。
