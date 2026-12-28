@@ -202,7 +202,7 @@ export default function DiagnosticsBundleCard() {
 
   return (
     <SettingsSection title={t("diagnostics.bundle.title")}>
-      <p className="text-fg-muted">{t("diagnostics.bundle.description", { days: limits?.keep_days ?? 7 })} <HelpTip content={t("diagnostics.bundle.descriptionHelp")} /></p>
+      <p className="mb-4 text-fg-muted">{t("diagnostics.bundle.description")} <HelpTip content={t("diagnostics.bundle.descriptionHelp", { days: limits?.keep_days ?? 7 })} /></p>
       {bundles.error && <Notice tone="danger" title={apiErrorText(tCommon, bundles.error)} className="mb-3" />}
       {silent.length > 0 && <div style={{ marginBottom: 12 }}><Notice tone="warning" title={t("diagnostics.bundle.unavailableMembers", { members: silent.join(", ") })} /></div>}
       <DisabledScope disabled={!isAdmin}><div className="flex flex-col gap-4">
@@ -230,7 +230,7 @@ export default function DiagnosticsBundleCard() {
           <div className="flex flex-col gap-1.5">
             <span className="text-body">{t("diagnostics.bundle.doctor")}</span>
             <Switch disabled={!isAdmin} labelVisibility="sr-only" label={t("diagnostics.bundle.doctor")} checked={doctor} onCheckedChange={setDoctor} />
-            <span className="text-label text-fg-muted">{t("diagnostics.bundle.doctorHelp")}</span>
+            <span className="text-label text-fg-muted">{t("diagnostics.bundle.doctorHint")}</span>
           </div>
         </div>
         <div className="flex flex-col gap-1.5">
@@ -242,7 +242,7 @@ export default function DiagnosticsBundleCard() {
             onChange={(ids) => { scopeInitialized.current = true; setDeploymentIDs(ids.map(Number)); }}
             options={(deployments.data?.items ?? []).map((d) => ({ value: String(d.id), label: d.name }))}
           />
-          <span className="text-label text-fg-muted">{t("diagnostics.bundle.deploymentsHelp")}</span>
+          <span className="text-label text-fg-muted">{t("diagnostics.bundle.deploymentsHint")} <HelpTip content={t("diagnostics.bundle.deploymentsHelp")} /></span>
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-body">{t("diagnostics.bundle.nodes")}</span>

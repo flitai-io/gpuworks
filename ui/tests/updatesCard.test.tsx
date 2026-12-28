@@ -339,7 +339,7 @@ test("an uploaded image catalog is not shown as out of date, and the channel's r
     // Declining leaves the uploaded catalog in force.
     await userEvent.click(within(images).getByRole("button", { name: u.useChannel }));
     let dialog = await screen.findByRole("dialog", { name: u.useChannelTitle });
-    assert.ok(within(dialog).getByText("The channel's catalog 2026-11-22.80600a3e replaces the uploaded 2026-11-23.swr-p1-p2-demo. Versions only the upload has are deleted, or kept as old versions while in use."));
+    assert.ok(within(dialog).getByText("Channel catalog 2026-11-22.80600a3e replaces upload 2026-11-23.swr-p1-p2-demo. Of the upload-only versions, those needed by built-in templates stay, others in use or on nodes become old versions, and the rest are deleted."));
     await userEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: u.useChannelTitle }), null));
     assert.deepEqual(s.calls, []);
@@ -383,7 +383,7 @@ test("a template update names what needs a newer server and keeps it on the page
     await userEvent.click(apply);
     const list = await waitFor(() => screen.getByRole("list", { name: u.templatesSkippedList }));
     assert.ok(screen.getByText(u.templatesSkipped_other.replace("{{count}}", "23")));
-    assert.ok(screen.getByText(u.templatesSkippedHelp));
+    assert.ok(screen.getByText(u.templatesSkippedHint));
     assert.ok(within(list).getByText("org/whole"));
     assert.equal(within(list).getByText("org/partial · bf16-next").closest("li")?.title, skipped[1].reason);
     assert.equal(within(list).getAllByRole("listitem").length, 20, "a long list is cut");

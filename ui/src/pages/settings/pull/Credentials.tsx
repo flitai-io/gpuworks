@@ -5,6 +5,7 @@ import { api, usePolling, type Credential } from "../../../api";
 import type { ResourceColumn } from "../../../components/resourceTable/ResourceTable";
 import { Badge } from "../../../components/ui/badge";
 import { Button } from "../../../components/ui/button";
+import { HelpTip } from "../../../ui-kit/HelpTip";
 import { ConsoleIcon } from "../../../ui-kit/consoleIcons";
 import { message } from "../../../ui-kit/feedback";
 import { EntryActions, PullList, WRAP_CELL } from "./PullList";
@@ -123,8 +124,8 @@ export default function Credentials() {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-body text-fg-muted">{t("pull.credentials.intro")}</p>
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 text-body text-fg-muted">{t("pull.credentials.intro")} <HelpTip content={t("pull.credentials.introHelp")} /></p>
         <Button leadingIcon={ConsoleIcon.add} onClick={() => setEditing("new")}>{t("pull.credentials.new")}</Button>
       </div>
       <PullList<Credential>

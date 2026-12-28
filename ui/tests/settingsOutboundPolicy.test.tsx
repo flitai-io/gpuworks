@@ -68,7 +68,7 @@ test("an admin keeps the allowlist when switching off and submits exact wire fie
     restrict_private_hosts: false, allow_private_hosts: ["models.internal", "10.2.0.0/16", "127.0.0.1"], revision: "r1",
   } }]);
   assert.equal((save as HTMLButtonElement).disabled, true);
-  assert.ok(screen.getByText(/always blocked, even when strict mode is off/));
+  assert.ok(screen.getByText(/Cloud metadata, link-local and other reserved addresses are always blocked/));
 });
 
 test("a failed initial read offers retry and never saves a default over an unknown policy", async () => {
@@ -90,7 +90,7 @@ test("read-only configuration displays saved values and disables mutations", asy
   assert.equal(toggle.hasAttribute("data-disabled"), true);
   assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).disabled, true);
   assert.equal((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled, true);
-  assert.ok(screen.getByText(/configuration is read-only/));
+  assert.ok(screen.getByText("Cannot save. Start the server with a writable configuration file."));
   assert.equal(calls.length, 1);
 });
 
@@ -134,7 +134,7 @@ test("the card explains defaults and permanent bans in Chinese", async () => {
   render(<I18nextProvider i18n={chinese.i18n}><Card /></I18nextProvider>);
   const toggle = await screen.findByRole("switch", { name: "限制私网主机访问" });
   assert.equal(toggle.getAttribute("aria-checked"), "false");
-  assert.ok(screen.getByText(/普通内网主机默认允许访问/));
-  assert.ok(screen.getByText(/关闭严格模式或加入白名单也不例外/));
+  assert.ok(screen.getByText("管理节点默认可用 HTTP/HTTPS 访问私网和回环地址，限制后仅限白名单。"));
+  assert.ok(screen.getByText(/云元数据、链路本地等保留地址始终禁止访问/));
   assert.ok(screen.getByRole("textbox", { name: "允许访问的私网主机" }));
 });

@@ -41,6 +41,7 @@ export default function NodeGpuTab({
 }) {
   const { t } = useTranslation("nodes");
   const gpus = node.gpus;
+  const hasNativeSlices = gpus.some((gpu) => gpu.physical_function_bdf);
   const telemetry = useGpuTelemetry(node.uuid, gpus);
   const [wide, setWide] = useState(() => window.matchMedia("(min-width: 992px)").matches);
   useEffect(() => {
@@ -68,7 +69,8 @@ export default function NodeGpuTab({
                   {count > 1 && <span className="text-fg-muted">{t("accelerators.capabilityCards", { count })}</span>}
                 </div>
               ))}
-              {!node.partition_capabilities?.length && (
+              {hasNativeSlices && <span>{t("accelerators.field.nativeVF")}</span>}
+              {!hasNativeSlices && !node.partition_capabilities?.length && (
                 <span className="text-fg-muted">{t("detail.partitioningCapabilityEmpty")}</span>
               )}
             </div>
@@ -238,6 +240,7 @@ function GpuExtra({ node, gpu, snapshot, onUpdated }: { node: Node; gpu: GPU; sn
       <div>
         <dt>{t("accelerators.column.partitioning")}</dt>
         <dd>
+          {gpu.physical_function_bdf && t("accelerators.field.nativeVFParent", { parent: gpu.physical_function_bdf })}
           {gpu.partition_capabilities?.length ? (
             <div className="flex flex-col gap-0.5">
               {gpu.partition_capabilities.map((capability) => (
@@ -245,7 +248,7 @@ function GpuExtra({ node, gpu, snapshot, onUpdated }: { node: Node; gpu: GPU; sn
               ))}
             </div>
           ) : (
-            "—"
+            gpu.physical_function_bdf ? null : "—"
           )}
         </dd>
       </div>

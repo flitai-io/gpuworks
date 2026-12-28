@@ -477,7 +477,7 @@ export default function UpdatesCard() {
           <div className="gw-update-body">
             {!status && showServerNotice && serverNotice}
             {errorNotice && <Notice tone="danger" title={errorNotice} />}
-            {status && notChecked && !checking && !errorNotice && <Notice tone="info" title={t("updates.notChecked")}>{t("updates.notCheckedHelp")}</Notice>}
+            {status && notChecked && !checking && !errorNotice && <Notice tone="info" title={t("updates.notChecked")}>{t("updates.notCheckedHint")}</Notice>}
             {status && !notChecked && !status.available && !checking && !errorNotice && <UnavailableAlert status={status} channelName={channelName(status.channel)} />}
             {hasChannel && <div className="gw-toolbar">
               {status && <div className="gw-channel">

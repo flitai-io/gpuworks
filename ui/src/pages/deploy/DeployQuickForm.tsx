@@ -3,7 +3,7 @@ import { Badge } from "../../components/ui/badge";
 import { Input } from "../../components/ui/input";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
-import { useMemo } from "react";
+import { useEffect, useMemo } from "react";
 import { useTranslation } from "react-i18next";
 import type {
   EligibleNode,
@@ -35,6 +35,7 @@ import {
   kvTierSpecs,
   quickParamSpecs,
 } from "./deployHelpers";
+import { nativeSliceLabel } from "./gpuOptions";
 import { capabilityAllowsPartition } from "../../components/partitionCapabilities";
 import { LockedGroup, LockedHint, useControlLocked } from "./DeployEditContext";
 import { defaultPdMode, defaultPdRoles, pdModeOf, pdPolicyValue } from "./deployPd";
@@ -89,9 +90,11 @@ export default function DeployQuickForm({
     form,
     preserve: true,
   });
-  const nodeMode = String(
-    useDeployWatch("node_selection_mode", { form, preserve: true }) || "auto",
-  );
+  const [nodeMode, indexes] = useDeployWatch(
+    (values) => [String(values.node_selection_mode || "auto"), values.gpu_indexes as number[] | undefined] as const,
+    { form, preserve: true },
+  ) ?? ["auto", undefined];
+  const nativeSlice = nodeMode === "manual" ? nativeSliceLabel(selectedNode?.gpus, indexes, t) : undefined;
   const pdMode = nodeMode === "pd";
   const unitsPlacement = useDeployWatch("units_placement", { form, preserve: true });
   const replicasLocked = useControlLocked("replicas");
@@ -191,6 +194,11 @@ export default function DeployQuickForm({
     useDeployWatch("sleepable", { form, preserve: true }),
   );
   const partition = useDeployWatch<number | undefined>("vram_limit_gib", { form, preserve: true });
+  useEffect(() => {
+    if (nativeSlice && partition !== undefined) {
+      form.setFieldValue("vram_limit_gib", undefined);
+    }
+  }, [form, nativeSlice, partition]);
   // A hand-written command is the launch configuration (ADR 0020 decision 6):
   // the dictionary parameters no longer reach the engine and grey out, while
   // placement — node, GPUs, tensor parallelism, VRAM partition — still comes
@@ -376,23 +384,23 @@ export default function DeployQuickForm({
               onClick={() => form.setFieldValue("sleepable", !sleepable)}
             />
             <ChoiceCard
-              active={Boolean(partition)}
+              active={Boolean(partition || nativeSlice)}
               title={t("workbench.resource.partition")}
               description={
-                capabilityAllowsPartition(partitionCapability)
+                nativeSlice ?? (capabilityAllowsPartition(partitionCapability)
                   ? partition
                     ? `${partition} GiB`
                     : t("workbench.resource.fullGpu")
                   : nodeMode === "auto"
                     ? t("workbench.resource.dgpuUnavailablePool")
-                    : t("workbench.resource.dgpuUnavailable")
+                    : t("workbench.resource.dgpuUnavailable"))
               }
-              disabled={!capabilityAllowsPartition(partitionCapability) || vramLocked}
+              disabled={Boolean(nativeSlice) || !capabilityAllowsPartition(partitionCapability) || vramLocked}
               onClick={() =>
                 form.setFieldValue("vram_limit_gib", partition ? undefined : 16)
               }
             />
-            {partition && (
+            {partition && !nativeSlice && (
               <DeployField name="vram_limit_gib" noStyle>
                 <NumberInput min={1} disabled={vramLocked} unit="GiB" />
               </DeployField>

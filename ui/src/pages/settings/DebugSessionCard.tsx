@@ -102,7 +102,7 @@ export default function DebugSessionCard() {
   return (
     <div id={DIAGNOSTICS_ANCHOR}>
       <SettingsSection title={t("diagnostics.debug.title")} extra={open ? <Badge status="info">{t("diagnostics.debug.collecting")}</Badge> : null}>
-        <p className="text-fg-muted">{t("diagnostics.debug.description")} <HelpTip content={t("diagnostics.debug.descriptionHelp")} /></p>
+        <p className="mb-3 text-fg-muted">{t("diagnostics.debug.description")} <HelpTip content={t("diagnostics.debug.descriptionHelp")} /></p>
         {state.error && <Notice tone="danger" title={apiErrorText(tCommon, state.error)} className="mb-3" />}
         {!isAdmin && <Notice tone="info" title={t("diagnostics.adminOnly")} className="mb-3" />}
         {session && (
@@ -159,7 +159,10 @@ export default function DebugSessionCard() {
                   unit="GiB"
                   style={{ width: 160 }}
                 />
-                <span className="text-label text-fg-muted">{limits && t("diagnostics.debug.sizeHelp", { max: limits.max_max_bytes / GiB, node: formatBytes(limits.node_max_bytes), request: formatBytes(limits.request_max_bytes) })}</span>
+                <span className="text-label text-fg-muted">{limits && <>
+                  {t("diagnostics.debug.sizeHint", { max: limits.max_max_bytes / GiB })}{" "}
+                  <HelpTip content={t("diagnostics.debug.sizeHelp", { node: formatBytes(limits.node_max_bytes), request: formatBytes(limits.request_max_bytes) })} />
+                </>}</span>
               </div>
             </div>
             <div className="flex flex-col gap-1.5">
@@ -170,7 +173,7 @@ export default function DebugSessionCard() {
                 onChange={(ids) => setDeploymentIDs(ids.map(Number))}
                 options={(deployments.data?.items ?? []).map((d) => ({ value: String(d.id), label: d.name }))}
               />
-              <span className="text-label text-fg-muted">{t("diagnostics.debug.deploymentsHelp")}</span>
+              <span className="text-label text-fg-muted">{t("diagnostics.debug.deploymentsHint")}</span>
             </div>
             <div className="flex flex-col gap-1.5">
               <span className="text-body">{t("diagnostics.debug.nodes")}</span>

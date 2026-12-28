@@ -1,3 +1,4 @@
+import { checkSettingsHelp } from "./helpers/settingsHelp.ts";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
@@ -85,6 +86,7 @@ test("an admin turns export on with a collector and a token, and saves it", asyn
   await waitFor(() => assert.equal(endpoint().disabled, false));
   assert.ok(screen.getByText(tl.state.off));
   await user.click(screen.getByRole("switch", { name: tl.enabled }));
+  await checkSettingsHelp(user, i18n.t("common:helpTip.label"), tl.sampleRatioHint, tl.sampleRatioHelp);
   await user.type(endpoint(), "http://otel-collector:4318");
   await user.click(screen.getByRole("button", { name: new RegExp(tl.addHeader) }));
   await user.type(screen.getByRole("textbox", { name: "Name of header 1" }), "Authorization");

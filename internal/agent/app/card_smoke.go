@@ -56,10 +56,15 @@ func (c *nodeCards) startCardSmoke(ctx context.Context) {
 			}
 			return "what this node runs is not known yet; the runtime check waits for the control plane"
 		},
-		Unavailable: func() string { return smokeUnavailable(check) },
-		Timeout:     check.Timeout,
-		ReapGrace:   check.ReapGrace,
-		Interval:    accelerator.RuntimeCheckPeriod,
+		Unavailable: func() string {
+			if c.occupancy.maintenanceActive() {
+				return "VF pool maintenance is in progress; the runtime check waits for it"
+			}
+			return smokeUnavailable(check)
+		},
+		Timeout:   check.Timeout,
+		ReapGrace: check.ReapGrace,
+		Interval:  accelerator.RuntimeCheckPeriod,
 	})
 	if eng := c.deps.engine(); eng != nil {
 		eng.SetCardGate(runner.WaitIdle)

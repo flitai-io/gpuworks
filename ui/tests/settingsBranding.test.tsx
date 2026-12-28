@@ -1,3 +1,4 @@
+import { checkSettingsHelp } from "./helpers/settingsHelp.ts";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
@@ -61,6 +62,7 @@ test("an admin sets a product name and header title; the shell follows the save"
   const api = stub();
   const user = renderCard();
   await waitFor(() => assert.equal(saveButton().disabled, false));
+  await checkSettingsHelp(user, i18n.t("common:helpTip.label"), b.logoHint, b.logoHelp);
   // A fresh deployment has no top bar title: the logo stands alone.
   assert.equal(screen.getByRole("status", { name: "shell" }).textContent, "GPUWorks|");
   await user.type(productInput(), "Old");

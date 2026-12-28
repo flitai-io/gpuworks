@@ -37,6 +37,7 @@ var rpcRules = map[string]rule{
 	// Answered from the agent's memory; a simulated node has no runtime
 	// check, so a recheck says the host cannot be asked.
 	proto.RPCNodeCardCheckDetail: allow,
+	proto.RPCNodeVFPool:          refuse,
 	proto.RPCNodeCardRecheck:     allow,
 	proto.RPCBenchCancel:         allow,
 	proto.RPCImagePull:           allow, // answered without a registry (PullsImages)
@@ -151,4 +152,5 @@ var refusedCaps = map[string]bool{
 	proto.CapBenchInteractivity:      true,
 	proto.CapBenchEvidence:           true,
 	proto.CapBenchRequestTimeout:     true,
+	proto.CapVFPool:                  true,
 }

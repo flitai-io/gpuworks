@@ -1479,6 +1479,12 @@ var migrations = []migration{
 	{Version: 340, Name: "audit_events", Audit: true, Apply: addAuditEvents},
 	{Version: 341, Name: "compute_containers", Apply: addComputeContainers},
 	{Version: 342, Name: "pushed_state_action_restrictions_default_member", Apply: addActionRestrictionDefaultMember},
+	{Version: 343, Name: "gpu_physical_function_bdf", Apply: func(db *gorm.DB) error {
+		if !db.Migrator().HasTable(&GPU{}) || db.Migrator().HasColumn(&GPU{}, "PhysicalFunctionBDF") {
+			return nil
+		}
+		return db.Migrator().AddColumn(&GPU{}, "PhysicalFunctionBDF")
+	}},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

@@ -1,3 +1,4 @@
+import { HelpTip } from "../../ui-kit/HelpTip";
 import { message } from "../../ui-kit/feedback";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { AutoTextarea } from "../../ui-kit/AutoTextarea";
@@ -69,7 +70,7 @@ export default function BrandingCard() {
       title={t("branding.title")}
       extra={<Button loading={saving} disabled={disabled} onClick={() => void save()}>{t("common.save")}</Button>}
     >
-      <div className="flex flex-col gap-2" style={{ width: "100%", maxWidth: 720 }}>
+      <div className="flex flex-col w-full gap-2 settings-fields">
         {loadError && <Notice tone="danger" title={loadError} action={<Button variant="secondary" size="sm" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />}
         {!isAdmin && <Notice tone="info" title={t("branding.adminOnly")} />}
         <div className="mt-2 flex flex-col gap-5">
@@ -93,7 +94,7 @@ export default function BrandingCard() {
                 onClick={() => picker.current?.click()}>{t("branding.uploadLogo")}</Button>
               {draft?.logo && <Button variant="secondary" disabled={disabled} onClick={() => edit({ logo: "" })}>{t("branding.restoreDefault")}</Button>}
             </div>
-            <span className="text-label text-fg-muted">{t("branding.logoHelp")}</span>
+            <span className="text-label text-fg-muted">{t("branding.logoHint")} <HelpTip content={t("branding.logoHelp")} /></span>
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-body" htmlFor="branding-productName">{t("branding.productName")}</label>
@@ -109,7 +110,7 @@ export default function BrandingCard() {
                 iconOnly onClick={() => { edit({ product_name: "" }); product.current?.focus(); }}><ConsoleIcon.close /></Button>}
               <span className="whitespace-nowrap text-label text-fg-muted">{draft?.product_name?.length ?? 0} / {PRODUCT_NAME_MAX}</span>
             </div>
-            <span className="text-label text-fg-muted">{t("branding.productNameHelp")}</span>
+            <span className="text-label text-fg-muted">{t("branding.productNameHint")}</span>
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-body" htmlFor="branding-consoleTitle">{t("branding.consoleTitle")}</label>
@@ -125,7 +126,7 @@ export default function BrandingCard() {
                 iconOnly onClick={() => { edit({ console_title: "" }); title.current?.focus(); }}><ConsoleIcon.close /></Button>}
               <span className="whitespace-nowrap text-label text-fg-muted">{draft?.console_title?.length ?? 0} / {CONSOLE_TITLE_MAX}</span>
             </div>
-            <span className="text-label text-fg-muted">{t("branding.consoleTitleHelp")}</span>
+            <span className="text-label text-fg-muted">{t("branding.consoleTitleHint")}</span>
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-body" htmlFor="branding-loginDescription">{t("branding.loginDescription")}</label>

@@ -122,7 +122,7 @@ test("switching the channel shows it at once, checks it, and says when it is emp
     await waitFor(() => assert.deepEqual(s.refreshes, [false, true]));
     answer(release);
     await waitFor(() => assert.ok(screen.getByText(u.unpublished.replace("{{channel}}", u.channelRelease))));
-    assert.ok(screen.getByText(u.unpublishedHelp));
+    assert.ok(screen.getByText(u.unpublishedHint));
     assert.equal(screen.queryByText(u.unavailable), null, "an empty channel is not a network problem");
     assert.equal(screen.queryByText(u.checking), null);
   } finally {
@@ -161,9 +161,9 @@ test("a channel that cannot be saved goes back to the one in use", async () => {
 
 test("an unreadable channel says whether the network or the answer is at fault", async () => {
   for (const [reason, title, help] of [
-    ["unreachable", u.unavailable, u.unavailableHelp],
-    ["invalid", u.invalidIndex, u.invalidIndexHelp],
-    [undefined, u.unavailable, u.unavailableHelp], // a server that does not name a reason
+    ["unreachable", u.unavailable, u.unavailableHint],
+    ["invalid", u.invalidIndex, u.invalidIndexHint],
+    [undefined, u.unavailable, u.unavailableHint], // a server that does not name a reason
   ] as const) {
     const s = stub([statusFixture({ available: false, unavailable_reason: reason })]);
     try {
@@ -206,7 +206,7 @@ test("a server without an online channel names the files that update it and offe
     const updates = within(screen.getByRole("region", { name: u.updateGroup }));
     const guidance = updates.getByText(u.noChannelFix);
     assert.ok(!guidance.closest('[role="status"], [role="alert"]'), "file updates are normal guidance, not a notification");
-    for (const blame of [u.unavailable, u.unavailableHelp, u.invalidIndex, u.notChecked]) {
+    for (const blame of [u.unavailable, u.unavailableHint, u.invalidIndex, u.notChecked]) {
       assert.equal(screen.queryByText(blame), null, `the page also says ${blame}`);
     }
     assert.ok(!/HTTPS_PROXY/.test(container.textContent ?? ""), "the proxy is not blamed");

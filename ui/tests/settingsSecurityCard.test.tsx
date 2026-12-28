@@ -81,12 +81,26 @@ test("the switches are off and busy until the policy loads, then show it", async
   await waitFor(() => assert.equal(toggle().getAttribute("aria-checked"), "true"));
   await waitFor(() => assert.equal(openAccessToggle().getAttribute("aria-checked"), "true"));
   for (const el of allToggles()) assert.ok(!busy(el) && !disabled(el));
-  assert.ok(screen.getByText(s.previewNetworkHelp));
-  assert.ok(screen.getByText(s.inferenceOpenAccessHelp));
+  assert.ok(screen.getByText(s.previewNetworkRisk));
+  assert.ok(screen.getByText(s.inferenceOpenAccessRisk));
   await waitFor(() => assert.equal(hostAccessToggle().getAttribute("aria-checked"), "true"));
   assert.ok(!busy(hostAccessToggle()) && !disabled(hostAccessToggle()));
-  assert.ok(screen.getByText(s.containerHostAccessHelp));
+  assert.ok(screen.getByText(s.containerHostAccessRisk));
   assert.equal((saveButton() as HTMLButtonElement).disabled, true, "a freshly loaded policy has nothing to save");
+});
+
+test("each switch states its risk on the page and keeps the limits behind its help mark", async () => {
+  stub({ load: async () => ({ ...off }) });
+  const user = renderCard();
+  await waitFor(() => assert.ok(!disabled(toggle())));
+  const marks = screen.getAllByRole("button", { name: locale.common.helpTip.label });
+  assert.equal(marks.length, 3);
+  for (const [i, help] of [s.previewNetworkHelp, s.inferenceOpenAccessHelp, s.containerHostAccessHelp].entries()) {
+    assert.equal(Boolean(screen.queryByText(help)), false);
+    await user.hover(marks[i]);
+    await waitFor(() => assert.ok(screen.getAllByRole("tooltip").some((tip) => tip.textContent === help)));
+    await user.unhover(marks[i]);
+  }
 });
 
 test("allowing container host access patches only that field", async () => {

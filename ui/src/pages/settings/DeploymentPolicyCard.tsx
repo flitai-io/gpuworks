@@ -86,10 +86,10 @@ export default function DeploymentPolicyCard() {
       title={t("deployment.title")}
       extra={<Button loading={saving} disabled={!valid} onClick={save}>{t("common.save")}</Button>}
     >
-      <div className="flex flex-col gap-1" style={{ width: "100%", maxWidth: 720 }}>
+      <div className="flex flex-col w-full gap-1">
         <span className="text-fg-muted">{t("deployment.description")}</span>
         {loadError && <Notice tone="danger" title={loadError} />}
-        <div className="mt-2 mb-3 flex flex-col gap-1.5">
+        <div className="mt-3 mb-3 flex flex-col gap-1.5">
           <label className="text-body" htmlFor="deployment-start-timeout">{t("deployment.startTimeout")}</label>
           <NumberInput aria-invalid={seconds != null && !secondsValid}
               id="deployment-start-timeout"
@@ -100,7 +100,7 @@ export default function DeploymentPolicyCard() {
               style={{ width: 200 }}
             />
           {seconds != null && !secondsValid && <span role="alert" className="text-fg-danger">{t("deployment.startTimeoutInvalid", { min: minSeconds, max: maxSeconds })}</span>}
-          <span className="text-label text-fg-muted">{t("deployment.startTimeoutHelp", { min: minSeconds, max: maxSeconds })}</span>
+          <span className="text-label text-fg-muted">{t("deployment.startTimeoutHint", { min: minSeconds, max: maxSeconds })} <HelpTip content={t("deployment.startTimeoutHelp")} /></span>
         </div>
         {hasHeadroom && (
           <div className="flex flex-col gap-1.5" role="group" aria-labelledby="deployment-foreign-headroom">

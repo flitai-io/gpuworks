@@ -1,3 +1,4 @@
+import { HelpTip } from "../../ui-kit/HelpTip";
 import { confirm, message } from "../../ui-kit/feedback";
 import { NumberInput } from "../../ui-kit/NumberInput";
 import { Notice } from "../../ui-kit/Notice";
@@ -166,12 +167,11 @@ export default function DataRetentionCard() {
       }
     >
       <div className="flex flex-col gap-3" style={{ width: "100%" }}>
-        <span className="text-fg-muted">{t("dataRetention.description")}</span>
+        <span className="text-fg-muted">{t("dataRetention.description")} <HelpTip content={t("dataRetention.descriptionHelp")} /></span>
         {loadError && <Notice tone="danger" title={loadError} />}
         {!draft && !loadError && <Skeleton className="w-full h-48" />}
         {draft && (
           <>
-            <Notice tone="info" title={t("dataRetention.configNote")} />
             {GROUPS.map((g) => (
               <SettingsSection key={g.key} group title={
                 <div className="flex items-center gap-2">
@@ -179,10 +179,11 @@ export default function DataRetentionCard() {
                   {g.key === "usage" && <Badge status="info">{t("dataRetention.billing")}</Badge>}
                 </div>
               }>
-                <p className="text-fg-muted" style={{ marginBottom: 8 }}>{t(`dataRetention.groups.${g.key}.description`)}</p>
+                <p className="mb-4 text-fg-muted">{t(`dataRetention.groups.${g.key}.description`)}</p>
 
                 <div className="flex items-start flex-wrap gap-6">{g.fields.map(field)}</div>
 
+                {g.key === "requests" && <p className="mb-2 text-label text-fg-muted">{t("dataRetention.requestsNote")}</p>}
                 {g.key === "stats" ? (
                   <div className="flex flex-col gap-2" style={{ width: "100%" }}>
                     {SWITCHES.map(({ field: f, store: kind }) => (
@@ -201,11 +202,10 @@ export default function DataRetentionCard() {
                 ) : (
                   g.stores.map((kind) => <div key={kind}>{holding(store(kind))}</div>)
                 )}
-                {g.key === "requests" && <span className="text-fg-muted" style={{ display: "block", fontSize: 12, marginTop: 4 }}>{t("dataRetention.requestsNote")}</span>}
               </SettingsSection>
             ))}
             <SettingsSection group title={t("dataRetention.groups.zone.title")}>
-              <p className="text-fg-muted" style={{ marginBottom: 8 }}>{t("dataRetention.groups.zone.description")}</p>
+              <p className="mb-4 text-fg-muted">{t("dataRetention.groups.zone.description")}</p>
               <div className="w-80 max-w-full">
                 <Combobox autoHighlight items={zones} value={draft.time_zone} onValueChange={(zone) => {
                   if (zone !== null) setDraft({ ...draft, time_zone: zone });

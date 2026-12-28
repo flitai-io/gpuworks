@@ -107,6 +107,7 @@ test("creating a rule sends the drawer's fields and shows the live node match", 
   // The second endpoint moves above the first.
   await user.click(within(drawer).getByRole("button", { name: fill(text.endpointUp, { n: 2 }) }));
   assert.equal((within(drawer).getByLabelText(fill(text.endpointN, { n: 1 })) as HTMLInputElement).value, "mirror.example.com");
+  assert.equal(Boolean(within(drawer).queryByText("Filter nodes by label. Empty means all nodes.")), false);
   assert.ok(within(drawer).getByText(i18n.t("pull.selector.allNodes", { ns: "settings", count: 6 })));
   // Turning upstream off warns that a total failure fails the pull.
   await user.click(within(drawer).getByRole("switch", { name: text.allowUpstream }));
@@ -254,15 +255,13 @@ test("a new rule chooses its type first: image has no management option, a model
   assert.equal(checked(within(type).getByRole("radio", { name: text.kindImage })), true);
   assert.equal(within(drawer).queryByRole("checkbox", { name: text.controlPlane }), null, "image rules cannot serve the management node");
   assert.equal(within(drawer).getByLabelText(text.match).getAttribute("placeholder"), text.matchPlaceholder);
-  assert.ok(within(drawer).getByText(text.docsHint));
-  assert.equal(within(drawer).queryByRole("link"), null, "the docs hint is plain text");
 
   await user.click(within(type).getByRole("radio", { name: text.kindUrl }));
   assert.equal(within(drawer).getByLabelText(text.match).getAttribute("placeholder"), text.matchPlaceholderUrl);
-  assert.ok(within(drawer).getByText(text.matchHelpUrl));
+  assert.ok(within(drawer).getByText(text.matchHintUrl));
   const control = within(drawer).getByRole("checkbox", { name: text.controlPlane });
   assert.equal(checked(control), true);
-  assert.ok(within(drawer).getByText(text.controlPlaneHelp));
+  assert.ok(within(drawer).getByText(text.controlPlaneHint));
   await user.type(within(drawer).getByLabelText(text.match), "https://huggingface.co");
   await user.type(within(drawer).getByLabelText(fill(text.endpointN, { n: 1 })), "https://hf-mirror.com");
   await user.click(within(drawer).getByRole("button", { name: saveName }));

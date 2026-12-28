@@ -35,8 +35,9 @@ import (
 type cardOccupancy struct {
 	// computeContainerCards reads the cards compute containers hold (card_compute_containers.go).
 	computeContainerCards atomic.Pointer[computeContainerCardsReader]
-	mu                    sync.Mutex
-	last                  map[string][]proto.CardProcess
+	vfMaintenance
+	mu   sync.Mutex
+	last map[string][]proto.CardProcess
 	// freeRounds counts the readings in a row that found a card in last
 	// free again. A card is let go only after occupancyReleaseRounds of
 	// them: somebody's job that starts and stops every minute would

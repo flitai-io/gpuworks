@@ -183,7 +183,7 @@ URL fragments select a category or tab: `#general`, `#access`, `#inference`, `#i
 **Network & security**
 
 - **Listen addresses**: Written to `server.yaml`.
-- **Security**: three switches, all administrator-only. The first allows Playground HTML previews to make network requests; the second, "Accept /v1 inference requests without a token" (`inference_open_access`, off by default), lets `/v1` accept requests that carry no inference token while a request that presents one is still verified, see [Gateway Authentication](openai-gateway.md#认证); the third, "Allow deployments' container options to take host access" (`container_host_access`, off by default), stops refusing `--privileged`, host devices, mounts of protected host directories and the like in a deployment's own options, see [Host Access from Inference Containers](security.md#推理容器的宿主访问).
+- **Security**: three switches, all administrator-only. The first allows Playground HTML previews to make network requests; the second, "Accept /v1 inference requests without a token" (`inference_open_access`, off by default), lets `/v1` accept requests that carry no inference token while a request that presents one is still verified, see [Gateway Authentication](openai-gateway.md#认证); the third, "Allow host access through custom container options" (`container_host_access`, off by default), stops refusing `--privileged`, host devices, mounts of protected host directories and the like in a deployment's own options, see [Host Access from Inference Containers](security.md#推理容器的宿主访问).
 - **Outbound access policy**: Whether the management node may reach private hosts, and which private hosts are allowed.
 - **Web Terminal**: Enable/disable, idle timeout, and concurrency limit.
 - **SSH key**: The platform SSH key.
@@ -258,7 +258,7 @@ Every action on a page uses a REST endpoint under `/api/v1`. See [Complete REST 
 
 <!-- translation-source-sha256: e1d644ef4967138cd723db488ad87374ad5f0670649da36c2099526de83495a4 ## Administration -->
 
-<!-- translation-source-sha256: 715271e14779dea92e46c4c4f51742cf5b27260a4469198135db11581fe0ee00 ### Settings -->
+<!-- translation-source-sha256: cdbe5558917bc5ce2490e6b121689bc8058b2500e753a9049568c380b1543025 ### Settings -->
 
 <!-- translation-source-sha256: 04542ee877955cacdd78f381a1d9c1a5386c2a3213b4b8eee639a716d0049038 ## Mapping to the API -->
 

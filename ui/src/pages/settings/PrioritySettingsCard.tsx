@@ -82,21 +82,25 @@ function ClassDialog({ open, editing, bounds, onClose, onSaved }: {
             <span className="text-body font-medium text-fg-default">{t("priority.name")}</span>
             <Input aria-label={t("priority.name")} value={draft.name} disabled={!!editing} placeholder="gold"
               onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            {!editing && <span className="text-label text-fg-muted">{t("priority.nameHelp")}</span>}
+            {!editing && <span className="text-label text-fg-muted">{t("priority.nameHint")}</span>}
           </label>
           <label className="flex flex-col gap-1">
             <span className="text-body font-medium text-fg-default">{t("priority.displayName")}</span>
             <Input aria-label={t("priority.displayName")} value={draft.display_name}
               onChange={(e) => setDraft({ ...draft, display_name: e.target.value })} />
           </label>
-          <label className="flex flex-col gap-1">
-            <span className="text-body font-medium text-fg-default">{t("priority.value")}</span>
-            <NumberInput aria-label={t("priority.value")} value={draft.value} min={bounds.min_value} max={bounds.max_value} precision={0}
-              disabled={editing?.builtin} onChange={(value) => setDraft({ ...draft, value })} />
+          <div className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1">
+              <span className="text-body font-medium text-fg-default">{t("priority.value")}</span>
+              <NumberInput aria-label={t("priority.value")} value={draft.value} min={bounds.min_value} max={bounds.max_value} precision={0}
+                disabled={editing?.builtin} onChange={(value) => setDraft({ ...draft, value })} />
+            </label>
             <span className="text-label text-fg-muted">
-              {editing?.builtin ? t("priority.builtinValue") : t("priority.valueHelp", { min: bounds.min_value, max: bounds.max_value })}
+              {editing?.builtin ? t("priority.builtinValue") : <>
+                {t("priority.valueHint", { min: bounds.min_value, max: bounds.max_value })} <HelpTip content={t("priority.valueHelp")} />
+              </>}
             </span>
-          </label>
+          </div>
           <label className="flex flex-col gap-1">
             <span className="text-body font-medium text-fg-default">{t("priority.description")}</span>
             <Input aria-label={t("priority.description")} value={draft.description}

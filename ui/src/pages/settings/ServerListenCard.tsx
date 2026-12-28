@@ -122,7 +122,7 @@ export default function ServerListenCard() {
       title={t("listen.title")}
       extra={<Button loading={saving} disabled={!editable} onClick={() => void save()}>{t("common.save")}</Button>}
     >
-      <div className="flex flex-col gap-3" style={{ width: "100%", maxWidth: 860 }}>
+      <div className="flex flex-col w-full gap-3 settings-fields">
         <span className="text-fg-muted">{t("listen.description")} <HelpTip content={t("listen.descriptionHelp")} /></span>
         {loadError && <Notice tone="danger" title={loadError} />}
         {listen && !listen.editable && (
@@ -136,19 +136,21 @@ export default function ServerListenCard() {
           >{listen.restart_mode === "command" ? t("listen.restartCommand", { command: listen.restart_command }) : undefined}</Notice>
         )}
         <div className="flex flex-col gap-3">
-          <FormField control={form.control} name="console" required label={t("listen.console")} description={t("listen.consoleHelp")}>
+          <FormField control={form.control} name="console" required label={t("listen.console")} description={<>{t("listen.consoleHint")} <HelpTip content={t("listen.consoleHelp")} /></>}>
             {(field) => <Input {...field} aria-label={t("listen.console")} disabled={!editable} placeholder="192.0.2.156:8800" />}
           </FormField>
           <Accordion type="single" collapsible>
             <AccordionItem value="advanced">
               <AccordionTrigger>{t("listen.advanced")}</AccordionTrigger>
-              <AccordionContent className="flex flex-col gap-3">
-                <FormField control={form.control} name="agent" label={t("listen.agent")} description={t("listen.agentHelp")}>
-                  {(field) => <Input {...field} disabled={!editable} placeholder={t("listen.inherit")} />}
-                </FormField>
-                <FormField control={form.control} name="gateway" label={t("listen.gateway")} description={t("listen.gatewayHelp")}>
-                  {(field) => <Input {...field} disabled={!editable} placeholder={t("listen.inherit")} />}
-                </FormField>
+              <AccordionContent>
+                <div className="flex flex-col gap-3 pt-2">
+                  <FormField control={form.control} name="agent" label={t("listen.agent")} description={<>{t("listen.agentHint")} <HelpTip content={t("listen.agentHelp")} /></>}>
+                    {(field) => <Input {...field} disabled={!editable} placeholder={t("listen.inherit")} />}
+                  </FormField>
+                  <FormField control={form.control} name="gateway" label={t("listen.gateway")} description={t("listen.gatewayHint")}>
+                    {(field) => <Input {...field} disabled={!editable} placeholder={t("listen.inherit")} />}
+                  </FormField>
+                </div>
               </AccordionContent>
             </AccordionItem>
           </Accordion>

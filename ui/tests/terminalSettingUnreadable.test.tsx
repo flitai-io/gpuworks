@@ -290,6 +290,21 @@ test("a failed terminal save shows the error toast and keeps the edited values",
   }
 });
 
+test("terminal shutdown effects are visible and reconnection details appear on hover", async () => {
+  const stub = stubAPI({ terminal: defaultTerminalSettings });
+  try {
+    renderPage();
+    const card = within(await terminalCard());
+    const hint = card.getByText(settingsLocale.terminal.enabledHint as string);
+    const help = settingsLocale.terminal.enabledHelp as string;
+    assert.equal(Boolean(screen.queryByText(help)), false);
+    await userEvent.hover(within(hint).getByRole("button"));
+    await waitFor(() => assert.ok(screen.getAllByRole("tooltip").some((tip) => tip.textContent === help)));
+  } finally {
+    stub.restore();
+  }
+});
+
 test("toggling terminal access preserves null limits from the server", async () => {
   const stored = { ...defaultTerminalSettings, enabled: true, idle_timeout_min: null };
   const stub = stubAPI({ terminal: stored });

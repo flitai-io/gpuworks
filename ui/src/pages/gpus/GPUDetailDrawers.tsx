@@ -76,7 +76,8 @@ export function PhysicalGPUDetail({ gpu, onClose }: { gpu: PhysicalGPU | null; o
                         { key: "detail.partitionCapability", label: t("detail.partitionCapability"), value: <>
                           <div className="flex flex-col gap-1.5">
                             {(gpu.partition_capabilities ?? []).map((capability) => <PartitionCapability key={capability.backend} capability={capability} />)}
-                            {!gpu.partition_capabilities?.length && t("detail.partitionCapabilityEmpty")}
+                            {gpu.physical_function_bdf && tNodes("accelerators.field.nativeVFParent", { parent: gpu.physical_function_bdf })}
+                            {!gpu.physical_function_bdf && !gpu.partition_capabilities?.length && t("detail.partitionCapabilityEmpty")}
                           </div>
                         </> },
                       ]} />
@@ -139,7 +140,7 @@ export function DGPUDetail({ gpu, onClose }: { gpu: DGPU | null; onClose: () => 
             <Facts items={[
               { key: "column.deployment", label: t("column.deployment"), value: <Link to={`/deployments?deployment=${gpu.deployment_id}`}>{gpu.deployment_name || t("unnamedDeployment")}</Link> },
               { key: "column.node", label: t("column.node"), value: <Link to="/nodes" state={{ nodeUUID: gpu.node_uuid }}>{gpu.node_name}</Link> },
-              { key: "column.physicalGPU", label: t("column.physicalGPU"), value: <>{gpu.gpu_name || "GPU"} #{gpu.gpu_index}</> },
+              { key: "column.physicalGPU", label: t("column.physicalGPU"), value: <>{gpu.gpu_name || "GPU"} #{gpu.gpu_index}{gpu.physical_function_bdf && ` · PF ${gpu.physical_function_bdf}`}</> },
               { key: "column.vramLimit", label: t("column.vramLimit"), value: fmtGiB(gpu.memory_limit_bytes) },
               { key: "column.smLimit", label: t("column.smLimit"), value: <>{gpu.sm_limit_pct ? `${gpu.sm_limit_pct}%` : "-"}</> },
               { key: "column.instance", label: t("column.instance"), value: <><code>{shortID(gpu.instance_uuid)}</code></> },

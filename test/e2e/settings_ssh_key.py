@@ -79,7 +79,7 @@ def exercise_import_dialog(page, card, ssh, ui, mutations, report):
         return dialog
 
     dialog = open_import()
-    assert_dialog_shell(page, dialog, dialog.get_by_text(ssh["importHelp"], exact=True),
+    assert_dialog_shell(page, dialog, dialog.get_by_text(ssh["importHint"], exact=True),
                         button(dialog, ssh["import"]))
     dialog = assert_nested_dismissals(
         dialog, card, open_import,

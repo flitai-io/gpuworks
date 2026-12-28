@@ -1,3 +1,4 @@
+import { HelpTip } from "../../ui-kit/HelpTip";
 import { Spinner } from "../../ui-kit/Spinner";
 import CopyButton from "../../components/CopyButton";
 import { message } from "../../ui-kit/feedback";
@@ -76,7 +77,7 @@ export default function MCPCard() {
           className="mb-3"
         />
       )}
-      <p className="text-fg-muted">{t("mcp.description")}</p>
+      <p className="mb-3 text-fg-muted">{t("mcp.description")} <HelpTip content={t("mcp.descriptionHelp")} /></p>
       {!isAdmin && <p className="text-fg-muted">{t("mcp.adminOnly")}</p>}
       <Facts columns={1} className="mb-3" items={[
           { key: "endpoint", label: t("mcp.endpoint"), value: <><code>{endpoint}</code><CopyButton size="small" text={endpoint} label={tCommon("copy.code")} /></> },

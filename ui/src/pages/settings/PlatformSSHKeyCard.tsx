@@ -1,4 +1,5 @@
 import CopyButton from "../../components/CopyButton";
+import { HelpTip } from "../../ui-kit/HelpTip";
 import { message } from "../../ui-kit/feedback";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
 import { AutoTextarea } from "../../ui-kit/AutoTextarea";
@@ -74,7 +75,7 @@ export default function PlatformSSHKeyCard() {
         </div>
       }
     >
-      <p className="text-fg-muted">{t("sshKey.description")}</p>
+      <p className="text-fg-muted">{t("sshKey.description")} <HelpTip content={t("sshKey.descriptionHelp")} /></p>
       {loadError && <Notice tone="danger" title={t("sshKey.loadFailed", { detail: loadError })} />}
       {!loadError && !key && <Spinner label={tCommon("picker.loading")} />}
       {key && (
@@ -88,7 +89,7 @@ export default function PlatformSSHKeyCard() {
       <Dialog open={importOpen} onOpenChange={(next) => { if (!importing) setImportOpen(next); }}>
         <DialogContent size="lg" closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={importing}>
           <DialogHeader><DialogTitle>{t("sshKey.importTitle")}</DialogTitle></DialogHeader>
-          <p className="text-fg-muted">{t("sshKey.importHelp")}</p>
+          <p className="text-fg-muted">{t("sshKey.importHint")}</p>
           <AutoTextarea
             minRows={8} maxRows={8} spellCheck={false} autoComplete="off"
             value={importPEM}

@@ -1,3 +1,4 @@
+import { HelpTip } from "../../ui-kit/HelpTip";
 import { message } from "../../ui-kit/feedback";
 import { Notice } from "../../ui-kit/Notice";
 import { Button } from "../../components/ui/button";
@@ -106,9 +107,9 @@ export default function SecurityCard() {
 
   const loaded = previewNetwork !== undefined && openAccess !== undefined && hostAccess !== undefined;
   const switches = [
-    { id: "security-preview-network", label: t("security.previewNetwork"), help: t("security.previewNetworkHelp"), checked: previewNetwork, onChange: setPreviewNetwork },
-    { id: "security-inference-open-access", label: t("security.inferenceOpenAccess"), help: t("security.inferenceOpenAccessHelp"), checked: openAccess, onChange: setOpenAccess },
-    { id: "security-container-host-access", label: t("security.containerHostAccess"), help: t("security.containerHostAccessHelp"), checked: hostAccess, onChange: setHostAccess },
+    { id: "security-preview-network", label: t("security.previewNetwork"), risk: t("security.previewNetworkRisk"), help: t("security.previewNetworkHelp"), checked: previewNetwork, onChange: setPreviewNetwork },
+    { id: "security-inference-open-access", label: t("security.inferenceOpenAccess"), risk: t("security.inferenceOpenAccessRisk"), help: t("security.inferenceOpenAccessHelp"), checked: openAccess, onChange: setOpenAccess },
+    { id: "security-container-host-access", label: t("security.containerHostAccess"), risk: t("security.containerHostAccessRisk"), help: t("security.containerHostAccessHelp"), checked: hostAccess, onChange: setHostAccess },
   ];
   return (
     <div id={SECURITY_ANCHOR} ref={cardRef}>
@@ -116,23 +117,22 @@ export default function SecurityCard() {
         title={t("security.title")}
         extra={<Button loading={saving} disabled={!isAdmin || !loaded || !dirty} onClick={() => void save()}>{t("common.save")}</Button>}
       >
-        <div className="flex flex-col gap-2" style={{ width: "100%", maxWidth: 720 }}>
-          <span className="text-fg-muted">{t("security.description")}</span>
+        <div className="flex flex-col w-full gap-2">
           {loadError && <Notice tone="danger" title={loadError} action={<Button variant="secondary" size="sm" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />}
           {!isAdmin && <Notice tone="info" title={t("security.adminOnly")} />}
-          <div className="mt-2 flex flex-col gap-2">
-            {switches.map(({ id, label, help, checked, onChange }) => (
+          <div className="flex flex-col gap-4">
+            {switches.map(({ id, label, risk, help, checked, onChange }) => (
               <Field key={id}>
                 <Switch
                   id={id}
                   label={label}
-                  className="p-0"
+                  className="w-fit p-0"
                   checked={checked ?? false}
                   aria-busy={!loaded && !loadError}
                   disabled={!isAdmin || !loaded}
                   onCheckedChange={onChange}
                 />
-                <FieldDescription>{help}</FieldDescription>
+                <FieldDescription>{risk} <HelpTip content={help} /></FieldDescription>
               </Field>
             ))}
           </div>

@@ -30,7 +30,7 @@ from otlp_fixture import OTLPEndpoint
 from platform_token_read_revoke import button, check
 from settings_telemetry_cycles import (
     exercise_telemetry_conflict, exercise_telemetry_field_cycles, exercise_telemetry_keyboard,
-    exercise_telemetry_minimum)
+    exercise_telemetry_minimum, exercise_telemetry_ratio)
 CONTRACT = "gpuworks/settings/telemetry-export"
 CASE = "设置 / 请求 Trace 导出 / OTLP 测试 span、加密请求头、采样比例、保存与关闭"
 TELEMETRY = "/api/v1/telemetry/export"
@@ -212,80 +212,7 @@ def test_telemetry_export(page, context, server, artifacts, report, locale, fixt
         page, card, telemetry, settings["common"]["save"], puts)
     report["last_step"] = "telemetry-keyboard"
 
-    # 3.2: the percent control clamps to 0..100. Empty calls onChange(null),
-    # which this card stores as 100. A decimal is kept. Nothing here is saved.
-    def commit_ratio(text):
-        ratio.fill(text)
-        ratio.blur()
-
-    ratio_bounds = (("0", "0"), ("-1", "0"), ("100", "100"), ("101", "100"),
-                    ("50.4", "50.4"), ("", "100"), ("abc", "100"))
-    for typed, shown in ratio_bounds:
-        commit_ratio(typed)
-        expect(ratio).to_have_value(shown)
-    check(puts == [{"enabled": False, "endpoint": "", "headers": [],
-                    "sample_ratio": 1, "trace_link": ""}],
-          "a clamped ratio submitted a telemetry setting")
-    after_bounds = page.request.get(server.base + TELEMETRY)
-    check(after_bounds.status == 200, f"ratio bounds GET HTTP {after_bounds.status}")
-    check(after_bounds.json()["sample_ratio"] == 1, "clamped percents changed the stored ratio")
-    invalid_ratio = page.request.put(server.base + TELEMETRY, data={"sample_ratio": 1.5})
-    check(invalid_ratio.status == 400, f"server accepted sample ratio 1.5: {invalid_ratio.status}")
-    invalid_body = invalid_ratio.json()
-    check(invalid_body.get("code") == "TELEMETRY_SAMPLE_RATIO_INVALID",
-          f"ratio rejection is {invalid_body}")
-    check("between 0 and 1" in invalid_body.get("error", ""),
-          f"ratio rejection text is {invalid_body}")
-    after_invalid = page.request.get(server.base + TELEMETRY)
-    check(after_invalid.json()["sample_ratio"] == 1, "the rejected ratio was stored")
-    expect(ratio).to_have_value("100")
-    report["last_step"] = "ratio-bounds"
-    report["ratio_bounds"] = [{"typed": typed, "shown": shown} for typed, shown in ratio_bounds]
-
-    # 3.3: keyboard and the step buttons change the shown percent by 1.
-    # This control has no slider and no second linked input. A step at either
-    # bound stays on that bound. Stepping does not submit.
-    stepped_from = int(float(ratio.input_value()))
-    check(stepped_from == 100, f"step start {stepped_from} is not the restored maximum")
-    ratio.press("ArrowDown")
-    expect(ratio).to_have_value(str(stepped_from - 1))
-    ratio.press("ArrowUp")
-    expect(ratio).to_have_value(str(stepped_from))
-    increase = card.get_by_role("button", name="Increase Value", exact=True)
-    decrease = card.get_by_role("button", name="Decrease Value", exact=True)
-    expect(increase).to_have_count(1)
-    expect(decrease).to_have_count(1)
-
-    def click_step(target):
-        ratio.hover()
-        target.click(force=True)
-
-    click_step(decrease)
-    expect(ratio).to_have_value(str(stepped_from - 1))
-    click_step(increase)
-    expect(ratio).to_have_value(str(stepped_from))
-    check(card.locator("[role=slider]").count() == 0, "the sample ratio rendered a slider")
-    check(card.get_by_role("spinbutton").count() == 1, "the sample ratio has a second linked input")
-    ratio.fill("0")
-    expect(ratio).to_have_value("0")
-    click_step(decrease)
-    ratio.press("ArrowDown")
-    expect(ratio).to_have_value("0")
-    ratio.fill("100")
-    expect(ratio).to_have_value("100")
-    click_step(increase)
-    ratio.press("ArrowUp")
-    expect(ratio).to_have_value("100")
-    check(puts == [{"enabled": False, "endpoint": "", "headers": [],
-                    "sample_ratio": 1, "trace_link": ""}],
-          "stepping the ratio submitted a telemetry setting")
-    after_steps = page.request.get(server.base + TELEMETRY)
-    check(after_steps.status == 200, f"steps GET HTTP {after_steps.status}")
-    check(after_steps.json()["sample_ratio"] == 1, "stepping changed the stored ratio")
-    report["last_step"] = "ratio-steps"
-    report["ratio_steps"] = {"from": stepped_from, "keyboard": stepped_from - 1,
-                             "button": stepped_from - 1, "at_min": 0, "at_max": 100,
-                             "slider": False, "linked_inputs": 1}
+    exercise_telemetry_ratio(page, card, ratio, server.base, puts, report)
 
     report["telemetry_cycles"] = exercise_telemetry_field_cycles(
         page, card, telemetry, server.base, settings["common"]["save"])

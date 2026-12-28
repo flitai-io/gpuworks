@@ -84,3 +84,6 @@
   .settings-nav-select { display: block; }
   .settings-main { overflow: visible; }
 }
+
+/* Explanations fill the card; only the fields keep a readable width. */
+.settings-fields :is([data-slot="input"], textarea) { max-width: 720px; }

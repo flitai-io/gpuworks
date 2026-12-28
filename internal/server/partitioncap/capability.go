@@ -20,6 +20,8 @@ import (
 type Node struct {
 	Name                    string
 	UUID                    string
+	Online                  bool
+	OS                      string
 	GPUVendor               string
 	Arch                    string
 	Framework               string
@@ -29,13 +31,23 @@ type Node struct {
 	PartitionProbes         string
 	PartitionSafetyProtocol int
 	OwnedGPUs               []GPU
+	GPUs                    []GPU
 }
 
 // GPU is one physical card's facts used by capability derivation.
 type GPU struct {
-	Index  int
-	Vendor string
-	ArchID string
+	Index               int
+	UUID                string
+	Name                string
+	Vendor              string
+	ArchID              string
+	PCIeBDF             string
+	PhysicalFunctionBDF string
+	MemoryTotal         int64
+	Ownership           string
+	Healthy             bool
+	HeldOutsidePlatform bool
+	SchedulingHeldBy    string
 }
 
 const (

@@ -155,7 +155,7 @@ export default function PullRuleTest({
       <Field>
         <FieldLabel className="w-fit max-w-full" htmlFor={`${id}-repo`}>{t("pull.rules.test.repo")}</FieldLabel>
         <Input id={`${id}-repo`} autoComplete="off" value={repo} aria-describedby={`${id}-repo-help`} onChange={(event) => setRepo(event.target.value)} />
-        <FieldDescription id={`${id}-repo-help`}>{t("pull.rules.test.repoHelp")}</FieldDescription>
+        <FieldDescription id={`${id}-repo-help`}>{t("pull.rules.test.repoHint")}</FieldDescription>
       </Field>
       <Button variant="tertiary" className="self-start" loading={running} disabled={nodes.length === 0 || !match.trim()} onClick={() => void run()}>
         {t("pull.rules.test.run")}

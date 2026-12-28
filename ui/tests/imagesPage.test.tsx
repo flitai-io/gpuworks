@@ -291,7 +291,7 @@ test("check for updates over an uploaded catalog asks before the channel's catal
 
   await user.click(screen.getByRole("button", { name: "检查更新" }));
   let dialog = await screen.findByRole("dialog", { name: "改用渠道的系统镜像目录？" });
-  assert.ok(within(dialog).getByText("渠道目录 2026-11-22.80600a3e 将替换已上传的 2026-11-23.swr-p1-p2-demo，仅上传目录有的版本会被删除或转为旧版本。"));
+  assert.ok(within(dialog).getByText("渠道目录 2026-11-22.80600a3e 将替换上传的 2026-11-23.swr-p1-p2-demo。上传目录独有的版本若仍被内置模板引用则保留，其他在用或节点已有的转为旧版本，其余删除。"));
   // Declining sends nothing more.
   await user.click(within(dialog).getByRole("button", { name: "取消" }));
   await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: "改用渠道的系统镜像目录？" }), null));

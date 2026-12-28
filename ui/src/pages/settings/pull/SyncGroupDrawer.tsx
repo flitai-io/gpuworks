@@ -103,7 +103,6 @@ export default function SyncGroupDrawer({
           control={form.control}
           name="requirements"
           label={t("pull.groups.selector")}
-          description={t("pull.groups.selectorHelp")}
           rules={{ validate: (picks) => validateRequirementPicks(picks, tNodes) }}
         >
           {({ id, ref, value, ...field }) => (

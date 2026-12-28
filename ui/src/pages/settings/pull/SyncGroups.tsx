@@ -3,9 +3,9 @@ import { useTranslation } from "react-i18next";
 import { api, usePolling, type SyncGroup } from "../../../api";
 import type { ResourceColumn } from "../../../components/resourceTable/ResourceTable";
 import { Button } from "../../../components/ui/button";
+import { HelpTip } from "../../../ui-kit/HelpTip";
 import { ConsoleIcon } from "../../../ui-kit/consoleIcons";
 import { message } from "../../../ui-kit/feedback";
-import { Notice } from "../../../ui-kit/Notice";
 import { EntryActions, PullList, RequirementTags, WRAP_CELL } from "./PullList";
 import SyncGroupDrawer from "./SyncGroupDrawer";
 import { kibToMiB, pullErrorText } from "./pullFormat";
@@ -70,9 +70,8 @@ export default function SyncGroups() {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-body text-fg-muted">{t("pull.groups.intro")}</p>
-      <Notice title={t("pull.groups.rules")} />
-      <div className="flex justify-end">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <p className="min-w-0 text-body text-fg-muted">{t("pull.groups.intro")} <HelpTip content={t("pull.groups.introHelp")} /></p>
         <Button leadingIcon={ConsoleIcon.add} onClick={() => setEditing("new")}>{t("pull.groups.new")}</Button>
       </div>
       <PullList<SyncGroup>

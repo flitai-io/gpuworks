@@ -13,7 +13,7 @@ export default function TemplatesSkippedNotice({ skipped }: { skipped: OfficialI
   if (skipped.length === 0) return null;
   return (
     <Notice tone="warning" role="status" title={t("updates.templatesSkipped", { count: skipped.length })}>
-      <p>{t("updates.templatesSkippedHelp")}</p>
+      <p>{t("updates.templatesSkippedHint")}</p>
       <ul aria-label={t("updates.templatesSkippedList")}>
         {skipped.slice(0, shown).map((item) => (
           <li key={`${item.model_id}#${item.spec ?? ""}`} title={item.reason}>

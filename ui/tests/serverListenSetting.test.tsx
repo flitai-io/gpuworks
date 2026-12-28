@@ -1,3 +1,4 @@
+import { checkSettingsHelp } from "./helpers/settingsHelp.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -104,6 +105,8 @@ test("saves the addresses of every function and offers a restart", async () => {
     const input = await screen.findByLabelText(l.console);
     await waitFor(() => assert.equal((input as HTMLInputElement).value, "192.0.2.156:8800"));
     await userEvent.click(screen.getByText(l.advanced));
+    await checkSettingsHelp(userEvent, i18n.t("common:helpTip.label"), l.consoleHint, l.consoleHelp);
+    await checkSettingsHelp(userEvent, i18n.t("common:helpTip.label"), l.agentHint, l.agentHelp);
     await userEvent.type(await screen.findByLabelText(l.gateway), "10.20.0.5:8800, 10.20.0.5:443");
     await userEvent.click(screen.getByRole("button", { name: settingsLocale.common.save }));
     await waitFor(() => assert.equal(s.updates.length, 1));

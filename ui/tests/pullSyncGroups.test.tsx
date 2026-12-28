@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
+import { checkSettingsHelp } from "./helpers/settingsHelp.ts";
 import { installPullFake } from "./helpers/pullFake.ts";
 import { APIError } from "../src/apiError.ts";
 
@@ -92,7 +93,7 @@ test("the seeded group is an ordinary one, and the rate limit shows in MB/s", as
   assert.ok(seeded.includes("6"), "all six nodes of the fleet");
   assert.equal(document.querySelectorAll('[data-slot="badge"]').length, 2, "no tag beyond the two selector tags: nothing marks a group as special");
   assert.ok(siteB.includes("Site B") && siteB.includes("site=idc-b") && siteB.includes("200 MB/s"), siteB);
-  assert.ok(screen.getByText(text.rules), "the union / no-group semantics are explained");
+  await checkSettingsHelp(userEvent.setup(), i18n.t("common:helpTip.label"), text.intro, text.introHelp);
 });
 
 test("loading, empty and failed states", async () => {
@@ -113,6 +114,7 @@ test("a new group converts the MB/s the form speaks into the KiB/s the API store
   await user.click(screen.getByRole("button", { name: new RegExp(text.new) }));
   const drawer = await screen.findByRole("dialog");
   await user.type(within(drawer).getByLabelText(text.name), "Cloud");
+  assert.equal(Boolean(within(drawer).queryByText("Nodes that carry these labels belong to the group. Empty means all nodes.")), false);
   const combobox = within(drawer).getByRole("combobox", { name: text.selector });
   await user.type(combobox, "gpuworks.ai/provider=runpod");
   fireEvent.keyDown(combobox, { key: "Enter", keyCode: 13, which: 13 });

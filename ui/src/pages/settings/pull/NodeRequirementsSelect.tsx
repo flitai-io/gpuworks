@@ -1,3 +1,4 @@
+import { HelpTip } from "../../../ui-kit/HelpTip";
 import { forwardRef, useLayoutEffect, useMemo, useRef, useState, type AriaAttributes } from "react";
 import { useTranslation } from "react-i18next";
 import { parseRequirementPicks, requirementPicks } from "../../../nodes/nodeRequirements";
@@ -87,7 +88,7 @@ const NodeRequirementsSelect = forwardRef<HTMLInputElement, {
             : validPicks.length === 0 ? t("pull.selector.allNodes", { count }) : t("pull.selector.matches", { count, total })}
         </div>
       )}
-      <p className="mt-1 text-label text-fg-muted">{t("pull.selector.semantics")}</p>
+      <p className="mt-1 text-label text-fg-muted">{t("pull.selector.semantics")} <HelpTip content={t("pull.selector.semanticsHelp")} /></p>
     </div>
   );
 });

@@ -148,9 +148,8 @@ export default function PullSourceRules() {
 
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-body text-fg-muted">{t("pull.rules.intro")} <HelpTip content={t("pull.rules.introHelp")} /></p>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <span className="text-body text-fg-muted">{t("pull.rules.orderHint")}</span>
+        <p className="min-w-0 text-body text-fg-muted">{t("pull.rules.intro")} <HelpTip content={t("pull.rules.introHelp")} /></p>
         <Button leadingIcon={ConsoleIcon.add} onClick={() => setEditing("new")}>{t("pull.rules.new")}</Button>
       </div>
       <PullList<PullSourceRule>

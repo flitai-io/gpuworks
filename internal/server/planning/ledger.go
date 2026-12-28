@@ -278,6 +278,7 @@ func nodeSnapshot(st NodeSnapshotReader, node *store.Node, dtypeOK bool, dtypeRe
 		g.ForeignProcesses = ""
 		gpus = append(gpus, scheduler.GPU{
 			WholeGPUAllocated:    a.WholeGPUAllocated,
+			SingleDeviceOnly:     g.PhysicalFunctionBDF != "",
 			ForeignBytes:         foreignBytes,
 			ForeignHeadroomBytes: foreignHeadroomBytes,
 			ForeignShareable:     foreignShareable,

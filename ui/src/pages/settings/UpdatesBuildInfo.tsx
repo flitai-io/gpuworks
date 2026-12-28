@@ -82,11 +82,11 @@ export function UnavailableAlert({ status, channelName }: { status: UpdateStatus
     case "no_channel":
       return <p className="gw-channel-help">{t("updates.noChannelFix")}</p>;
     case "unpublished":
-      return <Notice tone="info" title={t("updates.unpublished", { channel: channelName })}>{t("updates.unpublishedHelp")}</Notice>;
+      return <Notice tone="info" title={t("updates.unpublished", { channel: channelName })}>{t("updates.unpublishedHint")}</Notice>;
     case "invalid":
-      return <Notice tone="warning" title={t("updates.invalidIndex")}>{t("updates.invalidIndexHelp")}</Notice>;
+      return <Notice tone="warning" title={t("updates.invalidIndex")}>{t("updates.invalidIndexHint")}</Notice>;
     default:
-      return <Notice tone="warning" title={t("updates.unavailable")}>{t("updates.unavailableHelp")}</Notice>;
+      return <Notice tone="warning" title={t("updates.unavailable")}>{t("updates.unavailableHint")}</Notice>;
   }
 }
 
