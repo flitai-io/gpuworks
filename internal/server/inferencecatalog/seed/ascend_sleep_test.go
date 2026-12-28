@@ -47,13 +47,13 @@ func TestBuiltinAscendVLLMTemplatesLaunchSleepable(t *testing.T) {
 			if expandable {
 				rewroteAllocator++
 			}
-			tp, pp, dp := statedParallelism(spec.Args, "--tensor-parallel-size"), statedParallelism(spec.Args, "--pipeline-parallel-size"), statedParallelism(spec.Args, "--data-parallel-size")
+			tp, pp, dp, pcp := statedParallelism(spec.Args, "--tensor-parallel-size"), statedParallelism(spec.Args, "--pipeline-parallel-size"), statedParallelism(spec.Args, "--data-parallel-size"), statedParallelism(spec.Args, "--prefill-context-parallel-size")
 			launch, warnings, err := deploy.ResolveLaunchWithWarnings(deploy.ResolveLaunchInput{
 				Engine: engine, Image: spec.Image, Entrypoint: spec.Entrypoint, APIContract: spec.API,
 				AllowUnresolved: true,
 				Params: deploy.Params{
 					ModelPath: "/model", APIPort: 31417, NNodes: 1, RuntimeDriver: "docker",
-					AssignedGPUs: tp * pp * dp, TensorParallel: tp, PipelineParallel: pp, Sleepable: true, Vendor: "ascend",
+					AssignedGPUs: tp * pp * dp * pcp, TensorParallel: tp, PipelineParallel: pp, Sleepable: true, Vendor: "ascend",
 					ImageKV:      planning.ImageKVOffloadOf(st, spec.Image),
 					TemplateArgs: spec.Args, TemplateEnv: spec.Env,
 				},

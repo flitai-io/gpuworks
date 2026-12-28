@@ -46,12 +46,17 @@ func (vLLMEngine) ValidateTopology(launch ResolvedLaunch, params Params) error {
 	if err != nil {
 		return err
 	}
+	pcp, pcpSet, pcpSymbolic, err := topologyInteger(arguments, "--prefill-context-parallel-size", "-pcp")
+	if err != nil {
+		return err
+	}
 	omni, omniSymbolic, err := omniParallelDegree(arguments)
 	if err != nil {
 		return err
 	}
 	replicated := dpSet && !dpSymbolic && dp > 1
-	if (!tpSet && !replicated) || tpSymbolic || ppSymbolic || dpSymbolic || omniSymbolic {
+	pcpActive := pcpSet && !pcpSymbolic && pcp > 1
+	if (!tpSet && !replicated && !pcpActive) || tpSymbolic || ppSymbolic || dpSymbolic || pcpSymbolic || omniSymbolic {
 		return nil
 	}
 	if !tpSet {
@@ -60,10 +65,19 @@ func (vLLMEngine) ValidateTopology(launch ResolvedLaunch, params Params) error {
 	if !ppSet {
 		pp = 1
 	}
+	if !pcpSet {
+		pcp = 1
+	}
 	world := assignedWorldSize(params)
 	if replicated {
-		if tp*pp*dp*omni != world {
-			return dataParallelGPUCountError(EngineVLLM, dp, tp, pp*omni, world)
+		if tp*pp*dp*pcp*omni != world {
+			return dataParallelGPUCountError(EngineVLLM, dp, tp, pp*pcp*omni, world)
+		}
+		return nil
+	}
+	if pcp > 1 {
+		if tp*pp*pcp*omni != world {
+			return fmt.Errorf("tensor parallel %d × pipeline parallel %d × prefill context parallel %d requires %d GPUs, but placement assigned %d", tp, pp, pcp, tp*pp*pcp*omni, world)
 		}
 		return nil
 	}

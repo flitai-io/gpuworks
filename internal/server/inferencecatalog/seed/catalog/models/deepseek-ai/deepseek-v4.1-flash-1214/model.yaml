@@ -2852,6 +2852,407 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Ascend 910C (Atlas A3 full 8-card / 16-die host, 16 x 64 GiB HBM3e = 1,024 GiB):
+# Balanced PoC candidate (DP=4 x TP=4 x EP=16 + DSpark K=5) on cann9.3-a3-vllm0.34.0rc1-r4.
+# Each die holds ~25.6 GiB weights (vs ~41.5 GiB on 8 dies), leaving ~32-35 GiB/die (~520 GiB
+# total) for KV cache and prefix caching. Shares one ~189.42 GiB INT8 Engram table in /dev/shm
+# across all 4 local DP replicas (dp_shared_memory=true, shm_bytes=256 GiB), with the bundled
+# SysV SHM 2 MiB THP hook (GPUWORKS_ASCEND_A2_SYSV_SHM=1, A2-only hooks disabled) to prevent
+# 4 KiB-page exhaustion of Ascend device-side devmm page tables / TLB (rc=207001) inside Docker.
+# NOTE: Draft PoC candidate — not yet hardware-verified on a 16-die 910C host (8-die DP2xTP4xEP8
+# is verified on real 910C hardware; update this comment after 16-die PoC validation).
+- name: w4a8-vllm-ascend-910c-dp4-tp4-dspark
+  display_name_zh_cn: 昇腾 910C · W4A8 · 16卡 DP4×TP4 · 均衡 (草案)
+  display_name_en: Ascend 910C · W4A8 · 16d DP4×TP4 · Balanced · DSPARK (draft)
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cann9.3-a3-vllm0.34.0rc1-r4@sha256:ffe5aade558d11d2f34bfee95ca0c80b992b41de5a55399c9960bd23756af5fc
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-a3-vllm0.34.0rc1-r4@sha256:ffe5aade558d11d2f34bfee95ca0c80b992b41de5a55399c9960bd23756af5fc
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend
+        revision: db4bc0fe208363a504b3bb7c4e3cd48ccdf54c7b
+  weight_bytes: 528805410396
+  runtime_weight_bytes: 410000000000
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  shm_bytes: 274877906944
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  assets:
+  - file: assets/dsv41-ascend-910b.tar.gz
+    sha256: 6d4eb4955843c362c45a440959b8e4871369c86f1c1466e3d4e810783a98516c
+    size_bytes: 5444
+    unpack_to: /opt/gpuworks/dsv41-ascend-910b
+  pre_start_script: |-
+    export PYTHONPATH="/opt/gpuworks/dsv41-ascend-910b${PYTHONPATH:+:$PYTHONPATH}"
+    for _irsh in /usr/local/Ascend/cann/share/info/ascendnpu-ir/bin/set_env.sh /usr/local/Ascend/cann-*/share/info/ascendnpu-ir/bin/set_env.sh; do
+      if [ -f "$_irsh" ]; then
+        . "$_irsh" || true
+        break
+      fi
+    done
+    if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
+      for jemalloc in /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so /usr/local/Ascend/cann-*/aarch64-linux/lib64/libjemalloc.so; do
+        if [ -f "$jemalloc" ]; then
+          export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+          break
+        fi
+      done
+    fi
+  args:
+  - --api-server-count
+  - '4'
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --data-parallel-size
+  - '4'
+  - --tensor-parallel-size
+  - '4'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '1048576'
+  - --max-num-batched-tokens
+  - '16384'
+  - --max-num-seqs
+  - '128'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --block-size
+  - '128'
+  - --async-scheduling
+  - --swa-bounded-replay
+  - --safetensors-load-strategy
+  - lazy
+  - --tokenizer-mode
+  - deepseek_v41
+  - --reasoning-parser
+  - deepseek_v41
+  - --tool-call-parser
+  - deepseek_v41
+  - --enable-auto-tool-choice
+  - --speculative-config
+  - '{"method":"dspark","num_speculative_tokens":5}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,4,6,8,12,16,20,24,32,40,48,56,64,80,96,112,128]}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":true}'
+  - --additional-config
+  - '{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":true,"enable_super_kernel":false},"enable_cpu_binding":true,"enable_fused_mc2":3,"enable_shared_expert_dp":true,"weight_nz_mode":2,"enable_flashcomm1":true,"multistream_engram_overlap":false}'
+  env:
+    GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE: '0'
+    GPUWORKS_ASCEND_A2_HYBRID_ALLTOALL_PREFILL: '0'
+    GPUWORKS_ASCEND_A2_SYSV_SHM: '1'
+    VLLM_ALLOW_LONG_MAX_MODEL_LEN: '1'
+    VLLM_USE_FASTOKENS: '1'
+    VLLM_ENGINE_READY_TIMEOUT_S: '3600'
+    HCCL_BUFFSIZE: '1024'
+    HCCL_CONNECT_TIMEOUT: '1200'
+    HCCL_EXEC_TIMEOUT: '3600'
+    HCCL_OP_EXPANSION_MODE: HOST
+    PATCH_A2A_OPT: '0'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+  placement:
+    language: starlark
+    resolver: |
+      # Full 8-card (16-die) Atlas A3 (Ascend 910C) host: DP=4 x TP=4 x EP=16.
+      # Each physical 910C card exposes 2 logical 64 GiB dies (/dev/davinci0..15).
+      # Weights drop to ~25.6 GiB/die, leaving ~32-35 GiB/die for KV cache while
+      # sharing one ~189.42 GiB INT8 Engram table in 2 MiB-aligned SHM across all 4 DP ranks.
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 16:
+              return reject("this recipe requires a single host with 16 Ascend 910C dies (8 physical A3 cards)")
+          if gpu.min_memory_gib < 60:
+              return reject("each Ascend 910C die requires at least 64 GiB HBM")
+          return accept(
+              gpu_memory_mib_per_device=57344,
+              variables={
+                  "TP_SIZE": 4,
+                  "SP_DEGREE": 1,
+              },
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Ascend 910C (Atlas A3 full 8-card / 16-die host, 16 x 64 GiB HBM3e = 1,024 GiB):
+# High-concurrency throughput PoC candidate (DP=8 x TP=2 x EP=16 + DSpark K=5) on r4.
+# Aligns each TP=2 replica onto one physical 2-die 910C package (intra-package SIO link) and
+# enables the 2 MiB SysV SHM THP hook to avoid device-side devmm TLB exhaustion (rc=207001).
+# NOTE: Draft PoC candidate — not yet hardware-verified on a 16-die 910C host.
+- name: w4a8-vllm-ascend-910c-dp8-tp2-dspark
+  display_name_zh_cn: 昇腾 910C · W4A8 · 16卡 DP8×TP2 · 并发优先 (草案)
+  display_name_en: Ascend 910C · W4A8 · 16d DP8×TP2 · Concurrency · DSPARK (draft)
+  scenario: throughput
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cann9.3-a3-vllm0.34.0rc1-r4@sha256:ffe5aade558d11d2f34bfee95ca0c80b992b41de5a55399c9960bd23756af5fc
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-a3-vllm0.34.0rc1-r4@sha256:ffe5aade558d11d2f34bfee95ca0c80b992b41de5a55399c9960bd23756af5fc
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend
+        revision: db4bc0fe208363a504b3bb7c4e3cd48ccdf54c7b
+  weight_bytes: 528805410396
+  runtime_weight_bytes: 410000000000
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  shm_bytes: 274877906944
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  assets:
+  - file: assets/dsv41-ascend-910b.tar.gz
+    sha256: 6d4eb4955843c362c45a440959b8e4871369c86f1c1466e3d4e810783a98516c
+    size_bytes: 5444
+    unpack_to: /opt/gpuworks/dsv41-ascend-910b
+  pre_start_script: |-
+    export PYTHONPATH="/opt/gpuworks/dsv41-ascend-910b${PYTHONPATH:+:$PYTHONPATH}"
+    for _irsh in /usr/local/Ascend/cann/share/info/ascendnpu-ir/bin/set_env.sh /usr/local/Ascend/cann-*/share/info/ascendnpu-ir/bin/set_env.sh; do
+      if [ -f "$_irsh" ]; then
+        . "$_irsh" || true
+        break
+      fi
+    done
+    if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
+      for jemalloc in /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so /usr/local/Ascend/cann-*/aarch64-linux/lib64/libjemalloc.so; do
+        if [ -f "$jemalloc" ]; then
+          export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+          break
+        fi
+      done
+    fi
+  args:
+  - --api-server-count
+  - '4'
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --data-parallel-size
+  - '8'
+  - --tensor-parallel-size
+  - '2'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '1048576'
+  - --max-num-batched-tokens
+  - '16384'
+  - --max-num-seqs
+  - '128'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --block-size
+  - '128'
+  - --async-scheduling
+  - --swa-bounded-replay
+  - --safetensors-load-strategy
+  - lazy
+  - --tokenizer-mode
+  - deepseek_v41
+  - --reasoning-parser
+  - deepseek_v41
+  - --tool-call-parser
+  - deepseek_v41
+  - --enable-auto-tool-choice
+  - --speculative-config
+  - '{"method":"dspark","num_speculative_tokens":5}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,4,6,8,12,16,20,24,32,40,48,56,64,80,96,112,128]}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":true}'
+  - --additional-config
+  - '{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":true,"enable_super_kernel":false},"enable_cpu_binding":true,"enable_fused_mc2":3,"enable_shared_expert_dp":true,"weight_nz_mode":2,"enable_flashcomm1":true,"multistream_engram_overlap":false}'
+  env:
+    GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE: '0'
+    GPUWORKS_ASCEND_A2_HYBRID_ALLTOALL_PREFILL: '0'
+    GPUWORKS_ASCEND_A2_SYSV_SHM: '1'
+    VLLM_ALLOW_LONG_MAX_MODEL_LEN: '1'
+    VLLM_USE_FASTOKENS: '1'
+    VLLM_ENGINE_READY_TIMEOUT_S: '3600'
+    HCCL_BUFFSIZE: '1024'
+    HCCL_CONNECT_TIMEOUT: '1200'
+    HCCL_EXEC_TIMEOUT: '3600'
+    HCCL_OP_EXPANSION_MODE: HOST
+    PATCH_A2A_OPT: '0'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+  placement:
+    language: starlark
+    resolver: |
+      # Full 8-card (16-die) Atlas A3 (Ascend 910C) host: DP=8 x TP=2 x EP=16.
+      # Pairs each TP=2 replica on a physical 2-die package for maximum high-concurrency
+      # aggregate throughput, sharing one ~189.42 GiB INT8 Engram table in 2 MiB-aligned SHM.
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 16:
+              return reject("this recipe requires a single host with 16 Ascend 910C dies (8 physical A3 cards)")
+          if gpu.min_memory_gib < 60:
+              return reject("each Ascend 910C die requires at least 64 GiB HBM")
+          return accept(
+              gpu_memory_mib_per_device=57344,
+              variables={
+                  "TP_SIZE": 2,
+                  "SP_DEGREE": 1,
+              },
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# Ascend 910C (Atlas A3 full 8-card / 16-die host, 16 x 64 GiB HBM3e = 1,024 GiB):
+# Long-context / low-TTFT PoC candidate (DP=1 x PCP=4 x TP=4 x EP=16 + DSpark K=5) on r4.
+# Shards long prompts (128K-1M) across 4 PCP groups x 4 TP ranks (all 16 dies cooperating on a
+# single request) to minimize cold TTFT, while sharing one ~189.42 GiB INT8 Engram table across
+# all PCP ranks via the 2 MiB SysV SHM THP hook to avoid device-side devmm TLB exhaustion
+# (rc=207001). Note: colocated PCP>1 adds decode-step collectives; for strict TPOT SLA under
+# concurrent long-context traffic, disaggregate into 8-die P (PCP4xTP2) + 8-die D (DP2xTP4).
+# NOTE: Draft PoC candidate — not yet hardware-verified on a 16-die 910C host.
+- name: w4a8-vllm-ascend-910c-pcp4-tp4-dspark
+  display_name_zh_cn: 昇腾 910C · W4A8 · 16卡 PCP4×TP4 · 长上下文 (草案)
+  display_name_en: Ascend 910C · W4A8 · 16d PCP4×TP4 · Long-Ctx · DSPARK (draft)
+  scenario: latency
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cann9.3-a3-vllm0.34.0rc1-r4@sha256:ffe5aade558d11d2f34bfee95ca0c80b992b41de5a55399c9960bd23756af5fc
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-a3-vllm0.34.0rc1-r4@sha256:ffe5aade558d11d2f34bfee95ca0c80b992b41de5a55399c9960bd23756af5fc
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend
+        revision: db4bc0fe208363a504b3bb7c4e3cd48ccdf54c7b
+  weight_bytes: 528805410396
+  runtime_weight_bytes: 410000000000
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  shm_bytes: 274877906944
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  assets:
+  - file: assets/dsv41-ascend-910b.tar.gz
+    sha256: 6d4eb4955843c362c45a440959b8e4871369c86f1c1466e3d4e810783a98516c
+    size_bytes: 5444
+    unpack_to: /opt/gpuworks/dsv41-ascend-910b
+  pre_start_script: |-
+    export PYTHONPATH="/opt/gpuworks/dsv41-ascend-910b${PYTHONPATH:+:$PYTHONPATH}"
+    for _irsh in /usr/local/Ascend/cann/share/info/ascendnpu-ir/bin/set_env.sh /usr/local/Ascend/cann-*/share/info/ascendnpu-ir/bin/set_env.sh; do
+      if [ -f "$_irsh" ]; then
+        . "$_irsh" || true
+        break
+      fi
+    done
+    if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
+      for jemalloc in /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so /usr/local/Ascend/cann-*/aarch64-linux/lib64/libjemalloc.so; do
+        if [ -f "$jemalloc" ]; then
+          export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+          break
+        fi
+      done
+    fi
+  args:
+  - --trust-remote-code
+  - --quantization
+  - ascend
+  - --data-parallel-size
+  - '1'
+  - --prefill-context-parallel-size
+  - '4'
+  - --tensor-parallel-size
+  - '4'
+  - --enable-expert-parallel
+  - --max-model-len
+  - '1048576'
+  - --max-num-batched-tokens
+  - '32768'
+  - --max-num-seqs
+  - '64'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --block-size
+  - '128'
+  - --async-scheduling
+  - --swa-bounded-replay
+  - --safetensors-load-strategy
+  - lazy
+  - --tokenizer-mode
+  - deepseek_v41
+  - --reasoning-parser
+  - deepseek_v41
+  - --tool-call-parser
+  - deepseek_v41
+  - --enable-auto-tool-choice
+  - --speculative-config
+  - '{"method":"dspark","num_speculative_tokens":5}'
+  - --compilation-config
+  - '{"cudagraph_mode":"FULL_DECODE_ONLY","decode_cudagraph_capture_request_sizes":[1,2,4,6,8,12,16,20,24,32,40,48,56,64]}'
+  - --engram-config
+  - '{"cpu_offload":true,"dp_shared_memory":true}'
+  - --additional-config
+  - '{"ascend_compilation_config":{"enable_npugraph_ex":true,"enable_static_kernel":true,"enable_super_kernel":false},"enable_cpu_binding":true,"enable_fused_mc2":3,"enable_shared_expert_dp":true,"weight_nz_mode":2,"enable_flashcomm1":true,"multistream_engram_overlap":false}'
+  env:
+    GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE: '0'
+    GPUWORKS_ASCEND_A2_HYBRID_ALLTOALL_PREFILL: '0'
+    GPUWORKS_ASCEND_A2_SYSV_SHM: '1'
+    VLLM_ALLOW_LONG_MAX_MODEL_LEN: '1'
+    VLLM_USE_FASTOKENS: '1'
+    VLLM_ENGINE_READY_TIMEOUT_S: '3600'
+    HCCL_BUFFSIZE: '1024'
+    HCCL_CONNECT_TIMEOUT: '1200'
+    HCCL_EXEC_TIMEOUT: '3600'
+    HCCL_OP_EXPANSION_MODE: HOST
+    PATCH_A2A_OPT: '0'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    TASK_QUEUE_ENABLE: '1'
+  placement:
+    language: starlark
+    resolver: |
+      # Full 8-card (16-die) Atlas A3 (Ascend 910C) host: DP=1 x PCP=4 x TP=4 x EP=16.
+      # Cooperates across all 16 dies on single-request 128K-1M prefills to minimize cold TTFT,
+      # sharing one ~189.42 GiB INT8 Engram table in 2 MiB-aligned SHM across PCP groups.
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 16:
+              return reject("this recipe requires a single host with 16 Ascend 910C dies (8 physical A3 cards)")
+          if gpu.min_memory_gib < 60:
+              return reject("each Ascend 910C die requires at least 64 GiB HBM")
+          return accept(
+              gpu_memory_mib_per_device=57344,
+              variables={
+                  "TP_SIZE": 4,
+                  "SP_DEGREE": 4,
+              },
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 - &maya_xs_s4000
   name: maya-xs-mthreads-s4000-tp4
   display_name_zh_cn: MTT S4000 ×4 · IQ1_S · Maya · 图像

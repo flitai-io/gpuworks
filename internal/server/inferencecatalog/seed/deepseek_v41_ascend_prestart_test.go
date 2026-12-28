@@ -13,6 +13,9 @@ func TestDeepSeekV41AscendPrestartSkipsJemallocOnLargePages(t *testing.T) {
 	for _, specName := range []string{
 		"w4a8-vllm-ascend-910b-dp8-dspark",
 		"w4a8-vllm-ascend-910b-tp8-dspark",
+		"w4a8-vllm-ascend-910c-dp4-tp4-dspark",
+		"w4a8-vllm-ascend-910c-dp8-tp2-dspark",
+		"w4a8-vllm-ascend-910c-pcp4-tp4-dspark",
 	} {
 		t.Run(specName, func(t *testing.T) {
 			_, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", specName)
