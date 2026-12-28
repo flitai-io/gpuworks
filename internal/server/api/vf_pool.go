@@ -91,7 +91,7 @@ func (a *apiHandlers) changeVFPool(w http.ResponseWriter, r *http.Request) {
 		if errors.As(err, &refusal) {
 			switch refusal.Code {
 			case proto.ErrorVFPoolInvalid:
-				writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "Invalid physical card or VF count.", map[string]any{"field": "count"})
+				writeProductError(w, http.StatusBadRequest, proto.ErrorVFPoolInvalid, "Invalid physical card or VF count.", nil)
 				return
 			case proto.ErrorVFPoolUnsupported:
 				writeProductError(w, http.StatusConflict, messages.ErrorVFPoolChanged, "VF maintenance requires a supported host agent.", nil)

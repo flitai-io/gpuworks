@@ -27,7 +27,7 @@ func TestGPUPhysicalFunctionMigration(t *testing.T) {
 		}
 		return db
 	}
-	m := migrationByVersion(t, 342)
+	m := migrationByVersion(t, 343)
 
 	db := open("gpu-vf")
 	if err := migrateDB(db, []migration{m}); err != nil {

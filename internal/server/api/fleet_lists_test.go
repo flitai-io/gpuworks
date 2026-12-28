@@ -329,6 +329,55 @@ func TestDashboardSummaryCountsSplitSRIOVCardOnceByVendor(t *testing.T) {
 	}
 }
 
+func TestDashboardSummaryUnusableGPUsDoesNotExceedPhysicalCardsOnSplitNode(t *testing.T) {
+	const splitPF = "0000:a5:00.0"
+	base := store.Node{
+		GPUCount:      1,
+		GPUVendor:     accelerator.VendorKunlunxin,
+		OS:            "linux",
+		Arch:          "amd64",
+		RuntimeDriver: "docker",
+		Labels:        `{"pool":"oam"}`,
+	}
+
+	// All 4 VFs of a single split physical card unhealthy: 1 physical GPU, at most 1 unusable.
+	allBad := base
+	allBad.GPUs = []store.GPU{
+		{Index: 0, Vendor: accelerator.VendorKunlunxin, PCIeBDF: splitPF, Ownership: accelerator.CardHeldElsewhere, MemoryTotal: 96 << 30},
+		{Index: 1, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.1", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 2, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.2", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 3, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.3", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 4, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.4", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+	}
+	gotAllBad := summarizeNodes([]store.Node{allBad}, "pool")
+	if gotAllBad.Nodes.GPUs != 1 || gotAllBad.Nodes.UnusableGPUs != 1 {
+		t.Fatalf("all-bad split node: gpus=%d unusable=%d, want 1 and 1", gotAllBad.Nodes.GPUs, gotAllBad.Nodes.UnusableGPUs)
+	}
+	if len(gotAllBad.ByVendor) != 1 || gotAllBad.ByVendor[0].GPUs != 1 || gotAllBad.ByVendor[0].UnusableGPUs != 1 {
+		t.Fatalf("all-bad by_vendor = %+v, want 1 GPU and 1 unusable", gotAllBad.ByVendor)
+	}
+	if len(gotAllBad.ByLabel) != 1 || gotAllBad.ByLabel[0].GPUs != 1 || gotAllBad.ByLabel[0].UnusableGPUs != 1 {
+		t.Fatalf("all-bad by_label = %+v, want 1 GPU and 1 unusable", gotAllBad.ByLabel)
+	}
+
+	// Half the VFs unhealthy while siblings remain workable: physical card still takes work.
+	partial := base
+	partial.GPUs = []store.GPU{
+		{Index: 0, Vendor: accelerator.VendorKunlunxin, PCIeBDF: splitPF, Ownership: accelerator.CardHeldElsewhere, MemoryTotal: 96 << 30},
+		{Index: 1, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.1", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 2, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.2", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30, HealthStatus: accelerator.HealthError},
+		{Index: 3, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.3", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+		{Index: 4, Vendor: accelerator.VendorKunlunxin, PCIeBDF: "0000:a5:00.4", PhysicalFunctionBDF: splitPF, MemoryTotal: 24 << 30},
+	}
+	gotPartial := summarizeNodes([]store.Node{partial}, "pool")
+	if gotPartial.Nodes.GPUs != 1 || gotPartial.Nodes.UnusableGPUs != 0 {
+		t.Fatalf("partial split node: gpus=%d unusable=%d, want 1 and 0", gotPartial.Nodes.GPUs, gotPartial.Nodes.UnusableGPUs)
+	}
+	if len(gotPartial.ByVendor) != 1 || gotPartial.ByVendor[0].UnusableGPUs != 0 || len(gotPartial.ByLabel) != 1 || gotPartial.ByLabel[0].UnusableGPUs != 0 {
+		t.Fatalf("partial groups: by_vendor=%+v by_label=%+v, want 0 unusable", gotPartial.ByVendor, gotPartial.ByLabel)
+	}
+}
+
 func TestDashboardSummaryOfAnEmptyFleet(t *testing.T) {
 	n := newNetworkAPI(t)
 	raw := n.memberGet("/api/v1/dashboard/summary")

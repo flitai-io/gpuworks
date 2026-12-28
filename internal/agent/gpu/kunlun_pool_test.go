@@ -482,10 +482,21 @@ func TestKunlunVFPoolRefreshBypassesCachedCLI(t *testing.T) {
 	}
 
 	// Prime the cached CLI query with the pre-split whole-card XML.
+	t.Cleanup(func() { InvalidateVendorCLI(fakeBin) })
 	initial, err := p.Probe(t.Context())
 	if err != nil || len(initial) != 1 {
 		t.Fatalf("initial probe = %+v err=%v", initial, err)
 	}
+	// Simulate a previously slow CLI so QueryVendorCLIStdout would immediately
+	// serve the cached pre-split XML unless InvalidateVendorCLI cleared it.
+	vendorQueries.Lock()
+	vendorBinaryLocked(fakeBin).outwaited = true
+	vendorQueries.Unlock()
+	t.Cleanup(func() {
+		vendorQueries.Lock()
+		delete(vendorQueries.binaries, binaryKey(fakeBin))
+		vendorQueries.Unlock()
+	})
 
 	// Mutate backing XML and sysfs to the split layout while the cache still holds wholeXML.
 	if err := os.WriteFile(stateFile, []byte(splitXML), 0o600); err != nil {
@@ -503,10 +514,22 @@ func TestKunlunVFPoolRefreshBypassesCachedCLI(t *testing.T) {
 		files[fmt.Sprintf("%s/kunlun/xpu%d/dev", slot, i)] = fmt.Sprintf("195:%d", i)
 	}
 
-	// refreshSeenAfterVFPool must bypass the CLI cache and publish the 3 post-split cards.
+	// refreshSeenAfterVFPool must invalidate the CLI cache, bypass it, and
+	// publish the 3 post-split cards into p.seen.
 	p.refreshSeenAfterVFPool(t.Context())
 	seen := p.seen.all()
 	if len(seen) != 3 || seen[0].Ownership != accelerator.CardHeldElsewhere || seen[1].PhysicalFunctionBDF != pf || seen[2].PhysicalFunctionBDF != pf {
 		t.Fatalf("refreshSeenAfterVFPool returned stale cached inventory: %+v", seen)
+	}
+
+	// A subsequent regular Probe (such as post-VF c.requestStatus) must also
+	// immediately see the 3 post-split cards rather than stale cached XML.
+	probed, err := p.Probe(t.Context())
+	if err != nil || len(probed) != 3 || probed[0].Ownership != accelerator.CardHeldElsewhere || probed[1].PhysicalFunctionBDF != pf || probed[2].PhysicalFunctionBDF != pf {
+		t.Fatalf("subsequent Probe returned stale cached inventory: %+v err=%v", probed, err)
+	}
+	seenAfter := p.seen.all()
+	if len(seenAfter) != 3 || seenAfter[0].Ownership != accelerator.CardHeldElsewhere || seenAfter[1].PhysicalFunctionBDF != pf || seenAfter[2].PhysicalFunctionBDF != pf {
+		t.Fatalf("subsequent Probe clobbered p.seen: %+v", seenAfter)
 	}
 }
