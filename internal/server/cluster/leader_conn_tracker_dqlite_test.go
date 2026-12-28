@@ -261,9 +261,15 @@ func TestPausedLeaderHelperUnblocksInFlightQueriesOnNewLeader(t *testing.T) {
 	}
 	// The signal is delivered asynchronously: until every thread has stopped,
 	// the old leader can still answer the query below without any election.
-	conversionWait(t, ctx, "leader helper stopped", func() bool {
-		return everyThreadStopped(t, leaderPID)
-	})
+	// Poll faster than conversionWait: the followers' election timer is already
+	// running, and the query has to be sent before it fires.
+	for !everyThreadStopped(t, leaderPID) {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("leader helper pid=%d did not stop: %v", leaderPID, ctx.Err())
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
 
 	// Immediately issue a query on the follower's Read pool: it picks the warm
 	// connection pointing at the SIGSTOPped old leader and blocks in recv until
@@ -308,17 +314,20 @@ func TestPausedLeaderHelperUnblocksInFlightQueriesOnNewLeader(t *testing.T) {
 	// Confirm the follower sees a different leader with IdentityEpoch > 0,
 	// while the old one is still paused. The query may finish on the new leader
 	// just before the follower records it.
-	deadline := time.Now().Add(5 * time.Second)
-	for {
+	leaderCtx, cancelLeader := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelLeader()
+	var logged NodeLeader
+	conversionWait(t, leaderCtx, "follower records the new leader", func() bool {
 		st := followerDB.NodeLeader()
 		if st.Known && st.LeaderID != leaderDB.ID && st.IdentityEpoch > 0 {
-			break
+			return true
 		}
-		if time.Now().After(deadline) {
-			t.Fatalf("follower NodeLeader after election = %+v, want new leader != %d with IdentityEpoch > 0", st, leaderDB.ID)
+		if st != logged {
+			logged = st
+			t.Logf("follower NodeLeader after election = %+v, waiting for new leader != %d with IdentityEpoch > 0", st, leaderDB.ID)
 		}
-		time.Sleep(10 * time.Millisecond)
-	}
+		return false
+	})
 	resumeLeader()
 }
 
@@ -337,7 +346,7 @@ func everyThreadStopped(t *testing.T, pid int) bool {
 		}
 		// The state follows the command name, which may itself hold ")".
 		_, state, ok := strings.Cut(string(raw[max(bytes.LastIndexByte(raw, ')'), 0):]), ") ")
-		if !ok || !strings.HasPrefix(state, "T") {
+		if !ok || !strings.HasPrefix(state, "T ") {
 			return false
 		}
 	}

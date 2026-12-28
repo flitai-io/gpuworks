@@ -289,13 +289,21 @@ func TestNativeLocalCopySuccessClearsUnstableEvenWhenPeerFails(t *testing.T) {
 
 // removeMemberThroughLeaderChange removes member id. A leader that loses its
 // leadership meanwhile leaves the outcome unknown, so the member list decides
-// whether to ask again; any other member state fails at the end of ctx.
+// whether to ask again. All attempts for one member share a minute, so an error
+// that does not go away fails here instead of using up the test's own deadline.
 func removeMemberThroughLeaderChange(t *testing.T, ctx context.Context, db *cluster.Database, id uint64) {
 	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	var lastErr error
 	for {
 		err := db.Remove(ctx, id)
 		if err == nil {
 			return
+		}
+		// Keep the error from before the deadline: it says why removal failed.
+		if lastErr == nil || ctx.Err() == nil {
+			lastErr = err
 		}
 		members, listErr := db.Members(ctx)
 		if listErr == nil && !slices.ContainsFunc(members, func(m cluster.Member) bool { return m.ID == id }) {
@@ -303,7 +311,7 @@ func removeMemberThroughLeaderChange(t *testing.T, ctx context.Context, db *clus
 		}
 		select {
 		case <-ctx.Done():
-			t.Fatalf("removing member %d: %v (members %v, %v)", id, err, members, listErr)
+			t.Fatalf("removing member %d: %v (members %v, %v)", id, lastErr, members, listErr)
 		case <-time.After(250 * time.Millisecond):
 		}
 	}
