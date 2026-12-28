@@ -15,14 +15,24 @@ Register the baidu-aicapx W4A8 INT4 Dynamic directory as local model
 and one node with eight free 96 GiB P800 OAM cards. Check the selected
 non-loopback collective interface in preview.
 
-The long-context preset uses 524288 tokens, 16384-token prefill chunks,
-96 active requests and 64 SWA prefix tails to balance cache reuse and
-concurrency. Chunking can increase cold prefill latency. Allow 30 minutes
-for loading and graph capture. On 2026-12-16 the imported profile using the local
-`gpuworks-local/p800-dsv41:sglang-v0.5.22-web1216` image reached readiness in 681 seconds and streamed a correct arithmetic
-answer through the web playground. Direct engine tests reached 144038
-input tokens and 64 concurrent requests. The full configured limits
-remain untested. Confirm the SWR release digest before deployment.
+The long-context preset uses 524288 tokens, INT8 KV cache, 8192-token prefill
+chunks, `--mem-fraction-static 0.72` (avoiding transient 1024 MiB attention
+output OOMs observed at `0.78 / 16384` above 100K tokens), 64-stream decode
+graph capture, overlap scheduling with
+`SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP=1`, `BKCL_SKIP_STREAM_SYNC=1`,
+`SGLANG_KUNLUN_SPLIT_NUMA_AFFINITY=1`, 64-thread loading, and 64 SWA prefix
+tails. Note that `SGLANG_OPT_USE_MULTI_STREAM_OVERLAP` and
+`SGLANG_OPT_USE_FUSED_LOW_RATIO_COMPRESS` stay `0` on the stock `r1` image and
+require the opt-in `sglang-kunlun-fixes` prefill guards before enabling.
+On 2026-12-28 an 8× 96 GiB P800 OAM node passed the full 3-part benchmark and
+correctness suite with zero errors: 530s cold readiness, `C=1` `90.24 agg /
+101.85 tok/s/u` (TPOT 9.82ms), `C=64` `784.73 agg tok/s` (`max-bs=64`), cold
+prefill + needle recall up to 488,184 real tokens (105.0× warm prefix-cache
+speedup, 66.88 tok/s post-prefill decode, 0 OOM), and all four Phase-2 gates
+(Tool Call, 16× concurrent race `unique=1`, 8× cancel + 16× math, zero-leak).
+For short/medium-context workloads prioritizing maximum sampled speculative
+acceptance length (`2.815` vs `2.443`), `--kv-cache-dtype bfloat16` can be
+selected instead of `int8`. Confirm the SWR release digest before deployment.
 On a site with an existing profile, select the SWR image explicitly.
 
 To build an importable schema 3 catalog package, run from the repository root

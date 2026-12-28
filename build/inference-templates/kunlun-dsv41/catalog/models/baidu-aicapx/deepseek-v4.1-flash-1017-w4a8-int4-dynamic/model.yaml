@@ -37,22 +37,23 @@ specs:
   - --tp
   - '8'
   - --max-running-requests
-  - '96'
+  - '128'
   - --cuda-graph-max-bs-decode
-  - '96'
+  - '64'
   - --swa-prefix-tails
   - '64'
   - --chunked-prefill-size
-  - '16384'
+  - '8192'
   - --mem-fraction-static
-  - '0.78'
+  - '0.72'
   - --context-length
   - '524288'
-  - --disable-overlap-schedule
+  - --stream-interval
+  - '4'
   - --enable-metrics
   - --enable-cache-report
   - --model-loader-extra-config
-  - '{"enable_multithread_load": "true","num_threads": 16}'
+  - '{"enable_multithread_load": "true","num_threads": 64}'
   - --disable-shared-experts-fusion
   - --attention-backend
   - kunlun_compressed
@@ -61,7 +62,7 @@ specs:
   - --dtype
   - bfloat16
   - --kv-cache-dtype
-  - bfloat16
+  - int8
   - --tokenizer-worker-num
   - '8'
   - --speculative-algorithm
@@ -87,8 +88,12 @@ specs:
     SGLANG_SET_CPU_AFFINITY: '0'
     XMLIR_FORCE_USE_XPU_GRAPH: '1'
     XPU_USE_FAST_SWIGLU: '1'
+    BKCL_CHECK_AW: '0'
     BKCL_INFERENCE: '1'
+    BKCL_ENABLE_TREE: '1'
+    BKCL_LAUNCH_TURBO: '1'
     BKCL_TREE_THRESHOLD: '524289'
+    BKCL_SKIP_STREAM_SYNC: '1'
     XMLIR_ENABLE_FAST_FC: '0'
     XMLIR_CUDNN_ENABLED: '1'
     CUDA_GRAPH_OPTIMIZE_STREAM: '1'
@@ -97,6 +102,8 @@ specs:
     SGLANG_TOOL_STRICT_LEVEL: '2'
     SGLANG_KUNLUN_ENABLE_LOOSE_TOOLCALL: '1'
     SGLANG_KUNLUN_DSV41_FUSED_PREFILL_TOPK: '1'
+    SGLANG_DISABLE_CONSECUTIVE_PREFILL_OVERLAP: '1'
+    SGLANG_KUNLUN_SPLIT_NUMA_AFFINITY: '1'
     TVM_FFI_DISABLE_TORCH_C_DLPACK: '1'
     FLASHINFER_DISABLE_VERSION_CHECK: '1'
     SGLANG_HACK_FLASHMLA_BACKEND: kunlun
@@ -105,7 +112,7 @@ specs:
     SGLANG_OPT_USE_TILELANG_MHC_POST: '0'
     SGLANG_OPT_USE_MULTI_STREAM_OVERLAP: '0'
     SGLANG_OPT_USE_FUSED_LOW_RATIO_COMPRESS: '0'
-    USE_FAST_ALLOC_EXTEND_KUNLUN: 'False'
+    USE_FAST_ALLOC_EXTEND_KUNLUN: 'True'
     SGLANG_OPT_USE_JIT_NORM: 'True'
     SGLANG_OPT_USE_FUSED_STORE_CACHE: '0'
     SGLANG_OPT_FP8_WO_A_GEMM: 'False'
