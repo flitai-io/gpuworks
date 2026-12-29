@@ -4,12 +4,13 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
-	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	agentruntime "gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -26,6 +27,7 @@ import (
 //	go test ./internal/agent/engine/ -run TestADGPUInstanceRunsUnderThePlatformsLimitsOnly
 func TestADGPUInstanceRunsUnderThePlatformsLimitsOnly(t *testing.T) {
 	own := map[string]string{
+		"GPUWORKS_DGPU_LIVE_LIMITS":       "0",
 		"CUDA_DEVICE_SM_LIMIT":            "100",
 		"CUDA_DEVICE_SM_LIMIT_0":          "100",
 		"CUDA_DEVICE_SM_LIMIT_7":          "100",
@@ -51,7 +53,7 @@ func TestADGPUInstanceRunsUnderThePlatformsLimitsOnly(t *testing.T) {
 		for k, v := range own {
 			env[k] = v
 		}
-		ws := runtime.WorkloadSpec{Env: env}
+		ws := agentruntime.WorkloadSpec{Env: env}
 		spec := proto.InstanceDesiredState{UUID: "instance-a", GPUIndexes: []int{0, 1}, VRAMLimitBytes: 4 << 30, SMLimitPct: smPct, PartitionBackend: accelerator.BackendNVIDIALogical}
 		if ok, reason := e.applyPartition(context.Background(), &ws, spec); !ok {
 			t.Fatal(reason)
@@ -68,6 +70,9 @@ func TestADGPUInstanceRunsUnderThePlatformsLimitsOnly(t *testing.T) {
 		"CUDA_DEVICE_MEMORY_LIMIT_1":      memory,
 		"CUDA_DEVICE_SM_LIMIT":            "50",
 		"OTHER":                           "kept",
+	}
+	if runtime.GOARCH == "amd64" {
+		want["GPUWORKS_DGPU_LIVE_LIMITS"] = "1"
 	}
 	if len(env) != len(want) {
 		t.Fatalf("with a compute limit: env = %v, want %v", env, want)

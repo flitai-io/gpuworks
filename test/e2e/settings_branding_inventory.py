@@ -21,30 +21,29 @@ _ACCEPT = "image/png,image/jpeg,image/webp,image/svg+xml"
 def exercise_branding_field_inventory(card, branding, patches, placeholders, initial):
     """Register every branding field before any value is typed."""
     baseline = len(patches)
-    expect(card.locator(".ant-form-item")).to_have_count(4)
-    check(card.locator("input[type='password'], .ant-switch").count() == 0,
+    expect(card.locator("div:has(> label[for^=branding-])")).to_have_count(4)
+    check(card.locator("input[type='password'], [role=switch]").count() == 0,
           "the branding card has a secret or a switch")
     fields = []
     for key, selector, limit, request_field in _TEXT:
         label = branding[key]
-        item = card.locator(".ant-form-item").filter(has_text=label).first
+        item = card.locator("div:has(> label[for^=branding-])").filter(has_text=label).first
         expect(item).to_be_visible()
         control = item.locator(selector).first
         expect(control).to_be_visible()
         expect(control).to_have_value("")
         expect(control).to_have_attribute("placeholder", placeholders[key])
         expect(control).to_have_attribute("maxlength", str(limit))
-        check(item.locator(".ant-form-item-required").count() == 0, f"{label} is required")
+        check(item.locator("[required], [aria-required=true]").count() == 0, f"{label} is required")
         check(control.get_attribute("aria-required") is None, f"{label} is required")
-        expect(item.locator(".ant-input-show-count-suffix, .ant-input-data-count")
-               ).to_have_text(f"0 / {limit}")
-        check(item.locator(".ant-input-number, .ant-slider").count() == 0, f"{label} has a unit")
+        expect(item.get_by_text(f"0 / {limit}", exact=True)).to_be_visible()
+        check(item.locator("[role=spinbutton], [role=slider]").count() == 0, f"{label} has a unit")
         fields.append({
             "label": label, "type": "textbox", "required": False, "default": "",
             "unit": None, "max_length": limit, "conditional": False,
             "placeholder": placeholders[key], "request_field": request_field,
         })
-    logo_item = card.locator(".ant-form-item").filter(has_text=branding["logo"]).first
+    logo_item = card.locator("div:has(> label[for^=branding-])").filter(has_text=branding["logo"]).first
     expect(logo_item).to_be_visible()
     upload = logo_item.locator("input[type='file']")
     expect(upload).to_have_count(1)
@@ -53,10 +52,10 @@ def exercise_branding_field_inventory(card, branding, patches, placeholders, ini
     # the label alone.
     expect(logo_item.get_by_role(
         "button", name=re.compile(re.escape(branding["uploadLogo"])))).to_be_visible()
-    check(logo_item.locator(".ant-form-item-required").count() == 0, "the logo is required")
+    check(logo_item.locator("[required], [aria-required=true]").count() == 0, "the logo is required")
     check(logo_item.get_by_role("button", name=branding["restoreDefault"], exact=True).count() == 0,
           "restore shows while the logo is empty")
-    check(logo_item.locator(".ant-input-number, .ant-slider").count() == 0, "the logo has a unit")
+    check(logo_item.locator("[role=spinbutton], [role=slider]").count() == 0, "the logo has a unit")
     fields.append({
         "label": branding["logo"], "type": "file", "required": False, "default": "",
         "unit": None, "accept": _ACCEPT, "conditional": False,
@@ -84,7 +83,7 @@ def exercise_branding_conflict(page, card, branding, base, path, patches, click_
     baseline = len(patches)
 
     def text_field(label, selector="input"):
-        item = card.locator(".ant-form-item").filter(has_text=label).first
+        item = card.locator("div:has(> label[for^=branding-])").filter(has_text=label).first
         return item.locator(selector).first
 
     other = page.request.patch(base + path, data=_OTHER)
@@ -102,7 +101,7 @@ def exercise_branding_conflict(page, card, branding, base, path, patches, click_
           "the open card took the other session logo")
     # An empty consoleTitle renders the logo alone, so there is no title span.
     expect(page.locator(".app-brand-name")).to_have_count(0)
-    check(card.locator(".ant-alert-error").count() == 0, "the branding card shows a conflict")
+    check(card.locator("[data-slot=alert][data-status=danger]").count() == 0, "the branding card shows a conflict")
     check(len(patches) == baseline, "the other branding session was counted as a page save")
     with page.expect_response(lambda response: urlsplit(response.url).path == path
                               and response.request.method == "PATCH") as saved:

@@ -66,7 +66,7 @@ func (a *apiHandlers) dashboardCards() *dto.DashboardCards {
 		}
 		return nil
 	}
-	return &dto.DashboardCards{OverviewSummary: snap.summary, Allocated: snap.summary.Awake + snap.summary.Asleep}
+	return &dto.DashboardCards{OverviewSummary: snap.summary, Allocated: snap.summary.Awake + snap.summary.Asleep + snap.summary.ComputeContainer}
 }
 
 // dashboardTasks counts the batches the caller may see by status, and the
@@ -108,19 +108,45 @@ type nodeCapacity struct {
 	vramGiB        float64
 }
 
-// capacityOf sums what the fleet can actually run on. Cards owned
-// elsewhere (passed through, or with no driver) are part of the node's
+// unusablePhysicalCardCount collapses SR-IOV virtual functions to their parent
+// physical card so UnusableGPUs stays in the same physical-card unit as GPUs
+// and can never exceed it on split nodes. Fast-paths zero-allocation on whole-
+// card or fully-workable nodes.
+func unusablePhysicalCardCount(n *store.Node, owned []store.GPU) int {
+	unusable := 0
+	hasVF := false
+	for i := range owned {
+		if owned[i].PhysicalFunctionBDF != "" {
+			hasVF = true
+		}
+		if !n.CardTakesWork(owned[i]) {
+			unusable++
+		}
+	}
+	if unusable == 0 || !hasVF {
+		return unusable
+	}
+	workable := make([]store.GPU, 0, len(owned)-unusable)
+	for i := range owned {
+		if n.CardTakesWork(owned[i]) {
+			workable = append(workable, owned[i])
+		}
+	}
+	return max(0, store.OwnedPhysicalCardCount(owned)-store.OwnedPhysicalCardCount(workable))
+}
+
+// capacityOfOwned sums what one node's owned cards can actually run on. Cards
+// owned elsewhere (passed through, or with no driver) are part of the node's
 // hardware and are shown in its detail, but they are nobody's capacity and
 // counting them as unhealthy would report a fleet-wide fault that is not
 // there.
-func capacityOf(n *store.Node) nodeCapacity {
-	owned := n.OwnedGPUs()
-	c := nodeCapacity{gpus: n.GPUCount}
+func capacityOfOwned(n *store.Node, owned []store.GPU) nodeCapacity {
+	c := nodeCapacity{
+		gpus:     n.GPUCount,
+		unusable: unusablePhysicalCardCount(n, owned),
+	}
 	for i := range owned {
 		c.vramGiB += float64(owned[i].MemoryTotal) / bytesPerGiB
-		if !n.CardTakesWork(owned[i]) {
-			c.unusable++
-		}
 	}
 	return c
 }
@@ -130,6 +156,7 @@ func capacityOf(n *store.Node) nodeCapacity {
 func summarizeNodes(nodes []store.Node, wantKey string) dto.DashboardSummary {
 	out := dto.DashboardSummary{ByVendor: []dto.CapacityGroup{}, LabelKeys: []string{}, ByLabel: []dto.CapacityGroup{}}
 	labels := make([]map[string]string, len(nodes))
+	capacities := make([]nodeCapacity, len(nodes))
 	keyCounts := map[string]int{}
 	byVendor := capacityGroups{}
 	for i := range nodes {
@@ -142,12 +169,13 @@ func summarizeNodes(nodes []store.Node, wantKey string) dto.DashboardSummary {
 		case store.NodeStateConnecting:
 			out.Nodes.Connecting++
 		}
-		c := capacityOf(n)
+		owned := n.OwnedGPUs()
+		c := capacityOfOwned(n, owned)
+		capacities[i] = c
 		out.Nodes.GPUs += c.gpus
 		out.Nodes.UnusableGPUs += c.unusable
 		out.Nodes.VRAMGiB += c.vramGiB
 		out.Nodes.MemoryGiB += float64(n.MemTotalKB) * 1024 / bytesPerGiB
-		owned := n.OwnedGPUs()
 		if len(owned) == 0 {
 			vendor := nodeDTOGPUVendor(n)
 			if vendor == "" {
@@ -155,25 +183,47 @@ func summarizeNodes(nodes []store.Node, wantKey string) dto.DashboardSummary {
 			}
 			byVendor.add(dto.CapacityGroup{Key: vendor}, c)
 		} else {
-			vendorCapacity := map[string]nodeCapacity{}
-			for _, gpu := range owned {
-				vendor := gpu.Vendor
+			singleVendor := ""
+			multiVendor := false
+			for j := range owned {
+				vendor := owned[j].Vendor
 				if vendor == "" {
 					vendor = nodeDTOGPUVendor(n)
 				}
 				if vendor == "" {
 					vendor = "unknown"
 				}
-				card := vendorCapacity[vendor]
-				card.gpus++
-				card.vramGiB += float64(gpu.MemoryTotal) / bytesPerGiB
-				if !n.CardTakesWork(gpu) {
-					card.unusable++
+				if j == 0 {
+					singleVendor = vendor
+				} else if vendor != singleVendor {
+					multiVendor = true
+					break
 				}
-				vendorCapacity[vendor] = card
 			}
-			for vendor, card := range vendorCapacity {
-				byVendor.add(dto.CapacityGroup{Key: vendor}, card)
+			if !multiVendor {
+				byVendor.add(dto.CapacityGroup{Key: singleVendor}, c)
+			} else {
+				vendorCards := map[string][]store.GPU{}
+				vendorCapacity := map[string]nodeCapacity{}
+				for _, gpu := range owned {
+					vendor := gpu.Vendor
+					if vendor == "" {
+						vendor = nodeDTOGPUVendor(n)
+					}
+					if vendor == "" {
+						vendor = "unknown"
+					}
+					vendorCards[vendor] = append(vendorCards[vendor], gpu)
+					card := vendorCapacity[vendor]
+					card.vramGiB += float64(gpu.MemoryTotal) / bytesPerGiB
+					vendorCapacity[vendor] = card
+				}
+				for vendor, card := range vendorCapacity {
+					cards := vendorCards[vendor]
+					card.gpus = store.OwnedPhysicalCardCount(cards)
+					card.unusable = unusablePhysicalCardCount(n, cards)
+					byVendor.add(dto.CapacityGroup{Key: vendor}, card)
+				}
 			}
 		}
 		// A node whose labels cannot be read has none, as the DTO shows it.
@@ -205,7 +255,7 @@ func summarizeNodes(nodes []store.Node, wantKey string) dto.DashboardSummary {
 			if value, ok := labels[i][out.LabelKey]; ok {
 				group = dto.CapacityGroup{Key: out.LabelKey + "=" + value}
 			}
-			byLabel.add(group, capacityOf(&nodes[i]))
+			byLabel.add(group, capacities[i])
 		}
 		out.ByLabel = byLabel.sorted()
 	}

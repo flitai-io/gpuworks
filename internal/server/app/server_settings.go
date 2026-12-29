@@ -55,6 +55,9 @@ type serverSettings struct {
 	// replicated database instead of server.yaml (ADR 0120 decision 6);
 	// nil on a single server, which keeps them in server.yaml.
 	cluster *clustersettings.Settings
+	// store records changes and saves those of a cluster member; nil when
+	// there is no database.
+	store *store.Store
 	// markers reads the live database's version markers, which decide the
 	// releases a console upgrade may switch to (datafloor.CheckRelease); nil
 	// when there is no database.
@@ -184,29 +187,16 @@ func (s *serverSettings) UpdateChannel() (string, bool) {
 
 // SetUpdateChannel saves update_channel in server.yaml and applies it at once:
 // unlike the listen addresses, nothing has to restart to read it.
-func (s *serverSettings) SetUpdateChannel(channel string) error {
-	if s.cluster != nil {
-		if !distribution.KnownChannel(channel) {
-			return &api.ServerSettingsError{Code: api.ErrorUpdateChannelInvalid,
-				Fallback: "unknown update channel " + channel, Params: map[string]any{"channel": channel}}
-		}
-		return s.cluster.SetUpdateChannel(channel)
-	}
-	if s.cfg.ConfigPath == "" {
-		return &api.ServerSettingsError{Code: api.ErrorUpdateChannelReadOnly,
-			Fallback: "the server was started without server.yaml, so its update channel cannot be changed here"}
-	}
+func (s *serverSettings) SetUpdateChannel(ctx context.Context, by store.Audit, channel string) error {
 	if !distribution.KnownChannel(channel) {
 		return &api.ServerSettingsError{Code: api.ErrorUpdateChannelInvalid,
 			Fallback: "unknown update channel " + channel, Params: map[string]any{"channel": channel}}
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := serverconfig.SetUpdateChannel(s.cfg.ConfigPath, channel); err != nil {
-		return err
+	if s.cluster != nil {
+		return s.cluster.SetUpdateChannelThrough(ctx, channel, s.store.SettingRowWriterIfChanged(by))
 	}
-	s.channel = channel
-	return nil
+	return s.saveServerFile(ctx, by, store.SettingUpdateChannel, api.ErrorUpdateChannelReadOnly, "the server was started without server.yaml, so its update channel cannot be changed here",
+		func() bool { return s.channel == channel }, func() error { return serverconfig.SetUpdateChannel(s.cfg.ConfigPath, channel) }, func() { s.channel = channel })
 }
 
 // AutoCheckUpdates is whether the server checks the channel by itself, and
@@ -222,21 +212,12 @@ func (s *serverSettings) AutoCheckUpdates() (bool, bool) {
 
 // SetAutoCheckUpdates saves auto_check_updates in server.yaml and applies it
 // at once.
-func (s *serverSettings) SetAutoCheckUpdates(on bool) error {
+func (s *serverSettings) SetAutoCheckUpdates(ctx context.Context, by store.Audit, on bool) error {
 	if s.cluster != nil {
-		return s.cluster.SetAutoCheckUpdates(on)
+		return s.cluster.SetAutoCheckUpdatesThrough(ctx, on, s.store.SettingRowWriterIfChanged(by))
 	}
-	if s.cfg.ConfigPath == "" {
-		return &api.ServerSettingsError{Code: api.ErrorUpdateAutoCheckReadOnly,
-			Fallback: "the server was started without server.yaml, so automatic update checks cannot be changed here"}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := serverconfig.SetAutoCheckUpdates(s.cfg.ConfigPath, on); err != nil {
-		return err
-	}
-	s.manualChecks = !on
-	return nil
+	return s.saveServerFile(ctx, by, store.SettingAutoCheckUpdates, api.ErrorUpdateAutoCheckReadOnly, "the server was started without server.yaml, so automatic update checks cannot be changed here",
+		func() bool { return !s.manualChecks == on }, func() error { return serverconfig.SetAutoCheckUpdates(s.cfg.ConfigPath, on) }, func() { s.manualChecks = !on })
 }
 
 // UsageReport is whether the installation takes part in the user experience
@@ -254,21 +235,12 @@ func (s *serverSettings) UsageReport() (bool, bool) {
 }
 
 // SetUsageReport saves usage_report in server.yaml and applies it at once.
-func (s *serverSettings) SetUsageReport(on bool) error {
+func (s *serverSettings) SetUsageReport(ctx context.Context, by store.Audit, on bool) error {
 	if s.cluster != nil {
-		return s.cluster.SetUsageReport(on)
+		return s.cluster.SetUsageReportThrough(ctx, on, s.store.SettingRowWriterIfChanged(by))
 	}
-	if s.cfg.ConfigPath == "" {
-		return &api.ServerSettingsError{Code: api.ErrorUsageReportReadOnly,
-			Fallback: "the server was started without server.yaml, so the usage report cannot be changed here"}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := serverconfig.SetUsageReport(s.cfg.ConfigPath, on); err != nil {
-		return err
-	}
-	s.usageReportOff = !on
-	return nil
+	return s.saveServerFile(ctx, by, store.SettingUsageReport, api.ErrorUsageReportReadOnly, "the server was started without server.yaml, so the usage report cannot be changed here",
+		func() bool { return !s.usageReportOff == on }, func() error { return serverconfig.SetUsageReport(s.cfg.ConfigPath, on) }, func() { s.usageReportOff = !on })
 }
 
 // InstallID names this installation to the update channel.
@@ -419,7 +391,7 @@ func (s *serverSettings) SessionDurations() (time.Duration, time.Duration) {
 
 // SetAuthPolicy saves auth_policy to the replicated database on a cluster
 // member, or to server.yaml on a single server, and applies it at once.
-func (s *serverSettings) SetAuthPolicy(ctx context.Context, localPassword, externalProvision string) error {
+func (s *serverSettings) SetAuthPolicy(ctx context.Context, a store.Audit, localPassword, externalProvision string) error {
 	p := (auth.PolicySetting{LocalPassword: localPassword, ExternalProvision: externalProvision}).Normalized()
 	if err := p.Validate(); err != nil {
 		return err
@@ -428,31 +400,22 @@ func (s *serverSettings) SetAuthPolicy(ctx context.Context, localPassword, exter
 		return s.cluster.SetAuthPolicy(ctx, clustersettings.AuthPolicy{
 			LocalPassword:     p.LocalPassword,
 			ExternalProvision: p.ExternalProvision,
+		}, s.store.SettingRowWriter(a))
+	}
+	return s.saveToFile(ctx, a, store.SettingAuthPolicy, func() error {
+		return serverconfig.SetAuth(s.cfg.ConfigPath, serverconfig.Auth{
+			LocalPassword: p.LocalPassword,
+			External:      serverconfig.AuthExternal{Provision: p.ExternalProvision},
 		})
-	}
-	if s.cfg.ConfigPath == "" {
-		return &api.ServerSettingsError{
-			Code:     api.ErrorServerSettingReadOnly,
-			Fallback: "the server was started without server.yaml, so auth_policy cannot be changed here",
-			Params:   map[string]any{"setting": store.SettingAuthPolicy.String()},
-		}
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := serverconfig.SetAuth(s.cfg.ConfigPath, serverconfig.Auth{
-		LocalPassword: p.LocalPassword,
-		External:      serverconfig.AuthExternal{Provision: p.ExternalProvision},
-	}); err != nil {
-		return err
-	}
-	s.authLocalPassword = p.LocalPassword
-	s.authExternalProvision = p.ExternalProvision
-	return nil
+	}, func() {
+		s.authLocalPassword = p.LocalPassword
+		s.authExternalProvision = p.ExternalProvision
+	})
 }
 
 // SetSessionPolicy saves session_policy to the replicated database on a
 // cluster member, or to server.yaml on a single server, and applies it at once.
-func (s *serverSettings) SetSessionPolicy(ctx context.Context, idleTimeout, maxLifetime time.Duration) error {
+func (s *serverSettings) SetSessionPolicy(ctx context.Context, a store.Audit, idleTimeout, maxLifetime time.Duration) error {
 	if idleTimeout <= 0 || maxLifetime <= 0 {
 		return fmt.Errorf("session_idle_timeout and session_max_lifetime must be positive")
 	}
@@ -460,23 +423,46 @@ func (s *serverSettings) SetSessionPolicy(ctx context.Context, idleTimeout, maxL
 		return s.cluster.SetSessionPolicy(ctx, clustersettings.SessionPolicy{
 			IdleTimeout: idleTimeout,
 			MaxLifetime: maxLifetime,
-		})
+		}, s.store.SettingRowWriter(a))
 	}
+	return s.saveToFile(ctx, a, store.SettingSessionPolicy, func() error {
+		return serverconfig.SetSessionPolicy(s.cfg.ConfigPath, idleTimeout, maxLifetime)
+	}, func() {
+		s.sessionIdleTimeout = idleTimeout
+		s.sessionMaxLifetime = maxLifetime
+	})
+}
+
+func (s *serverSettings) saveServerFile(ctx context.Context, a store.Audit, key store.SettingKey, roCode, roMsg string, same func() bool, write func() error, apply func()) error {
 	if s.cfg.ConfigPath == "" {
-		return &api.ServerSettingsError{
-			Code:     api.ErrorServerSettingReadOnly,
-			Fallback: "the server was started without server.yaml, so session_policy cannot be changed here",
-			Params:   map[string]any{"setting": store.SettingSessionPolicy.String()},
-		}
+		return &api.ServerSettingsError{Code: roCode, Fallback: roMsg}
 	}
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if err := serverconfig.SetSessionPolicy(s.cfg.ConfigPath, idleTimeout, maxLifetime); err != nil {
+	if same != nil && same() {
+		s.mu.Unlock()
+		a.Mark.NoteUnchanged()
+		return nil
+	}
+	err := write()
+	if err == nil {
+		apply()
+	}
+	s.mu.Unlock()
+	if err != nil {
 		return err
 	}
-	s.sessionIdleTimeout = idleTimeout
-	s.sessionMaxLifetime = maxLifetime
+	_ = s.store.AppendAudit(ctx, a, store.SettingAuditObject(key), store.AuditResultOK, "")
 	return nil
+}
+
+// saveToFile saves key in server.yaml by write, puts it in effect by apply and
+// then records the change. The event follows the file, so it is lost when the
+// process ends in between, and a slow audit storage delays only the answer.
+func (s *serverSettings) saveToFile(ctx context.Context, a store.Audit, key store.SettingKey, write func() error, apply func()) error {
+	if s.cfg.ConfigPath == "" {
+		return &api.ServerSettingsError{Code: api.ErrorServerSettingReadOnly, Fallback: "the server was started without server.yaml, so " + key.String() + " cannot be changed here", Params: map[string]any{"setting": key.String()}}
+	}
+	return s.saveServerFile(ctx, a, key, api.ErrorServerSettingReadOnly, "", nil, write, apply)
 }
 
 // clusterServerSettings are a cluster member's business settings of

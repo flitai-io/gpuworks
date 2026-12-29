@@ -145,7 +145,7 @@ func TestKeptInstancesReadOnlyTheRowsWrittenSince(t *testing.T) {
 	// though the caller's list (SharingDeployments keeps its rows a few
 	// seconds) still names it.
 	never, _ := yieldpolicy.Parse(yieldpolicy.Never, yieldpolicy.Overrides{})
-	if err := s.SetDeploymentYieldPolicy(2, never); err != nil {
+	if err := s.SetDeploymentYieldPolicy(testAudit(), 2, never); err != nil {
 		t.Fatal(err)
 	}
 	decoded.Store(0)

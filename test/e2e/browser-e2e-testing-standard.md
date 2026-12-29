@@ -36,7 +36,7 @@ GPUWorks 完成的操作在控制面、agent 和适用的运行时中生效。�
 2. [API 约定](../../docs/reference/api-conventions.md)、[路由清单](../../docs/reference/api.md)、实际 DTO、路由与
    后端校验，确定字段、单位、默认值、合法范围、错误码和权限。文档与实现冲突必须登记并解决，
    不能任选一方制造绿灯。
-3. [主题 token](../../ui/src/theme/tokens.ts)、全局样式、Ant Design 主题配置、现有共享组件、
+3. [主题 token](../../ui/src/theme/tokens.ts)、全局样式、现有共享组件（`ui/src/ui-kit/`、Zeron）、
    页面实际组合及 [i18n 约定](../../ui/i18n/README.md)，确定文案、交互和样式来源。
 4. 发现概念、组件或合同漂移时，先登记产品 blocker，补产品回归测试并修复实现，再恢复 E2E。
    通过类型检查、相关单元/集成测试与真实浏览器交互后，才固化新合同。
@@ -428,7 +428,7 @@ GPUWorks 接入地址由调用方显式提供 `server_url`，不能把监听地�
 
 优先 `get_by_role` + 可访问名称，其次 label/placeholder/可见文本，最后稳定业务 test ID。
 先按唯一资源名定位行，再在行内操作；图表或编辑器缺少语义时可以增加稳定 test ID，不能硬编码
-Ant Design class、DOM 层级、`:nth-child`、生成 id 或像素坐标。关闭 portal 用真实 visible/ARIA
+组件库 class、DOM 层级、`:nth-child`、生成 id 或像素坐标。关闭 portal 用真实 visible/ARIA
 状态区分；必要时读取触发器 `aria-controls`，不把动态 id 写成固定 expected。
 
 禁止 `wait_for_timeout` / `waitForTimeout` 和固定 sleep 作为同步手段。用 Playwright locator

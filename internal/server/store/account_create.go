@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strconv"
 	"strings"
@@ -57,7 +58,7 @@ func validUsername(name string) bool {
 // outside its rule ErrDisplayNameInvalid, a password outside the policy
 // auth.ErrPasswordPolicy, and a username another account of the tenant has
 // ErrUsernameTaken; nothing is created then.
-func (t *TenantStore) CreateLocalUser(username, displayName, password string) (*User, error) {
+func (t *TenantStore) CreateLocalUser(a Audit, username, displayName, password string) (*User, error) {
 	nu, err := checkLocalUser(username, displayName, password)
 	if err != nil {
 		return nil, err
@@ -77,9 +78,11 @@ func (t *TenantStore) CreateLocalUser(username, displayName, password string) (*
 		return nil, err
 	}
 	var u *User
-	err = t.db().Transaction(func(tx *gorm.DB) error {
-		u, err = t.insertLocalUserTx(tx, nu)
-		return err
+	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		if u, err = t.insertLocalUserTx(tx, nu); err != nil {
+			return err
+		}
+		return rec.ok(UserAuditObject(u))
 	})
 	if err != nil {
 		return nil, err
@@ -159,7 +162,7 @@ func (t *TenantStore) usernameTaken(db *gorm.DB, username string) (bool, error) 
 //   - a missing account, or one of another tenant, is ErrNotFound;
 //   - a local administrator is ErrLocalAdminPasswordReset;
 //   - a password outside the policy is auth.ErrPasswordPolicy.
-func (t *TenantStore) ResetUserPassword(actor, id uint, password string) (*User, error) {
+func (t *TenantStore) ResetUserPassword(a Audit, actor, id uint, password string) (*User, error) {
 	if id == actor {
 		return nil, ErrOwnPasswordReset
 	}
@@ -178,7 +181,7 @@ func (t *TenantStore) ResetUserPassword(actor, id uint, password string) (*User,
 		return nil, err
 	}
 	var u User
-	err = t.db().Transaction(func(tx *gorm.DB) error {
+	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		if err := t.users(tx).First(&u, id).Error; err != nil {
 			return sessionLookupError(err)
 		}
@@ -192,11 +195,14 @@ func (t *TenantStore) ResetUserPassword(actor, id uint, password string) (*User,
 		if err := t.endMFAChallengesTx(tx, u.ID); err != nil {
 			return err
 		}
-		return t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error
+		if err := t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() { t.s.publishManagementSession(strconv.FormatUint(uint64(u.ID), 10), "password-changed") })
+		return rec.ok(UserAuditObject(&u))
 	})
 	if err != nil {
 		return nil, err
 	}
-	t.s.publishManagementSession(strconv.FormatUint(uint64(u.ID), 10), "password-changed")
 	return &u, nil
 }

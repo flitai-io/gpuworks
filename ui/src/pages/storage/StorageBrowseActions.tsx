@@ -1,29 +1,13 @@
-import { cloneElement, useId, type ReactElement, type CSSProperties } from "react";
-import { Button, Dropdown, Popconfirm, Space, Tooltip } from "antd";
-import { DeleteOutlined, DownloadOutlined, DownOutlined, EditOutlined } from "@ant-design/icons";
+import { TableAction } from "@/components/resourceTable/TableAction";
+import type { ReactElement } from "react";
 import { useTranslation } from "react-i18next";
+import { DropdownContent, DropdownMenu, DropdownTrigger } from "../../components/ui/dropdown";
+import { MenuItem } from "../../components/ui/menu-item";
+import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
+import { DisabledReason } from "../../ui-kit/DisabledReason";
 import { storageFileDownloadURL } from "../../api";
 import type { Storage, StorageDownloadFormat, StorageFileItem } from "../../storageTypes";
 import { itemReadonlyReason, startDownload } from "./storageBrowse";
-
-/**
- * A control that may be unavailable: when a reason is given, the control is
- * disabled and wrapped in a focusable span, so the tooltip with the reason
- * shows on hover and on keyboard focus, and the control's accessible
- * description carries the same text for a screen reader.
- */
-export function WithReason({ reason, children }: { reason?: string | null; children: ReactElement<{ disabled?: boolean; "aria-describedby"?: string; style?: CSSProperties }> }) {
-  const id = useId();
-  if (!reason) return children;
-  return (
-    <Tooltip title={reason} trigger={["hover", "focus"]}>
-      <span tabIndex={0} className="storage-browse-disabled" aria-describedby={id} style={{ display: "inline-block", cursor: "not-allowed" }}>
-        {cloneElement(children, { disabled: true, "aria-describedby": id, style: { ...(children.props.style ?? {}), pointerEvents: "none" } })}
-        <span id={id} hidden>{reason}</span>
-      </span>
-    </Tooltip>
-  );
-}
 
 /** One entry's actions: download (a directory as .zip, or .tar.gz on request), rename, delete. */
 export default function StorageBrowseActions({ storage, node, item, onRename, onDelete }: {
@@ -42,58 +26,49 @@ export default function StorageBrowseActions({ storage, node, item, onRename, on
   let download: ReactElement;
   if (item.symlink) {
     download = (
-      <WithReason reason={t("browse.symlinkHint")}>
-        <Button type="text" size="small" icon={<DownloadOutlined />} aria-label={downloadLabel} />
-      </WithReason>
+      <DisabledReason reason={t("browse.symlinkHint")}>
+        <TableAction icon="download" label={downloadLabel} />
+      </DisabledReason>
     );
   } else if (item.dir) {
     download = (
-      <Space.Compact>
-        <Tooltip title={t("browse.downloadZip")}>
-          <Button type="text" size="small" icon={<DownloadOutlined />} href={url("zip")} download aria-label={downloadLabel} />
-        </Tooltip>
-        <Dropdown
-          trigger={["click"]}
-          menu={{
-            items: [
-              { key: "zip", label: t("browse.downloadZip") },
-              { key: "tar.gz", label: t("browse.downloadTarGz") },
-            ],
-            onClick: ({ key }) => startDownload(url(key as StorageDownloadFormat)),
-          }}
-        >
-          <Button type="text" size="small" icon={<DownOutlined />} aria-label={t("browse.downloadFormats", { name: item.name })} />
-        </Dropdown>
-      </Space.Compact>
+      <span className="inline-flex items-center">
+        <TableAction icon="download" label={downloadLabel} hint={t("browse.downloadZip")} href={url("zip")} download />
+        <DropdownMenu>
+          <DropdownTrigger render={<TableAction icon="chevronDown" label={t("browse.downloadFormats", { name: item.name })} />} />
+          <DropdownContent align="end">
+            <MenuItem index={0} label={t("browse.downloadZip")} onSelect={() => startDownload(url("zip"))} />
+            <MenuItem index={1} label={t("browse.downloadTarGz")} onSelect={() => startDownload(url("tar.gz"))} />
+          </DropdownContent>
+        </DropdownMenu>
+      </span>
     );
   } else {
     download = (
-      <Tooltip title={downloadLabel}>
-        <Button type="text" size="small" icon={<DownloadOutlined />} href={url()} download aria-label={downloadLabel} />
-      </Tooltip>
+      <TableAction icon="download" label={downloadLabel} href={url()} download />
     );
   }
 
-  const renameButton = <Button type="text" size="small" icon={<EditOutlined />} aria-label={t("browse.rename", { name: item.name })} onClick={() => onRename(item)} />;
-  const deleteButton = <Button type="text" size="small" danger icon={<DeleteOutlined />} aria-label={t("browse.delete", { name: item.name })} />;
+  const renameButton = <TableAction icon="edit" label={t("browse.rename", { name: item.name })} onClick={() => onRename(item)} />;
+  const deleteButton = <TableAction icon="delete" label={t("browse.delete", { name: item.name })} />;
   return (
-    <Space size={0}>
+    <span className="inline-flex items-center gap-0.5">
       {download}
-      {reasonText ? <WithReason reason={reasonText}>{renameButton}</WithReason> : renameButton}
+      {reasonText ? <DisabledReason reason={reasonText}>{renameButton}</DisabledReason> : renameButton}
       {reasonText
-        ? <WithReason reason={reasonText}>{deleteButton}</WithReason>
+        ? <DisabledReason reason={reasonText}>{deleteButton}</DisabledReason>
         : (
-          <Popconfirm
-            title={t("browse.deleteConfirm", { name: item.name })}
-            description={t("browse.deleteDescription")}
-            okText={t("browse.deleteOk")}
+          <ConfirmPopover
+            destructive
+            title={<span className="[overflow-wrap:anywhere]">{t("browse.deleteConfirm", { name: item.name })}</span>}
+            confirmText={t("browse.deleteOk")}
             cancelText={t("browse.cancel")}
-            okButtonProps={{ danger: true }}
             onConfirm={() => onDelete(item)}
+            trigger={deleteButton}
           >
-            {deleteButton}
-          </Popconfirm>
+            <div className="text-label text-fg-muted [overflow-wrap:anywhere]">{t("browse.deleteDescription")}</div>
+          </ConfirmPopover>
         )}
-    </Space>
+    </span>
   );
 }

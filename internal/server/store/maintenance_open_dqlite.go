@@ -52,7 +52,7 @@ func openMaintenanceReplica(ctx context.Context, path string, b *bus.Bus, o Open
 		if err := refuseMemberDatabase(path); err != nil {
 			return nil, err
 		}
-		return openRuntimeDatabaseMode(ctx, path, b, mode, as)
+		return openRuntimeDatabaseMode(ctx, path, b, mode, as, o)
 	})
 	if err != nil {
 		return nil, err

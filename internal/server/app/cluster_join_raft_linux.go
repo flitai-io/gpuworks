@@ -27,6 +27,7 @@ import (
 type ClusterRaftSession struct {
 	db                  *cluster.Database
 	info                ClusterJoinInfo
+	audit               bool
 	key                 []byte
 	snapshot            joinMaterialSnapshot
 	materialServer      *enrollmentServer
@@ -254,7 +255,7 @@ func startClusterRaft(ctx context.Context, cfg Config, target ClusterJoinTarget,
 		}
 		return nil, err
 	}
-	return &ClusterRaftSession{db: db, info: hold.info, key: hold.key, snapshot: hold.snapshot, release: hold.release}, nil
+	return &ClusterRaftSession{db: db, info: hold.info, audit: AuditEnabled(cfg.Extensions), key: hold.key, snapshot: hold.snapshot, release: hold.release}, nil
 }
 
 func (h *clusterJoinHold) recordAdmissionMemberID(ctx context.Context, localID uint64) error {

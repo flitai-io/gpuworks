@@ -1,9 +1,16 @@
 import React from "react";
 import { dom } from "./dom.ts";
 
+dom.window.HTMLElement.prototype.setPointerCapture = () => {};
+dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
 const { render, screen } = await import("@testing-library/react");
-type FormInstance = import("antd").FormInstance;
-const { Button, Form, Input, InputNumber, Switch } = await import("antd");
+import type { DeployFormInstance } from "../../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, useDeployWatch, DeployField, DeployForm: DeploymentForm } = await import("../../src/ui-kit/form/DeployForm.tsx");
+const { Button } = await import("../../src/components/ui/button.tsx");
+const { Input } = await import("../../src/components/ui/input.tsx");
+const { Textarea } = await import("../../src/components/ui/textarea.tsx");
+const { NumberInput } = await import("../../src/ui-kit/NumberInput.tsx");
+const { Switch } = await import("../../src/components/ui/switch.tsx");
 const { I18nextProvider } = await import("react-i18next");
 const { api } = await import("../../src/api.ts");
 const useDeployEvaluation = (
@@ -71,7 +78,7 @@ export const flowProfile = {
 } as never;
 
 type HarnessContext = {
-  form: FormInstance;
+  form: DeployFormInstance;
   evaluation: ReturnType<typeof useDeployEvaluation>;
 };
 
@@ -92,8 +99,8 @@ function EvaluationHarness({
   initialValues?: Record<string, unknown>;
   create?: (payload: Record<string, unknown>) => void;
 }) {
-  const [instance] = Form.useForm();
-  const signal = Form.useWatch([], { form: instance, preserve: true });
+  const instance = useDeployForm(initialValues);
+  const signal = useDeployWatch([], { form: instance, preserve: true });
   const evaluation = useDeployEvaluation({
     form: instance,
     signal,
@@ -103,29 +110,28 @@ function EvaluationHarness({
   });
   harnessContext = { form: instance, evaluation };
   return (
-    <Form
+    <DeploymentForm
       form={instance}
-      initialValues={initialValues}
       onValuesChange={(changed) => evaluation.noteDraftChanged(changed)}
     >
-      <Form.Item name="dtype" label="dtype">
+      <DeployField name="dtype" label="dtype">
         <Input aria-label="dtype" />
-      </Form.Item>
-      <Form.Item name="gpu_memory_utilization" label="GPU memory">
-        <InputNumber aria-label="GPU memory" />
-      </Form.Item>
-      <Form.Item name="enable_prefix_caching" label="Prefix caching" valuePropName="checked">
-        <Switch aria-label="Prefix caching" />
-      </Form.Item>
-      <Form.Item name="cpu_offload_gb" label="CPU weight offload">
-        <InputNumber aria-label="CPU weight offload" min={0} />
-      </Form.Item>
-      <Form.Item name="max_model_len" label="Maximum context">
-        <InputNumber aria-label="Maximum context" min={1} />
-      </Form.Item>
-      <Form.Item name="extra_args" label="Custom arguments">
-        <Input.TextArea aria-label="Custom arguments" />
-      </Form.Item>
+      </DeployField>
+      <DeployField name="gpu_memory_utilization" label="GPU memory">
+        <NumberInput aria-label="GPU memory" />
+      </DeployField>
+      <DeployField name="enable_prefix_caching" label="Prefix caching" valuePropName="checked">
+        <Switch labelVisibility="sr-only" label="Prefix caching" />
+      </DeployField>
+      <DeployField name="cpu_offload_gb" label="CPU weight offload">
+        <NumberInput aria-label="CPU weight offload" min={0} />
+      </DeployField>
+      <DeployField name="max_model_len" label="Maximum context">
+        <NumberInput aria-label="Maximum context" min={1} />
+      </DeployField>
+      <DeployField name="extra_args" label="Custom arguments">
+        <Textarea aria-label="Custom arguments" />
+      </DeployField>
       <Button onClick={() => instance.setFieldsValue(templateIdentity("bf16"))}>
         Select BF16 template
       </Button>
@@ -141,7 +147,7 @@ function EvaluationHarness({
           Create snapshot
         </Button>
       )}
-    </Form>
+    </DeploymentForm>
   );
 }
 

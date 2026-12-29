@@ -46,7 +46,7 @@ def _enter_puts(page, field):
 def exercise_ssh_keyboard(page, modal, ssh, ui):
     """Tab, Enter, the disabled Import, and the 1440×900 footer."""
     key = modal.get_by_label(ssh["privateKey"], exact=True)
-    footer = modal.locator(".ant-modal-footer")
+    footer = button(modal, ui["common"]["cancel"]).locator("..")
     import_key = button(footer, ssh["import"])
     cancel = button(footer, ui["common"]["cancel"])
     expect(key).to_have_value("")

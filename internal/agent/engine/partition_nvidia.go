@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
@@ -134,6 +135,9 @@ func buildLibvgpuInjection(libvgpuPath, instanceUUID, cacheDir string, gpuCount 
 		// Per-instance unique cache path (changing the limit yields a new path,
 		// sidestepping stale-cache inheritance; the agent also rm's it pre-start).
 		accelerator.DGPUEnvMemoryCache: filepath.Join(cacheDir, instanceUUID+".cache"),
+	}
+	if runtime.GOARCH == "amd64" {
+		env[accelerator.DGPUEnvLiveLimits] = "1"
 	}
 	// libvgpu reads CUDA_DEVICE_MEMORY_LIMIT_<i> per visible device index.
 	for i := 0; i < gpuCount; i++ {

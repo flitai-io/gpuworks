@@ -11,20 +11,28 @@ import (
 // deleteRoutesOnTheRule are the delete routes that delete a resource of the
 // deletion registry (store/deleters.go), by its name there.
 var deleteRoutesOnTheRule = map[string]string{
-	"DELETE /api/v1/nodes/{uuid}":     "node",
-	"DELETE /api/v1/deployments/{id}": "deployment",
+	"DELETE /api/v1/community/copies/{id}":              "community_release",
+	"DELETE /api/v1/community/stages/{id}":              "community_release",
+	"DELETE /api/v1/nodes/{uuid}":                       "node",
+	"DELETE /api/v1/deployments/{id}":                   "deployment",
+	"DELETE /api/v1/compute-containers/{id}":            "compute_container",
+	"DELETE /api/v1/compute-container-volumes/{id}":     "compute_container_volume",
+	"DELETE /api/v1/compute-container-shared-dirs/{id}": "compute_container_shared_dir",
+	"DELETE /api/v1/users/{id}/compute-container-quota": "compute_container_quota",
+	"DELETE /api/v1/ssh-keys/{id}":                      "ssh_key",
 }
 
 // deleteRoutesNotResources are the delete routes that delete no resource, and
 // why. The list is closed: a route that deletes rows is a resource's.
 var deleteRoutesNotResources = map[string]string{
-	"DELETE /*":                                    "the console's fallback route; it serves files and deletes nothing",
-	"DELETE /v1/*":                                 "the inference gateway; the request goes to a deployment",
-	"DELETE /serve/*":                              "a deployment's own address on the gateway; the request goes to the deployment",
-	"DELETE /api/v1/playground/v1/*":               "the playground's gateway; the request goes to a deployment",
-	"DELETE /api/v1/diagnostics/debug-session":     "stops the debug session in memory; no rows",
-	"DELETE /api/v1/deployments/{id}/wake-waiting": "withdraws the deployment's waiting wakes; it deletes no resource",
-	"DELETE /api/v1/access-address":                "clears the access_address platform setting; it deletes no resource",
+	"DELETE /*":                                           "the console's fallback route; it serves files and deletes nothing",
+	"DELETE /v1/*":                                        "the inference gateway; the request goes to a deployment",
+	"DELETE /serve/*":                                     "a deployment's own address on the gateway; the request goes to the deployment",
+	"DELETE /api/v1/playground/v1/*":                      "the playground's gateway; the request goes to a deployment",
+	"DELETE /api/v1/diagnostics/debug-session":            "stops the debug session in memory; no rows",
+	"DELETE /api/v1/deployments/{id}/wake-waiting":        "withdraws the deployment's waiting wakes; it deletes no resource",
+	"DELETE /api/v1/access-address":                       "clears the access_address platform setting; it deletes no resource",
+	"DELETE /api/v1/compute-containers/{id}/ports/{port}": "takes one port off a container's settings; the container stays and nothing refers to a port",
 }
 
 // deleteRoutesPending are the delete routes whose resource is not in the

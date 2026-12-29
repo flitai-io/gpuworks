@@ -37,9 +37,10 @@ func (t *TenantStore) ImageReferenceCounts(refs []string) (map[string]int, error
 // platform's models.
 func (t *TenantStore) imageReferenceScope() imageReferenceScope {
 	return imageReferenceScope{
-		deployments: func() *gorm.DB { return t.deployments(t.reader()) },
-		instances:   func() *gorm.DB { return t.instances(t.reader()) },
-		models:      func() *gorm.DB { return t.reader().Table("models") },
+		deployments:       func() *gorm.DB { return t.deployments(t.reader()) },
+		instances:         func() *gorm.DB { return t.instances(t.reader()) },
+		models:            func() *gorm.DB { return t.reader().Table("models") },
+		computeContainers: func() *gorm.DB { return t.computeContainers(t.reader()) },
 	}
 }
 
@@ -54,22 +55,22 @@ func referenceTotals(kinds map[string]imageReferences, err error) (map[string]in
 	}
 	out := make(map[string]int, len(kinds))
 	for ref, k := range kinds {
-		out[ref] = k.Deployments + k.Instances + k.Models
+		out[ref] = k.Deployments + k.Instances + k.Models + k.ComputeContainers
 	}
 	return out, nil
 }
 
 // imageReferences are an image ref's references by kind.
-type imageReferences struct{ Deployments, Instances, Models int }
+type imageReferences struct{ Deployments, Instances, Models, ComputeContainers int }
 
-// imageReferenceScope is where the three counts read: the deployments, the
-// instances and the models tables, each a fresh query.
+// imageReferenceScope is where the counts read: the deployments, the
+// instances, the models and the compute containers tables, each a fresh query.
 type imageReferenceScope struct {
-	deployments, instances, models func() *gorm.DB
+	deployments, instances, models, computeContainers func() *gorm.DB
 }
 
 // imageReferenceKinds is imageReferenceCounts by kind, over every tenant: the
-// same three grouped queries per batch of refs.
+// same grouped queries per batch of refs.
 func imageReferenceKinds(db *gorm.DB, refs []string) (map[string]imageReferences, error) {
 	return imageReferenceKindsIn(platformImageReferenceScope(db), refs)
 }
@@ -78,14 +79,15 @@ func imageReferenceKinds(db *gorm.DB, refs []string) (map[string]imageReferences
 // and the models.
 func platformImageReferenceScope(db *gorm.DB) imageReferenceScope {
 	return imageReferenceScope{
-		deployments: func() *gorm.DB { return acrossTenants(db).db.Table("deployments") },
-		instances:   func() *gorm.DB { return acrossTenants(db).db.Table("instances") },
-		models:      func() *gorm.DB { return acrossTenants(db).db.Table("models") },
+		deployments:       func() *gorm.DB { return acrossTenants(db).db.Table("deployments") },
+		instances:         func() *gorm.DB { return acrossTenants(db).db.Table("instances") },
+		models:            func() *gorm.DB { return acrossTenants(db).db.Table("models") },
+		computeContainers: func() *gorm.DB { return acrossTenants(db).db.Table("compute_containers") },
 	}
 }
 
 // imageReferenceQueries are the grouped counts of batch in scope, one per
-// kind: deployments, unfinished instances, models.
+// kind: deployments, unfinished instances, models, compute containers.
 func imageReferenceQueries(scope imageReferenceScope, batch []string) []*gorm.DB {
 	return []*gorm.DB{
 		scope.deployments().Select("image AS ref, COUNT(*) AS n").Where("image IN ?", batch).Group("image"),
@@ -94,6 +96,7 @@ func imageReferenceQueries(scope imageReferenceScope, batch []string) []*gorm.DB
 		scope.models().Select("image_versions.image_ref AS ref, COUNT(*) AS n").
 			Joins("JOIN image_versions ON image_versions.id = models.image_id").
 			Where("image_versions.image_ref IN ?", batch).Group("image_versions.image_ref"),
+		scope.computeContainers().Select("image AS ref, COUNT(*) AS n").Where("image IN ?", batch).Group("image"),
 	}
 }
 
@@ -118,8 +121,10 @@ func imageReferenceKindsIn(scope imageReferenceScope, refs []string) (map[string
 					k.Deployments += row.Count
 				case 1:
 					k.Instances += row.Count
-				default:
+				case 2:
 					k.Models += row.Count
+				default:
+					k.ComputeContainers += row.Count
 				}
 				out[row.Ref] = k
 			}
@@ -325,11 +330,16 @@ func imageInUse(kinds map[string]imageReferences) *InUseError {
 		sum.Deployments += k.Deployments
 		sum.Instances += k.Instances
 		sum.Models += k.Models
+		sum.ComputeContainers += k.ComputeContainers
 	}
 	if sum == (imageReferences{}) {
 		return nil
 	}
-	return &InUseError{Code: messages.ErrorImageInUse, Referrers: []ReferrerGroup{
+	groups := []ReferrerGroup{
 		{Kind: "deployment", Count: sum.Deployments}, {Kind: "instance", Count: sum.Instances}, {Kind: "model", Count: sum.Models},
-	}, Fallback: "The image is still referenced by a deployment, an unfinished instance, or a model. Delete those references first.", Err: ErrReferenced}
+	}
+	if sum.ComputeContainers > 0 {
+		groups = append(groups, ReferrerGroup{Kind: "compute_container", Count: sum.ComputeContainers})
+	}
+	return &InUseError{Code: messages.ErrorImageInUse, Referrers: groups, Fallback: "The image is still referenced by a deployment, an unfinished instance, or a model. Delete those references first.", Err: ErrReferenced}
 }

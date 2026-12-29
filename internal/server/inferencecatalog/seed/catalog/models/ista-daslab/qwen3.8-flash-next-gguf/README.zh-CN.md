@@ -1,8 +1,10 @@
-# Qwen3.8-Flash-Next 125B（GGUF · llama.cpp）
+# Qwen3.8-Flash-Next 125B（GGUF）
+
+M3 及以上、内存 96 GB 及以上的 Mac 优先用 Splash 档 `q2-splash-apple-dflash2`，单路 decode 约为 llama.cpp 档的 2–4 倍，实测见文末；其余 Mac 用下面的 llama.cpp 档。
 
 在 Apple silicon Mac 上运行 125B 的 Qwen3.8-Flash-Next。引擎是上游 llama.cpp：b10660 起支持这个模型的结构（qwen4exp，包括它的 n-gram 嵌入表），环境包是 b11617 的 macOS 预编译版本。权重与 NVIDIA 上的 Strata 模板相同：ISTA-DASLab 的 GSQ-RCO IQ2_XS 量化，两个分片共约 68 GB。
 
-## 两个档位
+## llama.cpp 的两个档位
 
 | 档位 | 适用 | 准入门槛（Metal 可用内存） |
 |---|---|---|
@@ -22,3 +24,18 @@ callable 档位没有参数字典，调整都在部署表单的「自定义参�
 - 上游实现里 n-gram 嵌入的卷积不跨 ubatch 携带状态，只对从位置 0 开始的预填充完全正确；分块预填充的状态处理上游标注为未完成。
 - 只接受文本输入：视觉投影文件不在下载范围内。
 - 引擎休眠、多机推理在 Mac 节点上不可用。
+
+## Apple 芯片（Splash 1.9.2）
+
+2026-12-27 在 Mac Studio（M4 Max 16 核 CPU / 40 核 GPU，128 GB，macOS 26.5）上经 GPUWorks 部署与网关实测，环境包 `metal26.4-splash1.9.2-r1`，档位 `q2-splash-apple-dflash2`。单路与并发均为每请求最多 512 token 输出、默认采样；预填充为冷启动（不复用前缀缓存）；GSM8K 为每题一次作答。
+
+| 指标 | 结果 |
+| --- | --- |
+| 单路 decode（代码 / 数学 / JSON / 中文对话） | 120–127 / 158–181 / 177–179 / 86–92 tok/s |
+| 4 / 8 / 16 路合计 | 219 / 254 / 311 tok/s |
+| 16 路 TTFT P50 | 0.62 s |
+| 冷预填 6.9K / 27.5K token | 1,025 / 999 tok/s |
+| GSM8K 前 100 题 | 98/100 |
+
+- 要求 M3 及以上芯片与 macOS 26.4 及以上，Metal 可用内存不低于 66 GiB（96 GB 内存的 Mac）。工具调用与思考内容经网关验证通过；权重已在节点上时，从点击部署到就绪约 124 秒。
+- 用同一仓库 `Q2_0` 子目录的权重（66 GB），常驻约 41 GB，仅文本。

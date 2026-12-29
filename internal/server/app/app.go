@@ -93,12 +93,13 @@ type App struct {
 	proxyTrust *auth.ProxyTrust
 	// proxyAcct is proxy request accounting (see accounting.go in the proxy
 	// package).
-	proxyAcct *proxy.Accountant
-	proxy     *proxy.Proxy
-	health    *healthcheck.Checker // the deployments' health checks
-	cards     *cardHealth          // each card's checks and their failure records
-	batches   *batch.Service       // the Batch API's executor and files
-	telemetry *telemetryService    // the request trace export
+	proxyAcct         *proxy.Accountant
+	proxy             *proxy.Proxy
+	health            *healthcheck.Checker // the deployments' health checks
+	cards             *cardHealth          // each card's checks and their failure records
+	computeContainers computeContainers    // the compute containers
+	batches           *batch.Service       // the Batch API's executor and files
+	telemetry         *telemetryService    // the request trace export
 	// bundles reaches the diagnostics collections the other members of a
 	// control-plane cluster keep (diagnostics.PeerRouter).
 	bundles *diagnostics.PeerRouter
@@ -119,11 +120,10 @@ type App struct {
 	lifetime appLifetime
 	// selfLog captures the server's own error-level slog records into the
 	// logstore under source=server; nil disables the drain loop.
-	selfLog *selflog.Collector
-	// usage is the user experience improvement program's daily report;
-	// notices the console's notice bell.
-	usage   *usageReporter
-	notices *noticeService
+	selfLog         *selflog.Collector
+	usage           *usageReporter        // daily improvement report
+	notices         *noticeService        // console bell
+	syncMarketplace func(context.Context) // only on opted-in standalone servers
 	// debugSessions runs the debug sessions; nil when the server has no
 	// debug tee. Its debug_session worker ends a session with the term.
 	debugSessions *diagnostics.Manager
@@ -252,7 +252,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		return nil, err
 	}
 	if !generation {
-		pruneCatalogPackages(st, catalogPackages, log)
+		catalogPackages.PruneUnreferenced(context.Background(), st, log)
 		// No logo writer runs before the first generation's handlers.
 		if err := modelmeta.RemoveStrayLogoTemporaries(modelLogoDir); err != nil {
 			log.Warn("stray temporary model logo files were not removed", "err", err)
@@ -312,7 +312,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.obs = obs
 	obs.reachMembers(a)
 	ctrl.Configure(controller.WithInstanceViews(clusterDrainProbe(px, ha), obs))
-	diag := newDiagnostics(cfg, st, a.termStore, h, obs, px, a.memberBundles(), log)
+	diag := newDiagnostics(cfg, st, a.termStore, h, modelPreparation{h, ctrl}, obs, px, a.memberBundles(), log)
 	if m, ok := diag.(*diagnostics.Manager); ok {
 		a.debugSessions = m
 	}
@@ -339,7 +339,6 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	if err := a.openRequestSinks(readPrivateHosts); err != nil {
 		return nil, err
 	}
-	ops, telemetry := a.ops, a.telemetry
 
 	ai := newAIService(st, obs, box, h.Online)
 	ai.log = log
@@ -348,7 +347,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	// The deployment and instance lists, the dashboard, the monitor and the
 	// batches' model list share one snapshot of every deployment and instance.
 	lists := deployment.NewListsWithConnections(st, modelPreparation{h, ctrl}, nil, h.Online)
-	batches := batch.New(a.termStore.BatchRepo(), consoleapi.NewSender(px), batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), APIRepo: st.BatchRepo(), Models: deployment.NewBatchModels(st, modelPreparation{h, ctrl}, lists), PriorityClasses: st.BatchRepo().PriorityClassExists, Log: log,
+	batches := batch.New(a.termStore.BatchRepo(), consoleapi.NewSender(px), batch.Config{Dir: filepath.Join(cfg.DataDir, "batch-files"), APIRepo: st.BatchRepo(), Proxies: proxies, Models: deployment.NewBatchModels(st, modelPreparation{h, ctrl}, lists), PriorityClasses: st.BatchRepo().PriorityClassExists, Log: log,
 		// A cluster member holds a batch whose upload landed on another member.
 		FilesElsewhere: ha != nil, Materials: materials, FinalCheckpoint: termFinalWriteFor(cluster.ProcessStorageTier())})
 	monSvc := newMonitorAPIServiceOn(lists, st, nil, obs.fan, nil, newRequestSource(st, px.LiveRequests, obs.fan), health.Health, modelPreparation{h, ctrl}, h.Online)
@@ -367,6 +366,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	a.settings = newServerSettings(cfg, restart, st.SnapshotTo)
 	a.configureServerSettings(st, ha, memberSettings, termProvSvc, readPrivateHosts, master)
 	outside := outsideSources(st, readPrivateHosts, cfg.Distribution, cfg.OutsideTransport)
+	outside.Marketplace = a.configuredMarketplace(st, catalogPackages, generation, readPrivateHosts)
 	a.usage, a.notices = newImprovementProgram(st, a.termStore, obs.fan, a.settings, outside.Channel, log, h.SessionCount)
 	h.SetUsageCounters(a.usage.Counters())
 	if a.cards, err = newCardHealth(log, a.termStore, h); err != nil {
@@ -450,9 +450,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		},
 		ServerDialAgent:    h.DialAgentWithSecret,
 		NodeStreams:        peerTransferStreams{h},
-		OpenTerminal:       h.OpenTerminal,
 		NodeCaps:           h.NodeCaps,
-		Terminal:           webterm.New(st.WebTermRepo()),
+		Terminal:           api.TerminalHooks{Open: h.OpenTerminal, Sessions: webterm.New(st.WebTermRepo())},
 		Gateway:            api.GatewayState{WakeHeld: wakeHeldBy(px), PlaygroundFilter: storeplane.PlaygroundFilter(px.PlaygroundFilter)},
 		ProxyV1:            dataPlane(px.ModelsHandler(), px.KeyHandler(), batches.V1Handler(consoleapi.GatewayAuth(px, store.ClassifyBatchAuthError, a.ActionRestrictions)), px.Handler()),
 		Batches:            consoleapi.New(batches),
@@ -468,8 +467,8 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		LogsContext:        obs.contextLogs,
 		LogsHistogram:      obs.histogramLogs,
 		Monitor:            monitorService{monSvc},
-		Telemetry:          telemetry,
-		Analytics:          newAnalyticsAPI(ops, st, obs, cfg.DataDir),
+		Telemetry:          a.telemetry,
+		Analytics:          newAnalyticsAPI(a.ops, st, obs, cfg.DataDir),
 		SchedulingActivity: a.sched,
 		CardHealth:         a.cards,
 		Experience:         memberExperience(cfg, ha, log),
@@ -482,6 +481,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Benchmarks:         api.BenchmarkHooks{ArtifactDir: artifactDir, Tokenizers: tokenizers, Executions: a.benchmarks, FetchDetail: benchmarkDetailFetcher(materials)},
 		Recovery:           recoveryProbe{recoverer},
 		Diagnostics:        diag,
+		ComputeContainers:  a.newComputeContainers(st, master),
 	}
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err
@@ -493,12 +493,12 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	handler := a.apiRouter(apiDeps, cfg.sessionPolicy(proxies))
 	// Only the automation, a leader-only worker, scales through this.
 	a.scaleReplicas = planning.Scaling{Store: a.termStore, Resolve: termNetworks.Resolve, Online: h.Online, UCXNetlinkHang: h.UCXNetlinkHang, Scheduling: true}.ScaleScheduled
-	handler = businessChain(proxies, log, cfg.DataDir, cfg.experienceGuard(handler))
+	handler = businessChain(proxies, log, cfg.DataDir, cfg.experienceGuard(handler), a.lifetime.forcedClose.Load)
 	handler = publicHandler(handler, a.memberHandler, notServedAnswer(proxies, log, cfg.DataDir), generation)
 
 	// No read/write timeouts: the agent WS and SSE are long-lived. The WS
 	// route bypasses these via hijacking; SSE flushes keepalives.
-	a.http = &http.Server{Handler: handler}
+	a.http = &http.Server{Handler: a.computeContainers.doors.Wrap(handler)}
 	return a, nil
 }
 
@@ -594,6 +594,6 @@ func (a *App) Run(ctx context.Context) error {
 	case err = <-errc:
 	}
 	a.lifetime.stop()
-	a.stopRun(lns, waitRequests, workers)
+	a.stopRun(lns, waitRequests, workers, err == nil)
 	return err
 }

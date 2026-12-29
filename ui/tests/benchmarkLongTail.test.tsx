@@ -8,12 +8,32 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 import type { BenchmarkPoint, BenchmarkRun } from "../src/api.ts";
 
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "KeyboardEvent", "MouseEvent", "FocusEvent", "Document"] as const) {
 	Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
 Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
 Object.defineProperty(globalThis, "ResizeObserver", { value: class { observe() {} unobserve() {} disconnect() {} }, configurable: true });
+if (!("getAnimations" in dom.window.Element.prototype)) {
+	Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
+}
+const pendingFrames = new Map<number, ReturnType<typeof setTimeout>>();
+let nextFrame = 0;
+const raf = (cb: (time: number) => void) => {
+	const id = ++nextFrame;
+	const timer = setTimeout(() => { pendingFrames.delete(id); cb(performance.now()); }, 16);
+	timer.unref?.();
+	pendingFrames.set(id, timer);
+	return id;
+};
+const caf = (id: number) => {
+	clearTimeout(pendingFrames.get(id));
+	pendingFrames.delete(id);
+};
+Object.defineProperty(dom.window, "requestAnimationFrame", { value: raf, configurable: true });
+Object.defineProperty(dom.window, "cancelAnimationFrame", { value: caf, configurable: true });
+Object.defineProperty(globalThis, "requestAnimationFrame", { value: raf, configurable: true });
+Object.defineProperty(globalThis, "cancelAnimationFrame", { value: caf, configurable: true });
 
 const en = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/evaluations.json", import.meta.url), "utf8"));
 const i18n = createInstance();
@@ -21,7 +41,7 @@ await i18n.use(initReactI18next).init({ lng: "en", defaultNS: "evaluations", int
 
 const { cleanup, render, screen, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { AdvancedResult } = await import("../src/pages/EvaluationSupport.tsx");
+const { AdvancedResult, Metric, fmtMs } = await import("../src/pages/EvaluationSupport.tsx");
 
 const { pointEvidence } = await import("../src/pages/evaluations/reportSections.ts");
 
@@ -134,12 +154,46 @@ test("offline advanced metrics preserve the four expanded preview fields for eac
 	} } });
 	const preview = render(<I18nextProvider i18n={i18n}><AdvancedResult run={run} point={selected} /></I18nextProvider>);
 	await expand();
-	const pairs = Array.from(preview.container.querySelectorAll(".ant-descriptions-item"), item =>
-		["label", "content"].map(part => item.querySelector(".ant-descriptions-item-" + part)?.textContent));
+	const pairs = Array.from(preview.container.querySelectorAll('[data-slot="detail-list-item"]'), item =>
+		["label", "value"].map(part => item.querySelector(`[data-slot="detail-list-${part}"]`)?.textContent));
 	assert.equal(pairs.length, 4);
 	const section = document.createElement("section");
 	section.innerHTML = "<h3>Point 1</h3>";
 	pointEvidence(section, selected, false, i18n.getFixedT("en", "evaluations"));
 	const rows = section.querySelector("details table")!.rows;
 	assert.deepEqual(Array.from(rows, row => Array.from(row.cells, cell => cell.textContent)), pairs);
+});
+
+test("advanced result toggles from the keyboard and exposes the detail download link when expanded", async () => {
+	const user = userEvent.setup({ document: dom.window.document });
+	const withDetail = { ...point({ ttft_ms: { "50": 120 } }), detail_path: "point-1.jsonl.gz" } as BenchmarkPoint;
+	const { rerender } = render(<I18nextProvider i18n={i18n}><AdvancedResult run={run} point={withDetail} /></I18nextProvider>);
+	const trigger = screen.getByRole("button", { name: en.support.advanced });
+	assert.equal(trigger.getAttribute("aria-expanded"), "false");
+	assert.equal(screen.queryByRole("link", { name: en.support.download }), null);
+	trigger.focus();
+	await user.keyboard("{Enter}");
+	assert.equal(trigger.getAttribute("aria-expanded"), "true");
+	const link = screen.getByRole("link", { name: en.support.download });
+	assert.equal(link.getAttribute("href"), "/api/v1/benchmarks/7/points/1/detail");
+	assert.ok(link.hasAttribute("data-report-exclude"));
+	await user.keyboard(" ");
+	assert.equal(trigger.getAttribute("aria-expanded"), "false");
+	assert.equal(screen.queryByRole("link", { name: en.support.download }), null);
+	rerender(<I18nextProvider i18n={i18n}><AdvancedResult run={run} point={withDetail} expanded /></I18nextProvider>);
+	assert.equal(trigger.getAttribute("aria-expanded"), "true");
+	assert.ok(screen.getByRole("link", { name: en.support.download }));
+});
+
+test("Metric renders rounded values and missing dashes with suffix, and fmtMs formats milliseconds", () => {
+	const { rerender } = render(<Metric title="Output" value={123.46} suffix="tok/s" />);
+	assert.ok(screen.getByText("Output"));
+	assert.ok(screen.getByText("123.5"));
+	assert.ok(screen.getByText("tok/s"));
+	rerender(<Metric title="Output" value={123456.7} suffix="tok/s" />);
+	assert.ok(screen.getByText("123,456.7"));
+	rerender(<Metric title="Output" value={undefined} suffix="tok/s" />);
+	assert.ok(screen.getByText("-"));
+	assert.equal(fmtMs(undefined), "-");
+	assert.equal(fmtMs(42.5), "42.5 ms");
 });

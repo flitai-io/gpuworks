@@ -59,6 +59,7 @@ var keyScopes = map[string]KeyScope{
 	// the setting decides from then on.
 	"metrics_retention":     replicated("data_retention"),
 	"peer_relay":            perMember("bounds on this process's archive forwarding"),
+	"compute_containers":    perMember("where this host lets users in to compute containers, and the address they type"),
 	"session_idle_timeout":  replicated("session_policy"),
 	"session_max_lifetime":  replicated("session_policy"),
 	"udocker_bundle_source": perMember("a file on this host"),

@@ -5,9 +5,12 @@ import React from "react";
 
 const { act, cleanup, render, screen, waitFor } =
   await import("@testing-library/react");
-const { Button, Form, Input, InputNumber } = await import("antd");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, useDeployWatch, DeployField, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
+const { Button } = await import("../src/components/ui/button.tsx");
+const { Input } = await import("../src/components/ui/input.tsx");
+const { NumberInput } = await import("../src/ui-kit/NumberInput.tsx");
 const { I18nextProvider } = await import("react-i18next");
-type FormInstance = import("antd").FormInstance;
 const { api } = await import("../src/api.ts");
 const useDeployEvaluation = (
   await import("../src/pages/deploy/useDeployEvaluation.ts")
@@ -97,11 +100,11 @@ test("template evaluation does not inherit server display defaults as user quick
     } as never;
   }) as typeof api.evaluate;
 
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ model_id: 17, engine: "vllm", command_mode: "engine" });
     form = instance;
-    const signal = Form.useWatch([], { form: instance, preserve: true });
+    const signal = useDeployWatch([], { form: instance, preserve: true });
     const evaluation = useDeployEvaluation({
       form: instance,
       signal,
@@ -110,17 +113,16 @@ test("template evaluation does not inherit server display defaults as user quick
       translate: (key) => key,
     });
     return (
-      <Form
+      <DeploymentForm
         form={instance}
-        initialValues={{ model_id: 17, engine: "vllm", command_mode: "engine" }}
         onValuesChange={(changed) => evaluation.noteDraftChanged(changed)}
       >
-        <Form.Item name="dtype" label="dtype">
+        <DeployField name="dtype" label="dtype">
           <Input aria-label="dtype" />
-        </Form.Item>
-        <Form.Item name="gpu_memory_utilization" label="GPU memory">
+        </DeployField>
+        <DeployField name="gpu_memory_utilization" label="GPU memory">
           <Input aria-label="GPU memory" />
-        </Form.Item>
+        </DeployField>
         <Button
           onClick={() =>
             instance.setFieldsValue({
@@ -132,7 +134,7 @@ test("template evaluation does not inherit server display defaults as user quick
         >
           Select BF16 template
         </Button>
-      </Form>
+      </DeploymentForm>
     );
   }
 
@@ -517,8 +519,15 @@ test("create serializes all effective values displayed by evaluate", async () =>
   }) as typeof api.createDeployment;
 
   function CreateHarness() {
-    const [instance] = Form.useForm();
-    const signal = Form.useWatch([], { form: instance, preserve: true });
+    const instance = useDeployForm({
+          model_id: 17,
+          name: "create-projection",
+          engine: "vllm",
+          command_mode: "engine",
+          node_selection_mode: "manual",
+          node_uuid: "node-1",
+        });
+    const signal = useDeployWatch([], { form: instance, preserve: true });
     const evaluation = useDeployEvaluation({
       form: instance,
       signal,
@@ -537,26 +546,18 @@ test("create serializes all effective values displayed by evaluate", async () =>
       onCreated: () => {},
     });
     return (
-      <Form
+      <DeploymentForm
         form={instance}
-        initialValues={{
-          model_id: 17,
-          name: "create-projection",
-          engine: "vllm",
-          command_mode: "engine",
-          node_selection_mode: "manual",
-          node_uuid: "node-1",
-        }}
         onValuesChange={(changed) => evaluation.noteDraftChanged(changed)}
       >
-        <Form.Item name="dtype" label="dtype">
+        <DeployField name="dtype" label="dtype">
           <Input aria-label="dtype" />
-        </Form.Item>
-        <Form.Item name="gpu_memory_utilization" label="GPU memory">
-          <InputNumber aria-label="GPU memory" />
-        </Form.Item>
+        </DeployField>
+        <DeployField name="gpu_memory_utilization" label="GPU memory">
+          <NumberInput aria-label="GPU memory" />
+        </DeployField>
         <Button disabled={evaluation.evaluating} onClick={() => void submit()}>Create deployment</Button>
-      </Form>
+      </DeploymentForm>
     );
   }
   render(

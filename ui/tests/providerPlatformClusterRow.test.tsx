@@ -304,14 +304,14 @@ test("an administrator's actions on a cluster row are those of an entry made by 
   }, "editing the entry, but no node pools, apply or remove: gpuworks has no way into a cluster connected by hand");
   const account = within(await rowOf("ali-prod"));
   assert.equal(account.queryAllByRole("button", { name: k.actions.revoke }).length, 0, "an account's row has none of the entry's actions");
-  // The account's row keeps its own buttons; its connection test folds into the menu.
+  // The account's row keeps its own buttons; its connection test and deletion fold into the menu.
   assert.deepEqual(
     account.getAllByRole("button").map((button) => button.getAttribute("aria-label")),
-    ["Expand row", p.table.edit, p.table.sync, p.table.delete, en.locale.common.actions.more],
+    ["Expand row", p.table.edit, p.table.sync, en.locale.common.actions.more],
   );
   account.getByRole("button", { name: en.locale.common.actions.more }).click();
   const accountMenu = await screen.findByRole("menu");
-  assert.deepEqual(within(accountMenu).getAllByRole("menuitem").map((item) => item.textContent), [p.test.run]);
+  assert.deepEqual(within(accountMenu).getAllByRole("menuitem").map((item) => item.textContent), [p.test.run, p.table.delete]);
   fireEvent.keyDown(accountMenu, { key: "Escape", code: "Escape", keyCode: 27 });
   await waitFor(() => assert.equal(screen.queryAllByRole("menu").length, 0, "the menu closed"));
   assert.equal(account.getAllByRole("button", { name: p.table.sync }).length, 1);

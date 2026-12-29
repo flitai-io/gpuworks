@@ -15,6 +15,7 @@ export interface SchedulingCardSummary {
   awake: number;
   asleep: number;
   free: number;
+  compute_container: number;
   held_outside: number;
   unhealthy: number;
   offline: number;
@@ -44,7 +45,7 @@ export interface DashboardSummary {
   /** Every deployment falls in exactly one bucket; other is the ones in no named bucket. */
   deployments: { total: number; running: number; warming: number; sleeping?: number; pending?: number; other?: number; sleepable: number };
   /** The scheduling overview's card summary; null when it cannot be built. */
-  /** allocated = cards a deployment holds (awake + asleep), counted by the server. */
+  /** allocated = cards a deployment (awake + asleep) or a compute container holds, counted by the server. */
   cards?: (SchedulingCardSummary & { allocated: number }) | null;
   /** benchmarks counts admitted runs (pending, running); benchmarks_queued the runs waiting for a conflicting one to end. */
   tasks?: { batches: { active: number; waiting: number } | null; benchmarks: number; benchmarks_queued: number };

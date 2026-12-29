@@ -2,8 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as shapes from "./helpers/deploymentCapabilities.ts";
 import {
-  api, yieldPolicyApi, choosePolicy, cleanup, controls, defaults, deployment, dictionary, f, fireEvent, i18n, locale, mount, openEditor, p, saveButton, screen, spin, state, stub, stubDictionary, summaryOf, summaryText, waitFor, withPolicy, within, y,
+  api, yieldPolicyApi, choosePolicy, chosen, cleanup, controls, defaults, deployment, dictionary, f, fireEvent, i18n, locale, mount, openEditor, p, saveButton, screen, spin, state, stub, stubDictionary, summaryOf, summaryText, waitFor, withPolicy, within, y,
 } from "./helpers/yieldPolicyHarness.tsx";
+import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
 
 // The yield policy part of a deployment's scheduling policy card: when the card
 // shows it, what its summary says, and the editor behind it - the one choice of
@@ -61,8 +62,7 @@ test("the editor is one choice of yield policy, in the dictionary's rank order, 
   assert.equal(saveButton(editor).disabled, true, "nothing changed yet");
   assert.equal(editor.queryByRole("button", { name: y.restoreDefaults }), null, "never has no parameters to restore");
 
-  await user.click(editor.getByRole("combobox", { name: y.policyLabel }));
-  const options = (await screen.findAllByRole("option", { hidden: true })).map((option) => option.getAttribute("aria-label") ?? option.textContent);
+  const options = await openSelect(editor.getByRole("combobox", { name: y.policyLabel }));
   assert.deepEqual(options, dictionary.policies.map(({ policy }) => `${y.policy.name[policy]} - ${y.policy.description[policy]}`));
   assert.deepEqual(dictionary.policies.map(({ policy }) => policy), ["never", "idle", "timeslice", "anytime"]);
 });
@@ -126,14 +126,14 @@ test("choosing a policy fills in its defaults from the dictionary, and a policy'
   assert.equal(spin(editor, f.max_serve_sec)?.value, "120");
   assert.equal(spin(editor, f.unfinished_wait_sec)?.value, "30");
   assert.equal(spin(editor, f.hold_max_sec)?.value, "600");
-  assert.equal((editor.getByRole("radio", { name: y.unfinished.wait }) as HTMLInputElement).checked, true);
+  assert.equal(chosen(editor, y.unfinished.wait), true);
   assert.equal(modified(editor).length, 0);
 
   await choosePolicy(user, editor, "anytime");
   assert.equal(spin(editor, f.idle_sec)?.value, "30");
   assert.equal(spin(editor, f.max_serve_sec), null);
   assert.equal(spin(editor, f.hold_max_sec)?.value, "3600");
-  assert.equal((editor.getByRole("radio", { name: y.unfinished.abort }) as HTMLInputElement).checked, true);
+  assert.equal(chosen(editor, y.unfinished.abort), true);
   assert.equal(spin(editor, f.unfinished_wait_sec), null, "abort has no wait");
 
   await choosePolicy(user, editor, "never");
@@ -176,8 +176,7 @@ test("each changed parameter is tagged as modified, and restore defaults resets 
   within(editor.getByRole("group", { name: f.idle_sec })).getByText(y.modified);
   fireEvent.change(spin(editor, f.max_serve_sec) as HTMLInputElement, { target: { value: "121" } });
   fireEvent.change(spin(editor, f.hold_max_sec) as HTMLInputElement, { target: { value: "601" } });
-  await user.click(editor.getByRole("combobox", { name: f.sleep_level }));
-  await user.click(await screen.findByText(y.sleepLevel.l2));
+  await chooseOption(editor.getByRole("combobox", { name: f.sleep_level }), y.sleepLevel.l2);
   await user.click(editor.getByRole("radio", { name: y.unfinished.abort }));
   assert.equal(modified(editor).length, 5, "idle, max serve, hold, sleep level, unfinished");
   within(editor.getByRole("group", { name: f.sleep_level })).getByText(y.modified);
@@ -199,7 +198,7 @@ test("each changed parameter is tagged as modified, and restore defaults resets 
   assert.equal(spin(editor, f.max_serve_sec)?.value, "120");
   assert.equal(spin(editor, f.unfinished_wait_sec)?.value, "30");
   assert.equal(spin(editor, f.hold_max_sec)?.value, "600");
-  assert.equal(editor.getByRole("combobox", { name: f.sleep_level }).closest(".ant-select")?.textContent?.includes(y.sleepLevel.auto), true);
+  assert.equal(editor.getByRole("combobox", { name: f.sleep_level }).textContent?.includes(y.sleepLevel.auto), true);
   assert.equal(saveButton(editor).disabled, true, "restored to what is saved");
   assert.equal((editor.getByRole("button", { name: y.restoreDefaults }) as HTMLButtonElement).disabled, true);
 });
@@ -224,9 +223,9 @@ test("the unfinished-request handling: abort or wait, and the wait time shows on
   const user = mount(withPolicy(defaults.timeslice));
   const editor = await openEditor(user);
   const group = editor.getByRole("radiogroup", { name: f.unfinished });
-  assert.deepEqual(within(group).getAllByRole("radio").map((radio) => radio.closest("label")?.textContent), [y.unfinished.abort, y.unfinished.wait]);
+  assert.deepEqual(within(group).getAllByRole("radio").map((radio) => radio.textContent), [y.unfinished.abort, y.unfinished.wait]);
   assert.equal(y.unfinished.abort, "Cut off at once");
-  assert.equal((editor.getByRole("radio", { name: y.unfinished.wait }) as HTMLInputElement).checked, true);
+  assert.equal(chosen(editor, y.unfinished.wait), true);
   assert.equal(spin(editor, f.unfinished_wait_sec)?.value, "30");
 
   await user.click(editor.getByRole("radio", { name: y.unfinished.abort }));

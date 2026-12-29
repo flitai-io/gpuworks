@@ -13,6 +13,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // PluginAdmin manages the installed plugin packages (/api/v1/plugins). The
@@ -172,6 +173,11 @@ func (a *apiHandlers) installPlugin(w http.ResponseWriter, r *http.Request) {
 		writePluginError(w, err)
 		return
 	}
+	if out.Unchanged {
+		MarkAuditUnchanged(r.Context())
+	} else if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.PluginAuditObject(out.Plugin.ID), store.AuditResultOK, "")
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -202,6 +208,9 @@ func (a *apiHandlers) setPluginEnabled(w http.ResponseWriter, r *http.Request, e
 		writePluginError(w, err)
 		return
 	}
+	if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.PluginAuditObject(id), store.AuditResultOK, "")
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
@@ -223,7 +232,8 @@ func (a *apiHandlers) uninstallPlugin(w http.ResponseWriter, r *http.Request) {
 		}
 		purge = b
 	}
-	impact, err := p.Uninstall(r.Context(), chi.URLParam(r, "id"), purge, q.Get("confirm"), a.adminName(r))
+	id := chi.URLParam(r, "id")
+	impact, err := p.Uninstall(r.Context(), id, purge, q.Get("confirm"), a.adminName(r))
 	if containsProductCode(err, messages.ErrorPluginUninstallConfirmRequired) {
 		writeErrWith(w, http.StatusConflict, err, map[string]any{"impact": impact})
 		return
@@ -231,6 +241,9 @@ func (a *apiHandlers) uninstallPlugin(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writePluginError(w, err)
 		return
+	}
+	if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.PluginAuditObject(id), store.AuditResultOK, "")
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

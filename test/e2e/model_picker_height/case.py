@@ -69,7 +69,7 @@ def selected_geometry(select):
         const r = node.getBoundingClientRect();
         return {top:r.top, bottom:r.bottom, height:r.height, width:r.width};
       };
-      const item = el.querySelector('.ant-select-selection-item');
+      const item = el.querySelector('[data-slot=model-selection]');
       const lines = [];
       const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -132,15 +132,17 @@ def test_model_picker_height(page, context, server, artifacts, report, locale, d
                                    'query': query, 'status': 200, 'candidates': [expected]})
 
         control = page.locator('#model_id')
-        select = page.locator('.ant-select').filter(has=control)
-        expect(select.locator('.ant-select-selection-placeholder')).to_be_visible()
+        select = page.locator('[data-model-picker]').filter(has=control)
+        expect(control).to_be_visible()
+        expect(control).to_have_value('')
+        checked(bool(control.get_attribute('placeholder')), 'missing model placeholder')
         empty_height = select.bounding_box()['height']
         control.focus()
         control.press('ArrowDown')
         controls = control.get_attribute('aria-controls')
         checked(bool(controls), 'model picker has no associated popup')
         popup = page.locator('[id=' + json.dumps(controls) + ']').locator('..')
-        option = popup.locator('.ant-select-item-option').filter(has_text=data['name'])
+        option = popup.get_by_role('option').filter(has_text=data['name'])
         expect(option).to_have_count(1)
         expect(option.get_by_text(data['name'], exact=True)).to_be_visible()
         expect(option.get_by_text(revision, exact=True)).to_be_visible()
@@ -150,7 +152,7 @@ def test_model_picker_height(page, context, server, artifacts, report, locale, d
         # highlights and what Enter would commit - a walk that only opened the menu would pass without
         # this.
         def active_label():
-            node = popup.locator('.ant-select-item-option-active')
+            node = popup.locator('[role=option][data-highlighted]')
             return node.count() and node.first.inner_text() or ''
 
         first_active = active_label()
@@ -164,7 +166,8 @@ def test_model_picker_height(page, context, server, artifacts, report, locale, d
         report['keyboard_candidates'] = {'opened_on': first_active, 'after_down': second_active,
                                          'returned_to': active_label()}
         option.click()
-        summary = select.locator('.ant-select-selection-item')
+        expect(control).to_be_focused()
+        summary = select.locator('[data-slot=model-selection]')
         expect(summary.get_by_text(data['name'], exact=True)).to_be_visible()
         expect(summary.get_by_text(revision, exact=True)).to_be_visible()
         select.scroll_into_view_if_needed()

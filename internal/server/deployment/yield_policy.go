@@ -35,7 +35,7 @@ type YieldPolicyChange struct {
 // that can sleep, single-node and not PD. Two idle-policy deployments may
 // share cards, but neither gives way to the other while busy, so the answer
 // names the others.
-func (s *Settings) SetYieldPolicy(req dto.YieldPolicyRequest) (*YieldPolicyChange, error) {
+func (s *Settings) SetYieldPolicy(a store.Audit, req dto.YieldPolicyRequest) (*YieldPolicyChange, error) {
 	p, v := req.Parse()
 	if v != nil {
 		return nil, invalid(yieldPolicyViolation(v))
@@ -43,7 +43,7 @@ func (s *Settings) SetYieldPolicy(req dto.YieldPolicyRequest) (*YieldPolicyChang
 	if err := yieldPolicyRefusal(p, planning.YieldPolicyRefusal(s.dep), s.dep.Engine); err != nil {
 		return nil, invalid(err)
 	}
-	if err := s.c.store.SetDeploymentYieldPolicy(s.dep.ID, p); err != nil {
+	if err := s.c.store.SetDeploymentYieldPolicy(a, s.dep.ID, p); err != nil {
 		return nil, internal(err)
 	}
 	change := &YieldPolicyChange{Policy: p}

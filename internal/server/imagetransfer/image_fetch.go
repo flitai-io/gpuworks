@@ -83,11 +83,11 @@ func (s *Service) ImageExists(ctx context.Context, ref, nodeUUID string) (bool, 
 func (s *Service) RemoveImageFromNode(ctx context.Context, imageID uint, targetNodeUUID string) (*ImageNode, error) {
 	image, err := s.store.GetImage(imageID)
 	if err != nil {
-		return nil, err
+		return nil, imageNotFoundErr(imageID, err)
 	}
 	target, err := s.store.NodeByUUID(targetNodeUUID)
 	if err != nil {
-		return nil, err
+		return nil, nodeNotFoundErr(targetNodeUUID, err)
 	}
 	if !s.transport.Online(target.UUID) {
 		return nil, errors.New("target node is offline")
@@ -96,9 +96,19 @@ func (s *Service) RemoveImageFromNode(ctx context.Context, imageID uint, targetN
 		return nil, err
 	}
 	if err := s.store.MarkImageNodeAbsent(image.ID, target.ID, "image deleted from this node"); err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, errors.New("image ledger row is no longer present after removal")
+		}
 		return nil, err
 	}
-	return s.store.ImageNode(image.ID, target.ID)
+	row, err := s.store.ImageNode(image.ID, target.ID)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return nil, errors.New("image ledger row is no longer present after removal")
+		}
+		return nil, err
+	}
+	return row, nil
 }
 
 func (s *Service) copyRuntimeImage(ctx context.Context, image Image, node Node, p proto.RuntimeImageSelection) (*ImageNode, error) {

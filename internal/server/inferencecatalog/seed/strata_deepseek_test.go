@@ -19,7 +19,7 @@ const strataDeepSeekSpecName = "iq2-xxs-strata-nvidia"
 
 // The flat upstream repository also holds other quantizations. A directory
 // selection at its root would fetch hundreds of GB this recipe cannot use.
-func TestStrataDeepSeekAcquiresOnlyItsSixExternalInputs(t *testing.T) {
+func TestStrataDeepSeekAcquiresOnlyItsSevenInputs(t *testing.T) {
 	model, spec := catalogSpec(t, strataDeepSeekModelID, strataDeepSeekSpecName)
 	if len(model.Specs) != 1 || !reflect.DeepEqual(model.InputModalities, []string{"text"}) {
 		t.Fatal("DeepSeek must expose only the text-only ISTA-DAS 2.00 bpw recipe")
@@ -29,16 +29,18 @@ func TestStrataDeepSeekAcquiresOnlyItsSixExternalInputs(t *testing.T) {
 	}
 	const ista = "ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF"
 	const unsloth = "unsloth/DeepSeek-V4.1-Flash-1017-GGUF"
-	const istaRevision = "cb02422c900df489cea5833e8a92171224059b3c"
+	const istaRevision = "5e042f7dedce05f1e0acc940ada7a72e4d100ea9"
+	const istaModelScopeRevision = "bbc71dd470aee2e7aebcbb855d24326af3fff55a"
 	const unslothRevision = "8a6ec9cf118e785a362ea94ee123c61c70553be6"
 	inputs := []struct {
 		name, role, repo, revision, file, mount, env string
 		bytes                                        int64
 	}{
-		{"target", "primary", ista, istaRevision, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00004.gguf", "/model", "", 39075714624},
-		{"shard2", "auxiliary", ista, istaRevision, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00002-of-00004.gguf", "/models/deepseek-shard2", "STRATA_DSV41_SHARD2_DIR", 39388449504},
-		{"shard3", "auxiliary", ista, istaRevision, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00003-of-00004.gguf", "/models/deepseek-shard3", "STRATA_DSV41_SHARD3_DIR", 39246891616},
-		{"shard4", "auxiliary", ista, istaRevision, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00004-of-00004.gguf", "/models/deepseek-shard4", "STRATA_DSV41_SHARD4_DIR", 20527837312},
+		{"target", "primary", ista, istaRevision, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00006.gguf", "/model", "", 5780704},
+		{"shard2", "auxiliary", ista, istaRevision, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00002-of-00006.gguf", "/models/deepseek-shard2", "STRATA_DSV41_SHARD2_DIR", 39535781184},
+		{"shard3", "auxiliary", ista, istaRevision, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00003-of-00006.gguf", "/models/deepseek-shard3", "STRATA_DSV41_SHARD3_DIR", 39736712000},
+		{"shard4", "auxiliary", ista, istaRevision, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00004-of-00006.gguf", "/models/deepseek-shard4", "STRATA_DSV41_SHARD4_DIR", 39036908384},
+		{"shard5", "auxiliary", ista, istaRevision, "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00005-of-00006.gguf", "/models/deepseek-shard5", "STRATA_DSV41_SHARD5_DIR", 19923784832},
 		{"engram", "auxiliary", ista, istaRevision, "DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf", "/models/deepseek-engram", "STRATA_DSV41_ENGRAM_DIR", 110595290816},
 		{"dspark", "auxiliary", unsloth, unslothRevision, "dspark-DeepSeek-V4.1-Flash-1017-Q8_0.gguf", "/models/deepseek-dspark", "STRATA_DSV41_DSPARK_DIR", 7976914240},
 	}
@@ -46,8 +48,8 @@ func TestStrataDeepSeekAcquiresOnlyItsSixExternalInputs(t *testing.T) {
 		t.Fatalf("components = %d, want %d", len(spec.Components), len(inputs))
 	}
 	files := []modelrepo.File{
-		{Path: "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00001-of-00004.gguf", Size: 39535776992},
-		{Path: "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00001-of-00004.gguf", Size: 39358830464},
+		{Path: "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XS-00002-of-00006.gguf", Size: 39581533600},
+		{Path: "DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ1_M-00002-of-00006.gguf", Size: 39340012896},
 		{Path: "UD-Q8_K_XL/DeepSeek-V4.1-Flash-1017-UD-Q8_K_XL-00002-of-00009.gguf", Size: 50536121984},
 	}
 	for _, input := range inputs {
@@ -60,8 +62,8 @@ func TestStrataDeepSeekAcquiresOnlyItsSixExternalInputs(t *testing.T) {
 	}
 	var manifest struct {
 		Files []struct {
-			Role, Filename, Repo, Revision, Path, Delivery string
-			Size                                           int64
+			Role, Filename, Repo, Revision, Path string
+			Size                                 int64
 		}
 	}
 	if err := json.Unmarshal(data, &manifest); err != nil {
@@ -74,12 +76,8 @@ func TestStrataDeepSeekAcquiresOnlyItsSixExternalInputs(t *testing.T) {
 		}
 		byRole[file.Role] = i
 	}
-	if len(byRole) != len(inputs)+1 {
-		t.Fatal("image manifest must contain six external inputs and embedded metadata")
-	}
-	metadataIndex, exists := byRole["engram_meta"]
-	if !exists || manifest.Files[metadataIndex].Delivery != "image" {
-		t.Fatal("Engram metadata must be embedded in the image")
+	if len(byRole) != len(inputs) {
+		t.Fatalf("image manifest lists %d files, want %d", len(byRole), len(inputs))
 	}
 	var total int64
 	for index, input := range inputs {
@@ -87,8 +85,20 @@ func TestStrataDeepSeekAcquiresOnlyItsSixExternalInputs(t *testing.T) {
 		if component.Name != input.name || component.Role != input.role || component.MountPath != input.mount || component.WeightBytes != input.bytes {
 			t.Fatalf("component %d has an unexpected identity, role, mount or size", index)
 		}
-		if len(component.Weights.Sources) != 1 {
-			t.Fatalf("%s requires one verified source", input.name)
+		// ModelScope holds the same ISTA files, so losing one host's pinned
+		// revision does not take the template down.
+		wantSources := 1
+		if input.repo == ista {
+			wantSources = 2
+		}
+		if len(component.Weights.Sources) != wantSources {
+			t.Fatalf("%s has %d sources, want %d", input.name, len(component.Weights.Sources), wantSources)
+		}
+		if wantSources == 2 {
+			mirror := component.Weights.Sources[1]
+			if mirror.Provider != "modelscope" || mirror.RepoID != ista || mirror.Revision != istaModelScopeRevision || mirror.Subfolder != input.file {
+				t.Fatalf("%s does not select its exact pinned ModelScope file", input.name)
+			}
 		}
 		source := component.Weights.Sources[0]
 		if source.Provider != "huggingface" || source.RepoID != input.repo || source.Revision != input.revision || source.Subfolder != input.file {
@@ -104,7 +114,7 @@ func TestStrataDeepSeekAcquiresOnlyItsSixExternalInputs(t *testing.T) {
 		}
 		file := manifest.Files[manifestIndex]
 		if file.Filename != source.Subfolder || file.Path != source.Subfolder || file.Size != component.WeightBytes ||
-			file.Repo != source.RepoID || file.Revision != source.Revision || file.Delivery != "mount" {
+			file.Repo != source.RepoID || file.Revision != source.Revision {
 			t.Fatalf("%s image manifest disagrees with catalog acquisition facts", role)
 		}
 		selected := modelrepo.FilesUnderSubfolder(files, source.Subfolder)
@@ -116,13 +126,11 @@ func TestStrataDeepSeekAcquiresOnlyItsSixExternalInputs(t *testing.T) {
 		}
 		total += component.WeightBytes
 	}
-	if total != 256811098112 {
-		t.Fatalf("external input bytes = %d, want 256811098112", total)
+	if total != 256811172160 {
+		t.Fatalf("external input bytes = %d, want 256811172160", total)
 	}
-	// The zero-tensor metadata GGUF is an image input, not an independently
-	// registrable model or an acquisition component.
-	if _, exists := spec.Env["STRATA_DSV41_ENGRAM_META_DIR"]; exists || len(spec.Env) != 5 {
-		t.Fatal("metadata must come from the pinned image, without an external mount")
+	if len(spec.Env) != len(inputs)-1 {
+		t.Fatalf("env = %v, want one directory per auxiliary input", spec.Env)
 	}
 	if spec.WeightBytes != inputs[0].bytes || !reflect.DeepEqual(spec.Weights, spec.Components[0].Weights) {
 		t.Fatal("the spec's primary artifact must be shard one; planning adds auxiliaries")
@@ -131,8 +139,8 @@ func TestStrataDeepSeekAcquiresOnlyItsSixExternalInputs(t *testing.T) {
 
 func TestStrataDeepSeekLaunchIsIndependentOfQwenSetup(t *testing.T) {
 	_, spec := catalogSpec(t, strataDeepSeekModelID, strataDeepSeekSpecName)
-	if spec.Engine != "callable" || spec.Image != "gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5@sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9" ||
-		!reflect.DeepEqual(spec.ImageSources, []string{"quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5@sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9"}) || len(spec.Assets) != 0 {
+	if spec.Engine != "callable" || spec.Image != "gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r6@sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715" ||
+		!reflect.DeepEqual(spec.ImageSources, []string{"quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r6@sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715"}) || len(spec.Assets) != 0 {
 		t.Fatal("DeepSeek requires its own Quay and Docker Hub images and no Qwen queue assets")
 	}
 	engine, err := deploy.SelectEngine(spec.Engine)
@@ -196,21 +204,27 @@ func TestStrataDeepSeekLaunchIsIndependentOfQwenSetup(t *testing.T) {
 	}
 }
 
-func TestStrataDeepSeekSelectsOnlyItsCandidateCards(t *testing.T) {
-	_, spec := catalogSpec(t, strataDeepSeekModelID, strataDeepSeekSpecName)
+func TestStrataDeepSeekSelectsTheCardsItsEngineHasKernelsFor(t *testing.T) {
+	model, spec := catalogSpec(t, strataDeepSeekModelID, strataDeepSeekSpecName)
 	predicate := chipmatch.Predicate{Vendor: spec.GPUs.Vendor, CC: spec.GPUs.CC, Name: spec.GPUs.Name}
+	if len(model.Unsupported) != 1 {
+		t.Fatalf("unsupported = %+v, want A100 only", model.Unsupported)
+	}
+	refused := model.Unsupported[0].GPUs
+	unsupported := chipmatch.Predicate{Vendor: refused.Vendor, CC: refused.CC, Name: refused.Name}
 	for _, tc := range []struct {
 		name   string
 		cc     float64
 		accept bool
 	}{
 		{"Quadro RTX 8000", 7.5, true}, {"NVIDIA GeForce RTX 3080", 8.6, true},
+		{"NVIDIA GeForce RTX 4090", 8.9, true}, {"NVIDIA RTX A6000", 8.6, true},
 		{"NVIDIA A100-SXM4-80GB", 8.0, false}, {"NVIDIA H100 80GB HBM3", 9.0, false},
-		{"NVIDIA GeForce RTX 4090", 8.9, false}, {"NVIDIA GeForce RTX 30800", 8.6, false},
-		{"NVIDIA GeForce RTX 3080 Ti", 8.6, false}, {"NVIDIA GeForce RTX 3080 Laptop GPU", 8.6, false},
+		{"NVIDIA GeForce RTX 5090", 12.0, false}, {"Tesla V100-SXM2-32GB", 7.0, false},
 	} {
-		if got := chipmatch.Evaluate(chipmatch.GPU{Name: tc.name, Vendor: "nvidia", CC: tc.cc}, predicate); got.Matched != tc.accept {
-			t.Errorf("%s cc=%v matches=%t, want %t (%s)", tc.name, tc.cc, got.Matched, tc.accept, got.Reason)
+		gpu := chipmatch.GPU{Name: tc.name, Vendor: "nvidia", CC: tc.cc}
+		if got := chipmatch.Evaluate(gpu, predicate).Matched && !chipmatch.Evaluate(gpu, unsupported).Matched; got != tc.accept {
+			t.Errorf("%s cc=%v accepted=%t, want %t", tc.name, tc.cc, got, tc.accept)
 		}
 	}
 	for _, count := range []int{1, 2} {

@@ -103,7 +103,6 @@ const common = locale.common;
 const { act, cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, RouterProvider, createMemoryRouter } = await import("react-router-dom");
-const { ConfigProvider } = await import("antd");
 const { default: App } = await import("../src/App.tsx");
 const { navGroups } = await import("../src/navigation.tsx");
 const { resetBrandingForTest } = await import("../src/branding.tsx");
@@ -131,13 +130,10 @@ const tenantAdminActions = [...allowlistBlock.matchAll(/^\t(Action\w+):\s+true,/
 // on its line: the count is the block's own, not a floor that a line the
 // parse misses could slip under.
 const allowlistEntries = allowlistBlock.split("\n").filter((line) => /:\s+true,/.test(line)).length;
-// The manifest as the server writes it: tenants_available only when true
-// (omitempty), and only to a viewer whose actions include tenants.manage.
-const manifestOf = (actions: string[], tenantsAvailable = false) => {
-  // Checked where the fixture is built: inside the fetch stub a failed
-  // assertion would only read as a manifest that could not be read.
+const manifestOf = (actions: string[], tenantsAvailable = false, accountsAvailable = tenantsAvailable) => {
   assert.ok(!tenantsAvailable || actions.includes("tenants.manage"), "the server offers the tenants page only with tenants.manage");
-  return () => Response.json({ edition: "community", features: [], nav: [], banners: [], actions, ...(tenantsAvailable ? { tenants_available: true } : {}) });
+  assert.ok(!accountsAvailable || actions.includes("users.read"), "the server offers the accounts page only with users.read");
+  return () => Response.json({ edition: "community", features: [], nav: [], banners: [], actions, ...(tenantsAvailable ? { tenants_available: true } : {}), ...(accountsAvailable ? { accounts_available: true } : {}) });
 };
 // The frame's own reads, answered the way the server does for a signed-in administrator.
 const frameRoutes: Record<string, Route> = {
@@ -176,9 +172,7 @@ after(() => closeChannels());
 async function mountApp(path: string) {
   const view = render(
     <I18nextProvider i18n={i18n}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={[path]}><App /></MemoryRouter>
-      </ConfigProvider>
     </I18nextProvider>,
   );
   await screen.findByRole("complementary", { name: common.header.navigation });
@@ -340,13 +334,13 @@ test("a configured console title follows the logo in the top bar", async () => {
 test("a menu page has no breadcrumb; a page below one names its section, parent and current page", async () => {
   await mountApp("/apikeys");
   assert.ok(await screen.findByRole("heading", { level: 2, name: locale.apikeys.title }));
-  assert.ok(screen.queryByRole("navigation", { name: "breadcrumb" }) === null);
+  assert.ok(screen.queryByRole("navigation", { name: locale.controls.breadcrumb }) === null);
   // The page inside the frame asked for its own data and shows the server's refusal.
   assert.ok(unexpected.includes("/api/v1/apikeys"), `requests: ${unexpected.join(", ")}`);
   await waitFor(() => assert.ok(screen.getAllByRole("alert").some((alert) => alert.textContent?.includes("no stub for /api/v1/apikeys"))));
   cleanup();
   await mountApp("/evaluations/compare");
-  const trail = await screen.findByRole("navigation", { name: "breadcrumb" });
+  const trail = await screen.findByRole("navigation", { name: locale.controls.breadcrumb });
   assert.deepEqual(within(trail).getAllByRole("listitem").map((item) => item.textContent), [common.navigation.groups.inference, locale.evaluations.list.breadcrumb.evaluations, locale.evaluations.compare.title]);
   assert.equal(within(trail).getByRole("link", { name: locale.evaluations.list.breadcrumb.evaluations }).getAttribute("href"), "/evaluations");
   assert.equal(within(menu()).getByRole("link", { name: common.navigation.evaluations }).getAttribute("aria-current"), "page");
@@ -399,7 +393,7 @@ test("the old private cloud address opens the external platforms page on the pri
 test("going back from the old private cloud address returns to the page before it, not to the old address", async () => {
   serve(platforms);
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: ["/apikeys", "/zstack"], initialIndex: 1 });
-  render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><RouterProvider router={router} /></ConfigProvider></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>);
   await screen.findByRole("heading", { level: 2, name: locale.providers.platforms.title });
   assert.equal(router.state.location.pathname + router.state.location.search, "/providers?category=private_cloud");
   await act(() => router.navigate(-1));
@@ -423,7 +417,7 @@ test("the old Kubernetes address opens the external platforms page on what conne
 test("going back from the old Kubernetes address returns to the page before it, not to the old address", async () => {
   serve(platforms);
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: ["/apikeys", "/kubernetes"], initialIndex: 1 });
-  render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><RouterProvider router={router} /></ConfigProvider></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>);
   await screen.findByRole("heading", { level: 2, name: locale.providers.platforms.title });
   assert.equal(router.state.location.pathname + router.state.location.search, "/providers?resource=kubernetes");
   await act(() => router.navigate(-1));
@@ -465,7 +459,7 @@ test("a successful password change keeps its notice visible after the shell sign
 /** The shell under a memory router whose address the test reads, signed in as /auth/me answers. */
 async function mountAt(path: string) {
   const router = createMemoryRouter([{ path: "*", element: <App /> }], { initialEntries: [path] });
-  render(<I18nextProvider i18n={i18n}><ConfigProvider theme={{ token: { motion: false } }}><RouterProvider router={router} /></ConfigProvider></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><RouterProvider router={router} /></I18nextProvider>);
   await screen.findByRole("complementary", { name: common.header.navigation });
   return router;
 }
@@ -514,20 +508,20 @@ test("the menu shows what the manifest lets each viewer use, and the console ope
   const label = (key: string) => i18n.t(navGroups.flatMap((group) => group.items).find((item) => item.key === key)!.labelKey);
   const everyEntry = navGroups.flatMap((group) => group.items).map((item) => item.key);
   for (const viewer of [
-    { name: "an administrator", role: "admin", tenant: 1, actions: adminActions, tenantsAvailable: true, entries: everyEntry, opens: "/dashboard" },
-    // tenants.manage alone does not show the entry: the server offers the
-    // page only while a tenant can be created or one besides the default
-    // exists, and says so with tenants_available.
-    { name: "an administrator not offered the tenants page", role: "admin", tenant: 1, actions: adminActions, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
-    { name: "a member", role: "user", tenant: 1, actions: memberActions, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
-    { name: "an administrator of another tenant", role: "admin", tenant: 2, actions: tenantAdminActions,
-      entries: ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys"], opens: "/models" },
+    { name: "an administrator", role: "admin", tenant: 1, actions: adminActions, tenantsAvailable: true, accountsAvailable: true, entries: everyEntry, opens: "/dashboard" },
+    // tenants.manage and users.read alone do not show the entries: the server
+    // offers /tenants via tenants_available and /accounts via accounts_available.
+    { name: "an administrator offered accounts but not tenants", role: "admin", tenant: 1, actions: adminActions, tenantsAvailable: false, accountsAvailable: true, entries: everyEntry.filter((key) => key !== "/tenants"), opens: "/dashboard" },
+    { name: "a community administrator offered neither tenants nor accounts", role: "admin", tenant: 1, actions: adminActions, tenantsAvailable: false, accountsAvailable: false, entries: everyEntry.filter((key) => key !== "/tenants" && key !== "/accounts"), opens: "/dashboard" },
+    { name: "a member", role: "user", tenant: 1, actions: memberActions, tenantsAvailable: false, accountsAvailable: false, entries: everyEntry.filter((key) => key !== "/tenants" && key !== "/accounts"), opens: "/dashboard" },
+    { name: "an administrator of another tenant", role: "admin", tenant: 2, actions: tenantAdminActions, tenantsAvailable: false, accountsAvailable: true,
+      entries: ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/playground/chat", "/evaluations", "/apikeys", "/accounts"], opens: "/models" },
   ]) {
     resetConsoleManifestForTest();
     serve({
       "/api/v1/auth/me": () => Response.json({ id: 7, username: "chief", role: viewer.role,
         tenant: viewer.tenant === 1 ? { id: 1, slug: "default", name: "Default", sign_in_path: "/login" } : { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } }),
-      "/api/v1/console/manifest": manifestOf(viewer.actions, viewer.tenantsAvailable),
+      "/api/v1/console/manifest": manifestOf(viewer.actions, viewer.tenantsAvailable, viewer.accountsAvailable),
     });
     const router = await mountAt("/");
     await waitFor(() => assert.equal(router.state.location.pathname, viewer.opens, `${viewer.name} opens on ${viewer.opens}`));
@@ -542,7 +536,7 @@ test("signing in on a tenant's page opens the first page the manifest grants, no
   resetConsoleManifestForTest();
   serve({
     "/api/v1/auth/me": () => Response.json({ id: 7, username: "chief", role: "admin", tenant: { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } }),
-    "/api/v1/console/manifest": manifestOf(tenantAdminActions),
+    "/api/v1/console/manifest": manifestOf(tenantAdminActions, false, true),
   });
   const router = await mountAt("/t/acme/login");
   await waitFor(() => assert.equal(router.state.location.pathname, "/models"));
@@ -560,7 +554,7 @@ test("a manifest that answers after its deadline: the console opens without it, 
       let answer: () => void = () => {};
       serve({
         "/api/v1/auth/me": () => Response.json({ id: 7, username: "chief", role: "admin", tenant: { id: 2, slug: "acme", name: "Acme Labs", sign_in_path: "/t/acme/login" } }),
-        "/api/v1/console/manifest": () => new Promise<Response>((resolve) => { answer = () => resolve(manifestOf(tenantAdminActions)()); }),
+        "/api/v1/console/manifest": () => new Promise<Response>((resolve) => { answer = () => resolve(manifestOf(tenantAdminActions, false, true)()); }),
       });
       const router = await mountAt("/");
       // Past the deadline: every reading entry shows and the console opens on the dashboard.
@@ -578,7 +572,7 @@ test("a manifest that answers after its deadline: the console opens without it, 
       answer();
       // The answer comes: the menu keeps only what it grants ...
       await waitFor(() => assert.ok(within(menu()).queryByRole("link", { name: common.navigation.nodes }) === null, "the nodes entry goes"));
-      assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.getAttribute("href")), ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/evaluations", "/apikeys"]);
+      assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.getAttribute("href")), ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/playground/chat", "/evaluations", "/apikeys", "/accounts"]);
       // ... and a start page chosen without it moves, unless the viewer has gone on.
       await waitFor(() => assert.equal(router.state.location.pathname, followsALink ? "/batches" : "/models"));
       cleanup();
@@ -589,13 +583,13 @@ test("a manifest that answers after its deadline: the console opens without it, 
   }
 });
 
-test("a manifest that cannot be read hides no page's entry but the tenants one, and the console opens on the dashboard", async () => {
+test("a manifest that cannot be read hides no page's entry except offered ones, and the console opens on the dashboard", async () => {
   const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
   resetConsoleManifestForTest();
   serve({ "/api/v1/console/manifest": () => Response.json({ code: "SERVICE_UNAVAILABLE", error: "busy" }, { status: 503 }) });
   const router = await mountAt("/");
   await waitFor(() => assert.equal(router.state.location.pathname, "/dashboard"));
-  const keys = navGroups.flatMap((group) => group.items).filter((item) => item.key !== "/tenants").map((item) => i18n.t(item.labelKey));
+  const keys = navGroups.flatMap((group) => group.items).filter((item) => item.key !== "/tenants" && item.key !== "/accounts").map((item) => i18n.t(item.labelKey));
   await waitFor(() => assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.textContent), keys));
   resetConsoleManifestForTest();
 });

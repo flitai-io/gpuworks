@@ -12,14 +12,12 @@ import (
 	"mime"
 	"net"
 	"net/http"
-	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
-	"github.com/go-chi/chi/v5/middleware"
-
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/logredact"
+	"gpuworks.ai/gpuworks/internal/server/requestid"
 	"gpuworks.ai/gpuworks/internal/server/rpccontext"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 )
@@ -34,11 +32,6 @@ const statusClientClosed = 499
 // access logging emits an additional Warn record outside the Info bucket
 // (GWKS-927). Tests may shorten it.
 var slowHTTPRequestThreshold = rpccontext.AdmissionWaitBudget
-
-var accessLogSensitiveFields = map[string]struct{}{
-	"authorization": {}, "cookie": {}, "credentials": {}, "env": {},
-	"extra_args": {}, "docker_args": {}, "pre_start_script": {},
-}
 
 // accessLogHandler emits one completion record for ordinary requests. Long
 // lived SSE and WebSocket requests additionally get an opening record so an
@@ -56,10 +49,10 @@ func accessLogHandlerFor(log *slog.Logger, dataDir string, next http.Handler) ht
 // serverAccessLog is accessLogHandlerFor that names the client of a
 // management write as proxies say (auth.ProxyTrust.ClientAddr, the address
 // the login throttle uses), so the write can be traced to who sent it.
-func serverAccessLog(log *slog.Logger, dataDir string, proxies *auth.ProxyTrust, next http.Handler) http.Handler {
+func serverAccessLog(log *slog.Logger, dataDir string, proxies *auth.ProxyTrust, next http.Handler, forcedClosing ...func() bool) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		started := time.Now()
-		requestID := "r" + strconv.FormatUint(middleware.NextRequestID(), 10)
+		requestID := requestid.Next()
 		r.Header.Set("X-Request-ID", requestID)
 		w.Header().Set("X-Request-ID", requestID)
 		params := accessLogParams(r)
@@ -76,7 +69,8 @@ func serverAccessLog(log *slog.Logger, dataDir string, proxies *auth.ProxyTrust,
 				message = "http stream closed"
 			}
 			status := rw.statusCode()
-			clientClosed := errors.Is(r.Context().Err(), context.Canceled) && !rw.readEnded
+			serverStopped := rw.serverShutdown || (len(forcedClosing) > 0 && forcedClosing[0]())
+			clientClosed := errors.Is(r.Context().Err(), context.Canceled) && !rw.readEnded && !serverStopped
 			if clientClosed && !rw.written {
 				// Nothing was answered: the client went away first. 499 is
 				// the status logs conventionally give such a request.
@@ -90,6 +84,8 @@ func serverAccessLog(log *slog.Logger, dataDir string, proxies *auth.ProxyTrust,
 				// any, is neither a refusal nor an unknown outcome (ADR
 				// 0147 decision 3 B).
 				attrs = append(attrs, "outcome", "client_closed")
+			} else if serverStopped && (rw.serverShutdown || errors.Is(r.Context().Err(), context.Canceled)) {
+				attrs = append(attrs, "outcome", "interrupted")
 			}
 			if params != "" {
 				attrs = append(attrs, "params", params)
@@ -179,102 +175,12 @@ func accessLogParams(r *http.Request) string {
 	if json.Unmarshal(prefix, &value) != nil {
 		return ""
 	}
-	redactAccessLogValue(value)
+	logredact.JSON(value)
 	encoded, err := json.Marshal(value)
 	if err != nil {
 		return ""
 	}
 	return string(encoded)
-}
-
-func redactAccessLogValue(value any) {
-	switch typed := value.(type) {
-	case map[string]any:
-		for key, child := range typed {
-			switch text, isText := child.(string); {
-			case sensitiveAccessLogField(key):
-				typed[key] = "[REDACTED]"
-			case accessLogHeadersField(key):
-				typed[key] = redactAccessLogHeaders(child)
-			case isText:
-				typed[key] = redactAccessLogUserinfo(text)
-			default:
-				redactAccessLogValue(child)
-			}
-		}
-	case []any:
-		for i, child := range typed {
-			if text, ok := child.(string); ok {
-				typed[i] = redactAccessLogUserinfo(text)
-				continue
-			}
-			redactAccessLogValue(child)
-		}
-	}
-}
-
-// accessLogHeadersField names a set of HTTP headers the server is told to
-// send (the telemetry collector's): the names say what is configured, the
-// values are credentials more often than not.
-func accessLogHeadersField(key string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(key))
-	return normalized == "headers" || strings.HasSuffix(normalized, "_headers")
-}
-
-// redactAccessLogHeaders keeps the header names and drops every value,
-// whether the headers are a list of {name, value} or a map of name to value.
-// Headers in any other shape are dropped whole: where the names end and the
-// values begin is not known.
-func redactAccessLogHeaders(headers any) any {
-	switch typed := headers.(type) {
-	case nil:
-		return nil
-	case map[string]any:
-		for name := range typed {
-			typed[name] = "[REDACTED]"
-		}
-		return typed
-	case []any:
-		for i, header := range typed {
-			entry, ok := header.(map[string]any)
-			if !ok {
-				typed[i] = "[REDACTED]"
-				continue
-			}
-			for key, value := range entry {
-				if strings.ToLower(key) != "name" && value != nil {
-					entry[key] = "[REDACTED]"
-				}
-			}
-		}
-		return typed
-	}
-	return "[REDACTED]"
-}
-
-// accessLogUserinfo is the user and password of a URL: what stands between
-// the scheme and the last @ before the path, query or fragment begins (a
-// password may itself hold an @).
-var accessLogUserinfo = regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^/?#\s]*@`)
-
-func redactAccessLogUserinfo(text string) string {
-	return accessLogUserinfo.ReplaceAllString(text, "${1}[REDACTED]@")
-}
-
-func sensitiveAccessLogField(key string) bool {
-	normalized := strings.ToLower(strings.TrimSpace(key))
-	if _, ok := accessLogSensitiveFields[normalized]; ok {
-		return true
-	}
-	return strings.Contains(normalized, "password") ||
-		strings.Contains(normalized, "secret") ||
-		strings.Contains(normalized, "private_key") ||
-		// An SSH key given to install an agent is a private key under
-		// another name (ssh_key_pem).
-		strings.Contains(normalized, "ssh_key") ||
-		strings.Contains(normalized, "api_key") ||
-		strings.Contains(normalized, "credential") ||
-		normalized == "token" || strings.HasSuffix(normalized, "_token")
 }
 
 func isStreamingRequest(r *http.Request) bool {
@@ -333,7 +239,8 @@ type accessResponseWriter struct {
 	// readEnded marks a request whose body the server stopped reading
 	// itself (api.noteServerEndedRead): net/http canceled its context with
 	// that read, and the client did not go away.
-	readEnded bool
+	readEnded      bool
+	serverShutdown bool
 	// hijacked marks a connection handed off via http.Hijacker (e.g. WebSocket).
 	hijacked bool
 }
@@ -354,6 +261,9 @@ func (w *accessResponseWriter) ServerDataDir() string { return w.dataDir }
 // NoteServerEndedRead records that the server ended the request body's
 // read itself.
 func (w *accessResponseWriter) NoteServerEndedRead() { w.readEnded = true }
+
+// NoteServerShutdown records that the server cut this request short on stop.
+func (w *accessResponseWriter) NoteServerShutdown() { w.serverShutdown = true }
 
 // NoteProductError records the product error the response carries.
 func (w *accessResponseWriter) NoteProductError(code string, params map[string]any) {

@@ -119,6 +119,28 @@ func (e Env) OpenMaintenanceStore(dataDir, dbPath string) (*store.Store, error) 
 	return Options{Extensions: e.Extensions}.openMaintenanceStore(dbPath, policy, false)
 }
 
+// ReadMaintenanceStore opens the installation's database read-only for offline
+// audit verification (ADR 0104 decision 10, revision 4): SQLite works stopped
+// or beside a running WAL server; a replicated database requires server.lock
+// (server stopped) and refuses cluster member directories. It checks the audit
+// marker (PLUGIN_STATE_TOO_NEW, AUDIT_REQUIRED, AUDIT_NOT_ENABLED) before
+// returning.
+func (e Env) ReadMaintenanceStore(dataDir, dbPath string) (*store.Store, error) {
+	if dbPath == "" {
+		dbPath = filepath.Join(dataDir, "gpuworks.db")
+	}
+	return Options{Extensions: e.Extensions}.readMaintenanceStore(dbPath)
+}
+
+// ReadClusterBackupStore verifies a cluster backup archive against its
+// manifest, extracts only its database image into a private temporary
+// directory removed on Close, checks the audit marker (PLUGIN_STATE_TOO_NEW,
+// AUDIT_REQUIRED, AUDIT_NOT_ENABLED), and opens the image read-only for
+// (*store.Store).VerifyAuditChain (ADR 0104 revision 4).
+func (e Env) ReadClusterBackupStore(archivePath string) (*store.Store, error) {
+	return Options{Extensions: e.Extensions}.readClusterBackupStore(archivePath)
+}
+
 // pluginRoots are the plugin roots of the build.
 func (o Options) pluginRoots() []extapi.PublicKey {
 	if o.PluginRoots != nil {

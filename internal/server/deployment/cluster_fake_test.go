@@ -118,6 +118,9 @@ func (f *clusterFake) listNodes() ([]store.Node, error) {
 func (f *clusterFake) FleetNodes() ([]store.Node, error) { return f.listNodes() }
 func (f *clusterFake) ListNodes() ([]store.Node, error)  { return f.listNodes() }
 
+// The fakes hold no compute containers.
+func (f *clusterFake) CardClaimsByNode() (map[uint]map[int]string, error) { return nil, nil }
+
 func (f *clusterFake) AwakeGPUHolders() (map[uint]map[int]bool, error) {
 	if err := f.step("awake"); err != nil {
 		return nil, err

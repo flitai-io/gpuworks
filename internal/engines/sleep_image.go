@@ -59,3 +59,19 @@ func brokenL2RunnerDigest(digest string) bool {
 		return false
 	}
 }
+
+// SleepAllocatorMissing identifies the PPU vLLM release that fails while
+// initializing --enable-sleep-mode. A digest pin supersedes the tag.
+func SleepAllocatorMissing(image string) bool {
+	ref, digest, pinned := strings.Cut(strings.TrimSpace(image), "@")
+	if pinned {
+		return digest == "sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f"
+	}
+	const runner = "gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1"
+	switch ref {
+	case runner, "docker.io/" + runner, "quay.io/" + runner, "registry.zstack.ai/" + runner, "swr.cn-southwest-2.myhuaweicloud.com/" + runner:
+		return true
+	default:
+		return false
+	}
+}

@@ -779,6 +779,26 @@ Consequences:
 - Join command retries: connection refused and a reset with no alert are retried; un-certed first-time certificate claim/recovery calls encountering TLS 1.3 `certificate_required` during the source member's pre-classification startup window retry with backoff within the deadline and succeed once the source member switches to the closed-state enrollment router while keeping certificate verification on the facts listener; `bad_certificate`, `certificate_revoked` and `unknown_ca` alerts, alerts on mTLS calls presenting a client certificate, and a failed server certificate verification fail at once.
 - With the database out of majority, the management routes answer 503 `CLUSTER_UNAVAILABLE`; a request with a valid session gets neither 401 nor 404; in the full route inventory these routes are in the `cluster_management` class.
 
+## Addendum (2026-12-25): A Restarted Member Is Ready Only After Its Database Has Replayed
+
+**Background.** After a member starts, its database node can answer queries around 0.15 s (with no leader and almost nothing applied), then learns a leader from the first AppendEntries and replays its whole backlog before returning to the event loop. Under decision 14 a leader is already known in memory, query timeouts do not count as losing the majority, and the background business read goes to the leader, so `/api/v1/readyz` can answer 200 before the local log replay finishes and before the member acknowledges any entries. Stopping another voter during that window loses quorum.
+
+20. **Each database process carries a one-time startup catch-up condition: until met, `/api/v1/readyz` answers 503 `database_catching_up`; once met, it stays met for the life of that process.**
+    - **The rule.** An independent goroutine starts and stops with the database process (separate from the 500 ms leader query goroutine so slow progress questions never delay leader queries), asking `CLUSTER` format 3 (decision 16) over the authenticated member transport about every 500 ms with `ClusterQuestionLimit` (5 s) per question, and stops once met:
+      - Ask the member's own database node first. If this member leads, the target is its own `stored` index from that answer (not `commit`, because a new leader's `commit` stays at 1 or the snapshot index until its term's barrier commits); if another member leads, ask that leader's node format 3, accept the answer only when its state is `leader` and its term equals this member's term, and take the leader's `stored` index as the target.
+      - The target is bound to the `(leader, term)` it came from: if the member's own node reports another leader or term before the condition is met, drop the target and ask again. Once `applied >= target` under that same leader and term, the condition is met.
+      - When there is no usable answer:
+        - Own node refuses with code 1005 (an older database process that predates format 3): met immediately, preserving existing behaviour.
+        - Own node times out or returns a connection error (expected during replay): not met; keep the last error and retry.
+        - Own node returns an unusable answer (another node's id or `applied > commit`): not met; log a warning, keep the last error, and retry.
+        - Leader's node refuses with code 1005: switch to the local rule at once.
+        - Leader's node times out, returns a connection error or an unusable answer, or no longer leads in that term: keep the last error and retry; after 10 s without a target (counted from the first attempt and not restarted by a leader change), switch to the local rule and log it.
+        - This member is not a voter (spare or stand-by): met immediately, because non-voters receive no Raft log and Raft catches a spare up before promoting it.
+      - **Local rule:** the member follows a leader or leads, and `applied >= min(stored at its first usable answer, stored now)` (the `min` accounts for a truncated uncommitted tail).
+    - **Placement and consistency.** `database_catching_up` sits after `no_known_leader` and before `leader_unreachable` in both `/api/v1/readyz` and `/api/v1/entry-proof`; `business_ready` and `entry_candidate` in authenticated `/api/v1/healthz` agree. As with `proof_headroom`, it affects readiness only and does not refuse business requests that reach the member for forwarding. During a post-upgrade reopening it is listed in `refusalsOfAReopening` and answers as the cluster upgrade.
+    - **Cold start.** On a cold start of all members together, every member may answer 503 `database_catching_up` until its replay finishes; elections and replay do not depend on `readyz`, so there is no deadlock.
+    - **Upgrade status reporting.** The enrollment listener's `/_cluster/upgrade` status response includes optional `database_caught_up` (`*bool`, `omitempty`, absent on older releases or without a database node) and `database_catch_up_error` (`string`, `omitempty`, set while not caught up), reported even while business is closed so rolling upgrade gates can wait for replay during schema-changing upgrades as well.
+
 <!-- translation-source-sha256: f403f259a5b2b9e1d6b2ed0f8c1dd8cfb24032917dff9ff7c7e5ebfdd1f954d0 # ADR 0109: A Member's Serving State Has One Owner, and Readiness and Business Admission Are Pure Functions of One Snapshot -->
 
 <!-- translation-source-sha256: bcc62b420640405277bb3242f88a8327673213fe8fe967013a4e67930295343c ## Background -->
@@ -799,4 +819,6 @@ Consequences:
 
 <!-- translation-source-sha256: 1a6f67ec4f8bb389e0a85a302c233410d26f700e1fbe2481aacc1ffefcd47d2b ## Amendment (2026-12-08): a member's SQL connections to a database do not grow their liveness limit with the tier -->
 
-<!-- translation-source-sha256: a070b900b2cd43d84f320c0b1ab312fcc3244ebdb180cba1d85c46a2df869df2 ## Addendum (2026-12-10): The Management Plane Is Not Torn Down with the Business Generation -->
+<!-- translation-source-sha256: 7a900f4d12e550c2608ddfcd1829e904436ddcbb0b7a7d7757ab883dbc8942a6 ## Addendum (2026-12-10): The Management Plane Is Not Torn Down with the Business Generation -->
+
+<!-- translation-source-sha256: 4c9eb498bc86d1348289721da2267813d1eeb82a6090309ca178f9519cb1da95 ## Addendum (2026-12-25): A Restarted Member Is Ready Only After Its Database Has Replayed -->

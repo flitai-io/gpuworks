@@ -112,7 +112,6 @@ const field = (label: string) => screen.getByLabelText(label) as HTMLInputElemen
 // A button that was loading keeps a "loading" icon in its accessible name for a moment, so match the label at the end.
 const button = (name: string) => screen.getByRole("button", { name: new RegExp(`${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`) }) as HTMLButtonElement;
 
-// antd's button-style radio hides its input behind a pointer-events:none layer, so activate it directly.
 async function chooseType(_user: ReturnType<typeof userEvent.setup>, name: string) {
   fireEvent.click(screen.getByRole("radio", { name }));
 }
@@ -257,15 +256,19 @@ test("node scope: by label and one by one with a path override and an existing m
 
   // choose a node with the keyboard
   const picker = screen.getByRole("combobox", { name: s.form.scope.chooseNodes });
-  fireEvent.mouseDown(picker);
-  await user.click((await screen.findAllByText("gpu-01")).at(-1)!);
+  await user.click(picker);
+  await user.type(picker, "gpu-01");
+  await screen.findByRole("option", { name: "gpu-01" });
+  await user.keyboard("{ArrowDown}{Tab}");
+  assert.ok(screen.queryByText("gpu-01"));
   await user.click(button(s.cacheDraft.next));
   await user.click(button(s.cacheDraft.configure));
   const editor = screen.getAllByRole("dialog").at(-1)!;
+  assert.equal(document.querySelectorAll('[data-slot="dialog-backdrop"]').length, 2);
   await user.type(within(editor).getByLabelText(s.form.mountPoint), "/mnt/own");
   fireEvent.click(within(within(editor).getByRole("radiogroup", { name: s.cacheDraft.pathMode })).getByRole("radio", { name: s.cachePolicy.custom }));
   await user.type(within(editor).getByLabelText(s.form.cachePath), "/ssd/cache");
-  await user.click(within(editor).getByLabelText(s.cacheDraft.existing));
+  await user.click(within(editor).getByRole("checkbox", { name: s.cacheDraft.existing }));
   await user.click(within(editor).getByRole("button", { name: s.cacheDraft.apply }));
   await user.click(button(s.cacheDraft.next));
   await user.click(button(s.form.probe));
@@ -288,6 +291,9 @@ test("a label scope needs a label, then sends it as a target", async () => {
   fireEvent.click(screen.getByRole("radio", { name: s.form.scope.labels }));
   await user.click(button(s.form.save));
   assert.ok(await screen.findByText(s.form.error.labelsRequired));
+  const labelRow = screen.getByLabelText(s.form.scope.labelKey).parentElement;
+  assert.ok(labelRow?.classList.contains("items-start"), "label controls align at the top");
+  assert.equal(screen.getByLabelText(s.form.scope.labelValue).parentElement === labelRow, true);
   await user.type(screen.getByLabelText(s.form.scope.labelKey), "pool");
   await user.type(screen.getByLabelText(s.form.scope.labelValue), "gpu");
   await user.click(button(s.form.save));
@@ -317,6 +323,7 @@ test("editing a storage every node uses shows the nodes with a directory of thei
   const { user, calls } = renderModal({ storage });
   const own = field(s.form.scope.pathOverride.replace("{{node}}", "gpu-01"));
   assert.equal(own.value, "/opt/gpuworks1/agent/models");
+  await user.click(field(s.form.path));
   await user.clear(field(s.form.path));
   await user.type(field(s.form.path), "/data/models");
   await user.click(button(s.form.save));
@@ -332,7 +339,7 @@ test("a save error stays in the dialog and the dialog can be cancelled from the 
   await user.click(button(s.form.save));
   const alert = await screen.findByText(s.form.saveFailed);
   assert.ok(alert);
-  const alertBox = alert.closest(".ant-alert") as HTMLElement;
+  const alertBox = alert.closest('[role="alert"]') as HTMLElement;
   assert.ok(within(alertBox).getByText(locale.common.apiError.STORAGE_EXPORT_ALREADY_REGISTERED), "the translated error, not the server's English fallback");
   assert.equal(within(alertBox).queryByText(/english fallback/), null);
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", code: "Escape", keyCode: 27 });
@@ -345,7 +352,7 @@ test("a denied directory is refused with the path and how to allow it, not a gen
   await user.type(field(s.form.name), "nvme");
   await user.type(field(s.form.path), "/etc/models");
   await user.click(button(s.form.save));
-  const alertBox = (await screen.findByText(s.form.saveFailed)).closest(".ant-alert") as HTMLElement;
+  const alertBox = (await screen.findByText(s.form.saveFailed)).closest('[role="alert"]') as HTMLElement;
   assert.ok(within(alertBox).getByText(locale.common.apiError.STORAGE_PATH_DENIED.replace("{{path}}", "/etc/models")));
   assert.equal(within(alertBox).queryByText(/english fallback/), null);
 });
@@ -412,6 +419,7 @@ test("cache default edits keep the opening baseline across polls and send only t
   api.updateStorage = (async (id: number, body: unknown) => { patches.push([id, body]); return storage; }) as never;
   const { user, view } = renderModal({ storage });
   const input = screen.getByRole("spinbutton", { name: s.form.cacheMax });
+  await user.click(input);
   await user.clear(input);
   await user.type(input, "100");
   view.rerender(<I18nextProvider i18n={i18n}><StorageFormModal open storage={{ ...storage, cache_max_bytes: 900 * 1024 ** 3 }} nodes={nodes as never} onClose={() => {}} onSaved={() => {}} /></I18nextProvider>);
@@ -428,6 +436,7 @@ test("node target edits send the opening version and surface a concurrency confl
   api.updateStorage = (async (_id: number, body: unknown) => { patches.push(body); throw new Error("Configuration changed elsewhere; reopen to retry"); }) as never;
   const { user, calls } = renderModal({ storage });
   const input = field(s.form.scope.pathOverride.replace("{{node}}", "gpu-01"));
+  await user.click(input);
   await user.clear(input);
   await user.type(input, "/new");
   await user.click(button(s.form.save));
@@ -446,6 +455,7 @@ test("summary cache preview loads facts without replacing a draft, retries failu
   api.storage = (id, all) => { reads.push([id, all]); return reads.length === 1 ? Promise.reject(new Error("capacity unavailable")) : pending.promise; };
   const { user } = renderModal({ storage: summary });
   const input = screen.getByRole("spinbutton", { name: s.form.cacheMax });
+  await user.click(input);
   await user.clear(input); await user.type(input, "100");
   assert.ok(await screen.findByText("capacity unavailable"));
   await user.click(button(s.detail.retry));
@@ -465,6 +475,7 @@ test("default preview treats an inherited but not yet reported directory as unkn
     nodes: { total: 1, ready: 1, problems: [], all: [{ node_uuid: "n1", node_name: "gpu-01", state: "ready", writable: true, cache_path: "/old", cache: { used_bytes: 300 * GIB, reclaimable_bytes: 60 * GIB, protected_bytes: 240 * GIB, limit_bytes: 200 * GIB, state: "pending" } }] } });
   const { user } = renderModal({ storage });
   const input = screen.getByRole("spinbutton", { name: s.form.cacheMax });
+  await user.click(input);
   await user.clear(input); await user.type(input, "100");
   assert.ok(screen.getByText(s.cacheDraft.unknownImpact.replace("{{unknown}}", "1")));
   assert.equal(screen.queryByText(s.cacheDraft.trimImpact.replace("{{over}}", "1").replace("{{reclaimable}}", "60.0 GiB").replace("{{protected}}", "240.0 GiB")), null);
@@ -489,3 +500,16 @@ for (const outcome of ["success", "error"] as const) {
     assert.equal(screen.queryByText("old cache preview failed"), null);
   });
 }
+
+test("Tab selects a highlighted node and keeps focus for the next search", async () => {
+  const { user } = renderModal();
+  fireEvent.click(screen.getByRole("radio", { name: s.form.scope.nodes }));
+  const picker = screen.getByRole("combobox", { name: s.form.scope.chooseNodes });
+  await user.type(picker, "gpu-01");
+  await screen.findByRole("option", { name: "gpu-01" });
+  await user.keyboard("{ArrowDown}{Tab}");
+  assert.ok(document.activeElement === picker, "focus stays in the node picker");
+  await user.keyboard("gpu-02");
+  assert.equal((picker as HTMLInputElement).value, "gpu-02");
+  assert.equal((screen.getByLabelText(s.form.scope.pathOverride.replace("{{node}}", "gpu-01")) as HTMLInputElement).value, "");
+});

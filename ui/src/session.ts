@@ -50,6 +50,26 @@ export function notifySessionExpired() { publish("expired"); }
 export function notifySessionAuthenticated() { publish("authenticated"); }
 export function isSessionExpired() { return expired; }
 
+/**
+ * Announces an authenticated session to other tabs when browser storage still
+ * records an expiry (for example after an identity-source sign-in finishes in
+ * a new tab). Local listeners are not called again: the caller just confirmed
+ * this tab's session.
+ */
+export function announceAuthenticatedIfExpired() {
+  expired = false;
+  try {
+    const raw = window.localStorage.getItem(storageKey);
+    if (!raw) return;
+    const value = JSON.parse(raw) as { type?: unknown };
+    if (value?.type === "expired") {
+      window.localStorage.setItem(storageKey, JSON.stringify({ type: "authenticated", nonce: crypto.randomUUID() }));
+    }
+  } catch {
+    // Cookie authentication remains available when browser storage is disabled.
+  }
+}
+
 export function startSessionActivity(): () => void {
   let lastAttempt = -Infinity;
   let pending = false;

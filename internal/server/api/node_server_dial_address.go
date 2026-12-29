@@ -51,7 +51,7 @@ func (a *apiHandlers) putNodeServerDialAddress(w http.ResponseWriter, r *http.Re
 		return
 	}
 	if address != n.ServerDialAddress {
-		if err := a.d.Store.SetNodeServerDialAddress(uuid, address); err != nil {
+		if err := a.d.Store.SetNodeServerDialAddressAudited(r.Context(), a.audit(r), uuid, address); err != nil {
 			if errors.Is(err, store.ErrNotFound) {
 				writeErr(w, http.StatusNotFound, err)
 				return
@@ -60,6 +60,8 @@ func (a *apiHandlers) putNodeServerDialAddress(w http.ResponseWriter, r *http.Re
 			return
 		}
 		n.ServerDialAddress = address
+	} else {
+		a.audit(r).Mark.NoteUnchanged()
 	}
 	if a.d.NodeSync != nil {
 		a.d.NodeSync.ResetServerDialBackoff(uuid)

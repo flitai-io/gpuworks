@@ -41,8 +41,17 @@ func (d replicatedDialect) Initialize(db *gorm.DB) error {
 // authorized initializer before serving an uninitialized database. backend is
 // the database the pools connect to: the Store classifies their errors by it.
 func OpenReplicated(ctx context.Context, normal, scheduling *sql.DB, b *bus.Bus, backend RuntimeBackend) (*Store, error) {
+	return OpenReplicatedWith(ctx, normal, scheduling, b, backend, OpenOptions{})
+}
+
+// OpenReplicatedWith is OpenReplicated with OpenOptions (such as Audit and
+// AuditStorage).
+func OpenReplicatedWith(ctx context.Context, normal, scheduling *sql.DB, b *bus.Bus, backend RuntimeBackend, o OpenOptions) (*Store, error) {
 	if normal == nil || scheduling == nil || normal == scheduling {
 		return nil, errors.New("replicated storage requires separate normal and local-only scheduling pools")
+	}
+	if err := o.validateAudit(); err != nil {
+		return nil, err
 	}
 	if err := normal.PingContext(ctx); err != nil {
 		return nil, fmt.Errorf("connect replicated storage: %w", err)
@@ -56,7 +65,7 @@ func OpenReplicated(ctx context.Context, normal, scheduling *sql.DB, b *bus.Bus,
 	if err != nil {
 		return nil, err
 	}
-	return &Store{db: db, schedulingDB: local, Bus: b, storeState: &storeState{backend: backend, writerGuard: guard}}, nil
+	return &Store{db: db, schedulingDB: local, Bus: b, storeState: &storeState{backend: backend, writerGuard: guard, audit: newAuditState(o)}}, nil
 }
 
 // bindReplicated opens a handle on one pool of the replicated database.
@@ -83,9 +92,9 @@ func (s *Store) InitializeSchema(ctx context.Context) error {
 		db = s.schedulingDB
 	}
 	// Store holds mutexes, so schema setup uses its own value instead of copying s.
-	initializing := &Store{db: db.WithContext(ctx), schedulingDB: s.schedulingDB, Bus: s.Bus, storeState: &storeState{}}
+	initializing := &Store{db: db.WithContext(ctx), schedulingDB: s.schedulingDB, Bus: s.Bus, storeState: &storeState{audit: s.audit.bound()}}
 	initializing.readDB = initializing.db
-	if err := checkKnownSchema(initializing.db); err != nil {
+	if err := checkKnownSchema(initializing.db, s.keepsAudit()); err != nil {
 		return err
 	}
 	if err := initializing.migrate(); err != nil {
@@ -96,7 +105,10 @@ func (s *Store) InitializeSchema(ctx context.Context) error {
 
 // Reject newer databases before migrations or defaults can mutate them. An
 // older executable is not a rollback procedure for a newer schema.
-func checkKnownSchema(db *gorm.DB) error {
+func checkKnownSchema(db *gorm.DB, audit bool) error {
+	if err := checkAuditMarker(db, audit); err != nil {
+		return err
+	}
 	var exists int
 	if err := db.Raw("SELECT count(*) FROM sqlite_schema WHERE type = 'table' AND name = 'schema_migrations'").Row().Scan(&exists); err != nil {
 		return err
@@ -115,13 +127,7 @@ func checkKnownSchema(db *gorm.DB) error {
 	if err := db.Raw("SELECT COALESCE(MAX(version), 0) FROM schema_migrations").Row().Scan(&current); err != nil {
 		return err
 	}
-	var supported int
-	for _, migration := range migrations {
-		if migration.Version > supported {
-			supported = migration.Version
-		}
-	}
-	if current > supported {
+	if supported := LatestMigration(audit); current > supported {
 		return fmt.Errorf("database schema %d is newer than supported version %d; use a compatible server or explicit backup recovery", current, supported)
 	}
 	return nil

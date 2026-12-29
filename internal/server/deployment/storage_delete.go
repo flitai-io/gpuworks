@@ -59,7 +59,21 @@ func NewStorageDeleter(st StorageDeleteStore, peers *StoragePeers, sync DesiredS
 // Once the storage is gone, this control plane's heartbeat is withdrawn from
 // it and every connected node it applied to is synced, one after another.
 // That is best effort: what fails is logged and the delete stands.
+// auditedStorageDeleteStore is implemented by *store.Store for audited writes.
+type auditedStorageDeleteStore interface {
+	DeleteStorageAudited(ctx context.Context, by store.Audit, id uint, modelIDs ...uint) error
+}
+
+// DeleteAudited is Delete recording its audit event in the same transaction.
+func (d *StorageDeleter) DeleteAudited(ctx context.Context, by store.Audit, caller store.TenantID, id uint) error {
+	return d.delete(ctx, &by, caller, id)
+}
+
 func (d *StorageDeleter) Delete(ctx context.Context, caller store.TenantID, id uint) error {
+	return d.delete(ctx, nil, caller, id)
+}
+
+func (d *StorageDeleter) delete(ctx context.Context, by *store.Audit, caller store.TenantID, id uint) error {
 	row, err := d.store.StorageByID(id)
 	if err != nil {
 		return storageRefusal(caller, err)
@@ -83,7 +97,16 @@ func (d *StorageDeleter) Delete(ctx context.Context, caller store.TenantID, id u
 	if err != nil {
 		return storageRefusal(caller, err)
 	}
-	if err := d.store.DeleteStorage(id, models...); err != nil {
+	if by != nil {
+		if audited, ok := d.store.(auditedStorageDeleteStore); ok {
+			err = audited.DeleteStorageAudited(ctx, *by, id, models...)
+		} else {
+			err = d.store.DeleteStorage(id, models...)
+		}
+	} else {
+		err = d.store.DeleteStorage(id, models...)
+	}
+	if err != nil {
 		return storageRefusal(caller, err)
 	}
 	if err := d.tellNodes(ctx, row, writers, nodes); err != nil && d.log != nil {

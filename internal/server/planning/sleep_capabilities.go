@@ -2,6 +2,7 @@ package planning
 
 import (
 	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/engines"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/sleep"
@@ -13,7 +14,23 @@ import (
 // pairs the deployment with its engine's declared capability so callers that
 // hold the entity need not assemble the policy input themselves.
 func SleepEligibility(dep *store.Deployment) string {
-	return sleep.Eligible(sleep.Deployment{Sleepable: dep.Sleepable, Caps: deploy.SleepCapsForEngine(dep.Engine)})
+	return sleep.Eligible(sleepTarget(dep.Sleepable, dep.Engine, dep.Image))
+}
+
+func sleepTarget(enabled bool, engine, image string) sleep.Deployment {
+	caps := deploy.SleepCapsForEngine(engine)
+	if enabled && engines.SleepAllocatorMissing(image) {
+		caps = deploy.SleepCaps{}
+	}
+	return sleep.Deployment{Sleepable: enabled, Caps: caps}
+}
+
+// CheckSleepRunner checks the selected image once catalog resolution is complete.
+func CheckSleepRunner(enabled bool, engine, image string) *messages.ProductError {
+	if code := sleep.Declarable(sleepTarget(enabled, engine, image)); code != "" {
+		return messages.NewProductError(code, messages.SleepRefusalFallback(code), map[string]any{"engine": engine})
+	}
+	return nil
 }
 
 // SleepDeclarable answers whether a deployment request may declare itself
@@ -23,13 +40,11 @@ func SleepDeclarable(sleepable bool, engine, vendor string) error {
 	if !sleepable {
 		return nil
 	}
-	caps := deploy.SleepCapsForEngine(engine)
-	if code := sleep.Declarable(sleep.Deployment{Sleepable: true, Caps: caps}); code != "" {
-		return messages.NewProductError(code, sleepRefusalText(code), map[string]any{"engine": engine})
+	if err := CheckSleepRunner(sleepable, engine, ""); err != nil {
+		return err
 	}
 	if !accelerator.Supports(vendor, accelerator.FeatureEngineSleep) {
 		return messages.NewProductError(messages.ErrorAcceleratorFeatureUnsupported, "target does not support engine sleep", map[string]any{"vendor": accelerator.VendorBrand(vendor), "feature": string(accelerator.FeatureEngineSleep)})
 	}
 	return nil
 }
-func sleepRefusalText(code string) string { return code }

@@ -319,3 +319,113 @@ func TestMooncakeImageAdmissionOnStoredLaunch(t *testing.T) {
 		t.Fatalf("expected an actionable refusal for an existing deployment, got %+v", reason)
 	}
 }
+
+func TestDiskTierRequiresDirectoryBeforeKernelAdmission(t *testing.T) {
+	const ref = "registry.example/vllm:disk-directory"
+	for _, tc := range []struct {
+		name        string
+		dir         string
+		kernel      string
+		preview     bool
+		shortMemory bool
+	}{
+		{"preview-old-kernel", "", "4.19.90", true, false},
+		{"preview", "", "6.1.0", true, false},
+		{"schedule-old-kernel", "", "4.19.90", false, false},
+		{"schedule-no-room", "", "6.1.0", false, true},
+		{"schedule-root", "/", "4.19.90", false, false},
+		{"preview-relative", "kv-cache", "4.19.90", true, false},
+		{"schedule-relative", "kv-cache", "6.1.0", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, model, node := kvImageFixture(t, tc.name, store.Image{ImageRef: ref, KVDiskMinKernel: "5.14"}, tc.kernel)
+			if tc.shortMemory {
+				node.GPUs[0].MemoryTotal = 1 << 20
+			}
+			req := kvImageRequest(model, node, ref, diskTier)
+			req.Preview = tc.preview
+			req.Quick.SharedKVDir = tc.dir
+			plan, err := PlanLaunch(t.Context(), st, storeNetworks(st), req)
+			var product *messages.ProductError
+			if !errors.As(err, &product) || product.Code() != deploy.ErrorQuickParamPath || product.Params()["key"] != "shared_kv_dir" {
+				t.Fatalf("reason=%s error=%v, want shared_kv_dir path error", plan.Output.Result.Message.Code, err)
+			}
+		})
+	}
+}
+
+func TestDiskTierCapabilityCollectionPreservesInvalidRequests(t *testing.T) {
+	const ref = "registry.example/vllm:disk-features"
+	st, model, node := kvImageFixture(t, "features", store.Image{ImageRef: ref, KVDiskMinKernel: "5.14"}, "4.19.90")
+	for _, q := range []deploy.LaunchConfig{{KVDiskOffload: true, KVOffloadingSize: 2}, {KVDiskOffload: true, SharedKVDir: "/kv"}} {
+		req := kvImageRequest(model, node, ref, q)
+		req.catalogImage = lookupCatalogImage(st, ref)
+		req.ImageKV = req.catalogImage.kvOffload()
+		input, err := launchInput(st, req)
+		if err != nil || input.RequestedFeatures == nil || !input.RequestedFeatures.KVDiskTier || input.KVDiskMinKernel != "5.14" {
+			t.Fatalf("capability collection lost the disk tier: features=%+v kernel=%q err=%v", input.RequestedFeatures, input.KVDiskMinKernel, err)
+		}
+	}
+}
+
+func TestDiskTierUnsupportedImagePrecedesDiskDirectory(t *testing.T) {
+	const ref = "registry.example/vllm:no-disk"
+	st, model, node := kvImageFixture(t, "no-disk", store.Image{ImageRef: ref, KVDiskTier: "unsupported"}, "4.19.90")
+	req := kvImageRequest(model, node, ref, diskTier)
+	req.Quick.SharedKVDir = ""
+	for _, preview := range []bool{false, true} {
+		req.Preview = preview
+		_, err := PlanLaunch(t.Context(), st, storeNetworks(st), req)
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != messages.ErrorKVOffloadTierUnsupportedByImage || product.Params()["tier"] != "disk" {
+			t.Fatalf("preview=%t error=%v, want unsupported image", preview, err)
+		}
+	}
+}
+
+func TestPlanLaunchAdmitsDeclaredNativeMemoryOnAscend(t *testing.T) {
+	const ref = "registry.example/vllm:declared-memory"
+	st, model, node := kvImageFixture(t, "ascend", store.Image{
+		ImageRef: ref, Framework: "cann", KVMemoryTier: "supported", KVDiskTier: "unsupported",
+	}, "6.8.0")
+	node.GPUs = []store.GPU{{Index: 0, MemoryTotal: 64 << 30, Vendor: "ascend", ArchID: "910B4"}}
+	req := kvImageRequest(model, node, ref, deploy.LaunchConfig{KVOffloadingSize: 8})
+	plan, err := PlanLaunch(context.Background(), st, storeNetworks(st), req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Contains(plan.Profile.QuickFormKeys, "kv_offloading_size") || slices.Contains(plan.Profile.QuickFormKeys, "kv_disk_offload") {
+		t.Fatalf("unexpected tier keys in %v", plan.Profile.QuickFormKeys)
+	}
+	if !slices.Contains(plan.Resolved.Argv, "--kv-offloading-size") || !slices.Contains(plan.Resolved.Argv, "native") {
+		t.Fatalf("missing native memory offload in %v", plan.Resolved.Argv)
+	}
+}
+
+// The engine and vendor must come from the same declaration as the tier,
+// even when a private mirror resolves to a different local catalog row.
+func TestImageKVOffloadUsesOfficialIdentityForPinnedAliases(t *testing.T) {
+	digest := "sha256:" + strings.Repeat("a", 64)
+	pin := "mirror.example/team/vllm@" + digest
+	st, _, _ := kvImageFixture(t, "ascend-pin", store.Image{
+		ImageRef: "registry.example/vllm:ascend", RegistryDigest: digest, Framework: "cann", KVMemoryTier: "supported",
+	}, "6.8.0")
+	check := func() {
+		t.Helper()
+		got := ImageKVOffloadOf(st, pin)
+		if got.Image != pin || got.Engine != "vllm" || got.Vendor != "ascend" || got.MemoryTier != "supported" {
+			t.Fatalf("pinned KV declaration = %+v, want official Ascend vLLM memory support", got)
+		}
+	}
+	check()
+	if _, err := st.UpsertImage(&store.Image{
+		ImageRef: "mirror.example/team/vllm:r1", Source: "custom", Engine: "sglang", Framework: "cuda", Enabled: true,
+		RegistrySources: fmt.Sprintf(`[%q]`, pin),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if row, err := st.ResolveImageRef(pin); err != nil || row.Source != "custom" {
+		t.Fatalf("expected a custom alias for the pin, got %+v, %v", row, err)
+	}
+	check()
+}

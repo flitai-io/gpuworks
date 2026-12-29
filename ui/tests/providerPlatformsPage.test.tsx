@@ -59,6 +59,10 @@ function renderPage(language: keyof typeof languages = "en", address = "/provide
 /** The row of the platform with that name. */
 const rowOf = (name: string) => screen.getAllByRole("row").find((row) => within(row).queryAllByRole("cell")[1]?.textContent === name) as HTMLElement;
 /** A row's action button, by its name. */
+async function deleteItem(name: string, label = "Delete") {
+  action(name, label === "删除" ? "更多" : "More").click();
+  return screen.findByRole("menuitem", { name: label });
+}
 const action = (name: string, label: string) => within(rowOf(name)).getByRole("button", { name: label }) as HTMLButtonElement;
 /** The delete confirmation: a dialog named by its question, which names the account. */
 const confirmation = (name: string, language: keyof typeof languages = "en") => screen.findByRole("dialog", { name: languages[language].t("table.deleteConfirm", { ns: "providers", name }) });
@@ -92,7 +96,7 @@ for (const language of ["en", "zh"] as const) {
     assert.deepEqual(screen.getAllByRole("heading", { level: 2 }).filter((heading) => heading.closest("section")).map((heading) => heading.textContent), [copy.quick, copy.connected]);
     assert.equal(document.querySelectorAll("section").length, 2);
 
-    await user.click(screen.getAllByRole("button", { name: copy.remove })[0]);
+    await user.click(await deleteItem("Pods", copy.remove));
     const asking = await screen.findByRole("dialog", { name: copy.confirm });
     assert.deepEqual(footerButtons(asking), [copy.cancel, copy.remove]);
     assert.deepEqual(deleted, [], "asking is not deleting");
@@ -224,8 +228,8 @@ test("a platform's name is its name and nothing else: not a button or a link, an
   assert.deepEqual(read, [], "and reads no saved configuration");
   assert.equal(within(rowOf("Hosts")).getByRole("button", { name: "Expand row" }).getAttribute("aria-expanded"), "false", "nor does it open the row");
 
-  // Every account has the three actions, in this order, each an icon named for what it does; the connection test folds into the menu.
-  assert.deepEqual(within(within(rowOf("Hosts")).getAllByRole("cell").at(-1) as HTMLElement).getAllByRole("button").map((button) => button.getAttribute("aria-label")), ["Edit", "Sync", "Delete", "More"]);
+  // The account keeps Edit and Sync visible. Test and Delete are in More.
+  assert.deepEqual(within(within(rowOf("Hosts")).getAllByRole("cell").at(-1) as HTMLElement).getAllByRole("button").map((button) => button.getAttribute("aria-label")), ["Edit", "Sync", "More"]);
   await user.click(action("Hosts", "Edit"));
   const dialog = await screen.findByRole("dialog", { name: "Edit External Platform" });
   await waitFor(() => assert.equal((within(dialog).getByLabelText(field("Name")) as HTMLInputElement).value, "Hosts"));
@@ -274,22 +278,25 @@ test("each action says what it is when pointed at; a kind that cannot list its i
   await screen.findByText("Pods");
   await waitFor(() => assert.equal(action("Hosts", "Sync").disabled, true, "the schema has arrived"));
   assert.equal(action("Pods", "Sync").disabled, false);
-  assert.deepEqual([action("Hosts", "Edit").disabled, action("Hosts", "Delete").disabled], [false, false], "the account can still be edited and deleted");
-
+  assert.equal(action("Hosts", "Edit").disabled, false);
   const hint = async (button: HTMLElement) => {
-    await user.hover(button.parentElement as HTMLElement);
+    await user.hover((button as HTMLButtonElement).disabled ? button.parentElement as HTMLElement : button);
     const text = (await screen.findByRole("tooltip")).textContent;
-    await user.unhover(button.parentElement as HTMLElement);
+    await user.unhover((button as HTMLButtonElement).disabled ? button.parentElement as HTMLElement : button);
     await waitFor(() => assert.equal(screen.queryAllByRole("tooltip").length, 0));
     return text;
   };
   assert.equal(await hint(action("Pods", "Edit")), "Edit");
   assert.equal(await hint(action("Pods", "Sync")), "Sync");
-  assert.equal(await hint(action("Pods", "Delete")), "Delete");
+  assert.equal(await hint(action("Pods", "More")), "More");
   // A disabled button takes no pointer; the hint is on what holds it, and says why nothing happens.
   assert.equal(await hint(action("Hosts", "Sync")), "Coming Soon");
   await user.click(action("Hosts", "Sync"));
   assert.deepEqual(synced, []);
+  assert.equal((await deleteItem("Hosts")).getAttribute("aria-disabled"), null, "the account can still be deleted");
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryAllByRole("menu").length, 0));
+
   // Sync All leaves it out too.
   await user.click(screen.getByRole("button", { name: "Sync All" }));
   assert.ok(await screen.findByText("Synchronized 1 external platforms that support synchronization"));
@@ -335,20 +342,20 @@ test("deleting asks first: Cancel and Escape delete nothing; confirming deletes 
   const { user } = renderPage();
   await screen.findByText("Hosts");
 
-  await user.click(action("Hosts", "Delete"));
+  await user.click(await deleteItem("Hosts", "Delete"));
   let asking = await confirmation("Hosts");
   assert.deepEqual(footerButtons(asking), ["Cancel", "Delete"]);
   await user.click(within(asking).getByRole("button", { name: "Cancel" }));
   await noConfirmation();
 
-  await user.click(action("Hosts", "Delete"));
+  await user.click(await deleteItem("Hosts", "Delete"));
   await confirmation("Hosts");
   await user.keyboard("{Escape}");
   await noConfirmation();
   assert.deepEqual(deleted, [], "neither Cancel nor Escape deletes");
   assert.deepEqual(listed(), ["Pods", "Hosts"]);
 
-  await user.click(action("Hosts", "Delete"));
+  await user.click(await deleteItem("Hosts", "Delete"));
   asking = await confirmation("Hosts");
   const before = { ...server.reads };
   await user.click(within(asking).getByRole("button", { name: "Delete" }));
@@ -367,7 +374,7 @@ test("a refused delete says so with the server's reason, and the account stays l
   Object.assign(api, { deleteProvider: async (id: number) => { attempts.push(id); if (refuse) throw new Error("2 nodes still joined through it"); server.providers = [hosts]; } });
   const { user } = renderPage();
   await screen.findByText("Pods");
-  await user.click(action("Pods", "Delete"));
+  await user.click(await deleteItem("Pods", "Delete"));
   const before = { ...server.reads };
   await user.click(within(await confirmation("Pods")).getByRole("button", { name: "Delete" }));
   assert.equal((await screen.findByRole("alert")).textContent, "Delete failed: 2 nodes still joined through it");
@@ -377,7 +384,7 @@ test("a refused delete says so with the server's reason, and the account stays l
 
   refuse = false;
   await noConfirmation();
-  await user.click(action("Pods", "Delete"));
+  await user.click(await deleteItem("Pods", "Delete"));
   await user.click(within(await confirmation("Pods")).getByRole("button", { name: "Delete" }));
   await waitFor(() => assert.deepEqual(listed(), ["Hosts"]));
   assert.deepEqual(attempts, [1, 1]);
@@ -390,7 +397,7 @@ test("while a delete is on its way its confirmation stays and cannot be sent twi
   Object.assign(api, { deleteProvider: (id: number) => { attempts.push(id); return new Promise<void>((resolve) => { answer = resolve; }); } });
   const { user } = renderPage();
   await screen.findByText("Pods");
-  await user.click(action("Pods", "Delete"));
+  await user.click(await deleteItem("Pods", "Delete"));
   const asking = await confirmation("Pods");
   const confirm = within(asking).getByRole("button", { name: "Delete" }) as HTMLButtonElement;
   await user.click(confirm);
@@ -418,13 +425,13 @@ test("deleting an account says nothing in the cloud is released; one clusters we
   const { user } = renderPage();
   await screen.findByText("prod-gpu");
 
-  await user.click(action("Pods", "Delete"));
+  await user.click(await deleteItem("Pods", "Delete"));
   let asking = await confirmation("Pods");
   assert.deepEqual(consequences(asking), [p.table.deleteConsequence], "no cluster came through it");
   await user.click(within(asking).getByRole("button", { name: "Cancel" }));
   await noConfirmation();
 
-  await user.click(action("ali-prod", "Delete"));
+  await user.click(await deleteItem("ali-prod", "Delete"));
   asking = await confirmation("ali-prod");
   assert.deepEqual(consequences(asking), [p.table.deleteConsequence, p.table.deleteClusterConsequence.replace("{{count}}", "2")]);
   assert.deepEqual(deleted, [], "asking is not deleting");
@@ -446,7 +453,7 @@ test("deleting an account that Slurm clusters were connected from says how many 
   const { user } = renderPage();
   await screen.findByText("ali-prod");
 
-  await user.click(action("ali-prod", "Delete"));
+  await user.click(await deleteItem("ali-prod", "Delete"));
   const asking = await confirmation("ali-prod");
   assert.deepEqual(consequences(asking), [
     p.table.deleteConsequence,
@@ -462,7 +469,7 @@ test("in zh the confirmation counts the Slurm clusters connected from the accoun
   servePlatforms(api, { providers: [account(3, "ali-prod", "aliyun")], slurm: [ehpcEntry()] });
   const { user } = renderPage("zh");
   await screen.findByText("ali-prod");
-  await user.click(action("ali-prod", "删除"));
+  await user.click(await deleteItem("ali-prod", "删除"));
   const asking = await screen.findByRole("dialog", { name: "确认删除外部平台「ali-prod」？" });
   const zhp = locales.zh.locale.providers;
   assert.deepEqual(consequences(asking), [zhp.table.deleteConsequence, zhp.table.deleteSlurmConsequence.replace("{{count}}", "1")]);
@@ -473,7 +480,7 @@ test("in zh the confirmation names the account and counts the clusters connected
   servePlatforms(api, { providers: [ali], clusters: [cloudEntry()] });
   const { user } = renderPage("zh");
   await screen.findByText("ali-prod");
-  await user.click(action("ali-prod", "删除"));
+  await user.click(await deleteItem("ali-prod", "删除"));
   const asking = await screen.findByRole("dialog", { name: "确认删除外部平台「ali-prod」？" });
   const zhp = locales.zh.locale.providers;
   assert.deepEqual(consequences(asking), [zhp.table.deleteConsequence, zhp.table.deleteClusterConsequence.replace("{{count}}", "1")]);

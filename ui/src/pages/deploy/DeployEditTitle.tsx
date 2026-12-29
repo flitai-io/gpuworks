@@ -1,6 +1,8 @@
-import { Badge, Space } from "antd";
-import { Link } from "react-router-dom";
+import { Badge } from "../../pages/DeploymentControls";
+import { Link, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { Result } from "../../ui-kit/Result";
 import { effectiveDeploymentState, stateLabel } from "../state";
 import type { OpenedDeployment } from "./useDeployEditMode";
 
@@ -16,10 +18,10 @@ export function DeployEditTitle({ opened, compact = false }: { opened: OpenedDep
   const title = t(opened.mode === "edit" ? "edit.title" : "edit.cloneTitle", { name });
   if (compact) return title;
   return (
-    <Space size={12} wrap>
+    <span className="inline-flex items-center flex-wrap gap-[12px]">
       <span>{title}</span>
       {opened.mode === "edit" && state && <Badge status={state.status} text={state.text} />}
-    </Space>
+    </span>
   );
 }
 
@@ -30,5 +32,27 @@ export function DeployEditBack({ opened }: { opened: OpenedDeployment }) {
     <Link to={`/deployments?deployment=${opened.id}`}>
       {t(opened.mode === "edit" ? "edit.back" : "edit.backSource")}
     </Link>
+  );
+}
+
+/** The page of a deploy link that cannot be opened: why, and the way back. */
+export function DeployUnopened({ title, detail }: {
+  title: string;
+  detail: string;
+}) {
+  const { t } = useTranslation("deploy");
+  const navigate = useNavigate();
+  return (
+    <div className="deploy-page">
+      <Result
+        title={title}
+        description={detail}
+        actions={
+          <Button variant="primary" onClick={() => navigate("/deployments")}>
+            {t("edit.backToList")}
+          </Button>
+        }
+      />
+    </div>
   );
 }

@@ -1,0 +1,129 @@
+{
+  "menu": "账号",
+  "title": "账号",
+  "create": "新建账号",
+  "loadFailed": "无法读取账号列表。",
+  "tenantLabel": "租户",
+  "tenantLoadFailed": "无法读取租户列表。",
+  "localAdmin": "本地管理员",
+  "column": {
+    "account": "账号",
+    "role": "角色",
+    "state": "状态",
+    "apiKeys": "API Key",
+    "created": "创建时间",
+    "actions": "操作"
+  },
+  "role": {
+    "admin": "管理员",
+    "user": "成员"
+  },
+  "state": {
+    "enabled": "已启用",
+    "locked": "已锁定",
+    "disabled": "已停用"
+  },
+  "reason": {
+    "admin": "管理员",
+    "policy": "策略",
+    "security": "安全"
+  },
+  "lockedSince": "{{reason}}，自 {{time}}",
+  "lockedUntil": "至 {{time}}",
+  "disabledSince": "自 {{time}}",
+  "keysPaused": "{{count}}（已暂停）",
+  "grantAdmin": "设为管理员",
+  "grantAdminFor": "将 {{username}} 设为管理员",
+  "grantAdminConfirm": {
+    "title": "将 {{username}} 设为管理员？",
+    "effect": "该账号将可以管理所属租户的账号和资源。"
+  },
+  "grantedAdmin": "已将 {{username}} 设为管理员。",
+  "revokeAdmin": "撤销管理员",
+  "revokeAdminFor": "撤销 {{username}} 的管理员角色",
+  "revokeAdminConfirm": {
+    "title": "撤销 {{username}} 的管理员角色？",
+    "effect": "该账号将变为普通成员。"
+  },
+  "revokedAdmin": "已撤销 {{username}} 的管理员角色。",
+  "moreActions": "{{username}} 的更多操作",
+  "action": {
+    "identities": "外部身份",
+    "displayName": "修改显示名",
+    "resetPassword": "重置密码",
+    "lock": "锁定",
+    "unlock": "解锁",
+    "disable": "停用",
+    "enable": "启用",
+    "revokeAPIKeys": "吊销 API Key",
+    "resetMFA": "重置两步验证"
+  },
+  "createDialog": {
+    "title": "新建账号",
+    "description": "新建账号默认为成员，需要时可再设为管理员。",
+    "username": "用户名",
+    "password": "密码",
+    "passwordHint": "可选。不设密码时需经外部身份登录。",
+    "displayName": "显示名",
+    "submit": "新建"
+  },
+  "created": "已新建账号 {{username}}。",
+  "displayNameDialog": {
+    "title": "修改显示名",
+    "label": "显示名",
+    "hint": "留空以清除显示名。",
+    "submit": "保存"
+  },
+  "displayNameSaved": "显示名已保存。",
+  "passwordDialog": {
+    "title": "重置 {{username}} 的密码",
+    "description": "该账号当前的登录会话将立即失效。",
+    "password": "新密码",
+    "submit": "重置密码"
+  },
+  "passwordReset": "已重置 {{username}} 的密码。",
+  "lockDialog": {
+    "title": "锁定 {{username}}",
+    "description": "会话立即失效且无法登录，已有 API Key 仍可用。",
+    "reason": "原因",
+    "until": "锁定至（可选）",
+    "untilHint": "留空则持续至手动解锁。",
+    "submit": "锁定"
+  },
+  "locked": "已锁定 {{username}}。",
+  "unlockConfirm": {
+    "title": "解锁 {{username}}？",
+    "effect": "该账号可以重新登录。"
+  },
+  "unlocked": "已解锁 {{username}}。",
+  "disableConfirm": {
+    "title": "停用 {{username}}？",
+    "effect": "会话失效，登录、平台令牌和 API Key 均被拒。"
+  },
+  "disabled": "已停用 {{username}}。",
+  "enableConfirm": {
+    "title": "启用 {{username}}？",
+    "effect": "该账号及其凭据恢复可用。"
+  },
+  "enabled": "已启用 {{username}}。",
+  "revokeKeysConfirm": {
+    "title": "吊销 {{username}} 的全部 API Key？",
+    "effect": "该账号所有生效中的推理 API Key 将立即失效。"
+  },
+  "keysRevoked": "已吊销 {{username}} 的 {{count}} 个 API Key。",
+  "identitiesDialog": {
+    "title": "{{username}} 的外部身份",
+    "description": "可登录到此账号的外部身份源链接。",
+    "loadFailed": "无法读取外部身份列表。",
+    "empty": "尚未链接外部身份。",
+    "source": "身份源",
+    "subject": "主体标识",
+    "lastSignIn": "最近登录",
+    "neverSignedIn": "从未",
+    "link": "添加链接",
+    "unlink": "取消链接",
+    "unlinkConfirm": "取消 {{username}} 与 {{source}} 的链接？",
+    "linked": "已链接外部身份。",
+    "unlinked": "已取消外部身份链接。"
+  }
+}

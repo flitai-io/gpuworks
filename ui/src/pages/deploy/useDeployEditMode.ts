@@ -1,7 +1,9 @@
+import { type DeployFormInstance } from "../../ui-kit/form/DeployForm";
 import { useEffect, useMemo } from "react";
 import { useLocation } from "react-router-dom";
-import type { FormInstance } from "antd";
+import { useTranslation } from "react-i18next";
 import type { Deployment, DeploymentDraft, EngineProfile, Model, Node } from "../../api";
+import { eligibilityRefusal } from "../../deploymentCapabilities";
 import type { DeployEdit } from "./DeployEditContext";
 import { deployDraftPayload } from "./deployHelpers";
 import { draftToFormValues } from "./deployDraftValues";
@@ -20,23 +22,21 @@ export interface OpenedDeployment {
 
 const NO_REQUEST: Record<string, unknown> = {};
 
-// scrollToFields brings the controls a link names into view, once: antd gives
-// a control the id of its field name. A control that is not on screen (folded,
-// or in the other view) is skipped.
-function useFocusFields(fields: string[], ready: boolean) {
+// Prefer the control ID. Composite editors may only expose the registered field container.
+function useFocusFields(form: DeployFormInstance, fields: string[], ready: boolean) {
   const location = useLocation();
   const key = fields.join(",");
   useEffect(() => {
     if (!ready || !key) return;
     for (const field of key.split(",")) {
-      const element = document.getElementById(field);
-      if (!element) continue;
+      const element = document.getElementById(field) ?? form.getFieldInstance(field);
+      if (!(element instanceof HTMLElement)) continue;
       element.scrollIntoView?.({ block: "center" });
-      const holder = element.closest(".ant-form-item") ?? element;
+      const holder = element.closest("[data-form-field]") ?? element;
       holder.classList.add("deploy-edit-highlight");
       setTimeout(() => holder.classList.remove("deploy-edit-highlight"), 2600);
     }
-  }, [key, ready, location.key]);
+  }, [form, key, ready, location.key]);
 }
 
 // useDeployEditMode is everything the deploy page does differently when it
@@ -54,7 +54,7 @@ export default function useDeployEditMode({
   focus,
   onSaved,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   opened?: OpenedDeployment;
   formValues: Record<string, unknown>;
   engineProfile?: EngineProfile;
@@ -65,6 +65,7 @@ export default function useDeployEditMode({
   focus: string[];
   onSaved: () => void;
 }) {
+  const { t: tCommon } = useTranslation("common");
   const editing = opened?.mode === "edit";
   const draft = opened?.draft;
   const request = draft?.deployment ?? NO_REQUEST;
@@ -72,7 +73,7 @@ export default function useDeployEditMode({
     () => selectedModel?.input_modalities ?? [],
     [selectedModel?.input_modalities],
   );
-  useFocusFields(focus, ready && editing);
+  useFocusFields(form, focus, ready && editing);
 
   const base = useMemo(
     () => ({ request, locked: editing ? (draft?.locked ?? []) : [] }),
@@ -83,8 +84,9 @@ export default function useDeployEditMode({
       mode: opened?.mode ?? "create",
       deploymentID: opened?.id,
       locked: editing ? lockedControls(draft?.locked) : new Set<string>(),
+      cloneRefusal: eligibilityRefusal(tCommon, draft?.clone_eligible),
     }),
-    [opened?.mode, opened?.id, editing, draft?.locked],
+    [opened?.mode, opened?.id, editing, draft?.locked, draft?.clone_eligible, tCommon],
   );
   const baselineValues = (source: DeploymentDraft) =>
     draftToFormValues(source.deployment, engineProfile, modalities, source);

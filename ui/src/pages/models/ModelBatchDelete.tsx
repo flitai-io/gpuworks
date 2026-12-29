@@ -1,13 +1,12 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
-import { Link } from "react-router-dom";
 import { api, type ModelBatchDeleteItem, type ModelBatchDeleteRequest, type ModelBatchDeleteResult, type ModelListFilter } from "../../api";
 import { APIError, apiErrorText } from "../../apiError";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Notice } from "../../ui-kit/Notice";
 import { message } from "../../ui-kit/feedback";
-import { modelReferences } from "./ModelInUseDialog";
+import { ModelDeploymentLink, modelReferences } from "./ModelInUseDialog";
 
 /**
  * The model list's batch deletion (docs/dev/batch-operations.md): the
@@ -87,7 +86,7 @@ export default function ModelBatchDelete({ selectedIDs, pageRows, total, limit, 
       </DialogContent>
     </Dialog>
     {result && <Dialog open onOpenChange={(open) => { if (!open && !busy) setResult(null); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex max-h-[calc(100dvh-32px)] flex-col gap-4">
+      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
         <DialogHeader><DialogTitle>{t("batch.resultTitle")}</DialogTitle></DialogHeader>
         <Notice tone="warning" title={summary(result)} />
         {error && <Notice tone="danger" title={error} />}
@@ -96,7 +95,7 @@ export default function ModelBatchDelete({ selectedIDs, pageRows, total, limit, 
             <span className="font-medium text-fg-default">{item.name || `#${item.id}`}</span>
             <span className="text-fg-muted">{reason(item)}</span>
             {item.code === "MODEL_IN_USE" && <span className="flex flex-wrap gap-2">
-              {modelReferences(item.params).deployments.map((d) => <Link key={d.id} to={`/deployments?deployment=${d.id}`}>{d.name || `#${d.id}`}</Link>)}
+              {modelReferences(item.params).deployments.map((d) => <ModelDeploymentLink key={d.id} deployment={d} />)}
             </span>}
           </li>)}
         </ul>

@@ -20,7 +20,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
-	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/proxy/plane"
 	"gpuworks.ai/gpuworks/internal/server/tracecontext"
@@ -118,7 +117,10 @@ type Proxy struct {
 	// hold keeps requests for deployments the platform put to sleep while
 	// they wake.
 	hold *wakeHold
-	sink func(uxrecord.Request)
+	// cutoff signals in-flight dispatched requests when forced HTTP shutdown
+	// begins (shutdown_cutoff.go).
+	cutoff *shutdownCutoff
+	sink   func(uxrecord.Request)
 	// sampleRoot decides whether a trace the gateway starts is sampled
 	// (request_identity.go); nil samples none.
 	sampleRoot func(tracecontext.TraceID) bool
@@ -154,6 +156,9 @@ func (p *Proxy) Start() {
 	}
 	if p != nil && p.hold != nil {
 		p.hold.resume()
+	}
+	if p != nil && p.cutoff != nil {
+		p.cutoff.resume()
 	}
 }
 
@@ -245,6 +250,7 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 	p.guard = &instanceGuard{store: st}
 	p.modalities = &modelModalities{store: st}
 	p.hold = newWakeHold()
+	p.cutoff = newShutdownCutoff()
 	p.routes.setOnRebuild(func(active map[string]bool) {
 		p.hold.signal()
 		p.balancer.gc(active)
@@ -352,7 +358,9 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 				ob.capture.event(map[string]any{"t": "response", "status": resp.StatusCode, "headers": capturedHeaders(resp.Header)})
 				resp.Body = &captureBody{ReadCloser: resp.Body, capture: ob.capture}
 			}
-			counted := &countingBody{inner: resp.Body, obs: ob}
+			sseErrFrame := resp.StatusCode >= 200 && resp.StatusCode < 300 && resp.ContentLength < 0 &&
+				isEventStreamContentType(resp.Header.Get("Content-Type")) && uncompressedEncoding(resp.Header.Get("Content-Encoding"))
+			counted := &countingBody{inner: resp.Body, obs: ob, ctx: resp.Request.Context(), sseErrorFrame: sseErrFrame}
 			resp.Body = counted
 			// The observer reads the reply as the engine sent it (but for the
 			// PD cache figure above); the client gets it without the usage event the gateway's own request for
@@ -362,58 +370,7 @@ func New(st plane.Source, networks Networks, hub Tunneler, log *slog.Logger, max
 			}
 			return nil
 		},
-		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
-			attrs := []any{"request_id", requestID(r), "method", r.Method, "path", r.URL.Path, "err", err}
-			if cause := messages.Cause(err); cause != nil {
-				// A cluster answer's text is fixed; what the database or
-				// the network said is logged here, never sent.
-				attrs = append(attrs, "cause", cause)
-			}
-			p.log.Warn("proxy upstream error", attrs...)
-			// A detached data lane that did not reattach within the hub's wait
-			// budget is a distinct, retryable condition, not a dead upstream: the
-			// node is online and the tunnel will likely open on the very next
-			// attempt once the agent's lane reconnects. Report it as 503 with a
-			// short Retry-After instead of the generic 502; the retry transport
-			// (which already treats every tunnelOpenError as retryable) still gets
-			// first chance to switch to another instance when one exists.
-			// A refusal (nothing ran) answers with its own code and wait.
-			var clusterRefusal *messages.Refusal
-			isRefusal := errors.As(err, &clusterRefusal)
-			code := upstreamErrorCode(err)
-			if probe := probeFrom(r.Context()); probe != nil && code == ErrorDataLaneUnavailable {
-				probe.dataLaneUnavailable = true
-			}
-			status := gatewayErrors[code].status
-			if isRefusal {
-				status = http.StatusServiceUnavailable
-			} else if status == http.StatusServiceUnavailable {
-				params := map[string]any{"detail": err.Error()}
-				clusterRefusal = messages.Retryable(
-					code,
-					dataLaneUnavailableRetryAfterSeconds*time.Second,
-					params,
-					renderGatewayMessage(gatewayErrors[code].template, params),
-				).Because(upstreamRefusalReason(code))
-				isRefusal = true
-			}
-			// RoundTrip failed before any response arrived (e.g. the tunnel
-			// dial itself failed), so ModifyResponse never ran and the normal
-			// countingBody-close accounting hook never fires. Close out the
-			// dispatch here instead, classified as the status the client is about
-			// to receive.
-			if ob, ok := r.Context().Value(obsKey).(*copyObservation); ok && ob != nil {
-				ob.status = status
-				ob.upstreamFailed = true
-				ob.clientGone = r.Context().Err() != nil || errors.Is(err, context.Canceled)
-				ob.finish(err)
-			}
-			if isRefusal {
-				writeClusterRefusal(w, r, clusterRefusal)
-				return
-			}
-			writeAPIError(w, r, code, map[string]any{"detail": err.Error()})
-		},
+		ErrorHandler: p.handleProxyError,
 	}
 	p.bufferPool = newBufferPool()
 	p.rp.BufferPool = p.bufferPool

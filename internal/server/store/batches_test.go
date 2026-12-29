@@ -31,7 +31,7 @@ func TestBatchFilesCreateListAndDelete(t *testing.T) {
 			purpose = BatchFilePurposeOutput
 		}
 		f := &BatchFile{ID: fmt.Sprintf("file-%d", i), UserID: owner, Purpose: purpose, Filename: "in.jsonl", Bytes: 10, Lines: 2, CreatedAt: base.Add(time.Duration(i) * time.Minute)}
-		if err := st.InTenant(DefaultTenantID).CreateBatchFile(f); err != nil {
+		if err := st.InTenant(DefaultTenantID).CreateBatchFile(testAudit(), f); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -57,19 +57,19 @@ func TestBatchFilesCreateListAndDelete(t *testing.T) {
 	}
 
 	// A file an unfinished batch reads stays; once the batch ends it goes.
-	if err := st.InTenant(DefaultTenantID).CreateBatch(&Batch{ID: "batch_a", InputFileID: "file-0", Endpoint: "/v1/embeddings", CompletionWindow: "24h", Status: BatchInProgress, ExpiresAt: base.Add(24 * time.Hour)}, nil); err != nil {
+	if err := st.InTenant(DefaultTenantID).CreateBatch(testAudit(), &Batch{ID: "batch_a", InputFileID: "file-0", Endpoint: "/v1/embeddings", CompletionWindow: "24h", Status: BatchInProgress, ExpiresAt: base.Add(24 * time.Hour)}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).DeleteBatchFile("file-0"); !errors.Is(err, ErrBatchFileInUse) {
+	if err := st.InTenant(DefaultTenantID).DeleteBatchFile(testAudit(), "file-0"); !errors.Is(err, ErrBatchFileInUse) {
 		t.Fatalf("delete in use = %v", err)
 	}
 	if err := st.FinishBatch("batch_a", BatchFinish{Status: BatchCompleted, At: time.Now()}); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.InTenant(DefaultTenantID).DeleteBatchFile("file-0"); err != nil {
+	if err := st.InTenant(DefaultTenantID).DeleteBatchFile(testAudit(), "file-0"); err != nil {
 		t.Fatalf("delete after the batch finished: %v", err)
 	}
-	if err := st.InTenant(DefaultTenantID).DeleteBatchFile("file-0"); !errors.Is(err, ErrNotFound) {
+	if err := st.InTenant(DefaultTenantID).DeleteBatchFile(testAudit(), "file-0"); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("delete twice = %v", err)
 	}
 }
@@ -84,8 +84,9 @@ func TestBatchCreateListMetadataAndCursor(t *testing.T) {
 		var meta map[string]string
 		if i == 3 {
 			meta = map[string]string{"team": "nlp", "run": "7"}
+			b.ModelOverride = "Qwen3-8B"
 		}
-		if err := st.InTenant(DefaultTenantID).CreateBatch(b, meta); err != nil {
+		if err := st.InTenant(DefaultTenantID).CreateBatch(testAudit(), b, meta); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -98,15 +99,24 @@ func TestBatchCreateListMetadataAndCursor(t *testing.T) {
 		t.Fatal("no event after the commit")
 	}
 	two := uint(2)
-	mine, total, err := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &two}, nil, 0, 10)
+	mine, total, err := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &two}, nil, "", 0, 10)
 	if err != nil || total != 2 || len(mine) != 2 || mine[0].ID != "batch_3" {
 		t.Fatalf("user 2 batches = %+v total=%d err=%v", mine, total, err)
 	}
-	pg, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, 1, 2)
+	pg, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, "", 1, 2)
 	if total != 5 || len(pg) != 2 || pg[0].ID != "batch_3" || pg[1].ID != "batch_2" {
 		t.Fatalf("page = %+v total=%d", pg, total)
 	}
-	none, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, []string{BatchCompleted, BatchFailed}, 0, 10)
+	for search, want := range map[string]int{"batch_3": 1, "BATCH": 5, "qwen3": 1, "batch%3": 0, "no-such-model": 0} {
+		found, total, err := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, search, 0, 10)
+		if err != nil || total != want || len(found) != want {
+			t.Errorf("search %q = %d of %d, %v, want %d", search, len(found), total, err, want)
+		}
+	}
+	if found, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &two}, nil, "batch_2", 0, 10); total != 0 || len(found) != 0 {
+		t.Errorf("a search found another user's batch: %+v", found)
+	}
+	none, total, _ := st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, []string{BatchCompleted, BatchFailed}, "", 0, 10)
 	if total != 0 || len(none) != 0 {
 		t.Fatalf("completed = %+v", none)
 	}
@@ -129,7 +139,7 @@ func TestBatchCreateListMetadataAndCursor(t *testing.T) {
 func TestBatchLifecycleTransitions(t *testing.T) {
 	st := newTestStore(t)
 	now := time.Now().UTC()
-	if err := st.InTenant(DefaultTenantID).CreateBatch(newBatchRow("batch_x", 1, now), nil); err != nil {
+	if err := st.InTenant(DefaultTenantID).CreateBatch(testAudit(), newBatchRow("batch_x", 1, now), nil); err != nil {
 		t.Fatal(err)
 	}
 	sub := st.Bus.Subscribe(16, "batch")
@@ -176,7 +186,7 @@ func TestBatchLifecycleTransitions(t *testing.T) {
 	if b, _ = st.InTenant(DefaultTenantID).GetBatch("batch_x"); b.Completed != 9 {
 		t.Fatalf("a checkpoint moved a finished batch: %+v", b)
 	}
-	if _, err := st.InTenant(DefaultTenantID).RequestBatchCancel("batch_x", now); !errors.Is(err, ErrBatchTerminal) {
+	if _, err := st.InTenant(DefaultTenantID).RequestBatchCancel(testAudit(), "batch_x", now); !errors.Is(err, ErrBatchTerminal) {
 		t.Fatalf("cancel finished = %v", err)
 	}
 	if err := st.FinishBatch("batch_none", BatchFinish{Status: BatchCompleted}); !errors.Is(err, ErrNotFound) {
@@ -187,13 +197,13 @@ func TestBatchLifecycleTransitions(t *testing.T) {
 	}
 
 	// Cancel of a running batch: cancelling once, the same row again.
-	st.InTenant(DefaultTenantID).CreateBatch(newBatchRow("batch_y", 1, now), nil)
+	st.InTenant(DefaultTenantID).CreateBatch(testAudit(), newBatchRow("batch_y", 1, now), nil)
 	st.StartBatch("batch_y", now)
-	got, err := st.InTenant(DefaultTenantID).RequestBatchCancel("batch_y", now)
+	got, err := st.InTenant(DefaultTenantID).RequestBatchCancel(testAudit(), "batch_y", now)
 	if err != nil || got.Status != BatchCancelling || got.CancellingAt == nil {
 		t.Fatalf("cancel = %+v %v", got, err)
 	}
-	again, err := st.InTenant(DefaultTenantID).RequestBatchCancel("batch_y", now.Add(time.Minute))
+	again, err := st.InTenant(DefaultTenantID).RequestBatchCancel(testAudit(), "batch_y", now.Add(time.Minute))
 	if err != nil || again.Status != BatchCancelling || !again.CancellingAt.Equal(*got.CancellingAt) {
 		t.Fatalf("second cancel = %+v %v", again, err)
 	}
@@ -229,7 +239,7 @@ func TestDeleteBatchOutputsBeforeKeepsInputs(t *testing.T) {
 		{ID: "file-old", Purpose: BatchFilePurposeOutput, Filename: "b", CreatedAt: old},
 		{ID: "file-new", Purpose: BatchFilePurposeOutput, Filename: "c", CreatedAt: time.Now().UTC()},
 	} {
-		if err := st.InTenant(DefaultTenantID).CreateBatchFile(f); err != nil {
+		if err := st.InTenant(DefaultTenantID).CreateBatchFile(testAudit(), f); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -267,8 +277,8 @@ func TestBatchQueriesUseIndexes(t *testing.T) {
 	now := time.Now().UTC()
 	for i := 0; i < 20; i++ {
 		id := fmt.Sprintf("batch_%02d", i)
-		_ = st.InTenant(DefaultTenantID).CreateBatch(newBatchRow(id, uint(1+i%3), now.Add(time.Duration(i)*time.Second)), nil)
-		_ = st.InTenant(DefaultTenantID).CreateBatchFile(&BatchFile{ID: fmt.Sprintf("file-%02d", i), UserID: uint(1 + i%3), Purpose: BatchFilePurposeOutput, Filename: "f", CreatedAt: now.Add(time.Duration(i) * time.Second)})
+		_ = st.InTenant(DefaultTenantID).CreateBatch(testAudit(), newBatchRow(id, uint(1+i%3), now.Add(time.Duration(i)*time.Second)), nil)
+		_ = st.InTenant(DefaultTenantID).CreateBatchFile(testAudit(), &BatchFile{ID: fmt.Sprintf("file-%02d", i), UserID: uint(1 + i%3), Purpose: BatchFilePurposeOutput, Filename: "f", CreatedAt: now.Add(time.Duration(i) * time.Second)})
 	}
 	var (
 		mu  sync.Mutex
@@ -279,16 +289,16 @@ func TestBatchQueriesUseIndexes(t *testing.T) {
 	one := uint(1)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchesAfter(BatchOwnerFilter{UserID: &one}, "batch_05", 20)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchesAfter(BatchOwnerFilter{}, "", 20)
-	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &one}, nil, 0, 20)
-	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, 20, 20)
+	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &one}, nil, "", 0, 20)
+	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{}, nil, "", 20, 20)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchFiles(BatchOwnerFilter{UserID: &one}, BatchFilePurposeOutput, "file-05", 20)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchFiles(BatchOwnerFilter{}, "", "", 20)
 	zero, key := uint(0), uint(7)
-	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &zero, APIKeyID: &key}, nil, 0, 20)
+	_, _, _ = st.InTenant(DefaultTenantID).ListBatchesPage(BatchOwnerFilter{UserID: &zero, APIKeyID: &key}, nil, "", 0, 20)
 	_, _ = st.InTenant(DefaultTenantID).ListBatchFiles(BatchOwnerFilter{UserID: &zero, APIKeyID: &key}, "", "", 20)
 	_, _ = st.UnfinishedBatches()
 	_, _ = st.DeleteBatchOutputsBefore(now.Add(-time.Hour))
-	_ = st.InTenant(DefaultTenantID).DeleteBatchFile("file-00")
+	_ = st.InTenant(DefaultTenantID).DeleteBatchFile(testAudit(), "file-00")
 	st.db = db
 
 	if len(sql) < 10 {

@@ -287,7 +287,12 @@ func (a *apiHandlers) monitorSeries(w http.ResponseWriter, r *http.Request) {
 	// the response bounded), which is exactly the unbounded-response shape
 	// the series/point caps below exist to catch - clamping here means a
 	// well-behaved caller never gets close to them.
-	step := parseDur(q.Get("step"), 0)
+	step, ok := parseOptionalPositiveDuration(q.Get("step"), 0)
+	if !ok {
+		detail := "step is a positive duration such as 30s"
+		writeProductError(w, http.StatusBadRequest, ErrorMonitorRangeInvalid, detail, map[string]any{"field": "step", "detail": detail})
+		return
+	}
 	if minStep := defaultMonitorStep(rng); step < minStep {
 		step = minStep
 	}

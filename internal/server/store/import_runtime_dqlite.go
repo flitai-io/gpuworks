@@ -31,6 +31,12 @@ type importRecord struct {
 // directory contains a consistent database backup and the archived source.
 // The caller must stop old binaries too: they do not honor the runtime lock.
 func ImportRuntimeSQLite(ctx context.Context, dataDir, dbPath string) (result string, resultErr error) {
+	return ImportRuntimeSQLiteWith(ctx, dataDir, dbPath, OpenOptions{})
+}
+
+// ImportRuntimeSQLiteWith is ImportRuntimeSQLite with OpenOptions (such as
+// Audit for builds that keep audit events).
+func ImportRuntimeSQLiteWith(ctx context.Context, dataDir, dbPath string, o OpenOptions) (result string, resultErr error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
@@ -122,7 +128,7 @@ func ImportRuntimeSQLite(ctx context.Context, dataDir, dbPath string) (result st
 	if err != nil {
 		return operationDir, err
 	}
-	target, err := OpenReplicated(ctx, db.SQL, db.Scheduling, bus.New(), ReplicatedBackend())
+	target, err := OpenReplicatedWith(ctx, db.SQL, db.Scheduling, bus.New(), ReplicatedBackend(), o)
 	if err != nil {
 		return operationDir, errors.Join(err, db.Close())
 	}

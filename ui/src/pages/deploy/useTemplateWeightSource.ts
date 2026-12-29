@@ -1,6 +1,6 @@
+import { message } from "../../ui-kit/feedback";
+import { type DeployFormInstance } from "../../ui-kit/form/DeployForm";
 import { useEffect, useRef, useState } from "react";
-import { message } from "antd";
-import type { FormInstance } from "antd";
 import { useTranslation } from "react-i18next";
 import {
   api,
@@ -56,7 +56,7 @@ export default function useTemplateWeightSource({
   search,
   mayRegister = true,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   template?: InferenceTemplate;
   selection?: { spec: import("../../api").InferenceSpec };
   engineProfile?: EngineProfile;

@@ -166,14 +166,14 @@ func TestStorageFileDownloadRealHubWaitsForDataLaneAndOutageReconnect(t *testing
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	user, err := st.AuthenticateUser("admin", "gpuworks-test-password-2026")
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, sessRow, err := st.CreateManagementSession(user, time.Hour, 24*time.Hour)
+	_, sessRow, err := st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), user, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}

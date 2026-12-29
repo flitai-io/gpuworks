@@ -11,7 +11,7 @@ const router = await import("react-router-dom");
 const rtl = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
 const { api, usePolling } = await import("../../src/api.ts");
-const { ConfigProvider } = await import("antd");
+const { FeedbackHost, message: feedback } = await import("../../src/ui-kit/feedback");
 const { default: StorageDetailDrawer } = await import("../../src/pages/storage/StorageDetailDrawer.tsx");
 const { StorageDetailRedirect } = await import("../../src/pages/storage/storageLinks.tsx");
 const { numericDetailID, useDetailParam } = await import("../../src/components/detail/useDetailParam.ts");
@@ -27,7 +27,7 @@ export function DrawerHost() {
 export { api, rtl, dom, localStorage, modelFile, node, nodeStatus };
 export const s = locale.storage;
 const originals = { ...api };
-export const restoreApi = () => Object.assign(api, originals);
+export const restoreApi = () => { feedback.destroy(); Object.assign(api, originals); };
 
 export type Calls = Record<string, unknown[][]>;
 export interface DetailStub {
@@ -83,10 +83,11 @@ function Where() {
   return <div data-testid="where">{l.pathname}{l.search}</div>;
 }
 
-export function renderDetail(path: string, motion = true) {
+export function renderDetail(path: string, _motion = true) {
   const { MemoryRouter, Route, Routes } = router;
   const view = rtl.render(
-    <ConfigProvider theme={{ token: { motion } }}><I18nextProvider i18n={i18n}>
+    <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
       <MemoryRouter initialEntries={[path]}>
         <Routes>
           {/* The old detail address redirects to the drawer over the list. */}
@@ -94,7 +95,7 @@ export function renderDetail(path: string, motion = true) {
           <Route path="/storage" element={<><DrawerHost /><Where /></>} />
         </Routes>
       </MemoryRouter>
-    </I18nextProvider></ConfigProvider>,
+    </I18nextProvider>,
   );
   return { view, user: userEvent.setup({ document: dom.window.document }) };
 }
@@ -103,7 +104,7 @@ export function renderDetail(path: string, motion = true) {
 export async function confirm(_user: unknown, label: string) {
   const { waitFor, within } = rtl;
   const ok = await waitFor(() => {
-    const found = [...document.querySelectorAll(".ant-popover:not(.ant-popover-hidden)")]
+    const found = [...document.querySelectorAll('[data-slot="popover-content"]')]
       .flatMap((pop) => within(pop as HTMLElement).queryAllByRole("button", { name: new RegExp(`${label}$`) }));
     if (found.length === 0) throw new Error(`no confirm button ${label}`);
     return found.at(-1) as HTMLElement;
@@ -143,10 +144,8 @@ export async function chooseMore(label: string) {
 export async function confirmDialog(label: string) {
   const { waitFor, within, fireEvent } = rtl;
   const ok = await waitFor(() => {
-    // A dialog that is closing stays in the document for its animation; only
-    // the one still open counts.
-    const found = [...document.querySelectorAll(".ant-modal-confirm:not(.ant-zoom-leave)")]
-      .flatMap((m) => within(m as HTMLElement).queryAllByRole("button", { name: new RegExp(`${label}$`) }));
+    const found = modals()
+      .flatMap((m) => within(m).queryAllByRole("button", { name: new RegExp(`${label}$`) }));
     if (found.length === 0) throw new Error(`no dialog button ${label}`);
     return found.at(-1) as HTMLElement;
   });

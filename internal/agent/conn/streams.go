@@ -50,6 +50,8 @@ func (c *Conn) handleStream(ctx context.Context, stream *yamux.Stream) {
 		c.handlePeerRelayReceive(ctx, hdr, stream)
 	case proto.StreamTunnel:
 		c.handleTunnel(hdr.Dst, stream)
+	case proto.StreamComputeContainerTunnel:
+		c.handleComputeContainerTunnel(ctx, hdr, stream)
 	case proto.StreamLogtail:
 		c.handleLogtail(ctx, hdr.Ref, stream)
 	case proto.StreamTerminal:
@@ -180,7 +182,8 @@ func (w *tunnelWriter) Write(p []byte) (int, error) {
 // frame that says why.
 func (c *Conn) handleLogtail(ctx context.Context, ref string, stream *yamux.Stream) {
 	defer stream.Close()
-	if c.handlers == nil {
+	logs := c.logSource(ref)
+	if logs == nil {
 		return
 	}
 	ctx, cancel := context.WithCancel(ctx)
@@ -196,7 +199,7 @@ func (c *Conn) handleLogtail(ctx context.Context, ref string, stream *yamux.Stre
 	if framed {
 		w = proto.NewLogtailEscaper(stream)
 	}
-	err := c.handlers.StreamLogs(ctx, ref, true, w)
+	err := logs(ctx, ref, true, w)
 	var end *proto.LogtailEnd
 	if !framed || ctx.Err() != nil || !errors.As(err, &end) {
 		return
@@ -213,20 +216,8 @@ func (c *Conn) handleTerminal(hdr proto.StreamHeader, stream *yamux.Stream) {
 	defer stream.Close()
 
 	if hdr.Target == proto.TermTargetContainer {
-		h, ok := c.handlers.(containerTerminalHandler)
-		if !ok {
-			termFail(stream, "this agent does not support container terminals")
-			return
-		}
 		prepareCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-		var argv []string
-		var closeSession func(context.Context) error
-		var err error
-		if owned, ok := c.handlers.(containerTerminalSessionHandler); ok {
-			argv, closeSession, err = owned.ContainerTerminalSession(prepareCtx, hdr.Ref, nil)
-		} else {
-			argv, err = h.ContainerTerminalArgv(prepareCtx, hdr.Ref, nil)
-		}
+		argv, closeSession, err := c.containerTerminal(prepareCtx, hdr.Ref)
 		cancel()
 		if err != nil {
 			termFail(stream, err.Error())
@@ -264,6 +255,27 @@ func (c *Conn) handleTerminal(hdr proto.StreamHeader, stream *yamux.Stream) {
 		c.log.Warn("terminal session failed", "err", err)
 		termFail(stream, err.Error())
 	}
+}
+
+// containerTerminal is the command of a terminal in the container ref names,
+// and what ends the session inside it (nil when nothing is needed). A
+// compute container's container is reached only through the compute containers.
+func (c *Conn) containerTerminal(ctx context.Context, ref string) ([]string, func(context.Context) error, error) {
+	if namesComputeContainer(ref) {
+		if c.computeContainers == nil {
+			return nil, nil, errors.New("this agent runs no compute containers")
+		}
+		return c.computeContainers.TerminalSession(ctx, ref)
+	}
+	if owned, ok := c.handlers.(containerTerminalSessionHandler); ok {
+		return owned.ContainerTerminalSession(ctx, ref, nil)
+	}
+	h, ok := c.handlers.(containerTerminalHandler)
+	if !ok {
+		return nil, nil, errors.New("this agent does not support container terminals")
+	}
+	argv, err := h.ContainerTerminalArgv(ctx, ref, nil)
+	return argv, nil, err
 }
 
 // termFail reports a setup failure as an exit frame, so the operator sees the

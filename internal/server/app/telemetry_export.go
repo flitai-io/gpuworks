@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/url"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -163,14 +164,18 @@ func unixMS(at time.Time) *int64 {
 	return &ms
 }
 
-func (t *telemetryService) UpdateExport(update dto.TelemetryExportUpdate) (dto.TelemetryExport, error) {
+func (t *telemetryService) UpdateExport(ctx context.Context, by store.Audit, update dto.TelemetryExportUpdate) (dto.TelemetryExport, error) {
 	t.updateMu.Lock()
 	next, _, err := t.resolve(update, update.Enabled)
 	if err == nil {
-		// Validated above; saving configures the exporter (configure).
-		ctx, cancel := context.WithTimeout(context.Background(), telemetrySaveTimeout)
-		err = t.setting.Save(ctx, telemetrySetting{export: next})
-		cancel()
+		if cur, curErr := t.store.TelemetryExport(); curErr == nil && cur.Enabled == next.Enabled && cur.Endpoint == next.Endpoint &&
+			cur.SampleRatio == next.SampleRatio && cur.TraceLink == next.TraceLink && slices.Equal(cur.Headers, next.Headers) {
+			by.Mark.NoteUnchanged()
+		} else {
+			saveCtx, cancel := context.WithTimeout(ctx, telemetrySaveTimeout)
+			err = t.setting.SaveThrough(saveCtx, telemetrySetting{export: next}, t.store.SettingRowWriter(by))
+			cancel()
+		}
 	}
 	t.updateMu.Unlock()
 	if err != nil {

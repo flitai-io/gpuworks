@@ -1,18 +1,20 @@
 import type { ReactNode } from "react";
-import { Badge, Tag } from "antd";
+import { Badge, type BadgeProps } from "../../components/ui/badge";
 import { useTranslation } from "react-i18next";
 import { Link, useNavigate } from "react-router-dom";
 import type { MonitorReplica, MonitorReplicaGPU } from "../../api";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
 import Dash, { renderNumber } from "./Dash";
 
-const STATE_BADGE: Record<string, "success" | "processing" | "default" | "error" | "warning"> = {
-  running: "success",
-  starting: "processing",
-  stopped: "default",
-  removing: "warning",
-  failed: "error",
-  asleep: "warning",
+// Asleep is a chosen state, not a warning: it keeps a colour of its own, the
+// health card's.
+const STATE_BADGE: Record<string, Pick<BadgeProps, "status" | "color">> = {
+  running: { status: "success" },
+  starting: { status: "info" },
+  stopped: { status: "neutral" },
+  removing: { status: "warning" },
+  failed: { status: "danger" },
+  asleep: { color: "purple" },
 };
 
 // gpuMetric renders one per-GPU metric as "GPU 0 · 91%" - a single line for
@@ -76,7 +78,7 @@ export default function ReplicaTable({
       title: t("deployment.replicaTable.state"),
       width: 110,
       sortValue: (row) => row.state,
-      render: (_: unknown, row: MonitorReplica) => <Badge status={STATE_BADGE[row.state] ?? "default"} text={t(`states.${row.state}`, { defaultValue: row.state })} />,
+      render: (_: unknown, row: MonitorReplica) => <Badge variant="dot" {...(STATE_BADGE[row.state] ?? { status: "neutral" })}>{t(`states.${row.state}`, { defaultValue: row.state })}</Badge>,
     },
     {
       key: "role",
@@ -87,7 +89,7 @@ export default function ReplicaTable({
       // deployment's rows carry no role and this cell stays a dash. Reuses
       // the top-level "stage" namespace's own prefill/decode labels rather
       // than duplicating a third copy of them.
-      render: (_: unknown, row: MonitorReplica) => (row.role ? <Tag color="geekblue">{t(`stage.${row.role}`, { defaultValue: row.role })}</Tag> : <Dash />),
+      render: (_: unknown, row: MonitorReplica) => (row.role ? <Badge size="sm" color="blue">{t(`stage.${row.role}`, { defaultValue: row.role })}</Badge> : <Dash />),
     },
     {
       key: "node",
@@ -120,6 +122,8 @@ export default function ReplicaTable({
   return (
     <ResourceTable<MonitorReplica>
       tableId="monitor-replicas"
+      embedded
+      columnSettings
       rowKey="instance_uuid"
       columns={columns}
       data={replicas}

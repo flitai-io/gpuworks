@@ -352,7 +352,7 @@ func followPassword(ctx context.Context, app *serverapp.App, c *apiClient, path,
 		if err != nil || next == current {
 			continue
 		}
-		if err := app.Store().SetUserPassword(user, next); err != nil {
+		if err := app.Store().SeedUserPassword(user, next); err != nil {
 			log.Warn("console password not changed", "err", err)
 			continue
 		}

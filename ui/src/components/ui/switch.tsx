@@ -1,6 +1,6 @@
 "use client";
 import { forwardRef, useRef, useState, useEffect, useCallback, useId, type ReactNode, type Ref, type HTMLAttributes, } from "react";
-import { motion, useMotionValue, animate, type Transition } from "framer-motion";
+import { motion, useMotionValue, animate, type Transition } from "motion/react";
 import { Switch as SwitchPrimitive } from "@base-ui/react/switch";
 import { cn } from "@/lib/utils";
 import { spring } from "@/lib/springs";
@@ -76,6 +76,8 @@ const Switch = forwardRef<HTMLDivElement, SwitchProps>(({ label, labelVisibility
     const thumbX = checked
         ? THUMB_OFFSET + THUMB_TRAVEL - extraWidth
         : THUMB_OFFSET;
+    // A controlled host may decline the change. Resync on release even
+    // when thumbX hasn't changed and motionX is still at the drag position.
     useEffect(() => {
         if (dragging.current)
             return;
@@ -85,7 +87,7 @@ const Switch = forwardRef<HTMLDivElement, SwitchProps>(({ label, labelVisibility
         else {
             animate(motionX, thumbX, thumbTransition ?? spring.moderate);
         }
-    }, [thumbX, motionX, thumbTransition]);
+    }, [thumbX, motionX, thumbTransition, pressed]);
     const handlePointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
         if (disabled || readOnly)
             return;
@@ -203,7 +205,7 @@ const Switch = forwardRef<HTMLDivElement, SwitchProps>(({ label, labelVisibility
             if (didDrag.current)
                 return;
             commitChecked(nextChecked);
-        }} disabled={disabled} readOnly={readOnly} id={id} inputRef={inputRef} name={name} form={form} required={required} value={value} uncheckedValue={uncheckedValue} tabIndex={0} className={cn("relative shrink-0 rounded-full border-hairline border-border outline-none cursor-pointer", "transition-colors duration-fast", "focus-visible:ring-1 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base")} style={{
+        }} disabled={disabled} readOnly={readOnly} id={id} inputRef={inputRef} name={name} form={form} required={required} value={value} uncheckedValue={uncheckedValue} tabIndex={disabled ? -1 : 0} className={cn("relative shrink-0 rounded-full border-hairline border-border outline-none cursor-pointer", "transition-colors duration-fast", "focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base")} style={{
             width: TRACK_WIDTH,
             height: TRACK_HEIGHT,
             backgroundColor: checked
@@ -214,7 +216,7 @@ const Switch = forwardRef<HTMLDivElement, SwitchProps>(({ label, labelVisibility
         }} onClick={(e) => e.stopPropagation()}>
           <SwitchPrimitive.Thumb render={(props) => {
             const { style: baseStyle, onDrag: _onDrag, onDragStart: _onDragStart, onDragEnd: _onDragEnd, onAnimationStart: _onAnimationStart, onAnimationEnd: _onAnimationEnd, onAnimationIteration: _onAnimationIteration, ...rest } = props as React.HTMLAttributes<HTMLSpanElement>;
-            return (<motion.span {...rest} data-slot="switch-thumb" className="absolute top-0 left-0 block rounded-full bg-fg-on-brand shadow-knob" initial={false} style={{
+            return (<motion.span {...rest} data-slot="switch-thumb" className="absolute top-0 left-0 block rounded-full bg-fg-on-primary-action shadow-knob" initial={false} style={{
                     ...(baseStyle as React.CSSProperties | undefined),
                     x: motionX,
                 }} animate={{

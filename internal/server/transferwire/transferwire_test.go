@@ -30,6 +30,12 @@ func TestAdapterTranslatesDomainSentinels(t *testing.T) {
 	if got := a.mapErr(fmt.Errorf("wrapped: %w", imagetransfer.ErrNotFound)); !errors.Is(got, sentinelNotFound) {
 		t.Fatalf("mapErr(ErrNotFound) = %v, want %v", got, sentinelNotFound)
 	}
+	named := messages.WrapProductError(messages.ErrorNotFound, "node nope not found", map[string]any{"node": "nope"}, imagetransfer.ErrNotFound)
+	gotNamed := a.mapErr(named)
+	var pe *messages.ProductError
+	if !errors.Is(gotNamed, sentinelNotFound) || !errors.As(gotNamed, &pe) || pe.Code() != messages.ErrorNotFound || pe.Params()["node"] != "nope" {
+		t.Fatalf("mapErr(named ErrNotFound) = %v, want sentinelNotFound + NOT_FOUND naming node nope", gotNamed)
+	}
 	if got := a.mapErr(fmt.Errorf("wrapped: %w", imagetransfer.ErrSessionsStopped)); !errors.Is(got, hub.ErrSessionsStopped) {
 		t.Fatalf("mapErr(ErrSessionsStopped) = %v, want %v", got, hub.ErrSessionsStopped)
 	}

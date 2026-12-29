@@ -36,7 +36,6 @@ const common = locale.common;
 const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter } = await import("react-router-dom");
-const { ConfigProvider } = await import("antd");
 const { default: App } = await import("../src/App.tsx");
 const registry = await import("../src/extensions/index.ts");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
@@ -122,9 +121,7 @@ after(() => closeChannels());
 async function mountApp(path: string) {
   render(
     <I18nextProvider i18n={i18n}>
-      <ConfigProvider theme={{ token: { motion: false } }}>
         <MemoryRouter initialEntries={[path]}><App /></MemoryRouter>
-      </ConfigProvider>
     </I18nextProvider>,
   );
   await screen.findByRole("complementary", { name: common.header.navigation });
@@ -552,6 +549,27 @@ test("the menu shows Tenants only when the server offers the tenants page", asyn
   assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, tenantsLabel]);
 });
 
+const accountsManifest = (available: boolean) => () => new Response(
+  `{"edition":"community","features":[],"nav":[],"banners":[],"actions":["users.read","apikeys.read","logs.read","settings.read"]${available ? `,"accounts_available":true` : ""}}`,
+  { headers: { "Content-Type": "application/json" } },
+);
+
+test("the menu shows Accounts only when the server offers the accounts page", async () => {
+  const accountsLabel = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/accounts.json", import.meta.url), "utf8")).menu as string;
+  serve(accountsManifest(false));
+  await mountApp("/dashboard");
+  await waitFor(() => assert.equal(manifestReads, 1));
+  await waitFor(() => assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings]));
+  assert.equal(within(menu()).queryByRole("link", { name: accountsLabel }), null, "no accounts_available, no entry");
+  cleanup();
+
+  resetConsoleManifestForTest();
+  serve(accountsManifest(true));
+  await mountApp("/dashboard");
+  assert.ok(await within(menu()).findByRole("link", { name: accountsLabel }));
+  assert.deepEqual(adminLinks().map((link) => link.textContent), [common.navigation.apiKeys, common.navigation.logs, common.navigation.settings, accountsLabel]);
+});
+
 test("a manifest of a server that sends no actions reads as unread, not as granting none", async () => {
   const manifestModule = await import("../src/consoleManifest.ts");
   const { useConsoleActions } = await import("../src/extensions/featureAccess.ts");
@@ -637,6 +655,7 @@ const mainRoutes: Record<string, string[]> = {
   "/batches": ["/api/v1/batches"], "/playground/chat": ["/api/v1/playground/models"], "/evaluations": ["/api/v1/benchmarks"],
   "/apikeys": ["/api/v1/apikeys", "/api/v1/platform-tokens"], "/logs": ["/api/v1/logs/search"], "/settings": ["/api/v1/settings"],
   "/tenants": ["/api/v1/tenants"],
+  "/accounts": ["/api/v1/users"],
 };
 
 test("each menu entry names exactly the actions of the routes its page's main view reads, as the server's route table gives them", async () => {

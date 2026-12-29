@@ -29,6 +29,7 @@ type Driver struct {
 	// platform public key (AuthorizePublicKey), so a droplet created next
 	// is given that one even if it was uploaded under another name.
 	platformKeys platformKeyCache
+	keyLocks     accountKeyLocker
 }
 
 // New returns a driver pointed at the real API.

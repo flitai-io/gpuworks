@@ -96,7 +96,7 @@ test("a trace id finds the trace's requests across deployments, each naming its 
   // A result opens its details, naming the deployment with a link to its page.
   await user.click(rows[1]);
   const details = await screen.findByText("Request details");
-  const panel = details.closest(".ant-drawer-content") as HTMLElement;
+  const panel = details.closest('[role="dialog"]') as HTMLElement;
   const link = within(panel).getByRole("link", { name: "qwen" });
   assert.equal(link.getAttribute("href"), "/monitor/d/7");
   assert.ok(within(panel).queryByText("Deleted") === null);
@@ -166,3 +166,68 @@ for (const lng of ["en", "zh"] as const) {
     assert.equal(screen.getByRole("link", { name: t("collectEvidence") }).getAttribute("href"), "/settings#diagnostics");
   });
 }
+
+test("the search button looks up what is typed, and clearing empties the box and keeps the focus in it", async () => {
+  const calls = stubLookup(async () => answer({ requests: [request({})], deployments: [{ id: 7, name: "qwen", deleted: false }] }));
+  const user = renderLookup();
+  const clear = (locale.common.picker as Record<string, string>).clear;
+  assert.equal(screen.queryByRole("button", { name: clear }) === null, true, "nothing to clear yet");
+  await user.click(screen.getByRole("button", { name: lk.label }));
+  assert.equal(calls.length, 0, "an empty box looks nothing up");
+  await user.type(box(), "gw/old");
+  await user.click(screen.getByRole("button", { name: clear }));
+  assert.equal((box() as HTMLInputElement).value, "");
+  assert.equal(document.activeElement === box(), true);
+  await user.type(box(), "gw/req-9");
+  await user.click(screen.getByRole("button", { name: lk.label }));
+  await waitFor(() => assert.deepEqual(calls, [{ requestId: "gw/req-9" }]));
+});
+
+test("Escape closes the details and leaves the results, and an id copies in full", async () => {
+  stubLookup(async () => answer({ window: "trace_time", requests: [request({ id: "gw/a" })], deployments: [{ id: 7, name: "qwen", deleted: false }] }));
+  const user = renderLookup();
+  await user.type(box(), `${TRACE}{Enter}`);
+  const results = await screen.findByRole("list", { name: lk.results });
+  await user.click(within(results).getByRole("listitem"));
+  const drawer = locale.monitoring.requests as { drawer: Record<string, string> };
+  const details = (await screen.findByText(drawer.drawer.title)).closest('[role="dialog"]') as HTMLElement;
+  for (const [key, id] of [["requestId", "gw/a"], ["traceId", TRACE]] as const) {
+    await user.click(within(details).getByRole("button", { name: `Copy ${drawer.drawer[key]}` }));
+    assert.equal(await navigator.clipboard.readText(), id);
+  }
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryByText(drawer.drawer.title) === null, true));
+  assert.ok(screen.getByRole("list", { name: lk.results }), "the results are still open");
+  // Focus is back on the row, whose summary shows; Escape dismisses that before the drawer.
+  await screen.findByRole("tooltip");
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryByRole("tooltip") === null, true));
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
+});
+
+test("closing a pending lookup keeps the drawer closed when the response arrives", async () => {
+  let finish!: (result: MonitorRequestLookup) => void;
+  const pending = new Promise<MonitorRequestLookup>(resolve => { finish = resolve; });
+  stubLookup(() => pending);
+  const user = renderLookup();
+  await user.type(box(), "pending{Enter}");
+  await screen.findByText(lk.searching);
+  await user.keyboard("{Escape}");
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
+  await React.act(async () => { finish(answer({})); await pending; });
+  assert.equal(screen.queryByRole("dialog") === null, true);
+  assert.equal(screen.queryByText(lk.none) === null, true);
+});
+
+test("copy labels name the ID in both languages with only common loaded", async () => {
+  const { default: CopyableCode } = await import("../src/pages/monitor/CopyableCode.tsx");
+  for (const lng of ["en", "zh"] as const) {
+    const local = await createI18n(["common"], lng);
+    const view = render(<I18nextProvider i18n={local.i18n}><CopyableCode name="Trace ID" text={TRACE} /></I18nextProvider>);
+    const user = userEvent.setup();
+    await user.click(screen.getByRole("button", { name: lng === "en" ? "Copy Trace ID" : "复制 Trace ID" }));
+    assert.equal(await navigator.clipboard.readText(), TRACE);
+    view.unmount();
+  }
+});

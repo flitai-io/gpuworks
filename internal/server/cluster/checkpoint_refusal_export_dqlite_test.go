@@ -5,6 +5,8 @@ package cluster
 import (
 	"database/sql"
 	"testing"
+
+	dqlitedriver "github.com/canonical/go-dqlite/v3/driver"
 )
 
 // What the package's external tests (cluster_test) use to put a Store on
@@ -20,6 +22,12 @@ type CheckpointRefusals struct{ r *checkpointRefusals }
 // Arm refuses the next times ExecSQL or QuerySQL requests whose text starts
 // with prefix (negative: all of them).
 func (c CheckpointRefusals) Arm(prefix string, times int) { c.r.arm(sqlPrefix(prefix), times) }
+
+// ArmWALRecovery answers the next times such requests with SQLite's
+// SQLITE_BUSY_RECOVERY instead.
+func (c CheckpointRefusals) ArmWALRecovery(prefix string, times int) {
+	c.r.armWith(sqlPrefix(prefix), times, dqlitedriver.ErrBusyRecovery, "database is locked")
+}
 
 // Disarm forwards everything again.
 func (c CheckpointRefusals) Disarm() { c.r.disarm() }

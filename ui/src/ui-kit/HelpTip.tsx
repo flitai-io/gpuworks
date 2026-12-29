@@ -18,7 +18,7 @@ export function HelpTip({ content, label, className }: { content: ReactNode; lab
     <button
       type="button"
       aria-label={label ?? t("helpTip.label")}
-      className={["inline-flex size-4 shrink-0 cursor-help items-center justify-center align-middle text-fg-subtle hover:text-fg-default rounded-full focus-visible:ring-1 focus-visible:ring-focus-ring", className].filter(Boolean).join(" ")}
+      className={["inline-flex size-4 shrink-0 cursor-help items-center justify-center align-middle text-fg-subtle hover:text-fg-default rounded-full", className].filter(Boolean).join(" ")}
     >
       <InfoIcon size={14} aria-hidden="true" />
     </button>

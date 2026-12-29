@@ -62,7 +62,7 @@ func (a *apiHandlers) scanStorage(w http.ResponseWriter, r *http.Request) {
 	}
 	seen := scanSighting(req.Cursor, page)
 	seen.Gone = a.goneFromStorage(r.Context(), row, node)
-	if _, err := a.d.Store.ApplyStorageScan(row.ID, seen); err != nil {
+	if _, err := a.d.Store.ApplyStorageScanAudited(r.Context(), a.audit(r), row.ID, seen); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -211,35 +211,71 @@ func (a *apiHandlers) importStorageModels(w http.ResponseWriter, r *http.Request
 		return
 	}
 	out := dto.StorageImportResult{Imported: []dto.StorageImported{}, Failed: []dto.StorageImported{}}
+	audit := a.audit(r)
+	firstFailedCode := ""
 	for _, item := range req.Items {
-		result, err := a.importOne(r.Context(), row, node, state.Path, item)
+		result, err := a.importOneAudited(r.Context(), &audit, row, node, state.Path, item)
 		if err != nil {
-			result.Error = err.Error()
+			var itemErr *storageImportItemError
+			if !errors.As(err, &itemErr) {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+			cause := itemErr.err
+			result.Error = cause.Error()
 			var productErr *messages.ProductError
-			if errors.As(err, &productErr) {
-				result.ErrorDetail = deployment.ProductMessage(err)
+			if errors.As(cause, &productErr) {
+				result.ErrorDetail = deployment.ProductMessage(cause)
+				if firstFailedCode == "" {
+					firstFailedCode = productErr.Code()
+				}
 			}
 			out.Failed = append(out.Failed, result)
 			continue
 		}
 		out.Imported = append(out.Imported, result)
 	}
+	if len(out.Imported) == 0 && len(out.Failed) > 0 {
+		code := firstFailedCode
+		if code == "" {
+			code = ErrorFieldInvalid
+		}
+		_ = a.d.Store.AppendAudit(r.Context(), audit, store.StorageAuditObject(row), store.AuditResultRefused, code)
+	}
 	writeJSON(w, http.StatusOK, out)
 }
 
+// storageImportItemError marks an item-level import refusal that belongs in
+// the response's failed list rather than failing the whole HTTP request.
+type storageImportItemError struct{ err error }
+
+func (e *storageImportItemError) Error() string { return e.err.Error() }
+func (e *storageImportItemError) Unwrap() error { return e.err }
+
+func importItemErr(err error) error { return &storageImportItemError{err: err} }
+
 func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *store.Node, mount string, item dto.StorageImportItem) (dto.StorageImported, error) {
+	result, err := a.importOneAudited(ctx, nil, row, node, mount, item)
+	var itemErr *storageImportItemError
+	if errors.As(err, &itemErr) {
+		return result, itemErr.err
+	}
+	return result, err
+}
+
+func (a *apiHandlers) importOneAudited(ctx context.Context, by *store.Audit, row *store.Storage, node *store.Node, mount string, item dto.StorageImportItem) (dto.StorageImported, error) {
 	result := dto.StorageImported{RelPath: item.RelPath}
 	host, ok := store.SharedHostPath(mount, item.RelPath)
 	if !ok {
-		return result, errors.New("invalid relative path")
+		return result, importItemErr(errors.New("invalid relative path"))
 	}
 	inspection, err := a.inspectModelDir(ctx, node.UUID, host, row.ID)
 	if err != nil {
-		return result, err
+		return result, importItemErr(err)
 	}
 	result.RegistrationFindings, err = a.admitInspectedDir(node.UUID, inspection, admissionModeFor(item.Force))
 	if err != nil {
-		return result, err
+		return result, importItemErr(err)
 	}
 	nestedEntry := false
 	if entries := inspection.Report.Entries; len(entries) == 1 {
@@ -256,42 +292,50 @@ func (a *apiHandlers) importOne(ctx context.Context, row *store.Storage, node *s
 	// The model already recorded at this path owns it, whatever its source id
 	// says now: a local model's source id can be renamed after import.
 	holder := a.modelRecordedAt(row.ID, item.RelPath)
-	var model *store.Model
+	write := store.StorageImportWrite{
+		RelPath:   item.RelPath,
+		Revision:  item.Revision,
+		SizeBytes: max(item.SizeBytes, 0),
+	}
 	if item.ModelID != 0 {
 		m, err := a.d.Store.GetModel(item.ModelID)
 		if err != nil {
-			return result, err
+			return result, importItemErr(err)
 		}
 		if nestedEntry && (holder == nil || holder.ID != m.ID) && (m.Source != "local" || m.SourceID != item.RelPath || m.ArtifactSubfolder != "") {
-			return result, errors.New("a standalone directory cannot bind a repository-subfolder artifact")
+			return result, importItemErr(errors.New("a standalone directory cannot bind a repository-subfolder artifact"))
 		}
-		model = m
+		write.ExistingModelID = m.ID
 	} else if holder != nil {
-		model = holder
+		write.ExistingModelID = holder.ID
 	} else if m := a.bindingModel(item.Source, item.SourceID, item.Revision, item.Subfolder); m != nil {
-		model = m
+		write.ExistingModelID = m.ID
 	} else {
-		created, err := a.modelFromParsedDir(dir, item, len(result.RegistrationFindings) > 0)
-		if err != nil {
+		write.NewModel = modelSpecFromParsedDir(dir, item)
+		write.KeepExisting = len(result.RegistrationFindings) > 0
+	}
+	var (
+		modelID uint
+		created bool
+	)
+	if by != nil {
+		modelID, created, err = a.d.Store.ImportStorageModelAudited(ctx, *by, row.ID, write)
+	} else {
+		modelID, created, err = a.d.Store.ImportStorageModel(row.ID, write)
+	}
+	if err != nil {
+		var conflict *store.StorageImportConflictError
+		var occupied *store.ModelFilePathOccupiedError
+		switch {
+		case errors.As(err, &conflict), errors.Is(err, store.ErrNotFound), errors.Is(err, store.ErrCacheDeletionPending):
+			return result, importItemErr(err)
+		case errors.Is(err, store.ErrSharedStorageBoundary), errors.As(err, &occupied):
+			return result, importItemErr(deployment.ModelFilePathProductError(err))
+		default:
 			return result, err
 		}
-		model, result.Created = created, true
 	}
-	ref := store.FileRef{ModelID: model.ID, StorageID: row.ID}
-	if current, err := a.d.Store.ModelFileAt(ref); err == nil && current.State == proto.MFPresent && current.Path != item.RelPath {
-		return result, errors.New("this model is already imported from " + current.Path)
-	}
-	size := max(item.SizeBytes, 0)
-	if _, err := a.d.Store.UpsertModelFile(&store.ModelFile{
-		ModelID: model.ID, StorageID: row.ID, NodeID: 0, Path: item.RelPath, State: proto.MFPresent,
-		Acquisition: proto.ModelAcquireImported, SizeBytes: size, Downloaded: size, Revision: item.Revision,
-	}); err != nil {
-		return result, deployment.ModelFilePathProductError(err)
-	}
-	if model.WeightBytes <= 0 && size > 0 {
-		_ = a.d.Store.SetModelWeightBytes(model.ID, size)
-	}
-	result.ModelID = model.ID
+	result.ModelID, result.Created = modelID, created
 	return result, nil
 }
 
@@ -312,6 +356,15 @@ func (a *apiHandlers) modelRecordedAt(storageID uint, relPath string) *store.Mod
 // modelFromParsedDir is the model item names, created from dir when there is
 // none. Metadata read past findings never replaces an existing model's.
 func (a *apiHandlers) modelFromParsedDir(dir modelDir, item dto.StorageImportItem, pastFindings bool) (*store.Model, error) {
+	model := modelSpecFromParsedDir(dir, item)
+	if pastFindings {
+		return a.d.Store.FindOrCreateModel(model)
+	}
+	return a.d.Store.UpsertModel(model)
+}
+
+// modelSpecFromParsedDir builds the model row item names from dir.
+func modelSpecFromParsedDir(dir modelDir, item dto.StorageImportItem) *store.Model {
 	source := strings.ToLower(strings.TrimSpace(item.Source))
 	if source == "" {
 		source = "local"
@@ -330,8 +383,5 @@ func (a *apiHandlers) modelFromParsedDir(dir modelDir, item dto.StorageImportIte
 	}
 	model := dir.model(source, sourceID, revision, name, max(item.SizeBytes, 0))
 	model.ArtifactSubfolder = item.Subfolder
-	if pastFindings {
-		return a.d.Store.FindOrCreateModel(model)
-	}
-	return a.d.Store.UpsertModel(model)
+	return model
 }

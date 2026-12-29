@@ -78,7 +78,7 @@ func TestGatewaySendsTheEngineItsOwnAPIKey(t *testing.T) {
 			if _, err := st.CreateInstance(&store.Instance{UUID: "keyed-0", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000, Ports: "[30000]", DesiredStateJSON: c.desired}); err != nil {
 				t.Fatal(err)
 			}
-			platformKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("engine-key", 0)
+			platformKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "engine-key", 0)
 			if err != nil {
 				t.Fatal(err)
 			}

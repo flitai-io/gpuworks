@@ -115,7 +115,7 @@ func TestNodeReplacementMovesAreTheSchedulingLeadersOnRealVoters(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentNodeReplaceAfter(dep.ID, 600); err != nil {
+	if err := st.SetDeploymentNodeReplaceAfter(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, 600); err != nil {
 		t.Fatal(err)
 	}
 	st.AddDeploymentEventCode(dep.TenantID, dep.ID, store.EventKindAutomation, controller.EventNodeReplaced, map[string]any{

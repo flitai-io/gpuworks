@@ -505,7 +505,7 @@ func TestLeaderSharedServicesAreFencedAfterTermEnds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rawToken, _, err := a.store.InTenant(store.DefaultTenantID).CreatePlatformToken(admin.ID, "bench-term-test", "read", nil)
+	rawToken, _, err := a.store.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, "bench-term-test", "read", nil)
 	if err != nil {
 		t.Fatal(err)
 	}

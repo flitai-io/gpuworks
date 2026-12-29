@@ -1,8 +1,8 @@
 import { useState } from "react";
-import { Space, message } from "antd";
+import { message } from "../ui-kit/feedback";
 import { NumberInput } from "../ui-kit/NumberInput";
 import { Button } from "../components/ui/button";
-import { Switch } from "../components/ui/switch";
+import { Switch } from "../ui-kit/Switch";
 import { useTranslation } from "react-i18next";
 import { api, type Deployment } from "../api";
 import { HealthTag } from "../components/DeploymentHealth";
@@ -36,7 +36,7 @@ export function HealthCheckEditor({
     onChanged();
   };
   return (
-    <Space size={8} wrap>
+    <div className="inline-flex items-center gap-2 flex-wrap">
       <span className="deployment-switch-status">
         <HealthTag health={dep.health} detail />
         <Switch
@@ -53,7 +53,7 @@ export function HealthCheckEditor({
         />
       </span>
       {enabled && (
-        <Space size={4} wrap>
+        <div className="inline-flex items-center gap-1 flex-wrap">
           <label className="deployment-health-threshold inline-flex max-w-full items-center gap-1 whitespace-nowrap">
             <span>{t("healthCheck.threshold")}</span>
             <NumberInput
@@ -69,7 +69,7 @@ export function HealthCheckEditor({
             />
             <span>{t("healthCheck.seconds")}</span>
           </label>
-          <Space size={4}>
+          <div className="inline-flex items-center gap-1">
             <Button variant="tertiary" size="xs"
               loading={busy}
               disabled={
@@ -80,9 +80,9 @@ export function HealthCheckEditor({
               {t("healthCheck.save")}
             </Button>
             {threshold !== dep.health.threshold_sec && <Button variant="tertiary" size="xs" disabled={busy} onClick={() => setDraft(undefined)}>{t("deployments:detail.cancel")}</Button>}
-          </Space>
-        </Space>
+          </div>
+        </div>
       )}
-    </Space>
+    </div>
   );
 }

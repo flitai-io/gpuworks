@@ -91,7 +91,7 @@ func TestAScheduleOccurrenceFiresOnceAcrossThreeMembers(t *testing.T) {
 	occurrence := now.Add(-time.Minute).Truncate(time.Minute)
 	sc := &store.LifecycleSchedule{DeploymentID: dep.ID, Action: store.ScheduleActionSleep, Weekdays: 127,
 		Minute: occurrence.Hour()*60 + occurrence.Minute(), SleepLevel: 1, Timezone: "UTC", Enabled: true}
-	if err := stores[0].CreateLifecycleSchedule(sc); err != nil {
+	if err := stores[0].CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), sc); err != nil {
 		t.Fatal(err)
 	}
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))

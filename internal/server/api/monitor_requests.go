@@ -204,10 +204,12 @@ func (a *apiHandlers) monitorDistributions(w http.ResponseWriter, r *http.Reques
 	}
 	var deployment uint
 	if raw := q.Get("deployment"); raw != "" {
-		if deployment = parseUint(raw); deployment == 0 {
+		v, err := strconv.ParseUint(raw, 10, strconv.IntSize)
+		if err != nil || v == 0 {
 			writeProductError(w, http.StatusBadRequest, ErrorDeploymentIDInvalid, "invalid deployment id", nil)
 			return
 		}
+		deployment = uint(v)
 	}
 	if svc == nil {
 		writeErr(w, http.StatusNotFound, ErrMonitorDeploymentNotFound)

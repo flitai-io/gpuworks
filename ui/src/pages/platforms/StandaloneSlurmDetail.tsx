@@ -11,8 +11,7 @@ import SlurmEntryDetail from "../slurm/SlurmEntryDetail";
 export default function StandaloneSlurmDetail({ cluster, admin = false, onChanged }: { cluster: SlurmCluster; admin?: boolean; onChanged?: () => void }) {
   const { t } = useTranslation("slurm");
   return (
-    // The detail steps in under its row, behind a rule, so it reads as the row's (ui-guidelines 4.1).
-    <div className="ms-6 border-s-2 border-border py-1 ps-3">
+    <div className="py-1">
       <SlurmEntryDetail cluster={cluster} connectedBy={t("fact.byCommand")} admin={admin} onChanged={onChanged} />
     </div>
   );

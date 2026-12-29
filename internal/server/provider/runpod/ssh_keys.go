@@ -2,6 +2,7 @@ package runpod
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -47,9 +48,45 @@ func (d *Driver) ListSSHKeys(ctx context.Context, creds provider.Credentials) ([
 	return out.Keys, nil
 }
 
-// accountKeysMu serializes AuthorizePublicKey's list-then-replace: two
-// concurrent appends would otherwise each drop the other's key.
-var accountKeysMu sync.Mutex
+// accountKeyLocker serializes AuthorizePublicKey's list-then-replace per
+// account (keyed by SHA-256 of the API key) without holding a mutex across
+// HTTP I/O, so unrelated accounts never block each other and waiters abort on
+// ctx.Done().
+type accountKeyLocker struct {
+	mu     sync.Mutex
+	active map[[32]byte]chan struct{}
+}
+
+func (l *accountKeyLocker) lock(ctx context.Context, creds provider.Credentials) (func(), error) {
+	key := sha256.Sum256([]byte(creds.APIKey))
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		l.mu.Lock()
+		wait := l.active[key]
+		if wait == nil {
+			if l.active == nil {
+				l.active = make(map[[32]byte]chan struct{})
+			}
+			done := make(chan struct{})
+			l.active[key] = done
+			l.mu.Unlock()
+			return func() {
+				l.mu.Lock()
+				delete(l.active, key)
+				close(done)
+				l.mu.Unlock()
+			}, nil
+		}
+		l.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-wait:
+		}
+	}
+}
 
 // AuthorizePublicKey adds publicKey to the account's SSH keys, keeping every
 // key already there. RunPod writes account keys into a pod when it starts, so
@@ -59,8 +96,11 @@ func (d *Driver) AuthorizePublicKey(ctx context.Context, creds provider.Credenti
 	if len(fields) < 2 {
 		return provision.CheckResult{}, errors.New("runpod: invalid public key")
 	}
-	accountKeysMu.Lock()
-	defer accountKeysMu.Unlock()
+	unlock, err := d.keyLocks.lock(ctx, creds)
+	if err != nil {
+		return provision.CheckResult{}, err
+	}
+	defer unlock()
 	keys, err := d.ListSSHKeys(ctx, creds)
 	if err != nil {
 		return provision.CheckResult{}, err

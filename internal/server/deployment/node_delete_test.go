@@ -33,6 +33,7 @@ type nodeDeleteFake struct {
 	refs     []store.DeploymentReference
 	insts    []store.Instance
 	files    []store.ModelFile
+	hosting  bool // a compute container is on it
 	busy     bool // reserved by a launch
 	reserved bool
 	gone     bool
@@ -108,6 +109,21 @@ func (f *nodeDeleteFake) InstancesForNode(nodeID uint) ([]store.Instance, error)
 		return nil, err
 	}
 	return slices.Clone(f.insts), nil
+}
+
+func (f *nodeDeleteFake) NodeComputeContainerRefusal(nodeID uint) error {
+	if err := errors.Join(f.step("containers"), f.mine(nodeID)); err != nil {
+		return err
+	}
+	if f.hosting {
+		return hostsContainers()
+	}
+	return nil
+}
+
+func hostsContainers() *store.InUseError {
+	return &store.InUseError{Code: messages.ErrorNodeDeleteHasComputeContainers, Fallback: "containers are on this node", Err: store.ErrReferenced,
+		Referrers: []store.ReferrerGroup{{Kind: "compute_container", Items: []store.Referrer{{UUID: "cc-1", Name: "dev", Tenant: 1}}, Count: 1, Listed: true}}}
 }
 
 func (f *nodeDeleteFake) TryEvictNodeCache(nodeID uint) (func(), bool) {
@@ -187,7 +203,7 @@ func (f *nodeDeleteFake) deleteNode(t *testing.T, how NodeDeletion) error {
 
 // The steps of a deletion that uninstalls the agent, each in its place.
 var (
-	nodePreviewSteps   = []string{"node", "references", "instances"}
+	nodePreviewSteps   = []string{"node", "references", "instances", "containers"}
 	nodeUninstallSteps = []string{"reserve 4", "files", "credential node-4", "uninstall node-4 at compute with pem"}
 )
 
@@ -312,7 +328,9 @@ func TestNodeDeleteRefusals(t *testing.T) {
 		{"instances", func(f *nodeDeleteFake) {
 			f.insts = []store.Instance{{State: proto.InstRunning}, {State: proto.InstRemoving}, {State: proto.InstFailed}}
 		}, NodeDeletion{By: mine},
-			messages.ErrorNodeDeleteHasInstances, "stop deployments before deleting the node", map[string]any{"instance_count": 2}, nodePreviewSteps},
+			messages.ErrorNodeDeleteHasInstances, "stop deployments before deleting the node", map[string]any{"instance_count": 2}, nodePreviewSteps[:3]},
+		{"compute containers", func(f *nodeDeleteFake) { f.hosting = true }, NodeDeletion{By: mine},
+			messages.ErrorNodeDeleteHasComputeContainers, "containers are on this node", hostsContainers().Params(1), nodePreviewSteps},
 		{"launching", func(f *nodeDeleteFake) { f.busy = true }, NodeDeletion{By: mine},
 			messages.ErrorNodeDeleteCacheBusy, "node cache is busy; retry node deletion later", nil, previewed},
 		{"cache deletion pending", func(f *nodeDeleteFake) {
@@ -354,7 +372,8 @@ func TestNodeDeleteReadFailures(t *testing.T) {
 	}{
 		{"node", nodePreviewSteps[:1]},
 		{"references", nodePreviewSteps[:2]},
-		{"instances", nodePreviewSteps},
+		{"instances", nodePreviewSteps[:3]},
+		{"containers", nodePreviewSteps},
 		{"files", slices.Concat(nodePreviewSteps, []string{"reserve 4", "files", "unreserve"})},
 	} {
 		t.Run(tc.step, func(t *testing.T) {

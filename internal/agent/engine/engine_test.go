@@ -53,6 +53,16 @@ func TestApplyPreStartArgvWrapsEngineCommand(t *testing.T) {
 	}
 }
 
+func TestToWorkloadSpecRequestsContainerInit(t *testing.T) {
+	ws := toWorkloadSpec(proto.InstanceDesiredState{
+		UUID:  "inst-1",
+		Image: "vllm/vllm-openai:latest",
+	}, "gpuworks-inst-1")
+	if !ws.Init {
+		t.Fatal("toWorkloadSpec did not set Init = true")
+	}
+}
+
 func TestApplyPreStartValidatesContract(t *testing.T) {
 	tests := []struct {
 		name string
@@ -1389,8 +1399,9 @@ func TestCleanupOrphansRemovesOnlyUnmanagedContainersOutsideTheDesiredSet(t *tes
 	driver := &orphanDriver{listed: []string{
 		containerName(active),
 		containerName(orphan),
-		"unmanaged-container", // not created by gpuworks
-		"gpuworks-probe-42",   // gpuworks-named, but not an instance container
+		"unmanaged-container",  // not created by gpuworks
+		"gwcc-cc-0123456789ab", // a compute container: package computecontainers owns it
+		"gpuworks-probe-42",    // gpuworks-named, but not an instance container
 	}}
 	e := orphanTestEngine(t, driver, active)
 

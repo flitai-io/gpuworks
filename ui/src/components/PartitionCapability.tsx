@@ -22,9 +22,8 @@ export default function PartitionCapability({ capability, compact = false }: { c
       {!!capability.compatibility_notes?.length && <Badge color="amber">{t("partitionCapability.compatibilityHint")}</Badge>}
     </span>;
   }
-  // A ready backend is plain (its badge says ready); an experimental one warns.
   return <Notice
-    tone={ready ? (capability.maturity === "experimental" ? "warning" : "default") : "info"}
+    tone={ready && capability.maturity === "experimental" ? "warning" : "info"}
     role="alert"
     title={<span className="inline-flex flex-wrap items-center gap-2">
       <span className="font-semibold">{capability.display_name || capability.backend}</span>

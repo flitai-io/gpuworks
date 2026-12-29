@@ -134,7 +134,7 @@ test("a historical instance keeps the selected tab visible when switching betwee
   for (const tab of [tabs[1], tabs[0], tabs[1]]) {
     fireEvent.click(tab);
     await screen.findByRole("tabpanel", { name: tab.textContent! });
-    await waitFor(() => assert.ok(tablist.querySelector(":scope > .bg-brand"), "the selected label needs its contrasting background"));
+    await waitFor(() => assert.ok(tablist.querySelector(":scope > .bg-primary-action"), "the selected label needs its contrasting background"));
   }
 });
 

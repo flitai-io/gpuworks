@@ -1,6 +1,7 @@
 package store
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -101,6 +102,32 @@ func (t *TenantStore) InstanceTimeline(uuid string, before uint, limit int) ([]I
 	return eventTimeline(db, "instance_uuid = ? AND deployment_id IN ?", []any{uuid, ids}, before, limit)
 }
 
+// InstanceTimelineLookup returns a page of an instance's timeline in the
+// tenant and reports whether the instance exists (as a live row or as stored
+// events under a live or deleted deployment of the tenant).
+func (t *TenantStore) InstanceTimelineLookup(uuid string, before uint, limit int) ([]InstanceEvent, bool, error) {
+	if uuid == "" {
+		return nil, false, nil
+	}
+	ids, err := t.instanceEventDeployments(uuid)
+	if err != nil {
+		return nil, false, err
+	}
+	if len(ids) == 0 {
+		_, err := t.InstanceByUUID(uuid)
+		if errors.Is(err, ErrNotFound) {
+			return nil, false, nil
+		}
+		if err != nil {
+			return nil, false, err
+		}
+		return nil, true, nil
+	}
+	db := markParentIDs(t.reader(), "instance_events", "deployment_id IN ?", ids...)
+	evs, err := eventTimeline(db, "instance_uuid = ? AND deployment_id IN ?", []any{uuid, ids}, before, limit)
+	return evs, true, err
+}
+
 // instanceEventDeployments are the deployments of the tenant, live or
 // deleted, that an instance's events name: one, since an instance belongs
 // to one deployment.
@@ -182,19 +209,29 @@ func (w EventWindow) open() bool { return w.Since.IsZero() && w.Until.IsZero() }
 // (deployment_id, id) index: a window long past costs the rows in it, not
 // the deployment's whole history.
 func (t *TenantStore) DeploymentTimelineIn(deploymentID uint, window EventWindow, before uint, limit int) ([]InstanceEvent, error) {
+	evs, _, err := t.DeploymentTimelineLookupIn(deploymentID, window, before, limit)
+	return evs, err
+}
+
+// DeploymentTimelineLookupIn is DeploymentTimelineIn that also reports
+// whether deploymentID belongs to the tenant (live or deleted), so an HTTP
+// handler can distinguish an empty page of a known deployment from an unknown
+// or other-tenant deployment without querying history twice.
+func (t *TenantStore) DeploymentTimelineLookupIn(deploymentID uint, window EventWindow, before uint, limit int) ([]InstanceEvent, bool, error) {
 	if deploymentID == 0 {
-		return nil, nil
+		return nil, false, nil
 	}
 	ok, err := t.hasDeploymentHistory(deploymentID)
 	if err != nil || !ok {
-		return nil, err
+		return nil, false, err
 	}
 	scope, args, empty, err := t.s.deploymentTimelineScope(deploymentID, window)
 	if err != nil || empty {
-		return nil, err
+		return nil, true, err
 	}
 	db := markParentIDs(t.reader(), "instance_events", timelineDeploymentScope, deploymentID)
-	return eventTimeline(db, scope, args, before, limit)
+	evs, err := eventTimeline(db, scope, args, before, limit)
+	return evs, true, err
 }
 
 // ResolveEventWindow turns window into the ids its entries can hold, the

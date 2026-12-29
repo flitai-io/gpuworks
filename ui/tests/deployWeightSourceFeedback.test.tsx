@@ -5,9 +5,10 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { fakeModels } from "./helpers/fakeModels.ts";
 const { render, cleanup, screen, fireEvent, waitFor, act } = await import("@testing-library/react");
-const { Form } = await import("antd");
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, useDeployWatch, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const useEvaluation = (await import("../src/pages/deploy/useDeployEvaluation.ts")).default;
 const useSource = (await import("../src/pages/deploy/useTemplateWeightSource.ts")).default;
 const Fields = (await import("../src/pages/deploy/DeployWeightSourceFields.tsx")).default;
@@ -20,12 +21,12 @@ const selection = { spec: { name: "browser-vllm", source: "user", engine: "vllm"
 const profile = { name: "vllm" };
 const template = { id: 3 };
 const firstFrame: boolean[] = [];
-let formRef: import("antd").FormInstance;
+let formRef: DeployFormInstance;
 let controls: ReturnType<typeof useEvaluation>;
 function Host({ build }: { build?: (values: Record<string, unknown>) => Record<string, unknown> | null }) {
-  const [form] = Form.useForm();
+  const form = useDeployForm({ model_id: 7, target_vendor: "nvidia", model_source: { storage_id: 9, storage_picked: true } });
   formRef = form;
-  const values = Form.useWatch([], { form, preserve: true }) || {};
+  const values = useDeployWatch([], { form, preserve: true }) || {};
   const selected = Boolean(values.template_id);
   const evaluation = useEvaluation({ form, signal: values, buildPayload: () => build ? build(form.getFieldsValue(true)) : form.getFieldsValue(true), translate: (key, options) => i18n.t(key, options) });
   controls = evaluation;
@@ -33,12 +34,12 @@ function Host({ build }: { build?: (values: Record<string, unknown>) => Record<s
   // Capture the actual first render of the newly selected draft, before the
   // parent's passive effect can announce that the debounce has begun.
   if (selected && firstFrame.length === 0) firstFrame.push(evaluation.evaluating);
-  return <Form form={form} initialValues={{ model_id: 7, target_vendor: "nvidia", model_source: { storage_id: 9, storage_picked: true } }}>
+  return <DeploymentForm form={form}>
     <button type="button" onClick={() => form.setFieldsValue({ template_id: 3, template_spec_source: "user", template_spec_name: "browser-vllm", engine: "vllm" })}>Select spec</button>
     <output data-testid="state">{JSON.stringify({ pending: evaluation.evaluating, error: evaluation.error, result: evaluation.result, source: values.model_source })}</output>
     <Fields acquisition={evaluation.result?.acquisition} modelSource="local" evaluating={evaluation.evaluating} />
     <Modal open={source.modalOpen} loading={source.registering} selection={selected ? selection as never : undefined} choice={source.choice} matches={source.matches} useModel={source.useModel} onUseModel={source.setUseModel} onChoice={source.setChoice} sourceTest={source.sourceTest} onRetest={source.retestSource} onCancel={() => source.setModalOpen(false)} onConfirm={source.confirm} />
-  </Form>;
+  </DeploymentForm>;
 }
 const state = () => JSON.parse(screen.getByTestId("state").textContent!);
 const mount = (build?: (values: Record<string, unknown>) => Record<string, unknown> | null) => render(<I18nextProvider i18n={i18n}><Host build={build} /></I18nextProvider>);

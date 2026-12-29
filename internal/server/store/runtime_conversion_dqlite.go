@@ -134,9 +134,14 @@ var conversionEuid = func() uint32 { return uint32(os.Geteuid()) }
 
 // InspectRuntimeSQLite reports, without changing anything, whether dataDir
 // holds a SQLite main database to convert, and refuses what would make the
-// conversion fail: an unfinished conversion or restore, both databases, no
-// master key, a schema newer than this build, too little space.
+// conversion fail.
 func InspectRuntimeSQLite(dataDir string) (bool, error) {
+	return InspectRuntimeSQLiteWith(dataDir, false)
+}
+
+// InspectRuntimeSQLiteWith is InspectRuntimeSQLite for a build with audit
+// enabled or disabled.
+func InspectRuntimeSQLiteWith(dataDir string, audit bool) (bool, error) {
 	dbPath := filepath.Join(dataDir, "gpuworks.db")
 	for _, marker := range []string{dbPath + ".maintenance", filepath.Join(dataDir, ".restore-in-progress")} {
 		if _, err := os.Lstat(marker); err == nil {
@@ -166,11 +171,14 @@ func InspectRuntimeSQLite(dataDir string) (bool, error) {
 		}
 		return false, &RuntimeConversionPreconditionError{Reason: ConversionMasterKeyMissing, Path: keyPath}
 	}
+	if err := checkSQLiteAuditMarker(dbPath, audit); err != nil {
+		return false, err
+	}
 	version, err := sqliteSchemaVersion(dbPath)
 	if err != nil {
 		return false, err
 	}
-	if latest := latestMigrationVersion(); version > latest {
+	if latest := LatestMigration(audit); version > latest {
 		return false, &RuntimeConversionPreconditionError{Reason: ConversionSchemaNewer, Version: version, Current: latest}
 	}
 	var size uint64
@@ -196,8 +204,16 @@ func InspectRuntimeSQLite(dataDir string) (bool, error) {
 // directory with nothing to convert is left alone, so running it again is a
 // no-op.
 func ConvertRuntimeSQLite(ctx context.Context, dataDir string) (RuntimeConversion, error) {
+	return ConvertRuntimeSQLiteWith(ctx, dataDir, OpenOptions{})
+}
+
+// ConvertRuntimeSQLiteWith is ConvertRuntimeSQLite with OpenOptions (such as
+// Audit for builds that keep audit events). Any pending audit restore marker
+// on the SQLite source is processed before importing, even when no migrations
+// are missing (ADR 0104 decision 9).
+func ConvertRuntimeSQLiteWith(ctx context.Context, dataDir string, o OpenOptions) (RuntimeConversion, error) {
 	dbPath := filepath.Join(dataDir, "gpuworks.db")
-	pending, err := InspectRuntimeSQLite(dataDir)
+	pending, err := InspectRuntimeSQLiteWith(dataDir, o.Audit)
 	if err != nil {
 		return RuntimeConversion{}, err
 	}
@@ -216,12 +232,12 @@ func ConvertRuntimeSQLite(ctx context.Context, dataDir string) (RuntimeConversio
 	if owner, ok := info.Sys().(*syscall.Stat_t); ok && owner.Uid != conversionEuid() {
 		return RuntimeConversion{}, &RuntimeConversionPreconditionError{Reason: ConversionOwner, Owner: owner.Uid, Account: conversionEuid()}
 	}
-	missing, err := sqliteMissingMigrations(dbPath)
+	missing, err := sqliteMissingMigrations(dbPath, o.Audit)
 	if err != nil {
 		return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, Err: err}
 	}
 	if missing > 0 {
-		st, err := OpenRuntimeForMigration(ctx, dbPath, bus.New(), RuntimeBackend{})
+		st, err := OpenRuntimeForMigrationWith(ctx, dbPath, bus.New(), OpenOptions{Audit: o.Audit})
 		if err != nil {
 			return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, Err: fmt.Errorf("migrate the SQLite database to the current schema: %w", err)}
 		}
@@ -229,11 +245,44 @@ func ConvertRuntimeSQLite(ctx context.Context, dataDir string) (RuntimeConversio
 			return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, Err: err}
 		}
 	}
-	operation, err := ImportRuntimeSQLite(ctx, dataDir, dbPath)
+	if err := processAuditRestoreMarkerSQLite(dbPath, o.Audit); err != nil {
+		return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, Migrated: missing > 0, Err: err}
+	}
+	operation, err := ImportRuntimeSQLiteWith(ctx, dataDir, dbPath, o)
 	if err != nil {
 		return RuntimeConversion{}, &RuntimeConversionError{Database: dbPath, OperationDir: operation, Migrated: missing > 0, Err: err}
 	}
 	return RuntimeConversion{Outcome: RuntimeConversionConverted, OperationDir: operation}, nil
+}
+
+// processAuditRestoreMarkerSQLite processes any pending AuditRestoreMarkerFile
+// on a stopped SQLite database before converting/importing it (even when no
+// migrations are missing).
+func processAuditRestoreMarkerSQLite(dbPath string, audit bool) error {
+	if !audit || dbPath == "" || isInMemoryDSN(dbPath) {
+		return nil
+	}
+	if _, err := os.Lstat(filepath.Join(filepath.Dir(dbPath), AuditRestoreMarkerFile)); errors.Is(err, os.ErrNotExist) {
+		return nil
+	} else if err != nil {
+		return err
+	}
+	st, err := OpenWith(dbPath, bus.New(), OpenOptions{Audit: true})
+	if err != nil {
+		return err
+	}
+	return st.Close()
+}
+
+// checkSQLiteAuditMarker refuses to convert a SQLite database that keeps
+// audit events the replicated one would not keep.
+func checkSQLiteAuditMarker(path string, audit bool) error {
+	db, err := openSQLiteImportReader(context.Background(), path, false)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	return checkSourceAuditMarker(context.Background(), db, audit)
 }
 
 // sqliteSchemaVersion is the highest core migration a SQLite database
@@ -261,7 +310,7 @@ func sqliteSchemaVersion(path string) (int, error) {
 // sqliteMissingMigrations counts the core migrations this build knows that a
 // SQLite database does not record; the import accepts only a database that
 // records every one.
-func sqliteMissingMigrations(path string) (int, error) {
+func sqliteMissingMigrations(path string, audit bool) (int, error) {
 	db, err := openSQLiteImportReader(context.Background(), path, false)
 	if err != nil {
 		return 0, err
@@ -290,23 +339,12 @@ func sqliteMissingMigrations(path string) (int, error) {
 		}
 	}
 	missing := 0
-	for _, m := range migrations {
+	for _, m := range coreMigrations(audit) {
 		if !recorded[m.Version] {
 			missing++
 		}
 	}
 	return missing, nil
-}
-
-// latestMigrationVersion is the newest core migration this build knows.
-func latestMigrationVersion() int {
-	latest := 0
-	for _, m := range migrations {
-		if m.Version > latest {
-			latest = m.Version
-		}
-	}
-	return latest
 }
 
 func existsPath(path string) (bool, error) {

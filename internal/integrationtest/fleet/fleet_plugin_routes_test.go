@@ -52,15 +52,15 @@ func TestFleetPluginRouteLoad(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	admin, _ := st.VerifyUser("admin", "gpuworks-test-password-2026")
-	session, _, err := st.CreateManagementSession(admin, time.Hour, 24*time.Hour)
+	session, _, err := st.CreateManagementSession(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin, time.Hour, 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)
 	}
-	token, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(admin.ID, "load", store.PlatformTokenWrite, nil)
+	token, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, "load", store.PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

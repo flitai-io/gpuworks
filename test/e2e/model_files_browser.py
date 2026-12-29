@@ -146,14 +146,14 @@ def settle_click(page, target, deadline=60):
 def choose(page, control, label):
     # A non-searchable AntD Select overlays its readonly input with the
     # selection label. Open through the real combobox keyboard contract.
-    # A background refresh lays an ant-spin over the form while a fetch is in
+    # A background refresh can cover the form while a fetch is in
     # flight, so the option click is retried until that overlay is gone
     # instead of racing it once.
     control.focus()
     control.press('ArrowDown')
     popup_id = control.get_attribute('aria-controls')
     checked(popup_id, 'combobox does not identify its controlled popup')
-    popup = page.locator('.ant-select-dropdown').filter(has=page.locator('[id=' + json.dumps(popup_id) + ']'))
+    popup = page.get_by_role("listbox").and_(page.locator('[id=' + json.dumps(popup_id) + ']'))
     expect(popup).to_have_count(1)
     option = popup.get_by_text(label, exact=True)
     expect(option).to_be_visible()
@@ -174,7 +174,7 @@ def select_node(page, dialog, labels, data):
     control.press('Enter')
     expect(option).to_have_attribute('aria-selected', 'true')
     control.press('Escape')
-    expect(dialog.locator('.ant-select-selection-item').filter(has_text=data['node']['name'])).to_have_count(1)
+    expect(dialog.locator('[data-slot=combobox-chip]').filter(has_text=data['node']['name'])).to_have_count(1)
 
 
 def exercise_node_search(page, dialog, labels, data, report):
@@ -184,7 +184,7 @@ def exercise_node_search(page, dialog, labels, data, report):
     control = dialog.get_by_role('combobox', name=labels['download']['nodes'], exact=True)
     name = labels['download']['gpuCount'].replace('{{count}}', '2')
     option_label = data['node']['name'] + ' · ' + name
-    picked = dialog.locator('.ant-select-selection-item').filter(has_text=data['node']['name'])
+    picked = dialog.locator('[data-slot=combobox-chip]').filter(has_text=data['node']['name'])
     expect(picked).to_have_count(1)
     control.click()
     # A search that matches nothing: the picker must report that rather than leave the previous
@@ -193,7 +193,7 @@ def exercise_node_search(page, dialog, labels, data, report):
                               and 'q=' in r.url) as searched:
         control.fill('e2e-no-such-node-' + data['node']['uuid'][:8])
     query = parse_qs(urlsplit(searched.value.url).query)
-    empty = page.locator('.ant-select-dropdown:not(.ant-select-dropdown-hidden)')
+    empty = page.locator('[data-slot=combobox-content]:visible')
     # The node already chosen stays listed even though the search excludes it - the picker keeps the
     # selection visible on purpose - so what is asserted is that no candidate matched, and that the row
     # still carries the node's readable name rather than its uuid.
@@ -287,7 +287,7 @@ def restore_storage_target(server, saved):
 
 def prove_refused_model_download(page, dialog, server, token, path, body, report, labels, data, storage):
     """Hold Download: loading, no second write, real 409, storage and node kept."""
-    ok = dialog.locator('.ant-modal-footer .ant-btn-primary')
+    ok = dialog.locator("button:has([data-slot=button-label])").last
     expect(ok).to_be_enabled()
     held = []
     pattern = re.compile(re.escape(path) + r'(?:\?|$)')
@@ -303,8 +303,8 @@ def prove_refused_model_download(page, dialog, server, token, path, body, report
     try:
         ok.click()
         report['last_step'] = 'model-download-refused-inflight'
-        expect(ok).to_have_class(re.compile(r'\bant-btn-loading\b'))
-        ok.click()
+        expect(ok).to_have_attribute("aria-busy", "true")
+        ok.click(force=True)
         deadline = time.monotonic() + 20
         while time.monotonic() < deadline and not held:
             page.wait_for_timeout(100)
@@ -327,8 +327,8 @@ def prove_refused_model_download(page, dialog, server, token, path, body, report
     strict(payload.get('code'), 'STORAGE_UNAVAILABLE_ON_NODE', 'refused download error code')
     strict(refused.request.post_data_json, body, 'refused download draft')
     expect(dialog).to_be_visible()
-    expect(dialog.locator('.ant-select-selection-item').filter(has_text=storage['name'])).to_have_count(1)
-    expect(dialog.locator('.ant-select-selection-item').filter(has_text=data['node']['name'])).to_have_count(1)
+    expect(dialog.locator('[data-slot=select-value]').filter(has_text=storage['name'])).to_have_count(1)
+    expect(dialog.locator('[data-slot=combobox-chip]').filter(has_text=data['node']['name'])).to_have_count(1)
     shown = labels['download']['failed'].replace(
         '{{detail}}', strings(report['locale'], 'common')['apiError']['STORAGE_UNAVAILABLE_ON_NODE'])
     expect(page.get_by_text(shown, exact=True)).to_be_visible()
@@ -336,8 +336,8 @@ def prove_refused_model_download(page, dialog, server, token, path, body, report
     checked(presence(model, data, storage) is None, 'refused download persisted a file row')
     report['submit_rejection_draft'] = {'status': refused.status,
         'body_exact': refused.request.post_data_json == body,
-        'storage_kept': dialog.locator('.ant-select-selection-item').filter(has_text=storage['name']).count() == 1,
-        'node_kept': dialog.locator('.ant-select-selection-item').filter(has_text=data['node']['name']).count() == 1,
+        'storage_kept': dialog.locator('[data-slot=select-value]').filter(has_text=storage['name']).count() == 1,
+        'node_kept': dialog.locator('[data-slot=combobox-chip]').filter(has_text=data['node']['name']).count() == 1,
         'dialog_open': True, 'persisted_row': False}
     report.setdefault('evidence', []).append({'layer': 'ui', 'inflight_posts': 1, 'confirm_loading': True,
         'draft_storage': storage['name'], 'draft_node': data['node']['name']})
@@ -373,10 +373,10 @@ def exercise_storage_write_states(page, labels, data, server, report, open_dialo
         # unusable form: this is the branch that a fixture with only healthy storages never reaches.
         expect(dialog.get_by_text(labels['download']['noWritableStorage'], exact=True)).to_be_visible()
         expect(dialog.get_by_role('combobox', name=labels['download']['storage'], exact=True)).to_have_count(0)
-        expect(dialog.locator('.ant-modal-footer .ant-btn-primary')).to_be_disabled()
+        expect(dialog.locator("button:has([data-slot=button-label])").last).to_be_disabled()
         report['no_writable_storage'] = {'alert': labels['download']['noWritableStorage'],
                                         'storage_select': 0, 'submit_enabled': False}
-        button(dialog.locator('.ant-modal-footer'), labels['action']['cancel']).click()
+        button(dialog, labels['action']['cancel']).click()
         expect(dialog).not_to_be_visible()
         # One writable storage is brought back: the disabled one must be listed and refused, marked so
         # the operator can see why, rather than silently missing from the list.
@@ -397,20 +397,17 @@ def exercise_storage_write_states(page, labels, data, server, report, open_dialo
         control.focus()
         control.press('ArrowDown')
         popup_id = control.get_attribute('aria-controls')
-        popup = page.locator('.ant-select-dropdown').filter(has=page.locator('[id=' + json.dumps(popup_id) + ']'))
+        popup = page.get_by_role("listbox").and_(page.locator('[id=' + json.dumps(popup_id) + ']'))
         expect(popup).to_have_count(1)
-        option = popup.locator('.ant-select-item-option').filter(has_text=guard_label)
+        option = popup.get_by_role('option').filter(has_text=guard_label)
         expect(option).to_have_count(1)
-        expect(option).to_have_class(re.compile(r'\bant-select-item-option-disabled\b'))
-        # The note is inside the option's own label. This theme marks the row disabled with a class and no
-        # aria-disabled attribute, which is recorded as what the product actually does rather than
-        # required, so the claim rests on the class and the note the operator can read.
+        expect(option).to_be_disabled()
         expect(option).to_contain_text(readonly_note)
         report['readonly_storage_option'] = {'label': guard_label, 'disabled': True,
                                              'note': readonly_note,
                                              'aria_disabled': option.get_attribute('aria-disabled')}
         # 5.1: the enumeration and the four readings it asks for, all from the rendered picker.
-        preselected = dialog.locator('.ant-select-selection-item').first.inner_text()
+        preselected = dialog.locator('[data-slot=select-value]').first.inner_text()
         # The rows are filtered by the storage names this fixture created, which do not change with the
         # locale - filtering on the type word did, and left this empty under zh.
         known = [target['name'], guard['name'], 'default']
@@ -429,15 +426,16 @@ def exercise_storage_write_states(page, labels, data, server, report, open_dialo
         # Selecting it is refused. AntD keeps the list open on a disabled row instead of closing it, so
         # what is asserted is the outcome rather than the dismissal: the row is not marked selected and the
         # form's chosen storage does not become the read-only one.
-        option.locator('div').first.click()
+        option.click(force=True)
         page.wait_for_timeout(200)
         expect(option).to_have_attribute('aria-selected', 'false')
-        expect(dialog.locator('.ant-select-selection-item').filter(
+        expect(dialog.locator('[data-slot=select-value]').filter(
             has_text=guard_label)).to_have_count(0)
         report['readonly_storage_option']['selected_after_click'] = False
         page.keyboard.press('Escape')
         expect(popup).to_be_hidden()
-        button(dialog.locator('.ant-modal-footer'), labels['action']['cancel']).click()
+        expect(control).to_be_focused()
+        button(dialog, labels['action']['cancel']).click()
         expect(dialog).not_to_be_visible()
     finally:
         for storage_id, was_enabled in restore.items():
@@ -449,7 +447,7 @@ def hold_model_download(page, dialog, path, body, report):
     # the later 503 is the fixture weight server, not a fulfilled status.
     held = []
     pattern = re.compile(re.escape(path) + r'(?:\?|$)')
-    ok = dialog.locator('.ant-modal-footer .ant-btn-primary')
+    ok = dialog.locator("button:has([data-slot=button-label])").last
 
     def hold_post(route):
         if route.request.method != 'POST' or urlsplit(route.request.url).path != path:
@@ -460,8 +458,8 @@ def hold_model_download(page, dialog, path, body, report):
     page.route(pattern, hold_post)
     ok.click()
     report['last_step'] = 'model-download-inflight'
-    expect(ok).to_have_class(re.compile(r'\bant-btn-loading\b'))
-    ok.click()
+    expect(ok).to_have_attribute("aria-busy", "true")
+    ok.click(force=True)
     deadline = time.monotonic() + 20
     while time.monotonic() < deadline and not held:
         page.wait_for_timeout(100)
@@ -511,7 +509,7 @@ def open_detail(page, server, labels, data):
 
 def close_detail(page, labels, data):
     dialog = model_detail_dialog(page, labels, data['name'])
-    button(dialog.locator('.ant-modal-footer'), labels['action']['close']).click()
+    button(dialog, labels['action']['close']).click()
     expect(dialog).not_to_be_visible()
 
 
@@ -576,7 +574,7 @@ def download(page, labels, data, storage, report, server=None, token=None, refus
         # stop_only: the refusal is the whole point here, so the dialog is closed instead of continuing
         # into a real transfer that would leave a file row behind for whatever this case asserts next.
         if stop_only:
-            dialog.locator('.ant-modal-close').click()
+            dialog.locator('button:is([aria-label=Close],[aria-label=关闭])').click()
             expect(dialog).not_to_be_visible()
             return
     hold_model_download(page, dialog, path, body, report)
@@ -653,12 +651,11 @@ def assert_ready(page, server, token, labels, data, storage, report, *, reload=T
     expect(visible.get_by_text(labels['presence']['present'], exact=True)).to_be_visible()
     expect(visible.get_by_text(bytes_text(total), exact=True)).to_be_visible()
     expect(visible.get_by_text(bytes_text(total) + ' / ' + bytes_text(total), exact=True)).to_be_visible()
-    # AntD renders a check-circle at100; the progressbar retains exact
-    # accessible numeric bounds instead of a literal100% text label.
+    # Verify both the accessible bounds and the visible fill.
     expect(visible.get_by_role('progressbar')).to_have_attribute('aria-valuenow', '100')
     expect(visible.get_by_role('progressbar')).to_have_attribute('aria-valuemin', '0')
     expect(visible.get_by_role('progressbar')).to_have_attribute('aria-valuemax', '100')
-    expect(visible.locator('.ant-progress-text').get_by_role('img', name='check-circle')).to_be_visible()
+    expect(visible.get_by_role("progressbar").locator(":scope > div")).to_have_attribute("style", re.compile(r"width: 100%"))
     toggle = strings(report['locale'], 'storage')['detail']
     visible.get_by_role('button', name=toggle['expand'], exact=True).click()
     details = visible.locator('xpath=following-sibling::tr[1]')
@@ -941,7 +938,7 @@ def exercise_cancel_transfer(page, labels, data, server, token, report, storage)
             'the held transfer advanced before the operator canceled it')
     trigger.click()
     confirm = labels['presenceAction']['cancelDownloadConfirm']
-    popup = page.locator('.ant-popconfirm').filter(has=page.get_by_text(confirm, exact=True))
+    popup = page.locator('[data-slot=popover-content]').filter(has=page.get_by_text(confirm, exact=True))
     expect(popup.get_by_text(confirm, exact=True)).to_be_visible()
     cancel_path = MODELS + '/' + str(data['model']['id']) + '/download/cancel'
     cancel_body = {'storage_id': storage['id'], 'node_uuid': data['node']['uuid']}
@@ -953,7 +950,7 @@ def exercise_cancel_transfer(page, labels, data, server, token, report, storage)
            [{'method': 'POST', 'path': cancel_path, 'query': '', 'body': cancel_body}],
            'the cancel control sent exactly one cancel request and nothing else')
     strict(response.json().get('state'), 'canceled', 'the cancel answered a state other than canceled')
-    expect(page.locator('.ant-message').get_by_text(labels['presenceMessage']['downloadCanceled'],
+    expect(page.get_by_role('status').get_by_text(labels['presenceMessage']['downloadCanceled'],
                                                     exact=True)).to_be_visible()
     canceled = wait_state(page, server, token, data, storage, 'canceled', report)
     checked(canceled['acquisition'] == 'download', 'the canceled row lost its download identity')
@@ -1171,7 +1168,7 @@ def exercise_download_delete(page, context, server, artifacts, report, locale, d
     remove = target_row.get_by_role('button', name=labels['files']['deleteOnNode'], exact=True)
     remove.click()
     title = labels['files']['deleteOnNodeConfirm'].replace('{{node}}', data['node']['name'])
-    popup = page.locator('.ant-popconfirm').filter(has=page.get_by_text(title, exact=True))
+    popup = page.locator('[data-slot=popover-content]').filter(has=page.get_by_text(title, exact=True))
     expect(popup.get_by_text(title, exact=True)).to_be_visible()
     expect(popup.get_by_text(labels['files']['deleteOnNodeDescription'], exact=True)).to_be_visible()
     before_mutations = list(report['mutations'])
@@ -1184,7 +1181,7 @@ def exercise_download_delete(page, context, server, artifacts, report, locale, d
     exercise_node_delete_blocks(page, report, server, token, labels, locale, data, target, remove, path,
                                 document, presence)
     remove.click()
-    popup = page.locator('.ant-popconfirm').filter(has=page.get_by_text(title, exact=True))
+    popup = page.locator('[data-slot=popover-content]').filter(has=page.get_by_text(title, exact=True))
     expect(popup.get_by_text(title, exact=True)).to_be_visible()
     mutation(page, report, button(popup, labels['action']['delete']).click,
              'DELETE', path, None, 200, {'storage_id': [str(target['id'])]})

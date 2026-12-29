@@ -1,9 +1,21 @@
 {
   "page": {
     "title": "GPU Devices",
-    "description": "Cluster accelerator resources, allocation states, and live load",
     "resourceBreadcrumb": "Resources",
     "physicalCount": "{{count}} physical GPUs"
+  },
+  "vf": {
+    "manage": "Manage SR-IOV on Physical GPUs",
+    "whole": "Whole GPU · {{gib}} GiB",
+    "layout": "{{parts}} VFs × {{gib}} GiB",
+    "split": "Split into dGPUs",
+    "restore": "Restore whole GPU",
+    "busy": "Release GPU {{cards}} first",
+    "waiting": "Refreshing devices",
+    "done": "Layout verified. Waiting for the node inventory to refresh.",
+    "splitHelp": "The parent becomes unavailable for scheduling. Select a matching VF profile and an idle VF when deploying. Restore the whole GPU before changing the split.",
+    "restoreHelp": "All VFs on this card will be removed to restore one {{gib}} GiB GPU. Stop the deployments using these VFs first.",
+    "exclusive": "Confirm exclusive control of this card. No other processes, VMs or schedulers may use it."
   },
   "tab": {
     "physical": "Physical GPUs",
@@ -44,10 +56,11 @@
     "smClockHelp": "Current core clock (SM or AI Core) and maximum when reported. Thermal throttling or hardware slowdown means the card runs degraded: check cooling and power. Power cap is normal under full load."
   },
   "filter": {
-    "searchAria": "Search GPUs",
-    "searchPlaceholder": "Search node, model, UUID, or BDF"
+    "searchPlaceholder": "Search node, model, UUID, or BDF",
+    "searchDGPU": "Search deployment, instance, node, or GPU model"
   },
   "action": {
+    "noIdentifier": "The GPU UUID or device index is missing",
     "refresh": "Refresh",
     "details": "Details",
     "openNode": "Open node",
@@ -105,6 +118,8 @@
   },
   "empty": {
     "physical": "No GPU devices",
+    "physicalFiltered": "No GPU matches the search or filters",
+    "dgpuFiltered": "No dGPU slice matches the search",
     "dgpu": "No dGPU slices"
   },
   "health": {

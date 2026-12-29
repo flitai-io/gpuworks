@@ -101,7 +101,7 @@ func TestDeploymentListItemImageSourcesOutdatedWireJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"id":1,"name":"bare","template_deviated":false,"engine":"","model_id":0,"model_name":"","served_name":"","node_uuid":"","image_sources_outdated":true,"desired_state":"","runtime_state":"","state":"","sleepable":false,"replicas":0,"health":{"status":"","threshold_sec":0,"last":null,"recent_mean_ms":null,"recent_ok":0,"recent":null},"operations":[],"created_at":"0001-01-01T00:00:00Z"}`
+	const want = `{"id":1,"name":"bare","template_deviated":false,"engine":"","model_id":0,"model_name":"","served_name":"","node_uuid":"","image_sources_outdated":true,"desired_state":"","runtime_state":"","state":"","sleepable":false,"replicas":0,"health":{"status":"","threshold_sec":0,"last":null,"recent_mean_ms":null,"recent_ok":0,"recent":null},"operations":[],"created_at":"0001-01-01T00:00:00Z","clone_eligible":{"ok":false}}`
 	if string(got) != want {
 		t.Fatalf("wire JSON\n got: %s\nwant: %s", got, want)
 	}
@@ -208,7 +208,7 @@ func TestRefreshDeploymentImageSourcesRefusesAChangingOrDeletedDeployment(t *tes
 		t.Fatal(err)
 	}
 
-	if err := st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	code, body = callRouter(t, router, tokens["member"], http.MethodPost, path, "")
@@ -229,8 +229,8 @@ func TestRefreshDeploymentImageSourcesRacingADeletion(t *testing.T) {
 	path := "/api/v1/deployments/" + strconv.FormatUint(uint64(dep.ID), 10) + "/image-sources/refresh"
 	writes := 0
 	name := "test:delete-before-the-snapshot-write"
-	if err := st.DB().Callback().Update().Before("gorm:update").Register(name, func(tx *gorm.DB) {
-		if values, ok := tx.Statement.Dest.(map[string]any); !ok || tx.Statement.Table != "deployments" || values["template_snapshot"] == nil {
+	if err := st.DB().Callback().Query().After("gorm:query").Register(name, func(tx *gorm.DB) {
+		if tx.Statement.Table != "inference_specs" {
 			return
 		}
 		if writes++; writes > 1 {
@@ -242,7 +242,7 @@ func TestRefreshDeploymentImageSourcesRacingADeletion(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = st.DB().Callback().Update().Remove(name) })
+	t.Cleanup(func() { _ = st.DB().Callback().Query().Remove(name) })
 	code, body := callRouter(t, router, tokens["member"], http.MethodPost, path, "")
 	if code != http.StatusConflict || !strings.Contains(body, `"code":"DEPLOYMENT_DELETING"`) {
 		t.Fatalf("refresh = %d %s, want 409 DEPLOYMENT_DELETING", code, body)

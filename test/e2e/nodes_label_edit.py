@@ -9,10 +9,20 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import expect
 
-from platform_token_read_revoke import check
+from platform_token_read_revoke import button, check
 
 NODES = "/api/v1/nodes"
-_ALIGN = re.compile(r"\bant-space-align-baseline\b")
+
+
+def _aligned_rows(dialog, ui):
+    """Each row's key, value and remove button share one top line; returns the row count."""
+    return dialog.evaluate("""(el, [key, value, remove]) => {
+        const tops = name => [...el.querySelectorAll(`[aria-label="${CSS.escape(name)}"]`)].map(x => {
+            const box = x.getBoundingClientRect(); return box.top + box.height / 2; });
+        const [keys, values, removes] = [tops(key), tops(value), tops(remove)];
+        if (values.length !== keys.length || removes.length !== keys.length) return -1;
+        return keys.every((top, i) => Math.abs(top - values[i]) <= 1 && Math.abs(top - removes[i]) <= 2) ? keys.length : -1;
+    }""", [ui["labels"][name] for name in ("key", "value", "remove")])
 
 
 def _add(scope, label):
@@ -44,10 +54,10 @@ def exercise_label_edit_changes(page, base, node, ui, open_labels):
             check(after.get(field) == before.get(field),
                   f"label edit changed {field}: {before.get(field)!r} -> {after.get(field)!r}")
 
-    def save(dialog, body):
+    def save(dialog, body, submit=None):
         with page.expect_response(lambda response: urlsplit(response.url).path == labels_path
                                   and response.request.method == "PUT") as saved:
-            dialog.locator(".ant-modal-footer .ant-btn-primary").click()
+            (submit or button(dialog, ui["action"]["save"]).click)()
         check(saved.value.status == 200, f"label edit HTTP {saved.value.status} for {body}")
         check(saved.value.request.post_data_json == {"labels": body},
               f"label edit body {saved.value.request.post_data_json}")
@@ -62,16 +72,14 @@ def exercise_label_edit_changes(page, base, node, ui, open_labels):
     check(origin["labels"] == {"team": "alpha"}, f"label edit start {origin.get('labels')!r}")
     dialog = open_labels()
     expect(dialog.get_by_role("switch")).to_have_count(0)
-    spaces = dialog.locator(".ant-space")
-    expect(spaces).to_have_count(1)
-    expect(spaces).to_have_class(_ALIGN)
+    check(_aligned_rows(dialog, ui) == 1, "the label row is not on one line")
     key = dialog.get_by_label(ui["labels"]["key"], exact=True)
     value = dialog.get_by_label(ui["labels"]["value"], exact=True)
     expect(key).to_have_value("team")
     expect(value).to_have_value("alpha")
     value.fill("beta")
     expect(key).to_have_value("team")
-    save(dialog, {"team": "beta"})
+    save(dialog, {"team": "beta"}, submit=lambda: value.press("Enter"))
     row = page.get_by_role("row").filter(has_text=node["name"])
     expect(row.get_by_text("team=beta", exact=True)).to_be_visible()
     expect(row.get_by_text(node["name"], exact=True)).to_be_visible()
@@ -101,9 +109,7 @@ def exercise_label_edit_changes(page, base, node, ui, open_labels):
     keys = dialog.get_by_label(ui["labels"]["key"], exact=True)
     values = dialog.get_by_label(ui["labels"]["value"], exact=True)
     expect(keys).to_have_count(2)
-    expect(dialog.locator(".ant-space")).to_have_count(2)
-    expect(dialog.locator(".ant-space").nth(0)).to_have_class(_ALIGN)
-    expect(dialog.locator(".ant-space").nth(1)).to_have_class(_ALIGN)
+    check(_aligned_rows(dialog, ui) == 2, "the label rows are not each on one line")
     expect(keys.nth(0)).to_have_value("team")
     expect(values.nth(0)).to_have_value("alpha")
     keys.nth(1).fill("site")

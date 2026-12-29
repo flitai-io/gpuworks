@@ -3,7 +3,8 @@ import { useTranslation } from "react-i18next";
 import type { ImageSeries } from "../../api";
 import PageHeader from "../../components/PageHeader";
 import { Button } from "../../components/ui/button";
-import { Tabs, TabsList, TabItem } from "../../components/ui/tabs";
+import { HelpTip } from "../../ui-kit/HelpTip";
+import { Tabs, TabsList, TabItem } from "../../ui-kit/Tabs";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { Notice } from "../../ui-kit/Notice";
 import ImageSeriesTable from "./ImageSeriesTable";
@@ -12,6 +13,7 @@ import ImageSummaryCards from "./ImageSummaryCards";
 export type ImageSourceTab = "official" | "community" | "custom";
 
 type Props = {
+  canManage: boolean;
   sourceTab: ImageSourceTab;
   onSourceTabChange: (tab: ImageSourceTab) => void;
   series: ImageSeries[];
@@ -37,6 +39,7 @@ type Props = {
 };
 
 export default function ImagesPageOverview({
+  canManage,
   sourceTab,
   onSourceTabChange,
   series,
@@ -67,7 +70,6 @@ export default function ImagesPageOverview({
     <>
       <PageHeader
         title={t("page.title")}
-        description={t("page.description")}
         extra={
           <Button
             variant="secondary"
@@ -97,7 +99,7 @@ export default function ImagesPageOverview({
           distributed={distributed}
         />
       </div>
-      {sourceTab === "official" && (
+      {canManage && sourceTab === "official" && (
         <div className="mb-3 flex flex-wrap items-center gap-2">
           <Button
             variant="primary"
@@ -131,11 +133,11 @@ export default function ImagesPageOverview({
             {t("page.catalog.upload")}
           </Button>
           <span className="text-label text-fg-muted">
-            {catalogVersion ? t("page.catalog.version", { version: catalogVersion }) : t("page.catalog.hint")}
+            {catalogVersion ? t("page.catalog.version", { version: catalogVersion }) : <>{t("page.catalog.hint")} <HelpTip content={t("page.catalog.hintHelp")} /></>}
           </span>
         </div>
       )}
-      {sourceTab !== "official" && (
+      {canManage && sourceTab !== "official" && (
         <div className="mb-3 flex items-center">
           <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={onOpenImport}>
             {t(sourceTab === "community" ? "page.addCommunity" : "page.addCustom")}
@@ -184,8 +186,8 @@ export default function ImagesPageOverview({
         updatedAt={updatedAt}
         onRefresh={onRefresh}
         onOpen={onOpenSeries}
-        onToggle={onToggleSeries}
-        onDelete={onDeleteSeries}
+        onToggle={canManage ? onToggleSeries : undefined}
+        onDelete={canManage ? onDeleteSeries : undefined}
       />
     </>
   );

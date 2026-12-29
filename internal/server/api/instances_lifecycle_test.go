@@ -139,7 +139,7 @@ func TestRestartInstanceRefusals(t *testing.T) {
 			t.Fatalf("%s = %d %s", tc.name, rec.Code, rec.Body.String())
 		}
 	}
-	if err := st.SetDeploymentState(plain.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), plain.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if rec := instanceRequest(h.restartInstance, "plain-0", ""); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), ErrorDeploymentNotActive) {

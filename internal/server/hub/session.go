@@ -162,6 +162,9 @@ type Session struct {
 	dataEver     bool
 	dataChangeCh chan struct{}
 	lanes        laneRecords // each data lane's open streams and retirement (lane_retire.go)
+	// dataDialCancel ends the server_dial data attempt, or the wait before the
+	// next, that is in progress; nil once its lane attached (redialData).
+	dataDialCancel context.CancelFunc
 
 	// ctrlDataPlaneStreams is a diagnostics-only counter: it counts every
 	// data-plane-kind stream opened on s.ysess (the ctrl session), which only
@@ -361,6 +364,8 @@ func (s *Session) handle(env proto.Envelope) {
 		s.handleModelFileStatus(env.D)
 	case proto.TStatusStorage:
 		s.handleStorageStatus(env.D)
+	case proto.TStatusComputeContainer:
+		s.handleComputeContainerStatus(env.D)
 	case proto.TStatusBenchmark:
 		s.handleBenchmarkStatus(env.D)
 	case proto.TInstanceLogFollow:

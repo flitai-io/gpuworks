@@ -88,8 +88,12 @@ def exercise_list_states(page, server, t, prefix, report, locale, bad_http, cons
     # Retry) and globs do not reliably include a query string, so match on the
     # parsed path instead.
     pattern = re.compile(re.escape(prefix) + r'(?:\?|$)')
+    # Leave the page before holding: its live list still refreshes on events until
+    # a reload unloads it, and that request would count against the new page.
+    url = page.url
+    page.goto('about:blank')
     page.route(pattern, hold)
-    page.reload()
+    page.goto(url)
     expect(page.get_by_role('heading', name=heading, exact=True)).to_be_visible()
     spinner = page.locator('.resource-table [role="status"]').filter(has_text=table['refresh'])
     expect(spinner).to_have_count(1)
@@ -232,14 +236,14 @@ def exercise_network_type_matrix(page, dialog, t, events):
     name.fill('type-matrix-probe')
     report_rows = []
     def pick(kind):
-        dialog.get_by_role('tab', name=t['type'][kind], exact=True).click()
+        dialog.get_by_role('radio', name=t['type'][kind], exact=True).click()
     for kind in kinds:
         pick(kind)
-        tab = dialog.get_by_role('tab', name=t['type'][kind], exact=True)
-        expect(tab).to_have_attribute('aria-selected', 'true')
+        tab = dialog.get_by_role('radio', name=t['type'][kind], exact=True)
+        expect(tab).to_have_attribute('aria-checked', 'true')
         for other in kinds:
             if other != kind:
-                expect(dialog.get_by_role('tab', name=t['type'][other], exact=True)).to_have_attribute('aria-selected', 'false')
+                expect(dialog.get_by_role('radio', name=t['type'][other], exact=True)).to_have_attribute('aria-checked', 'false')
         hint = t['form']['acceleratorInferred'] if kind in accelerator else (
             t['form']['rdmaInferred'] if kind in rails else t['form']['selectorNote'])
         expect(dialog.get_by_text(hint, exact=True)).to_be_visible()
@@ -364,7 +368,7 @@ def test_network_lifecycle(page, server, report, locale, bad_http, console_error
         if page.evaluate("document.activeElement?.tagName === 'BODY'"):
             page.wait_for_function("document.activeElement?.tagName !== 'BODY'", timeout=500)
         check(_focus_index(dialog) != -1, 'Tab escaped the modal')
-    expect(dialog.get_by_role('tab', name=t['type']['host_ethernet'], exact=True)).to_have_attribute('aria-selected', 'true')
+    expect(dialog.get_by_role('radio', name=t['type']['host_ethernet'], exact=True)).to_have_attribute('aria-checked', 'true')
     for value in ['', '   ']:
         dialog.get_by_role('textbox', name=t['form']['name'], exact=True).fill(value)
         save.click()
@@ -490,7 +494,7 @@ def test_network_lifecycle(page, server, report, locale, bad_http, console_error
     # describing only the UI-driven writes; this helper drives the API directly, which is what
     # an attachment fixture has to be, and cleans up everything it makes.
     exercise_delete_impact(page, server, t, prefix, name, evidence)
-    evidence.extend([{'layer': 'ui', 'checks': ['empty/whitespace/roles validation', 'dialog viewport', 'keyboard focus border=theme.primary', 'Tab focus trap', 'cancel/create/edit/delete', 'refresh fields', 'clear optional fields']},
+    evidence.extend([{'layer': 'ui', 'checks': ['empty/whitespace/roles validation', 'dialog viewport', 'keyboard focus ring=theme.focus-ring', 'Tab focus trap', 'cancel/create/edit/delete', 'refresh fields', 'clear optional fields']},
                      {'layer': 'cleanup', 'detail_status': 404, 'list_restored': True, 'mutations': events}])
 
 
@@ -651,7 +655,7 @@ def exercise_storage_inflight(page, dialog, t, typed_name, typed_path, body, bad
 
     page.route('**' + prefix, hold_create)
     button(dialog, t['form']['save']).click()
-    inflight = dialog.locator('.ant-modal-footer button.ant-btn-primary')
+    inflight = dialog.locator('button[aria-busy="true"]')
     expect(inflight).to_be_disabled()
     inflight.click(force=True)
     check(len(held) == 1, 'duplicate create while the first request is held')
@@ -704,7 +708,8 @@ def test_storage_lifecycle(page, server, report, locale, bad_http, console_error
     name_input.press('Tab')
     page.keyboard.press('Shift+Tab')
     expect(name_input).to_be_focused()
-    theme_color(name_input, 'borderColor', 'primary')
+    theme_color(name_input, 'borderColor', 'focus-ring')
+    theme_shadow_color(name_input, 'boxShadow', 'focus-ring')
     for _ in range(14):
         page.keyboard.press('Tab')
         if page.evaluate("document.activeElement?.tagName === 'BODY'"):
@@ -781,7 +786,7 @@ def test_storage_lifecycle(page, server, report, locale, bad_http, console_error
     before_cancel = len(events)
     delete.click()
     confirmation = t['actions']['deleteConfirm'].replace('{{name}}', changed['name'])
-    popup = page.get_by_role('tooltip').filter(has_text=confirmation)
+    popup = page.get_by_role('dialog').filter(has_text=confirmation)
     expect(popup).to_be_in_viewport(ratio=1)
     expect(popup.get_by_text(t['actions']['deleteHelp'], exact=True)).to_be_visible()
     button(popup, t['actions']['cancel']).click()
@@ -794,7 +799,7 @@ def test_storage_lifecycle(page, server, report, locale, bad_http, console_error
     blocked = refuse_storage_delete(page, row, t, changed['name'], path, 'reference block')
     check(blocked.get('code') == 'STORAGE_IN_USE', f"reference block code {blocked.get('code')}")
     expect(page.get_by_role('alert')).to_contain_text(common['apiError']['STORAGE_IN_USE'])
-    expect(page.get_by_role('alert')).to_contain_text(f'#{dep_id}')
+    expect(page.get_by_role('alert')).to_contain_text(f"e2e-storage-ref-{created['id']}")
     persisted(page, server.base, path, changed, evidence)
     expect(row).to_be_visible()
     check(storage_count(server, 'SELECT COUNT(*) FROM deployment_node_requirements WHERE "key" = ? AND value = ?',
@@ -805,7 +810,7 @@ def test_storage_lifecycle(page, server, report, locale, bad_http, console_error
     pending = refuse_storage_delete(page, row, t, changed['name'], path, 'cache deletion')
     check('cache deletion is awaiting confirmation' in pending.get('error', ''),
           f"cache deletion error {pending.get('error')}")
-    expect(page.get_by_role('alert')).to_contain_text('cache deletion is awaiting confirmation')
+    expect(page.get_by_role('alert')).to_contain_text(common['apiError']['CACHE_DELETION_PENDING'])
     persisted(page, server.base, path, changed, evidence)
     expect(row).to_be_visible()
     check(storage_count(server, 'SELECT COUNT(*) FROM model_files WHERE storage_id = ? AND state = ?',
@@ -832,7 +837,7 @@ def test_storage_lifecycle(page, server, report, locale, bad_http, console_error
     check(events == [{'method': 'POST', 'path': prefix}, {'method': 'POST', 'path': prefix}]
           + [{'method': 'PATCH', 'path': path}] * 6
           + [{'method': 'DELETE', 'path': path}] * 3, 'unexpected storage mutation')
-    evidence.extend([{'layer': 'ui', 'checks': ['empty/whitespace/invalid name', 'relative path validation', 'trim', 'dialog viewport', 'keyboard focus border=theme.primary', 'Tab focus trap', 'cancel/create/edit/delete', 'refresh fields', 'enabled false/true']},
+    evidence.extend([{'layer': 'ui', 'checks': ['empty/whitespace/invalid name', 'relative path validation', 'trim', 'dialog viewport', 'keyboard focus ring=theme.focus-ring', 'Tab focus trap', 'cancel/create/edit/delete', 'refresh fields', 'enabled false/true']},
                      {'layer': 'cleanup', 'detail_status': 404, 'list_restored': True, 'mutations': events}])
 
 

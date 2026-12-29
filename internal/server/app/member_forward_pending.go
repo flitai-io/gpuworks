@@ -240,16 +240,15 @@ func (f *memberForward) modifyForwardResponse(resp *http.Response) error {
 
 func (f *memberForward) handleForwardError(member uint64, w http.ResponseWriter, r *http.Request, err error) {
 	pf := pendingForwardOf(r.Context())
+	clientErr := r.Context().Err()
 	if pf != nil {
 		f.pending.remove(pf)
+		clientErr = pf.parentCtx.Err()
 	}
 	if f.answerRelayedReopening(w, r, err) {
 		return
 	}
-	clientGone := r.Context().Err() != nil
-	if pf != nil {
-		clientGone = pf.parentCtx.Err() != nil
-	}
+	clientGone := clientErr != nil
 	if !clientGone && pf != nil && pf.superseded.Load() {
 		outcomeUnknown := errors.Is(err, errForwardOutcomeUnknown) ||
 			(!errors.Is(err, errForwardLeaderChanged) && pf.gotConn.Load() && !forwardCancelRetryable(r))
@@ -273,7 +272,6 @@ func (f *memberForward) handleForwardError(member uint64, w http.ResponseWriter,
 		return
 	}
 	if f.log != nil {
-		// A client that gave up says nothing about the route.
 		level := slog.LevelWarn
 		if clientGone && errors.Is(err, context.Canceled) {
 			level = slog.LevelInfo
@@ -282,8 +280,9 @@ func (f *memberForward) handleForwardError(member uint64, w http.ResponseWriter,
 			"path", r.URL.Path, "client_gone", clientGone, "err", err)
 	}
 	if clientGone {
-		// The client went away; that says nothing about the leader.
-		answerNotReady(w)
+		if !errors.Is(clientErr, context.Canceled) {
+			answerNotReady(w)
+		}
 		return
 	}
 	f.refusePublic(w, r, refusalLeaderUnreachable)

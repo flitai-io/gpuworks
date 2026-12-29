@@ -5,6 +5,8 @@ package messages
 const (
 	// ErrorNetworkNotFound: the network a request names does not exist.
 	ErrorNetworkNotFound = "NETWORK_NOT_FOUND"
+	// ErrorNetworkAttachmentTargetInvalid: an attachment names no valid node or label target.
+	ErrorNetworkAttachmentTargetInvalid = "NETWORK_ATTACHMENT_TARGET_INVALID"
 	// ErrorNetworkTestUnsupported: the network carries no role that internal
 	// tests cover.
 	ErrorNetworkTestUnsupported = "NETWORK_TEST_UNSUPPORTED"

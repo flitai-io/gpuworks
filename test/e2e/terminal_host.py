@@ -164,7 +164,7 @@ def exercise_localization(page, server, nodes, settings, auth, node, open_termin
     # The page under inspection may render either the antd table or the ResourceTable
     # (components/resourceTable/ResourceTable.tsx), whose heads are
     # [data-slot=table-head]; read whichever is present so the leak check still has text.
-    headers = page.locator('[data-slot="table-head"], .ant-table-thead th')
+    headers = page.locator('[data-slot="table-head"]')
     headers_text = " ".join(headers.all_inner_texts())
     for label, text in (("navigation", nav_text), ("table_headers", headers_text)):
         leaked = _internal_identifiers(text)

@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from "react";
-import { Alert, Button, Card, Segmented, Select, Space, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import { APIError } from "../../apiError";
 import { analyticsApi, type GpuGroupBy, type GpuMetric, type GPUAnalytics } from "../../analyticsApi";
@@ -11,10 +10,16 @@ import { useExportModel } from "./exportContext";
 import { fmtFixed, fmtInt, fmtPct, fmtWatts } from "./format";
 import { systemLabelName } from "../../components/SystemLabelTags";
 import { useNodeLabelOptions } from "../../nodes/useNodeLabelOptions";
+import { Button } from "../../components/ui/button";
 import { HelpTip } from "../../ui-kit/HelpTip";
+import { MultiSelect } from "../../ui-kit/MultiSelect";
+import { Notice } from "../../ui-kit/Notice";
+import { Segmented } from "../../ui-kit/Segmented";
 import { groupCards, groupRows, summarize, summarizeGroups, IDLE_UTIL, type FilterOption } from "./gpuModel";
 import GpuTable from "./GpuTable";
+import Panel, { ChartTitle, Field, Note } from "./Panel";
 import QueryState from "./QueryState";
+import SearchSelect from "../../ui-kit/SearchSelect";
 import StatCards, { type StatItem } from "./StatCards";
 import type { TabProps } from "./types";
 import { useAnalyticsData } from "./useAnalyticsData";
@@ -154,78 +159,66 @@ export default function GpuTab({ from, to, granularity, tz, reload, search, setS
   };
 
   const tooManyHelp = () => (
-    <div style={{ marginTop: 8 }}>
+    <div className="mt-2">
       <div>{t("gpus.tooMany.hint")}</div>
-      <Space style={{ marginTop: 8 }} wrap>
-        <Button size="small" onClick={() => setSearch({ by: "model" })}>{t("gpus.tooMany.byModel")}</Button>
-        <Button size="small" onClick={() => setSearch({ by: "node" })}>{t("gpus.tooMany.byNode")}</Button>
-      </Space>
+      <div className="mt-2 flex flex-wrap gap-2">
+        <Button variant="tertiary" size="sm" onClick={() => setSearch({ by: "model" })}>{t("gpus.tooMany.byModel")}</Button>
+        <Button variant="tertiary" size="sm" onClick={() => setSearch({ by: "node" })}>{t("gpus.tooMany.byNode")}</Button>
+      </div>
     </div>
   );
 
   return (
     <div>
-      <Space wrap size={16} style={{ marginBottom: 16 }}>
-        <Space size={8}>
-          <Typography.Text type="secondary">{t("gpus.filters.group")}</Typography.Text>
-          <Segmented value={group} onChange={(v) => setSearch({ by: v === "model" ? undefined : String(v) })} options={GROUPS.map((g) => ({ value: g, label: t(`gpus.group.${g}`) }))} />
-        </Space>
-        <Space size={8}>
-          <Typography.Text type="secondary">{t("gpus.filters.metric")}</Typography.Text>
-          <Segmented value={metric} onChange={(v) => setSearch({ metric: v === "util" ? undefined : String(v) })} options={METRICS.map((m) => ({ value: m, label: t(`gpus.metric.${m}`) }))} />
-        </Space>
-        <Space size={8}>
-          <Typography.Text type="secondary" title={t("gpus.filters.labelsHint")}>{t("gpus.filters.labels")}</Typography.Text>
-          <Select
-            mode="multiple"
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            style={{ minWidth: 220, maxWidth: 420 }}
+      <div className="mb-4 flex flex-wrap items-center gap-x-4 gap-y-2">
+        <Field label={t("gpus.filters.group")}>
+          <Segmented label={t("gpus.filters.group")} value={group} onChange={(v) => setSearch({ by: v === "model" ? undefined : v })} options={GROUPS.map((g) => ({ value: g, label: t(`gpus.group.${g}`) }))} />
+        </Field>
+        <Field label={t("gpus.filters.metric")}>
+          <Segmented label={t("gpus.filters.metric")} value={metric} onChange={(v) => setSearch({ metric: v === "util" ? undefined : v })} options={METRICS.map((m) => ({ value: m, label: t(`gpus.metric.${m}`) }))} />
+        </Field>
+        <Field label={t("gpus.filters.labels")} hint={t("gpus.filters.labelsHint")}>
+          <MultiSelect
+            className="min-w-56 max-w-[420px]"
             aria-label={t("gpus.filters.labels")}
             placeholder={t("gpus.filters.allNodes")}
             value={labels}
             options={filterChoices}
-            onChange={(next: string[]) => setSearch({ label: next })}
+            onChange={(next) => setSearch({ label: next })}
           />
-        </Space>
-        <Space size={8}>
-          <Typography.Text type="secondary">{t("gpus.filters.model")}</Typography.Text>
-          <Select
-            allowClear
-            showSearch
-            optionFilterProp="label"
-            style={{ minWidth: 180 }}
+        </Field>
+        <Field label={t("gpus.filters.model")}>
+          <SearchSelect
+            clearable
+            className="w-52"
             aria-label={t("gpus.filters.model")}
             placeholder={t("gpus.filters.allModels")}
             value={model || undefined}
             options={models}
-            onChange={(v) => setSearch({ model: v || undefined })}
+            onChange={(v) => setSearch({ model: v })}
           />
-        </Space>
-      </Space>
+        </Field>
+      </div>
       <QueryState query={query} isEmpty={(d) => d.cards.length === 0 && d.groups.length === 0} errorExtra={() => (tooMany ? tooManyHelp() : null)}>
         {(d) => (
           <>
-            {!d.detail && <Alert type="info" showIcon style={{ marginBottom: 16 }} message={t("gpus.summaryNote", { count: d.card_count, limit: DETAIL_CARDS })} />}
+            {!d.detail && <Notice className="mb-4" title={t("gpus.summaryNote", { count: d.card_count, limit: DETAIL_CARDS })} />}
             <StatCards items={cards(d)} />
-            <Card style={{ marginBottom: 16 }}>
-              <Typography.Title level={5} style={{ marginTop: 0 }}>
-                {t(`gpus.chart.title.${d.metric}`, { granularity: t(`granularityName.${d.range.granularity}`) })}
-              </Typography.Title>
+            <Panel>
+              <ChartTitle>{t(`gpus.chart.title.${d.metric}`, { granularity: t(`granularityName.${d.range.granularity}`) })}</ChartTitle>
               {d.heat_total > d.heat.length && (
-                <Typography.Paragraph type="secondary" style={{ fontSize: 12 }}>
+                <Note className="mb-2">
                   {t("gpus.chart.extremes", { half: Math.floor(d.heat.length / 2), total: d.heat_total, metric: t(`gpus.metric.${d.metric}`) })}
-                </Typography.Paragraph>
+                </Note>
               )}
               <EChart option={heat(d)} height={heatHeight(d.heat.length)} label={t("gpus.chart.aria")} />
-            </Card>
-            <Card styles={{ body: { padding: 0 } }} title={<Space align="baseline"><span>{t(`gpus.table.title.${group}`)}</span><HelpTip content={t("gpus.table.idleHelp", { threshold: IDLE_UTIL })} /></Space>}>
+            </Panel>
+            <Panel flush title={<><span>{t(`gpus.table.title.${group}`)}</span><HelpTip content={t("gpus.table.idleHelp", { threshold: IDLE_UTIL })} /></>}>
               <GpuTable rows={rows} group={group} />
-            </Card>
-            <Typography.Paragraph type="secondary" style={{ fontSize: 12, margin: "4px 0 0" }}>
+            </Panel>
+            <Note>
               {t("gpus.foot")} {t("zoneNote", { zone: d.range.time_zone || tz })}
-            </Typography.Paragraph>
+            </Note>
           </>
         )}
       </QueryState>

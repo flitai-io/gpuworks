@@ -3,11 +3,19 @@ import { useTranslation } from "react-i18next";
 import type { InferenceSpec } from "../../api";
 import { Badge } from "../../components/ui/badge";
 import { DetailListItem, DetailListLabel, DetailListValue } from "../../components/ui/detail-list";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import EmptyState from "../../components/EmptyState";
 import type { InferenceAPIMetrics } from "../../inferenceApi";
 import { cn } from "../../lib/utils";
 import { HelpTip } from "../../ui-kit/HelpTip";
+
+export function DetailField({ label, children, stacked = false }: { label: ReactNode; children: ReactNode; stacked?: boolean }) {
+  return <DetailListItem className={stacked ? "flex-col items-stretch gap-1" : undefined}>
+    <DetailListLabel>{label}</DetailListLabel>
+    <DetailListValue className={cn("[overflow-wrap:anywhere]", stacked && "ml-0 w-full max-w-none text-left")}>{children}</DetailListValue>
+  </DetailListItem>;
+}
 
 export function Fact({ label, children, className }: { label: string; children: ReactNode; className?: string }) {
   return <DetailListItem className={cn("col-span-2 grid grid-cols-subgrid items-stretch gap-0 py-0 outline outline-border-subtle", className)}>
@@ -25,7 +33,7 @@ function MetricMappings({ kind, entries }: { kind: "metricMap" | "requestStats";
       <h3 className="text-body font-semibold">{title}</h3>
       <HelpTip label={t(`facts.${kind}HelpLabel`)} content={t(`facts.${kind}Help`)} />
     </div>
-    <Table size="sm" variant="bordered" aria-label={title} className="table-fixed">
+    <FramedTable size="sm" aria-label={title} className="table-fixed">
       <TableHeader><TableRow>
         {(["sourceField", "platformMetric", "scale"] as const).map(column => {
           const label = t(`facts.${column}`);
@@ -44,7 +52,7 @@ function MetricMappings({ kind, entries }: { kind: "metricMap" | "requestStats";
           <TableCell className="whitespace-normal [overflow-wrap:anywhere]"><code>{typeof rule === "string" ? rule : rule.to}</code></TableCell>
           <TableCell className="tabular-nums">{typeof rule === "string" ? 1 : rule.scale ?? 1}</TableCell>
         </TableRow>)}</TableBody>
-    </Table>
+    </FramedTable>
   </section>;
 }
 

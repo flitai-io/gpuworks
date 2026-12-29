@@ -34,7 +34,7 @@ func StartAborted(dialect, logText string) (cause string, aborted bool) {
 	}
 	for i := len(lines) - 1; i >= max(0, len(lines)-rootCauseScan); i-- {
 		line := stripLinePrefix(lines[i])
-		if exceptionLineRE.MatchString(line) && !isWrapperCause(line) {
+		if exceptionLineRE.MatchString(line) && !isWrapperCause(line) && !isExitCleanupException(lines, i) {
 			return bound(line), true
 		}
 	}

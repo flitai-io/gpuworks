@@ -70,6 +70,9 @@ func (a *App) classifyJoinedStore(ctx context.Context) error {
 			return err
 		}
 	}
+	if audited, ok := a.joinedRaft.(interface{ SetClusterUpgradeAudit(bool) }); ok {
+		audited.SetClusterUpgradeAudit(AuditEnabled(a.cfg.Extensions))
+	}
 	announced := false
 	waiting := classificationWait{log: a.log, step: "classification"}
 	for {
@@ -246,6 +249,13 @@ func (a *App) waitForClusterUpgrade(ctx context.Context, announced *bool) bool {
 func (a *App) markClusterUpgrade(upgrading bool) {
 	if a.businessHTTP != nil {
 		a.businessHTTP.clusterUpgrade.Store(upgrading)
+	}
+	if a.store != nil {
+		if node, ok := a.store.DatabaseHandoverNode(); ok {
+			node.Changes.SetAwaitingUpgrade(upgrading)
+		}
+	} else if s, ok := a.joinedRaft.(interface{ DatabaseLeaderChanges() *cluster.LeaderChanges }); ok {
+		s.DatabaseLeaderChanges().SetAwaitingUpgrade(upgrading)
 	}
 	if upgrading {
 		markStorageStallsAwaiting()

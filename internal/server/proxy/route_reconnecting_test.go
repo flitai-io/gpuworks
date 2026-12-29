@@ -130,7 +130,7 @@ func reconnectFixtureVia(t *testing.T, hub *reconnectingHub, tunnels storeplane.
 			t.Fatal(err)
 		}
 	}
-	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("reconnect", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "reconnect", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -482,7 +482,7 @@ func TestDistributedReconnectingRankAnswersRetryableRefusal(t *testing.T) {
 			if _, err := st.CreateInstance(&store.Instance{UUID: "follower", DeploymentID: dep.ID, NodeID: n2.ID, State: proto.InstRunning, Headless: true, NNodes: 2, DistGroup: "g1"}); err != nil {
 				t.Fatal(err)
 			}
-			key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("dist", 0)
+			key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "dist", 0)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -539,7 +539,7 @@ func TestDistributedReconnectingRankAnswersRetryableRefusal(t *testing.T) {
 		if _, err := st.CreateInstance(&store.Instance{UUID: "follower-inc", DeploymentID: dep.ID, NodeID: n2.ID, State: proto.InstStarting, Headless: true, NNodes: 2, DistGroup: "g1"}); err != nil {
 			t.Fatal(err)
 		}
-		key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("dist-inc", 0)
+		key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "dist-inc", 0)
 		if err != nil {
 			t.Fatal(err)
 		}

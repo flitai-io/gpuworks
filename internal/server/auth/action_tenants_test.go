@@ -50,6 +50,27 @@ var tenantActionProofs = map[Action][]string{
 		"internal/server/app/batch_tenant_http_test.go:TestConsoleBatchCreateStaysInTheSessionsTenant",
 		"internal/server/batch/window_test.go:TestConsoleFormPriorityClass",
 	},
+	ActionAPIKeysRead: {
+		"internal/server/api/apikey_tenant_test.go:TestAPIKeyRoutesActInTheCallersTenant",
+		"internal/server/store/tenant_store_apikeys_test.go:TestTenantAPIKeysStayInTheirTenant",
+	},
+	ActionAPIKeysManage: {
+		"internal/server/api/apikey_tenant_test.go:TestAPIKeyRoutesActInTheCallersTenant",
+		"internal/server/api/apikey_tenant_test.go:TestOnlyAPlatformAdministratorBindsAKeysPriority",
+		"internal/server/app/apikey_tenant_http_test.go:TestAKeyATenantMakesCallsOnlyItsTenantsModels",
+		"internal/server/proxy/tenant_routing_test.go:TestGatewayRoutesAKeyOnlyToItsTenant",
+		"internal/server/proxy/tenant_routing_test.go:TestGatewayDeniesOnlyWithinTheKeysTenant",
+	},
+	ActionAPIKeysManageAll: {"internal/server/api/apikey_tenant_test.go:TestAPIKeyRoutesActInTheCallersTenant"},
+	ActionUsageReadKeys: {
+		"internal/server/analytics/key_usage_tenant_test.go:TestKeyUsageIsTheCallersTenant",
+		"internal/server/api/apikey_tenant_test.go:TestKeyUsageRouteAsksForTheCallersTenant",
+	},
+	ActionPlaygroundUse: {
+		"internal/server/api/playground_tenant_test.go:TestTenantPlaygroundCatalogAndOpenAPIStayInTheCallersTenant",
+		"internal/server/proxy/tenant_routing_test.go:TestGatewayPlaygroundRoutesInTheAccountsTenant",
+		"internal/server/proxy/tenant_routing_test.go:TestGatewayPlaygroundExternalModelsAreDefaultTenantOnly",
+	},
 	ActionUsersRead: {
 		"internal/server/api/users_tenant_test.go:TestAccountRoutesActInTheCallersTenant",
 		"internal/server/api/users_tenant_test.go:TestAccountRoutesTakeTheTenantFromAPlatformAdministratorOnly",
@@ -59,13 +80,27 @@ var tenantActionProofs = map[Action][]string{
 		"internal/server/api/credential_tenant_test.go:TestASecondTenantsAccountReachesOnlyItsOwnTenantsAccounts",
 	},
 	ActionPlatformTokensManage: {"internal/server/api/credential_tenant_test.go:TestCredentialsOfASecondTenantActInThatTenant"},
-	ActionLimitsRead:           {"internal/server/api/count_limits_test.go:TestCountLimitsRouteShowsTheTenantsLimits"},
-	ActionTemplatesRead:        {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogTemplatesAreReadWithoutANodeScope"},
-	ActionModelsRead:           {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogModelsAreReadWithoutTheirFleetPresence"},
+	ActionAuditRead: {
+		"internal/testenv/extmodule/contract_audit_reads_sqlite_test.go:TestAnAdministratorReadsTheAuditEventsOfItsTenant",
+		"internal/server/auditaccess/reader_test.go:TestATenantReadsItsOwnEvents",
+	},
+	ActionLimitsRead:    {"internal/server/api/count_limits_test.go:TestCountLimitsRouteShowsTheTenantsLimits"},
+	ActionTemplatesRead: {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogTemplatesAreReadWithoutANodeScope"},
+	ActionModelsRead:    {"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogModelsAreReadWithoutTheirFleetPresence"},
 	ActionImagesRead: {
 		"internal/server/api/tenant_catalog_reads_test.go:TestTenantCatalogImagesCountOnlyTheTenantsReferences",
 		"internal/server/store/image_references_test.go:TestTenantImageReferenceCountsHoldOnlyTheTenantsOwn",
 	},
+	ActionComputeContainersRead: {
+		"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer",
+		"internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant",
+	},
+	ActionComputeContainersCreate:    {"internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant"},
+	ActionComputeContainersOperate:   {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant"},
+	ActionComputeContainersConnect:   {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_container_terminal_test.go:TestATerminalIntoAContainer"},
+	ActionComputeContainersDelete:    {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_containers_tenant_test.go:TestDataVolumesStayInTheirTenant"},
+	ActionComputeContainersManageAll: {"internal/server/api/compute_containers_tenant_test.go:TestWhoReachesAContainer", "internal/server/api/compute_containers_tenant_test.go:TestQuotasAreSetWithinTheTenant"},
+	ActionSSHKeysManage:              {"internal/server/api/compute_containers_tenant_test.go:TestSSHKeysStayWithTheirAccount"},
 }
 
 // pendingTenantActions are the actions of tenant or catalog scope that are
@@ -74,10 +109,8 @@ var tenantActionProofs = map[Action][]string{
 // proofs; none is ever added back.
 var pendingTenantActions = []Action{
 	ActionBatchesReadAll, ActionBatchesCancel,
-	ActionAPIKeysRead, ActionAPIKeysManage, ActionAPIKeysManageAll,
-	ActionUsageRead, ActionUsageReadKeys,
-	ActionMonitorRead, ActionLogsRead, ActionPlaygroundUse, ActionAIAsk, ActionMCPCall,
-	ActionAuditRead,
+	ActionUsageRead,
+	ActionMonitorRead, ActionLogsRead, ActionAIAsk, ActionMCPCall,
 	ActionHeldActionsRead, ActionHeldActionsCancel, ActionHeldActionsCollect, ActionHeldActionsDecide,
 }
 

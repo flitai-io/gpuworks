@@ -12,9 +12,9 @@ If the two documents conflict, the code takes precedence. When you find an incon
 The parser (`ParseYAML`) follows these rules throughout this document:
 
 > [!IMPORTANT]
-> **Strict validation and lowercase normalization**: `ParseYAML` enforces `KnownFields(true)`, rejecting any typo or retired field on import. Case-insensitive fields (`model_id`, `source`, `engine`, `quantization`, `vendor`) are normalized to lowercase and must be unique within their scope.
+> **Strict validation and lowercase normalization**: `ParseYAML` enforces `KnownFields(true)`, rejecting any typo or retired field on import (except inside `model_config`, see below). Case-insensitive fields (`model_id`, `source`, `engine`, `quantization`, `vendor`) are normalized to lowercase and must be unique within their scope.
 
-- **Unknown keys are rejected outright** (`KnownFields(true)`); retired fields cannot silently survive import.
+- **Unknown keys are rejected outright** (`KnownFields(true)`); retired fields cannot silently survive import. The one exception is `model_config`, where unknown keys are ignored with a warning;
 - A file contains exactly one YAML document.
 - Export (`MarshalYAML`) also validates first, so every exported document can be imported again.
 - Case-insensitive fields (model_id, source, engine, quantization, vendor, and so on) are always
@@ -123,7 +123,7 @@ models:                       # FlatCatalog: a single top-level models list
 | `source` | `upstream` \| `user`; defaults to `upstream` | Source category |
 | `display_title` / `parameter_count` / `architecture` | Free text, trimmed | For display |
 | `input_modalities` | Each item ∈ `text/image/audio/video` | Deduplicated while preserving order; drives input modality display in the UI |
-| `model_config` | Shape of `modelconfig.Config` | The estimation subset of config.json + catalog-specific `kv_cache: false`; see the package document |
+| `model_config` | Shape of `modelconfig.Config` | The estimation subset of config.json + catalog-specific `kv_cache: false`; see the package document. Unknown keys are ignored, with a warning on import |
 | `readme_zh_cn` / `readme_en` | Only `README.zh-CN.md` / `README.en.md` are allowed | Declares that the package includes the corresponding README |
 | `kv_bytes_per_token` | Map: engine name → nonnegative integer | **Measurements from the engine itself**, not derived values; a missing key means no value is available for that engine, and the deployment form shows “No token capacity” instead of an incorrect value |
 | `context_length` | Nonnegative | Context length declared by the model |
@@ -147,7 +147,7 @@ models:                       # FlatCatalog: a single top-level models list
 | `memlock_unlimited` | Optional Boolean, default `false`; non-Boolean values (numbers, strings, and so on) are rejected | When `true`, the deployment's container uses `--ulimit memlock=-1:-1` (removing the locked-memory limit only for this container), for engines that lock large amounts of host memory into RAM (for example, DeepInfer uses `cudaHostRegister` to lock about 197 GB). If the deployment's own `docker_args` already specifies `memlock`, that setting takes precedence and no duplicate is appended; this is merged with the `memlock` injected for host RDMA networking into a single entry. See [Locked Memory](deployment-launch-sources.md#锁定内存memlock) |
 | `cpu_limit_millis` / `memory_limit_bytes` | Optional integers, millicores / bytes; `0` or omission inherits the site default, `-1` is no limit, a value below `-1` returns the stable error code `CATALOG_CPU_LIMIT_INVALID` / `CATALOG_MEMORY_LIMIT_INVALID` | The template layer of the container's CPU limit (a CFS quota, not pinning) and hard memory limit; a deployment's own value takes precedence. The memory limit must hold the CPU memory tier and CPU offload the engine writes in full. See [Container CPU and Memory Limits](deployment-launch-sources.md#容器-cpu-与内存上限) |
 | `start_timeout_sec` | Optional integer, seconds; 60–86400 (the same bounds as the deployment's own `start_timeout_sec`), otherwise the stable error code `CATALOG_START_TIMEOUT_INVALID` is reported; an explicit `0` is equivalent to omitting it | Startup health check budget for instances of this spec, for recipes whose first start converts weights or warms caches for tens of minutes. It is the template step of the startup wait limit (source `template`): cluster default → template → raised to the engine deadline → the deployment's `start_timeout_sec`; for the order and rules see [Startup Wait Limit](deployment-launch-sources.md#启动等待上限). Saved with the spec snapshot, so later template changes do not affect existing deployments |
-| `docker_args` | Optional string array; each item nonempty after trimming; validated exactly like the deployment's own `container_overrides.docker_args` (`deploy.ValidateDockerArgs`): options the platform already manages (`--name`, `--network`, `--gpus`, `--shm-size`, `-e`, `-v`, `--mount`, `--entrypoint`, and so on) are rejected, and so are CPU and memory limit options such as `--cpus` and `-m`/`--memory` (write `cpu_limit_millis` and `memory_limit_bytes` instead); `--ipc=host` together with this same spec's own `shm_bytes` is also rejected; items that take host access (`--privileged`, `--pid`, `--cap-add=SYS_PTRACE` and so on, see [Items That Take Host Access](deployment-launch-sources.md#取得宿主访问的项)) are not refused in the template layer (only a platform administrator can write templates), and the deployment evaluation warns about each one | Extra `docker run` options the engine needs (for example `--cap-add=SYS_PTRACE`), the template layer of the deployment's own `docker_args`: the template's own args apply first, then the deployment's own, then the platform's (RDMA, memlock). If the deployment itself does not state `--ipc=host` but the selected template does, the deployment's own `shm_bytes` is rejected rather than silently having no effect, because it would never apply. See [the three-layer order of docker run arguments](deployment-launch-sources.md#docker-run-参数的三层顺序) |
+| `docker_args` | Optional string array; each item nonempty after trimming; validated exactly like the deployment's own `container_overrides.docker_args` (`deploy.ValidateDockerArgs`): options the platform already manages (`--name`, `--network`, `--gpus`, `--shm-size`, `-e`, `-v`, `--mount`, `--entrypoint`, and so on) are rejected, and so are CPU and memory limit options such as `--cpus` and `-m`/`--memory` (write `cpu_limit_millis` and `memory_limit_bytes` instead); `--ipc=host` together with this same spec's own `shm_bytes` is also rejected, and so is an argument that is neither an option nor the value of one (a stray word or `--`), and so is an option that takes a value and is written last without one (such as `["--hostname"]`); items that take host access (`--privileged`, `--pid`, `--cap-add=SYS_PTRACE` and so on, see [Items That Take Host Access](deployment-launch-sources.md#取得宿主访问的项)) are not refused in the template layer (only a platform administrator can write templates), and the deployment evaluation warns about each one | Extra `docker run` options the engine needs (for example `--cap-add=SYS_PTRACE`), the template layer of the deployment's own `docker_args`: the template's own args apply first, then the deployment's own, then the platform's (RDMA, memlock). If the deployment itself does not state `--ipc=host` but the selected template does, the deployment's own `shm_bytes` is rejected rather than silently having no effect, because it would never apply. See [the three-layer order of docker run arguments](deployment-launch-sources.md#docker-run-参数的三层顺序) |
 | `dirs[]` | Optional, at most 8 entries; `name` is 1–32 lower-case letters, digits or `-` (not starting or ending with `-`), unique within the spec; `mount_path` is an absolute, clean container path other than `/` that overlaps no other container path of the spec ([one container path space](#模板与平台的分工)); `limit_bytes` is a byte count, > 0 and ≤ 64 TiB (`1<<46`); `retain` may only be `deployment`, written back on import when omitted | Writable host directories the platform keeps for the deployment on every node it runs on; see [dirs: Managed Writable Directories](#dirs托管的可写目录) |
 | `gpus` | Required | See below |
 | `args` | String array | Included in the engine command line; supports `${VAR}` [variable expansion](#变量展开); split using the parameter dictionary at deployment time (see below) |
@@ -910,6 +910,7 @@ Warnings do not block import. A successful import response includes the same `wa
 | `CATALOG_HEALTH_ENDPOINT_UNDECLARED` | `engine: callable` with neither `api.health_endpoint` nor `api.health_probe` | Readiness probes use the default `/health`; no warning is shown for `vllm` / `sglang`, whose engines provide `/health` natively |
 | `CATALOG_ARG_PASSED_THROUGH` | A dictionary parameter in `args` carries a value the dictionary cannot read (`params.flag` / `value` / `key`) | Passed to the engine verbatim; the deploy form and the memory estimate do not see the value |
 | `CATALOG_DISPLAY_PROFILE_RETIRED` | The spec still sets `display_profile` or `gpus.display_target` | Both are ignored; the UI shows `display_name_zh_cn` / `display_name_en` (or `name` when there is neither) |
+| `CATALOG_MODEL_CONFIG_KEYS_IGNORED` | `model_config` has keys this version does not use (`params.keys`, comma separated); it belongs to the model, so `params` has no `spec` | The keys are ignored, and the memory estimate may be less exact |
 | `CATALOG_PERFORMANCE_TRADEOFFS_NOT_KEPT` | The spec sets `performance_tradeoffs` | Validated but not kept: the platform reads these reasons only from the built-in catalog (see [performance_tradeoffs](#performance_tradeoffs降速参数的理由)) |
 | `CATALOG_CALLABLE_SERVED_NAME_FIXED` | In an `engine: callable` spec, the `--served-model-name` value in `args` / `entrypoint` does not use `${SERVED_MODEL_NAME}` (`params.name` is the literal) | An engine that checks the model accepts only that literal, so requests and health checks return 404 whenever the deployment's served name differs; ignore it if the adapter ignores the model or the name is pinned on purpose |
 
@@ -925,13 +926,13 @@ Warnings do not block import. A successful import response includes the same `wa
 - The image catalog (system image manifest) is a separate domain. For the format, see
   [Image Catalog and Inference Image Families](image-families.md#manifest-格式).
 
-<!-- translation-source-sha256: dc0c4964eb5c8dd06f357c008700466293c5a6c3016840750a5f8a700759f302 # Inference Catalog model.yaml Syntax Reference -->
+<!-- translation-source-sha256: 262d1d6cb4b8692605d5936dfbe0c24034a9c7ecbb9d1ded602b52bb6a53ebf3 # Inference Catalog model.yaml Syntax Reference -->
 
 <!-- translation-source-sha256: bbb5b289ae22be1b58ec985de63b4f2945c762c102c6ce21b5f1efb32dc39aed ## Overview -->
 
-<!-- translation-source-sha256: d1cab9aa487c9a1159b67fd447e19bf5893c615e86468538eb50068dd1c9d3b7 ## Model-Level Fields -->
+<!-- translation-source-sha256: 9f15003e88c615e96a63c1d1845e3934dc087d9fea2439dce72d82f83928dd75 ## Model-Level Fields -->
 
-<!-- translation-source-sha256: 3f9065c8b6d1611fd415efc35fac59ad24d53f6589ccdc0b83160e6698e08bdf ## Spec-Level Fields -->
+<!-- translation-source-sha256: ff84a875b8a7b58e3d0c9eda72784b396cf9a7b128dee26cf27797e135073163 ## Spec-Level Fields -->
 
 <!-- translation-source-sha256: c7802809c3d1a55c04b154b72206569ba0d5115d1b54316d2d1078865922bf53 ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
 
@@ -975,7 +976,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: 7620f9348a37aef34bcf86161854f38f331c06682ad4a107b572bec32258b27f ## performance_tradeoffs: Reasons for Performance-Costing Settings -->
 
-<!-- translation-source-sha256: 515ba8a77b40d4f5e932fc37eec50942028f131570481c4331a265f72fcc2dec ## Pre-Import Checks and Warnings -->
+<!-- translation-source-sha256: 445cc1f2331177f531fe6946b07fb5c3f708f4313377b303a09fe66fec4c4560 ## Pre-Import Checks and Warnings -->
 
 <!-- translation-source-sha256: 439b1bcae33f36e507bd1217f4552947335ee6d22d0072b928a34e3ba1fbd9ac ## Validation Entry Points and Tools -->
 

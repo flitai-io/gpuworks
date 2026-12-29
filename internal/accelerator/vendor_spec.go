@@ -65,7 +65,9 @@ type vendorSpec struct {
 	// pciID and pci say how its cards are recognized on a PCI bus; pci is
 	// nil for a vendor whose cards are not on one.
 	pciID uint32
-	pci   *pciVendor
+	// pciAliases lists device IDs recognized under shared PCI vendor IDs.
+	pciAliases map[uint32]map[uint32][]PCISubsystem
+	pci        *pciVendor
 	// pciModels names the cards upstream pci.ids has never listed, so that
 	// one whose tool cannot answer is still shown by its model (PCIModels).
 	// An entry is added only when it was read off real hardware and says
@@ -89,6 +91,8 @@ type vendorSpec struct {
 	// scheduling, so a vendor that lists none carries no workload: its
 	// cards are found and monitored only.
 	runtimes []string
+	// nativeVF restricts preallocated hardware functions independently of whole cards.
+	nativeVF *nativeVFPolicy
 	// hostOS and hostArch are the operating system and architecture its
 	// host must have; empty for a vendor that runs on any. A vendor that
 	// requires either is refused on a node that has not reported its

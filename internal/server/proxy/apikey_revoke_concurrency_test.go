@@ -18,11 +18,11 @@ import (
 
 func TestRevokedKeyRejectsNewGatewayRequestWhileEarlierVerificationIsBlocked(t *testing.T) {
 	rig := newKeyScopeRig(t)
-	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("revoke-during-verification", 0)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "revoke-during-verification", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("keep-authentication-enabled", 0)
+	other, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "keep-authentication-enabled", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestRevokedKeyRejectsNewGatewayRequestWhileEarlierVerificationIsBlocked(t *
 	case <-ctx.Done():
 		t.Fatal("earlier request did not read the live key")
 	}
-	if err := rig.st.InTenant(store.DefaultTenantID).RevokeAPIKey(prefix); err != nil {
+	if err := rig.st.InTenant(store.DefaultTenantID).RevokeAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), prefix); err != nil {
 		t.Fatal(err)
 	}
 	if status := request(other); status != http.StatusOK {

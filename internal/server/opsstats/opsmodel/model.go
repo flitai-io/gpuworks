@@ -205,3 +205,27 @@ type SchedulingHour struct {
 	Cards       []SchedulingCard
 	Deployments []SchedulingDeployment
 }
+
+// AuditCounters are the losses of the audit record since the process started.
+type AuditCounters struct {
+	// Dropped is how many events were not stored, by reason (the store's
+	// AuditDrop values, each present).
+	Dropped map[string]uint64
+	// Unreported is how many successful management writes said nothing of
+	// what they changed.
+	Unreported uint64
+}
+
+// AuditTrimResult summarizes one bounded leader trim pass over audit_events.
+type AuditTrimResult struct {
+	AgeDeleted     int64
+	SizeDeleted    int64
+	More           bool
+	RetentionDays  int
+	Rows           *int64
+	LimitRows      *int64
+	WarnRows       *int64
+	NearLimit      bool
+	OldestAt       *int64
+	LastSizeTrimAt *int64
+}

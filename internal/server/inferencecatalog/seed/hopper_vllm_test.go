@@ -53,7 +53,7 @@ func TestHopperVLLMProfilesUseTheVerifiedRunnerAndMatchHopperCards(t *testing.T)
 				{"NVIDIA H100 80GB HBM3", "nvidia", "9.0", true},
 				{"NVIDIA H100 PCIe", "nvidia", "9.0", true},
 				{"NVIDIA B200", "nvidia", "10.0", false},
-				{"NVIDIA H800", "nvidia", "9.0", false},
+				{"NVIDIA H800", "nvidia", "9.0", profile.spec != "fp8-vllm-nvidia-hopper-141g-tp8"},
 				{"NVIDIA H1000", "nvidia", "9.0", false},
 				{"NVIDIA H2080", "nvidia", "9.0", false},
 				{"NVIDIA A100-SXM4-80GB", "nvidia", "8.0", false},

@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import { createI18n } from "./helpers/dom.ts";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -7,9 +8,10 @@ import type { EngineParamSpec, EngineProfile, KVBackendProfile } from "../src/ap
 
 const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
 const { api } = await import("../src/api.ts");
 const { list } = await import("./helpers/listPage.ts");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployKvOffloadSection = (await import("../src/pages/deploy/DeployKvOffloadSection.tsx")).default;
 const KVTierPanel = (await import("../src/components/KVTierPanel.tsx")).default;
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
@@ -35,13 +37,13 @@ const profile = {
   kv_backends: [synthetic],
 } as unknown as EngineProfile;
 
-let form: import("antd").FormInstance;
+let form: DeployFormInstance;
 function Host({ backends, values = {}, tiers = true }: { backends?: KVBackendProfile[]; values?: Record<string, unknown>; tiers?: boolean }) {
-  [form] = Form.useForm();
+  form = useDeployForm(values);
   return (
-    <Form form={form} initialValues={values}>
+    <DeploymentForm form={form}>
       <DeployKvOffloadSection kvMemorySpec={tiers ? memorySpec : undefined} kvDiskSpec={tiers ? diskSpec : undefined} kvDiskCompanionSpecs={tiers ? [dirSpec] : []} manualCommand={false} backends={backends} />
-    </Form>
+    </DeploymentForm>
   );
 }
 function mount(backends?: KVBackendProfile[], values?: Record<string, unknown>, tiers = true) {
@@ -145,4 +147,39 @@ test("the instance panel names the backend that keeps the cache", async () => {
   cleanup();
   render(<I18nextProvider i18n={i18n}><KVTierPanel params={{}} instanceUuid="i" /></I18nextProvider>);
   assert.equal(screen.getAllByText(locale.deployments.kvTier.disabled, { exact: true }).length, 2);
+});
+
+test("a memory-only image offers CPU capacity and omits stale disk and backend values", () => {
+  const values = { engine: "engine-x", kv_offloading_size: 8, kv_disk_offload: true, shared_kv_dir: "/cache", kv_offload_backend: synthetic.id };
+  render(<I18nextProvider i18n={i18n}>
+    <DeploymentForm form={createDeployForm(values)}>
+      <DeployKvOffloadSection kvMemorySpec={memorySpec} kvDiskCompanionSpecs={[]} manualCommand={false} />
+    </DeploymentForm>
+  </I18nextProvider>);
+  assert.equal(card(locale.deploy.workbench.kv.memory).disabled, false);
+  assert.equal(active(locale.deploy.workbench.kv.memory), true);
+  assert.equal(card(locale.deploy.workbench.kv.disk).disabled, true);
+  const memoryOnly = { ...profile, param_specs: [memorySpec], kv_backends: [] };
+  assert.deepEqual(buildPayload(values, memoryOnly).payload.quick_params, { kv_offloading_size: 8 });
+  const unavailable = { ...memoryOnly, param_specs: [spec("max_model_len")] };
+  assert.deepEqual(buildPayload(values, unavailable).payload.quick_params ?? {}, {});
+});
+
+test("engine profile requests carry the image and PD mode and keep the vendor-only URL", async (t) => {
+  const paths: string[] = [];
+  t.mock.method(globalThis, "fetch", async (path: string) => {
+    paths.push(path);
+    return Response.json(list([]));
+  });
+  const image = "registry.example:5000/team/runner:verified";
+  await api.engines("vendor-x");
+  await api.engines("vendor-x", undefined, true);
+  await api.engines("vendor-x", image);
+  await api.engines("vendor-x", image, true);
+  assert.deepEqual(paths, [
+    "/api/v1/engines?target_vendor=vendor-x",
+    "/api/v1/engines?target_vendor=vendor-x&pd=true",
+    `/api/v1/engines?target_vendor=vendor-x&image=${encodeURIComponent(image)}`,
+    `/api/v1/engines?target_vendor=vendor-x&image=${encodeURIComponent(image)}&pd=true`,
+  ]);
 });

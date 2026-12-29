@@ -70,7 +70,7 @@ func TestDeleteDeploymentReportsRemovalBeforeStateWrite(t *testing.T) {
 	h, st, dep := createPDForOps(t)
 	removed := false
 	name := "test:remove_before_delete_state_write"
-	if err := st.DB().Callback().Update().Before("gorm:begin_transaction").Register(name, func(tx *gorm.DB) {
+	if err := st.DB().Callback().Query().After("gorm:query").Register(name, func(tx *gorm.DB) {
 		if tx.Statement.Table != "deployments" || removed {
 			return
 		}
@@ -81,7 +81,7 @@ func TestDeleteDeploymentReportsRemovalBeforeStateWrite(t *testing.T) {
 	}); err != nil {
 		t.Fatal(err)
 	}
-	defer st.DB().Callback().Update().Remove(name)
+	defer st.DB().Callback().Query().Remove(name)
 	rec := pdOpsRequest(h.deleteDeployment, http.MethodDelete, dep.ID, "")
 	if !removed || rec.Code != http.StatusNotFound {
 		t.Fatalf("removed=%v delete=%d %s", removed, rec.Code, rec.Body.String())
@@ -90,7 +90,7 @@ func TestDeleteDeploymentReportsRemovalBeforeStateWrite(t *testing.T) {
 
 func TestDeploymentConcurrentStartStopDeletePreservesDeletion(t *testing.T) {
 	h, st, dep := createPDForOps(t)
-	if err := st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	ready := make(chan struct{})

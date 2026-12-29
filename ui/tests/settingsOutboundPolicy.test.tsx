@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
-import { createI18n } from "./helpers/dom.ts";
+import { createI18n, dom } from "./helpers/dom.ts";
 
+Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { value() {}, configurable: true });
+Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 const { i18n } = await createI18n(["settings"]);
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
@@ -44,7 +46,7 @@ test("non-admins see a permission notice without reading the policy", async () =
   show();
   await screen.findByText("Administrator permission is required to view or change the outbound policy.");
   assert.deepEqual(calls, []);
-  assert.equal(screen.queryByRole("switch"), null);
+  assert.equal(Boolean(screen.queryByRole("switch")), false);
 });
 
 test("an admin keeps the allowlist when switching off and submits exact wire fields by keyboard", async () => {
@@ -66,7 +68,7 @@ test("an admin keeps the allowlist when switching off and submits exact wire fie
     restrict_private_hosts: false, allow_private_hosts: ["models.internal", "10.2.0.0/16", "127.0.0.1"], revision: "r1",
   } }]);
   assert.equal((save as HTMLButtonElement).disabled, true);
-  assert.ok(screen.getByText(/always blocked, even when strict mode is off/));
+  assert.ok(screen.getByText(/Cloud metadata, link-local and other reserved addresses are always blocked/));
 });
 
 test("a failed initial read offers retry and never saves a default over an unknown policy", async () => {
@@ -74,21 +76,21 @@ test("a failed initial read offers retry and never saves a default over an unkno
   const calls = fixture(() => ++gets === 1 ? json(503, { code: "SERVER_OUTBOUND_POLICY_UNAVAILABLE", error: "private upstream text" }) : json(200, policy));
   const user = show();
   await screen.findByText(/outbound policy is temporarily unavailable/);
-  assert.equal(screen.queryByRole("switch"), null);
+  assert.equal(Boolean(screen.queryByRole("switch")), false);
   await user.click(screen.getByRole("button", { name: "Retry" }));
   await screen.findByRole("switch");
   assert.equal(calls.filter((call) => call.method === "PUT").length, 0);
-  assert.equal(screen.queryByText("private upstream text"), null);
+  assert.equal(Boolean(screen.queryByText("private upstream text")), false);
 });
 
 test("read-only configuration displays saved values and disables mutations", async () => {
   const calls = fixture(() => json(200, { ...policy, editable: false }));
   show();
   const toggle = await screen.findByRole("switch");
-  assert.equal((toggle as HTMLButtonElement).disabled, true);
+  assert.equal(toggle.hasAttribute("data-disabled"), true);
   assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).disabled, true);
   assert.equal((screen.getByRole("button", { name: "Save" }) as HTMLButtonElement).disabled, true);
-  assert.ok(screen.getByText(/configuration is read-only/));
+  assert.ok(screen.getByText("Cannot save. Start the server with a writable configuration file."));
   assert.equal(calls.length, 1);
 });
 
@@ -101,7 +103,7 @@ for (const [status, code] of [[400, "SERVER_OUTBOUND_POLICY_INVALID"], [409, "SE
     await user.click(screen.getByRole("button", { name: "Save" }));
     await screen.findByRole("button", { name: "Reload and discard draft" });
     assert.equal((screen.getByRole("textbox") as HTMLTextAreaElement).value, "models.internal\ncustom.internal");
-    assert.equal(screen.queryByText("raw private config error"), null);
+    assert.equal(Boolean(screen.queryByText("raw private config error")), false);
     assert.equal(calls.filter((call) => call.method === "GET").length, 1);
   });
 }
@@ -132,7 +134,7 @@ test("the card explains defaults and permanent bans in Chinese", async () => {
   render(<I18nextProvider i18n={chinese.i18n}><Card /></I18nextProvider>);
   const toggle = await screen.findByRole("switch", { name: "限制私网主机访问" });
   assert.equal(toggle.getAttribute("aria-checked"), "false");
-  assert.ok(screen.getByText(/普通内网主机默认允许访问/));
-  assert.ok(screen.getByText(/关闭严格模式或加入白名单也不例外/));
+  assert.ok(screen.getByText("管理节点默认可用 HTTP/HTTPS 访问私网和回环地址，限制后仅限白名单。"));
+  assert.ok(screen.getByText(/云元数据、链路本地等保留地址始终禁止访问/));
   assert.ok(screen.getByRole("textbox", { name: "允许访问的私网主机" }));
 });

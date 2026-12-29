@@ -31,8 +31,7 @@ export default function StandaloneClusterDetail({ cluster }: { cluster: KubeClus
       : tProviders("clusters.nodes", { count: 0 })],
   ];
   return (
-    // The detail steps in under its row, behind a rule, so it reads as the row's (ui-guidelines 4.1).
-    <div className="ms-6 flex flex-col gap-3 border-s-2 border-border py-1 ps-3 [container-type:inline-size]">
+    <div className="flex flex-col gap-3 py-1 [container-type:inline-size]">
       <KubeConflictsNotice conflicts={cluster.conflicts} />
       <FactList facts={facts} />
       {cluster.node_count === 0 && (

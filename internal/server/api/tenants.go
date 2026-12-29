@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/go-chi/chi/v5"
@@ -125,6 +126,44 @@ func (a *apiHandlers) tenancyInUse(ctx context.Context, claims auth.Claims) bool
 	return true
 }
 
+// iamExtensionActive reports whether a compiled extension provides external
+// identity sign-in or pushes action restrictions, in which case account
+// management is offered even within a single default tenant.
+func (a *apiHandlers) iamExtensionActive() bool {
+	ext := a.d.Extensions
+	if ext.Accounts != nil || len(ext.SignIns) > 0 || ext.SignInsFunc != nil {
+		return true
+	}
+	return ext.Restrictions != nil && ext.Restrictions() != nil
+}
+
+// accountsInUse reports whether the console offers the accounts page to a
+// viewer with users.read: multi-tenancy is in use (tenantShown), an IAM or
+// external sign-in extension is active, or the default tenant already holds
+// more than one account. Accounts are never deleted, so finding a second
+// account is latched; a failed read offers nothing and is logged unless the
+// request went away, leaving the rest of the manifest answering.
+func (a *apiHandlers) accountsInUse(ctx context.Context, tenantShown bool) bool {
+	if a.d.Store == nil {
+		return false
+	}
+	if tenantShown || a.otherUserSeen.Load() || a.iamExtensionActive() {
+		return true
+	}
+	more, err := a.d.Store.InTenant(store.DefaultTenantID).HasMultipleUsers(ctx)
+	if err != nil {
+		if a.d.Log != nil && ctx.Err() == nil {
+			a.d.Log.Warn("console manifest: reading whether additional accounts exist failed", "error", err)
+		}
+		return false
+	}
+	if !more {
+		return false
+	}
+	a.otherUserSeen.Store(true)
+	return true
+}
+
 // platformChangeRefusal is the refusal the server's limit gives every
 // change to a tenant before its handler (ADR 0102), nil while it is not
 // limited. Creating and renaming are both changes.
@@ -148,16 +187,15 @@ func (a *apiHandlers) tenantListState(tenants int64) dto.TenantListState {
 }
 
 // listTenants answers every tenant, or the page q asks for, reading only
-// that page and the count. No filter is taken: q and state are refused.
+// that page and the count. q finds a part of a tenant's name or slug; state is
+// refused. Whether a tenant can be created depends on all of them, not on
+// those q finds.
 func (a *apiHandlers) listTenants(w http.ResponseWriter, r *http.Request) {
 	if a.d.Store == nil {
 		writeProductError(w, http.StatusServiceUnavailable, ErrorAuthNotConfigured, "management auth is not configured", nil)
 		return
 	}
 	q, err := parseListQuery(r, nil)
-	if err == nil && r.URL.Query().Has("q") {
-		err = listFilterError("q", r.URL.Query().Get("q"))
-	}
 	if err == nil && r.URL.Query().Has("state") {
 		err = listFilterError("state", r.URL.Query().Get("state"))
 	}
@@ -167,14 +205,21 @@ func (a *apiHandlers) listTenants(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	if q.paged {
-		rows, total, err := a.d.Store.TenantPage(ctx, q.offset(), q.pageSize)
+		rows, total, err := a.d.Store.TenantPage(ctx, q.search, q.offset(), q.pageSize)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
 		}
+		all := total
+		if q.search != "" {
+			if all, err = a.d.Store.CountTenants(ctx); err != nil {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+		}
 		writeJSON(w, http.StatusOK, dto.TenantPage{
 			ListPage:        dto.ListPage[dto.Tenant]{Items: tenantDTOs(rows, a.platformChangeRefusal() == nil), Page: q.page, PageSize: q.pageSize, Total: int(total)},
-			TenantListState: a.tenantListState(total)})
+			TenantListState: a.tenantListState(all)})
 		return
 	}
 	var rows []store.TenantSummary
@@ -190,7 +235,9 @@ func (a *apiHandlers) listTenants(w http.ResponseWriter, r *http.Request) {
 		}
 		cursor = page.Next
 	}
-	writeJSON(w, http.StatusOK, dto.TenantList{List: dto.NewList(tenantDTOs(rows, a.platformChangeRefusal() == nil)), TenantListState: a.tenantListState(int64(len(rows)))})
+	all := int64(len(rows))
+	rows = slices.DeleteFunc(rows, func(t store.TenantSummary) bool { return !q.matchesSearch(t.Name, t.Slug) })
+	writeJSON(w, http.StatusOK, dto.TenantList{List: dto.NewList(tenantDTOs(rows, a.platformChangeRefusal() == nil)), TenantListState: a.tenantListState(all)})
 }
 
 // tenantCapacityRetryAfter is when a creation refused because the
@@ -217,7 +264,7 @@ func (a *apiHandlers) createTenant(w http.ResponseWriter, r *http.Request) {
 		}
 		n.Admin = &store.NewTenantAdmin{Username: req.Admin.Username, DisplayName: req.Admin.DisplayName, Password: req.Admin.Password}
 	}
-	created, err := a.d.Store.CreateTenant(r.Context(), n, a.tenantCapacity)
+	created, err := a.d.Store.CreateTenant(r.Context(), a.audit(r), n, a.tenantCapacity)
 	var refusal *messages.ProductError
 	switch {
 	case errors.Is(err, store.ErrTenantSlugInvalid):
@@ -306,7 +353,7 @@ func (a *apiHandlers) renameTenant(w http.ResponseWriter, r *http.Request) {
 		writeTenantNameInvalid(w)
 		return
 	}
-	t, err := a.d.Store.RenameTenant(r.Context(), store.TenantID(id), *req.Name)
+	t, err := a.d.Store.RenameTenant(r.Context(), a.audit(r), store.TenantID(id), *req.Name)
 	switch {
 	case errors.Is(err, store.ErrTenantNameInvalid):
 		writeTenantNameInvalid(w)

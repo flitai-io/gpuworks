@@ -140,7 +140,7 @@ func TestMCPRestrictedCallerGetsActionNotAllowedWhenDisabled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	memberToken, _, err := rig.st.InTenant(store.DefaultTenantID).CreatePlatformToken(member.ID, "mcp-restricted-tok", store.PlatformTokenRead, nil)
+	memberToken, _, err := rig.st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), member.ID, "mcp-restricted-tok", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,9 @@
-import { Button, Typography, message } from "antd";
-import type { InferenceTemplate } from "../../api";
+import { useState } from "react";
+import { Button } from "../../components/ui/button";
+import { message } from "../../ui-kit/feedback";
+import { Checkbox } from "../../components/ui/checkbox";
+import { warningKey } from "./deployWarnings";
+import type { EvaluateResponse, InferenceTemplate } from "../../api";
 import { api } from "../../api";
 import { useTranslation } from "react-i18next";
 
@@ -8,18 +12,26 @@ import { useTranslation } from "react-i18next";
 // button for "Review changes", which waits for there to be changes to review.
 export default function DeploySubmitBar({
   selectedTemplate,
+  result,
   submit,
   submitting,
   disabled,
   edit,
 }: {
   selectedTemplate?: InferenceTemplate;
+  result?: EvaluateResponse | null;
   submit: () => void;
   submitting: boolean;
   disabled: boolean;
   edit?: { changes: number };
 }) {
   const { t } = useTranslation("deploy");
+  // A confirmation applies only to the evaluation the deployer saw. A
+  // fresh result invalidates it even when the same flag is still present.
+  const risks = result?.warnings?.filter(w => w.code === "POOLING_TASK_INCOMPATIBLE") ?? [];
+  const [accepted, setAccepted] = useState<{ result: typeof result; keys: string[] }>();
+  const keys = accepted && accepted.result === result ? accepted.keys : [];
+  const pending = risks.some(w => !keys.includes(warningKey(w)));
   const clone = async () => {
     if (!selectedTemplate) return;
     try {
@@ -33,21 +45,36 @@ export default function DeploySubmitBar({
   };
   return (
     <div className="deploy-submit-bar">
+      {risks.map(warning => {
+        const key = warningKey(warning);
+        return (
+          <label key={key} className="inline-flex items-center gap-2">
+            <Checkbox
+              checked={keys.includes(key)}
+              onCheckedChange={(checked) => setAccepted({
+                result,
+                keys: checked ? [...keys, key] : keys.filter(k => k !== key),
+              })}
+            />
+            {t("action.keepTaskFlag", { flag: warning.params?.flag })}
+          </label>
+        );
+      })}
       {edit && (
-        <Typography.Text type="secondary" role="status">
+        <span role="status" className="text-fg-muted">
           {t("edit.changeCount", { count: edit.changes })}
-        </Typography.Text>
+        </span>
       )}
       {selectedTemplate && !selectedTemplate.export_single_only && !edit && (
-        <Button onClick={clone}>{t("template.clone")}</Button>
+        <Button onClick={clone} variant="tertiary">{t("template.clone")}</Button>
       )}
       <Button
-        type="primary"
         aria-label={edit ? t("edit.review") : t("page.deploy")}
         aria-busy={submitting}
         onClick={submit}
         loading={submitting}
-        disabled={disabled || (edit !== undefined && edit.changes === 0)}
+        disabled={disabled || pending || (edit !== undefined && edit.changes === 0)}
+        variant="primary"
       >
         {edit ? t("edit.review") : t("page.deploy")}
       </Button>

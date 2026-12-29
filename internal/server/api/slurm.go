@@ -9,6 +9,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/slurmcluster"
@@ -143,7 +144,7 @@ func (a *apiHandlers) createSlurmCluster(w http.ResponseWriter, r *http.Request)
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	created, err := slurmcluster.Create(a.d.Store.SlurmClusterRepo(), slurmcluster.NewEntry{
+	created, err := slurmcluster.Create(a.d.Store.SlurmClusterRepo().WithAudit(r.Context(), a.audit(r)), slurmcluster.NewEntry{
 		Name: req.Name, ServerURL: req.ServerURL, RunAs: req.RunAs, AccountUser: req.AccountUser,
 		InstallDir: req.InstallDir, ScriptDir: req.ScriptDir, SbatchArgs: req.SbatchArgs,
 		IdleReturnSeconds: req.IdleReturnSeconds, PendingTimeoutSeconds: req.PendingTimeoutSeconds,
@@ -166,7 +167,7 @@ func (a *apiHandlers) createSlurmCluster(w http.ResponseWriter, r *http.Request)
 
 func (a *apiHandlers) revokeSlurmCluster(w http.ResponseWriter, r *http.Request) {
 	uuid := chi.URLParam(r, "uuid")
-	if err := a.d.Store.RevokeSlurmCluster(uuid); err != nil {
+	if err := a.d.Store.RevokeSlurmClusterAudited(r.Context(), a.audit(r), uuid); err != nil {
 		if errors.Is(err, store.ErrNotFound) {
 			writeErr(w, http.StatusNotFound, err)
 			return
@@ -198,12 +199,21 @@ func (a *apiHandlers) slurmEnroll(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: 4096, FromAgent: true}) {
 		return
 	}
-	node, cluster, err := a.d.Store.EnrollSlurmNode(req.Token, req.SlurmClusterName, req.NodeName)
+	node, cluster, err := a.d.Store.EnrollSlurmNodeAudited(r.Context(), a.enrollmentTokenAudit(r, ""), req.Token, req.SlurmClusterName, req.NodeName)
+	recordRefusal := func(c *store.SlurmCluster, code string) {
+		if c == nil {
+			c, _ = a.d.Store.SlurmClusterByToken(req.Token)
+		}
+		if c != nil {
+			a.d.Store.RecordRefusal(a.enrollmentTokenAudit(r, c.Name), store.AuditObject{}, store.AuditResultRefused, code, store.RefusalOfCluster(c.ID))
+		}
+	}
 	switch {
 	case errors.Is(err, store.ErrSlurmTokenUnknown):
 		writeProductError(w, http.StatusForbidden, ErrorSlurmEnrollRefused, err.Error(), map[string]any{"reason": proto.SlurmEnrollUnknownToken})
 		return
 	case errors.Is(err, store.ErrSlurmClusterMismatch):
+		recordRefusal(cluster, ErrorSlurmEnrollRefused)
 		writeProductError(w, http.StatusForbidden, ErrorSlurmEnrollRefused, err.Error(), map[string]any{"reason": proto.SlurmEnrollOtherCluster})
 		return
 	case errors.Is(err, store.ErrSlurmNodeTaken):
@@ -211,15 +221,20 @@ func (a *apiHandlers) slurmEnroll(w http.ResponseWriter, r *http.Request) {
 		// than take another entry's identity.
 		var taken *store.SlurmNodeTakenError
 		errors.As(err, &taken)
+		recordRefusal(cluster, ErrorSlurmEnrollRefused)
 		writeProductError(w, http.StatusForbidden, ErrorSlurmEnrollRefused, err.Error(), map[string]any{"reason": proto.SlurmEnrollNodeTaken, "entry": taken.Entry})
 		return
 	case errors.Is(err, store.ErrNodeEnrollmentRefused):
 		// The agent does not fall back to a saved identity on this reason
 		// and asks again, at most once a minute: the node joins once the
 		// fleet has room.
+		recordRefusal(cluster, ErrorSlurmEnrollRefused)
 		writeProductError(w, http.StatusForbidden, ErrorSlurmEnrollRefused, err.Error(), enrollRefusalParams(err))
 		return
 	case err != nil:
+		if cluster == nil {
+			recordRefusal(nil, messages.GenericErrorCode(http.StatusBadRequest))
+		}
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}

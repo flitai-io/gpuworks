@@ -75,3 +75,14 @@ func TestNVIDIAComputeProcessesQueryAndError(t *testing.T) {
 		t.Fatal("error swallowed")
 	}
 }
+
+func TestComputeProcessQueryDoesNotRetryAnUnresponsiveDriver(t *testing.T) {
+	calls := 0
+	query := func(context.Context, ...string) (string, error) {
+		calls++
+		return "", ErrCLIUnresponsive
+	}
+	if _, err := queryComputeProcesses(t.Context(), query, "pci.bus_id", "used_memory"); !errors.Is(err, ErrCLIUnresponsive) || calls != 1 {
+		t.Fatalf("query calls = %d, err = %v", calls, err)
+	}
+}

@@ -153,6 +153,9 @@ func ExportAfterWithOptions(ctx context.Context, st Store, cursors map[string]in
 		if remaining <= 0 {
 			// Check whether an older unskipped day still has unsynced rows.
 			has, checkErr := s.dayHasRowsAfter(ctx, day, cursors[day])
+			if isNoSuchTable(checkErr) {
+				continue
+			}
 			if checkErr != nil {
 				return SyncBatch{}, checkErr
 			}
@@ -170,6 +173,9 @@ func ExportAfterWithOptions(ctx context.Context, st Store, cursors map[string]in
 		rows, err := s.reader.QueryContext(ctx, fmt.Sprintf(
 			`SELECT id, ts, instance, node, level, source, line FROM %s WHERE id > ? ORDER BY id ASC LIMIT ?`, table),
 			afterID, remaining+1)
+		if isNoSuchTable(err) {
+			continue
+		}
 		if err != nil {
 			return SyncBatch{}, err
 		}
@@ -197,6 +203,9 @@ func ExportAfterWithOptions(ctx context.Context, st Store, cursors map[string]in
 		}
 		rowErr := rows.Err()
 		_ = rows.Close()
+		if isNoSuchTable(rowErr) {
+			continue
+		}
 		if rowErr != nil {
 			return SyncBatch{}, rowErr
 		}
@@ -297,6 +306,9 @@ func SyncCursors(st Store) (map[string]int64, error) {
 	for _, day := range days {
 		var maxID int64
 		if err := s.reader.QueryRow(fmt.Sprintf(`SELECT COALESCE(MAX(id), 0) FROM %s%s`, partitionPrefix, day)).Scan(&maxID); err != nil {
+			if isNoSuchTable(err) {
+				continue
+			}
 			return nil, err
 		}
 		out[day] = maxID
@@ -317,6 +329,9 @@ func WatermarkMS(st Store) (int64, error) {
 	for _, day := range days {
 		var maxTS sql.NullInt64
 		if err := s.reader.QueryRow(fmt.Sprintf(`SELECT MAX(ts) FROM %s%s`, partitionPrefix, day)).Scan(&maxTS); err != nil {
+			if isNoSuchTable(err) {
+				continue
+			}
 			return 0, err
 		}
 		if maxTS.Valid {

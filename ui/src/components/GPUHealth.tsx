@@ -1,11 +1,14 @@
-import { InfoCircleOutlined } from "@ant-design/icons";
-import { Button, Popover, Space, Tag, Tooltip, Typography } from "antd";
-import { useState, type ReactNode } from "react";
+import { useState, type ComponentProps, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import type { TFunction } from "i18next";
 import type { GPU, GPUHealthField, GPUHealthGuide, ScheduleMessage } from "../api";
 import { hostRequirement } from "../acceleratorMessages";
+import { useIcon } from "../lib/icon-context";
 import CopyButton from "./CopyButton";
+import { Badge } from "./ui/badge";
+import { Button } from "./ui/button";
+import { Popover, PopoverContent, PopoverTitle, PopoverTrigger } from "./ui/popover";
+import { Tooltip } from "./ui/tooltip";
 
 /**
  * The facts of one card the health column reads, as both the node view
@@ -111,7 +114,7 @@ export function gpuHealthLabel(t: TFunction, status: string, code?: string): str
   return t(`gpuHealth.status.${status}`);
 }
 
-const tagColor = { OK: "green", Warning: "orange", Error: "red" } as const;
+const levelStatus = { OK: "success", Warning: "warning", Error: "danger" } as const;
 
 /**
  * How much of a command is shown before it is collapsed. A runtime check's
@@ -133,19 +136,19 @@ export function HealthCommand({ command }: { command: string }) {
   const long = lines.length > COMMAND_PREVIEW_LINES;
   const shown = long && !expanded ? lines.slice(0, COMMAND_PREVIEW_LINES).join("\n") : command;
   return (
-    <div className="gpu-health-command">
-      <Typography.Text code style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+    <div className="mt-0.5 flex items-start gap-1">
+      <code className="min-w-0 flex-auto whitespace-pre-wrap rounded bg-surface-raised px-1.5 py-0.5 [overflow-wrap:anywhere]">
         {shown}
         {long && !expanded && "\n…"}
-      </Typography.Text>
-      <Space direction="vertical" size={0} align="start">
+      </code>
+      <div className="flex shrink-0 flex-col items-start">
         <CopyButton size="small" text={command} label={t("gpuHealth.copyCommand")} success={t("gpuHealth.copied")} />
         {long && (
-          <Button type="link" size="small" style={{ paddingInline: 0 }} onClick={() => setExpanded(!expanded)}>
+          <Button variant="link" size="sm" onClick={() => setExpanded(!expanded)}>
             {expanded ? t("gpuHealth.collapseCommand") : t("gpuHealth.expandCommand", { count: lines.length })}
           </Button>
         )}
-      </Space>
+      </div>
     </div>
   );
 }
@@ -166,19 +169,19 @@ export function HealthEvidence({ fields }: { fields?: GPUHealthField[] }) {
   const { t } = useTranslation("common");
   if (!fields?.length) return null;
   return (
-    <div className="gpu-health-evidence" role="list">
+    <div className="mt-1 text-label" role="list">
       {fields.map((field, i) => field.name
         ? (
           <div key={`${field.name}-${i}`} role="listitem">
-            <Typography.Text code>{field.name}</Typography.Text>{" "}
-            <Typography.Text strong={abnormalField(field)}>{field.value}</Typography.Text>
-            {abnormalField(field) && <Typography.Text type="warning">{` (${t("gpuHealth.abnormal")})`}</Typography.Text>}
+            <code className="rounded bg-surface-raised px-1.5 py-0.5">{field.name}</code>{" "}
+            <span className={abnormalField(field) ? "font-medium" : undefined}>{field.value}</span>
+            {abnormalField(field) && <span className="text-fg-warning">{` (${t("gpuHealth.abnormal")})`}</span>}
           </div>
         )
         : (
           <div key={`legacy-${i}`} role="listitem">
-            <Typography.Text type="secondary">{t("gpuHealth.legacyEvidence")}</Typography.Text>{" "}
-            <Typography.Text>{field.value}</Typography.Text>
+            <span className="text-fg-muted">{t("gpuHealth.legacyEvidence")}</span>{" "}
+            <span>{field.value}</span>
           </div>
         ))}
     </div>
@@ -187,8 +190,8 @@ export function HealthEvidence({ fields }: { fields?: GPUHealthField[] }) {
 
 function Section({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <div className="gpu-health-section">
-      <Typography.Text type="secondary" strong>{title}</Typography.Text>
+    <div className="flex flex-col gap-0.5">
+      <span className="font-medium text-fg-muted">{title}</span>
       <div>{children}</div>
     </div>
   );
@@ -213,11 +216,11 @@ export function GPUHealthDetail({ status, code, takesWork, runtimeRefusal, evide
   const known = !!code && knownCodes.has(code);
   const action = known ? findingText(t, code, "action") : "";
   return (
-    <Space direction="vertical" size={8} style={{ maxWidth: commandsOnly ? undefined : 520 }}>
+    <div className={`flex flex-col gap-2 text-body text-fg-default ${commandsOnly ? "" : "max-w-[520px]"}`}>
       {!commandsOnly && <GPUHealthSummary status={status} code={code} takesWork={takesWork} runtimeRefusal={runtimeRefusal} />}
       {((action && !commandsOnly) || !!guide?.actions?.length || !!extraAction) && (
         <Section title={t("gpuHealth.action")}>
-          {action && !commandsOnly && <Typography.Text>{action}</Typography.Text>}
+          {action && !commandsOnly && <span>{action}</span>}
           {extraAction}
           {guide?.actions?.map((command) => <HealthCommand key={command} command={command} />)}
         </Section>
@@ -233,7 +236,7 @@ export function GPUHealthDetail({ status, code, takesWork, runtimeRefusal, evide
           <HealthCommand command={guide.recheck} />
         </Section>
       )}
-    </Space>
+    </div>
   );
 }
 
@@ -254,7 +257,7 @@ export function GPUHealthSummary({ status, code, takesWork, runtimeRefusal, with
   const supplement = refusal && summary !== refusal ? refusal : "";
   return (
     <>
-      <Typography.Text>
+      <span>
         <span>{summary}</span>
         {supplement && (
           <>
@@ -262,30 +265,36 @@ export function GPUHealthSummary({ status, code, takesWork, runtimeRefusal, with
             <span>{supplement}</span>
           </>
         )}
-      </Typography.Text>
+      </span>
       <Section title={t("gpuHealth.impact")}>
-        <Typography.Text>{t(`gpuHealth.schedulable.${impact}`)}</Typography.Text>
+        <span>{t(`gpuHealth.schedulable.${impact}`)}</span>
       </Section>
       {withAction && action && (
         <Section title={t("gpuHealth.action")}>
-          <Typography.Text>{action}</Typography.Text>
+          <span>{action}</span>
         </Section>
       )}
     </>
   );
 }
 
+const SHORT_BADGE = "max-w-32 [&>[data-slot=badge-label]]:min-w-0 [&>[data-slot=badge-label]]:truncate";
+
+/** A long label (English especially) stops at the badge's maximum width; its colour carries the level. */
+function LevelBadge({ status, label }: { status: ComponentProps<typeof Badge>["status"]; label: string }) {
+  return <Badge status={status} title={label} className={SHORT_BADGE}>{label}</Badge>;
+}
+
 /** GPUHealthTag is the health column of a GPU table: the level, and an info icon with the explanation when there is a finding. */
 export default function GPUHealthTag({ gpu }: { gpu: GPUHealthFacts }) {
   const { t } = useTranslation("common");
+  const InfoIcon = useIcon("info");
   // A card this node does not own has no health to show. The column asks
   // "can this card be used", and for such a card the answer is whose it is
   // instead — reading it as a fault would be wrong and alarming.
   if (!gpuOwned(gpu)) {
     return (
-      <Tag color="default" className="status-tag" title={t(`gpuHealth.ownership.${gpu.ownership}`)} style={{ marginInlineEnd: 0 }}>
-        {t(`gpuHealth.ownership.${gpu.ownership}`)}
-      </Tag>
+      <LevelBadge status="neutral" label={t(`gpuHealth.ownership.${gpu.ownership}`)} />
     );
   }
   // Somebody outside the platform is using the card. It is not faulty and
@@ -297,10 +306,10 @@ export default function GPUHealthTag({ gpu }: { gpu: GPUHealthFacts }) {
       .join("\n");
     const detail = t("gpuHealth.foreignUse.detail", { processes: who });
     return (
-      <Tooltip trigger={["hover", "focus"]} title={<span style={{ whiteSpace: "pre-line" }}>{detail}</span>}>
-        <Tag color="orange" className="status-tag" tabIndex={0} aria-label={detail} style={{ marginInlineEnd: 0, cursor: "help" }}>
+      <Tooltip content={<span className="whitespace-pre-line">{detail}</span>}>
+        <Badge status="warning" tabIndex={0} aria-label={detail} className={`${SHORT_BADGE} cursor-help`}>
           {t("gpuHealth.foreignUse.label", { count: gpu.foreign_processes.length })}
-        </Tag>
+        </Badge>
       </Tooltip>
     );
   }
@@ -309,18 +318,20 @@ export default function GPUHealthTag({ gpu }: { gpu: GPUHealthFacts }) {
   const evidence = gpu.health_evidence ?? (gpu.health_message ? [{ name: "", value: gpu.health_message }] : undefined);
   const hasDetail = status !== "OK" || !!gpu.health_code || !!gpu.runtime_refusal;
   return (
-    <Space size={4}>
-      {/* A long label (English especially) stops at the tag's maximum width; its colour carries the level. */}
-      <Tag color={tagColor[status]} className="status-tag" title={label} style={{ marginInlineEnd: 0 }}>{label}</Tag>
+    <span className="inline-flex items-center gap-1">
+      <LevelBadge status={levelStatus[status]} label={label} />
       {hasDetail && (
-        <Popover
-          trigger={["hover", "click"]}
-          title={gpuStateReason(t, gpu) || label}
-          content={<GPUHealthDetail status={status} code={gpu.health_code} takesWork={gpu.schedulable} runtimeRefusal={gpu.runtime_refusal} evidence={evidence} guide={gpu.health_guide} />}
-        >
-          <Button type="text" size="small" icon={<InfoCircleOutlined />} aria-label={t("gpuHealth.detailsLabel")} />
+        <Popover trigger="hover">
+          <PopoverTrigger render={<Button variant="ghost" size="xs" iconOnly aria-label={t("gpuHealth.detailsLabel")}><InfoIcon aria-hidden="true" /></Button>} />
+          <PopoverContent className="max-w-[min(92vw,560px)]">
+            {/* The panel draws its own background, so what scrolls is inside it. */}
+            <div className="max-h-[calc(min(70vh,var(--available-height))-2rem)] overflow-y-auto">
+            <PopoverTitle>{gpuStateReason(t, gpu) || label}</PopoverTitle>
+            <GPUHealthDetail status={status} code={gpu.health_code} takesWork={gpu.schedulable} runtimeRefusal={gpu.runtime_refusal} evidence={evidence} guide={gpu.health_guide} />
+            </div>
+          </PopoverContent>
         </Popover>
       )}
-    </Space>
+    </span>
   );
 }

@@ -117,7 +117,7 @@ func TestNativeDataTierWritersKeepFilesForImmediateFetchByAnotherMember(t *testi
 	})
 
 	t.Run("server-driven benchmark detail", func(t *testing.T) {
-		run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+		run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 			Name: "server-kept-detail", LoadOrigin: "server", KeepDetail: true, State: "running",
 		}, store.BenchmarkConflictStart)
 		if err != nil {
@@ -141,7 +141,7 @@ func TestNativeDataTierWritersKeepFilesForImmediateFetchByAnotherMember(t *testi
 		if !benchexec.IsPublishedDetailName(ref) || strings.HasPrefix(ref, memberdata.RefScheme) || filepath.Base(ref) != ref {
 			t.Fatalf("detail ref = %q, want plain published filename", ref)
 		}
-		if err := b.stores[0].SetBenchmarkPointDetail(run.ID, 1, ref); err != nil {
+		if err := b.stores[0].SetBenchmarkPointDetail(run.TenantID, run.ID, 1, ref); err != nil {
 			t.Fatal(err)
 		}
 		digest, ok := benchexec.PublishedDetailDigest(ref)
@@ -170,7 +170,7 @@ func TestNativeDataTierWritersKeepFilesForImmediateFetchByAnotherMember(t *testi
 
 	t.Run("agent-driven benchmark detail", func(t *testing.T) {
 		const agentUUID = "node-agent-kept-detail"
-		run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+		run, err := b.stores[0].InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 			Name: "agent-kept-detail", LoadOrigin: agentUUID, KeepDetail: true, State: "running",
 		}, store.BenchmarkConflictStart)
 		if err != nil {

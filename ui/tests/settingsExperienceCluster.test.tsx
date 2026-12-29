@@ -88,7 +88,7 @@ test("experience_available:true in manifest mounts ExperienceCard immediately wi
   const calls = stubAPIs(true);
   render(<I18nextProvider i18n={i18n}><GeneralSettingsCards /></I18nextProvider>);
   await waitFor(() => assert.equal(calls.experienceCalls(), 1));
-  await waitFor(() => assert.ok(screen.getByText(m.title)));
+  await waitFor(() => assert.ok(screen.getByRole("heading", { name: m.title })));
 });
 
 // The settings search finds only cards the page shows: where the server does not offer the experience

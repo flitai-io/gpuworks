@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/nodelabel"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // The units of a multi-node or PD deployment the platform picked are judged
@@ -61,7 +62,7 @@ func TestEditingTheImageOfAnAutomaticUnitsDeploymentKeepsItsVendor(t *testing.T)
 			// Stored before its vendor was written at create: no vendor. A new
 			// image of the vendor it runs stores that vendor.
 			row := r.storedDeployment(t, dep.ID)
-			if err := r.st.SetDeploymentRequirements(dep.ID, nodelabel.Requirements{}, row.PlacementStrategy); err != nil {
+			if err := r.st.SetDeploymentRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, nodelabel.Requirements{}, row.PlacementStrategy); err != nil {
 				t.Fatal(err)
 			}
 			if rec, raw, preview := r.editImage(t, dep.ID, cudaNext); rec.Code != http.StatusOK || !preview.OK {

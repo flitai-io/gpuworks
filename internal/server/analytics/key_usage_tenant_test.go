@@ -24,11 +24,11 @@ func TestKeyUsageIsTheCallersTenant(t *testing.T) {
 		t.Fatal(err)
 	}
 	second := f.st.InTenant(2)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := second.CreateAPIKey("theirs", carol.ID); err != nil {
+	if _, err := second.CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "theirs", carol.ID); err != nil {
 		t.Fatal(err)
 	}
 	theirKeys, err := second.ListAPIKeys()

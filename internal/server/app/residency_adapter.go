@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/automation"
 	"gpuworks.ai/gpuworks/internal/server/lifecycle"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -203,6 +204,7 @@ func (a *residencyAdapter) yieldSleepOrder(dep *store.Deployment, instances []st
 	order := planning.SleepOrder{
 		Pref: dep.Policy().SleepLevel, Mode: mode, Instances: append([]string{}, instances...), Whole: true,
 		Sightings: a.orders.Sightings(),
+		Audit:     store.SystemAudit(store.AuditSourceAutomation, auth.ActionDeploymentsOperate.Name()),
 	}
 	if record != nil {
 		order.Record = func(o planning.SleepOrdered) store.EventRecord {

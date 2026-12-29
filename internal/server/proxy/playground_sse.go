@@ -104,6 +104,10 @@ func (h *playgroundSSEHeartbeatWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
+// Unwrap exposes the underlying ResponseWriter so outer writer noters (such as
+// NoteServerShutdown) and http.ResponseController can reach it.
+func (h *playgroundSSEHeartbeatWriter) Unwrap() http.ResponseWriter { return h.w }
+
 // Flush serializes flushes with heartbeat writes so httputil.ReverseProxy
 // (which checks http.Flusher before Unwrap) never races the heartbeat goroutine.
 func (h *playgroundSSEHeartbeatWriter) Flush() {

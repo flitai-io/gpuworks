@@ -84,9 +84,10 @@ func (s *storageRuntime) holdRead(path string) (release func()) {
 //     stops or waits to be reclaimed. When the instances cannot be told (the
 //     control plane has not sent them yet, or one is being torn down that
 //     the agent has no record of any more) every directory counts as used;
+//   - every compute container the agent holds, in any state;
 //   - model downloads and storage copies in flight;
 //   - peer transfers receiving into it.
-func storageUsers(eng func() *engine.Engine, models func() *nodeModels) []func(dir string) bool {
+func storageUsers(eng func() *engine.Engine, models func() *nodeModels, compute *computeContainerDirs) []func(dir string) bool {
 	instances := func(dir string) bool {
 		e := eng()
 		if e == nil {
@@ -110,5 +111,6 @@ func storageUsers(eng func() *engine.Engine, models func() *nodeModels) []func(d
 	}
 	downloads := func(dir string) bool { return models().hasDownloadUnder(dir) }
 	receiving := func(dir string) bool { return models().hasSyncUnder(dir) }
-	return []func(dir string) bool{instances, downloads, receiving}
+	containers := func(dir string) bool { return compute.within(dir, false) }
+	return []func(dir string) bool{instances, containers, downloads, receiving}
 }

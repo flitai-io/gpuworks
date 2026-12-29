@@ -72,7 +72,7 @@ func (s *ClusterRaftSession) startMaterialListener(ctx context.Context, cfg Conf
 	if err != nil {
 		return err
 	}
-	st, err := store.OpenJoinedMemberStore(ctx, s.db, bus.New())
+	st, err := store.OpenJoinedMemberStoreWith(ctx, s.db, bus.New(), store.OpenOptions{Audit: s.audit})
 	if err != nil {
 		return err
 	}

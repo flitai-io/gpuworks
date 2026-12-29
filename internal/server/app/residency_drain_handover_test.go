@@ -72,7 +72,7 @@ func TestAGatewayDrainEndsWithTheTermThatStartedIt(t *testing.T) {
 	if violation != nil {
 		t.Fatal(violation)
 	}
-	if err := st.SetDeploymentYieldPolicy(batch.ID, policy); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), batch.ID, policy); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Model(&store.Instance{}).Where("uuid = ?", "batch-1").Updates(map[string]any{"api_port": 30000, "ports": "[30000]"}).Error; err != nil {
@@ -113,7 +113,7 @@ func TestAGatewayDrainEndsWithTheTermThatStartedIt(t *testing.T) {
 	res.proxy, res.acct = px, acct
 	front := httptest.NewServer(px.Handler())
 	t.Cleanup(front.Close)
-	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("drain-handover", 0)
+	key, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "drain-handover", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

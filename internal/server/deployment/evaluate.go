@@ -14,19 +14,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// persistCatalogWeight records the catalog spec's weight total on a legacy
-// model row that has none. The estimator used this value for the preview it
-// just computed; writing it here - once, at the boundary that knows both the
-// row and the spec - is what lets planning stay a reader.
-func (s *Service) persistCatalogWeight(model *store.Model, weightBytes int64) {
-	if model == nil || model.ID == 0 || weightBytes <= 0 || model.WeightBytes > 0 || s.d.Store == nil {
-		return
-	}
-	if err := s.d.Store.SetModelWeightBytes(model.ID, weightBytes); err != nil && s.d.Log != nil {
-		s.d.Log.Warn("persist catalog weight bytes", "model", model.ID, "error", err)
-	}
-}
-
 // evaluateSchemaVersion is the evaluate response contract version. It is
 // bumped when a fixture-rendered shape changes meaning; within this plan it
 // stays 1.
@@ -39,9 +26,19 @@ const evaluateSchemaVersion = 1
 // caller's: a refusal names only its deployments among the holders of the
 // cards (ADR 0099 decision 7).
 func (s *Service) Evaluate(ctx context.Context, tenant store.TenantID, evaluateReq dto.EvaluateRequest) (dto.EvaluateResponse, error) {
-	defaultPlacementMode(&evaluateReq.DeployRequest)
-	out := &evaluation{tenant: tenant}
-	s.evaluate(ctx, out, evaluateReq)
+	return s.EvaluateAs(ctx, Caller{Tenant: tenant}, evaluateReq)
+}
+
+// EvaluateAs obtains the account and tenant exclusively from authentication.
+// Internal tenant-only previews cannot issue a community ticket.
+func (s *Service) EvaluateAs(ctx context.Context, caller Caller, evaluateReq dto.EvaluateRequest) (dto.EvaluateResponse, error) {
+	tenant := caller.Tenant
+	scoped, err := s.forEvaluation(ctx, caller, &evaluateReq)
+	out := &evaluation{tenant: tenant, account: caller.Account, err: err}
+	if err == nil {
+		defaultPlacementMode(&evaluateReq.DeployRequest)
+		scoped.evaluate(ctx, out, evaluateReq)
+	}
 	if out.err != nil {
 		if tenant != store.DefaultTenantID {
 			return dto.EvaluateResponse{}, tenantRefusal(out.err)
@@ -61,10 +58,15 @@ func (s *Service) Evaluate(ctx context.Context, tenant store.TenantID, evaluateR
 // right after it.
 type evaluation struct {
 	// tenant is the caller's (Evaluate).
-	tenant       store.TenantID
-	resp         dto.EvaluateResponse
-	err          error
-	admissionErr error
+	tenant          store.TenantID
+	account         uint
+	ranks           []communityRank
+	launches        []deploy.ResolveLaunchInput // of ranks, for deploymentRisks
+	confirmedParams string
+	resp            dto.EvaluateResponse
+	err             error
+	admissionErr    error
+	checkErr        error
 }
 
 func (e *evaluation) answer(resp dto.EvaluateResponse) { e.resp = resp }
@@ -88,7 +90,7 @@ func (s *Service) evaluate(ctx context.Context, out *evaluation, evaluateReq dto
 	// Field-attributable validation failures are collected instead of refusing
 	// the request: evaluation is the interactive endpoint, and the form keeps
 	// the draft while it shows each error beside its control. Create refuses.
-	r := &evaluateState{s: s, ctx: ctx, out: out, req: &evaluateReq.DeployRequest, errs: &evaluateFieldErrors{},
+	r := &evaluateState{s: s, ctx: ctx, out: out, req: &evaluateReq.DeployRequest, errs: &evaluateFieldErrors{tenant: out.tenant},
 		editing: evaluateReq.DeploymentID != 0, statedVendor: evaluateReq.TargetVendor}
 	for _, step := range []func() bool{
 		func() bool { return r.resolveEdited(evaluateReq.DeploymentID) },
@@ -162,6 +164,9 @@ type evaluateState struct {
 	excludeDeployment uint
 	statedVendor      string
 	storedMultiEdit   *store.Deployment
+	// storedRecipe is the edited deployment when the preview runs the recipe
+	// it was launched with instead of the template's current content.
+	storedRecipe *store.Deployment
 
 	reqs         map[string][]string
 	profileNode  *store.Node
@@ -315,6 +320,27 @@ func (r *evaluateState) finish() bool {
 	if !r.errs.empty() {
 		r.out.fieldErrors(&r.resp, r.errs)
 		return false
+	}
+	if r.s.edited != nil {
+		err := r.checkPreviewedEdit()
+		if KindOf(err) == KindInternal && err != nil {
+			r.out.err = err
+			return false
+		}
+		if r.errs.add("", err) {
+			r.out.fieldErrors(&r.resp, r.errs)
+			return false
+		}
+	}
+	if r.s.review != nil && r.resp.OK {
+		check, err := r.communityCheck()
+		if err != nil {
+			r.out.checkErr = err
+			r.errs.add("", err)
+			r.out.fieldErrors(&r.resp, r.errs)
+			return false
+		}
+		r.resp.CommunityCheck = check
 	}
 	r.resp.Warnings = uniqueWarnings(r.resp.Warnings)
 	r.out.answer(r.resp)

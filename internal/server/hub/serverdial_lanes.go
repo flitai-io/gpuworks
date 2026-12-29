@@ -84,45 +84,70 @@ func (h *Hub) serverDialAuthenticate(raw net.Conn, secret, lane, sessionID, node
 }
 
 // runServerDialDataLane belongs to the established ctrl session, not the
-// short-lived HTTP/onboarding request that created it.
-func (h *Hub) runServerDialDataLane(s *Session, addr, initialSecret string) {
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go func() {
-		select {
-		case <-s.closed:
-			cancel()
-		case <-ctx.Done():
+// short-lived HTTP/onboarding request that created it. Every attempt dials
+// the node's stored address with its stored token. While the row cannot be
+// read or has none, the values used last serve: first those of the ctrl dial,
+// addr and secret.
+func (h *Hub) runServerDialDataLane(s *Session, addr, secret string) {
+	const firstDelay = 200 * time.Millisecond
+	delay := firstDelay
+	for {
+		// The attempt is announced before it reads the address, so a change
+		// stored meanwhile is either read here or cancels it (redialData).
+		ctx, cancel, live := s.beginDataDial()
+		if !live {
+			return
 		}
-	}()
-	delay := 200 * time.Millisecond
-	for ctx.Err() == nil {
-		secret := initialSecret
-		if node, err := h.store.NodeByUUID(s.NodeUUID); err == nil {
-			if token, ok := node.PlaintextToken(); ok {
+		if stored, token, err := h.store.ServerDialEndpoint(ctx, s.NodeUUID); err == nil {
+			if stored != "" {
+				addr = stored
+			}
+			if token != "" {
 				secret = token
 			}
 		}
 		attached, err := h.dialServerDialDataLane(ctx, s, addr, secret)
-		if ctx.Err() != nil {
-			return
-		}
-		if err != nil {
+		if err != nil && ctx.Err() == nil {
 			h.log.Debug("server_dial data lane ended", "node", s.NodeUUID, "err", err)
 		}
 		if attached {
-			delay = 200 * time.Millisecond
+			delay = firstDelay
 		}
 		timer := time.NewTimer(delay)
 		select {
-		case <-ctx.Done():
-			timer.Stop()
-			return
+		case <-s.closed:
+		case <-ctx.Done(): // redialData: dial again at once
+			delay = firstDelay
 		case <-timer.C:
+			if !attached {
+				delay = min(delay*2, 10*time.Second)
+			}
 		}
-		if !attached {
-			delay = min(delay*2, 10*time.Second)
-		}
+		timer.Stop()
+		cancel()
+	}
+}
+
+// beginDataDial opens the context of one data lane attempt and the wait after
+// it. live is false once the session ended.
+func (s *Session) beginDataDial() (ctx context.Context, cancel context.CancelFunc, live bool) {
+	s.dataMu.Lock()
+	defer s.dataMu.Unlock()
+	if s.endReason != "" {
+		return nil, nil, false
+	}
+	ctx, cancel = context.WithCancel(context.Background())
+	s.dataDialCancel = cancel
+	return ctx, cancel, true
+}
+
+// redialData makes a session without a data lane dial one again now, at the
+// address stored by then. An attached lane stays until it drops.
+func (s *Session) redialData() {
+	s.dataMu.Lock()
+	defer s.dataMu.Unlock()
+	if s.dataDialCancel != nil {
+		s.dataDialCancel()
 	}
 }
 
@@ -172,11 +197,12 @@ func (h *Hub) dialServerDialDataLane(ctx context.Context, s *Session, addr, secr
 	if ctx.Err() != nil {
 		return false, ctx.Err()
 	}
-	s.attachData(data)
-	select {
-	case <-ctx.Done():
-		return true, ctx.Err()
-	case <-data.CloseChan():
-		return true, nil
+	if !s.attachDataVia(data, laneVia{dialCtx: ctx}) {
+		return false, ctx.Err()
 	}
+	select {
+	case <-s.closed:
+	case <-data.CloseChan():
+	}
+	return true, nil
 }

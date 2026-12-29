@@ -84,6 +84,7 @@ func (s *Service) noteHealthCheckableOf(resp *dto.EvaluateResponse, selection *t
 // (resolution binds components) for an evaluation that stopped on a field
 // error before it got to the model.
 func (s *Service) noteHealthCheckable(ctx context.Context, resp *dto.EvaluateResponse, req *dto.DeployRequest, selection templateSelection) {
+	selection.previewWeights = true
 	selection.Components = append([]deploy.ComponentBinding(nil), selection.Components...)
 	model, err := s.resolveDeploymentModelFromTemplate(ctx, req.ModelID, &selection, req.TemplateID)
 	if err != nil {

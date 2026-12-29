@@ -107,6 +107,11 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     const fallback = t("apiError.IMAGE_ARCHIVE_PREVIEW_FAILED", {});
     return t(`images:archivePreviewReason.${String(params.reason ?? "unreadable")}`, { defaultValue: fallback });
   }
+  if (error.code === "SERVER_RELEASE_TOO_OLD_FOR_DATA" && params.marker === "audit") {
+    // The code's own text speaks of tenants; marker says which record needs
+    // the newer release.
+    return t("settings:error.releaseTooOldForAudit", { ...params, defaultValue: error.fallback || error.code });
+  }
   if (error.code === "SETTING_REMOVED") {
     const target = params.setting === "default_model_source" ? "modelSource"
       : params.route === "/api/v1/pull/source-rules" ? "sourceRules"
@@ -209,6 +214,9 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // server sends exit_code only for a process that exited, and the text
     // that names a code is used only then.
     return t("deployments:runtimeFailure.oomKilledRunningError", { defaultValue: error.fallback || error.code });
+  }
+  if (error.code === "COMMUNITY_UNAVAILABLE" && params.reason === "timeout") {
+    return t("inferenceTemplates:apiError.communityUnavailableTimeout", { defaultValue: error.fallback || error.code });
   }
   const key = `apiError.${error.code}`;
   // Deploy-scoped codes must reach this renderer. Direct common lookups in

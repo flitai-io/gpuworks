@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 
+	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/bench/dataset"
 )
 
@@ -64,6 +65,7 @@ func (a *apiHandlers) importBenchmarkDataset(w http.ResponseWriter, r *http.Requ
 			map[string]any{"bytes": len(answer), "limit": benchmarkDatasetAnswerLimit, "samples": len(samples)})
 		return
 	}
+	a.appendAudit(r, store.AuditObject{})
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(append(answer, '\n'))

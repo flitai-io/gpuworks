@@ -20,24 +20,30 @@ def format_text(template, **values):
     return template
 
 
+def spelled(*templates):
+    """A pattern for a locale's own wording of a count, its numbers as groups."""
+    return re.compile("^(?:" + "|".join(
+        re.sub(r"\\\{\\\{\w+\\\}\\\}", r"(\\d+)", re.escape(template)) for template in templates) + ")$")
+
+
 def action(scope, label):
     accessible = r"\s*".join(label) if re.fullmatch(r"[㐀-鿿]{2}", label) else re.escape(label)
     return scope.get_by_role("button", name=re.compile(accessible)).first
 
 
 def confirm_popconfirm(page):
-    popconfirm = page.locator(".ant-popconfirm")
+    popconfirm = page.get_by_role("dialog")
     expect(popconfirm).to_be_visible(timeout=5000)
-    popconfirm.locator(".ant-btn-primary").click()
+    popconfirm.locator("button:last-child").click()
 
 
 def assert_point_table(page, ui, point):
     # The points table is still antd's Table (pages/evaluations/PointResultsTable.tsx:50,
     # which passes its own title prop), so it keeps the antd wrapper and classes.
-    table = page.locator(".ant-table-wrapper").filter(
+    table = page.locator("[data-slot=table]").filter(
         has=page.get_by_text(ui["pointTable"]["title"], exact=True))
     expect(table).to_have_count(1)
-    row = table.locator("tbody tr.ant-table-row").filter(
+    row = table.locator("[data-slot=table-body] [data-proximity-index]").filter(
         has=page.get_by_role("cell", name=f"#{point['seq']}", exact=True))
     expect(row).to_have_count(1)
     headers = table.locator("thead").first.locator("th").all_text_contents()

@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // defaultProbeRepo is the repository a connectivity test asks about when the
@@ -72,5 +73,6 @@ func (a *apiHandlers) testSourceRule(w http.ResponseWriter, r *http.Request) {
 	for _, outcome := range result.Outcomes {
 		out.Outcomes = append(out.Outcomes, dto.SourceProbeOutcome{Base: outcome.Base, Status: outcome.Status, Code: outcome.Code, LatencyMS: outcome.LatencyMS, Error: outcome.Error})
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.NodeAuditObject(node), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, out)
 }

@@ -25,13 +25,34 @@ func OpenRuntime(ctx context.Context, path string, b *bus.Bus, backend RuntimeBa
 // under the runtime lease and applies only schema migrations. Expanded Raft
 // clusters need a separate coordinated quorum migration operation.
 func OpenRuntimeForMigration(ctx context.Context, path string, b *bus.Bus, backend RuntimeBackend) (*Store, error) {
-	return openRuntimeWith(ctx, path, b, true, backend.runtimeDatabase().openForMigration)
+	return OpenRuntimeForMigrationWith(ctx, path, b, OpenOptions{Backend: backend})
+}
+
+// OpenRuntimeForMigrationWith is OpenRuntimeForMigration with OpenOptions.
+func OpenRuntimeForMigrationWith(ctx context.Context, path string, b *bus.Bus, o OpenOptions) (*Store, error) {
+	if err := o.ValidateRuntime(); err != nil {
+		return nil, err
+	}
+	return openRuntimeWith(ctx, path, b, true, func(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error) {
+		return o.Backend.runtimeDatabase().openForMigrationWith(ctx, path, b, existing, o)
+	})
 }
 
 // OpenExistingRuntime opens an established native database for offline metadata
 // operations. It neither initializes schema nor runs application recovery.
 func OpenExistingRuntime(ctx context.Context, path string, b *bus.Bus, backend RuntimeBackend) (*Store, error) {
-	return openRuntimeWith(ctx, path, b, true, backend.runtimeDatabase().open)
+	return OpenExistingRuntimeWith(ctx, path, b, OpenOptions{Backend: backend})
+}
+
+// OpenExistingRuntimeWith is OpenExistingRuntime with OpenOptions (such as
+// Audit for builds that keep audit events).
+func OpenExistingRuntimeWith(ctx context.Context, path string, b *bus.Bus, o OpenOptions) (*Store, error) {
+	if err := o.ValidateRuntime(); err != nil {
+		return nil, err
+	}
+	return openRuntimeWith(ctx, path, b, true, func(ctx context.Context, path string, b *bus.Bus, existing bool) (*Store, error) {
+		return o.Backend.runtimeDatabase().openExistingWith(ctx, path, b, existing, o)
+	})
 }
 
 // HasExpandedRuntime inspects the durable Raft membership before the ordinary

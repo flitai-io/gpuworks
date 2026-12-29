@@ -35,6 +35,7 @@ def _build_batch_inputs(
     residuals: list[int] | None = None,
     seed: int = 42,
     cand_override: str | None = None,
+    mask_mode: int = 3,
 ) -> dict:
     torch.manual_seed(seed)
     bsz = len(q_lens)
@@ -86,7 +87,7 @@ def _build_batch_inputs(
         max_seqlen_k=max_k,
         layout_q="TND",
         layout_k="PA_BBND",
-        mask_mode=3,
+        mask_mode=mask_mode,
         cmp_ratio=cmp_ratio,
     )
 
@@ -130,6 +131,7 @@ def _build_batch_inputs(
         "cmp_ratio": cmp_ratio,
         "topk": topk,
         "block_size": block_size,
+        "mask_mode": mask_mode,
         "cand": cand.to(device),
     }
 
@@ -241,6 +243,7 @@ def _verify_qli_case(
     cmp_ratio: int = 1,
     residuals: list[int] | None = None,
     cand_override: str | None = None,
+    mask_mode: int = 3,
 ) -> None:
     inp = _build_batch_inputs(
         device,
@@ -250,6 +253,7 @@ def _verify_qli_case(
         cmp_ratio=cmp_ratio,
         residuals=residuals,
         cand_override=cand_override,
+        mask_mode=mask_mode,
     )
     out = torch.ops._C_ascend.npu_quant_lightning_indexer_v3(
         inp["q"],
@@ -271,7 +275,7 @@ def _verify_qli_case(
         max_seqlen_q=inp["max_q"],
         layout_q="TND",
         layout_k="PA_BBND",
-        mask_mode=3,
+        mask_mode=mask_mode,
         cmp_ratio=inp["cmp_ratio"],
     )
     torch.npu.synchronize()
@@ -307,6 +311,40 @@ def run_qli_correctness(device: torch.device) -> None:
             cand_override="dup_r11_leak",
         )
         _verify_qli_case(device, label="mode3_dense", g_size=g_size, q_lens=[8], k_lens=[4096], mode=3)
+        # Multi-gS1 per-AICore L0A-pinning regression (catches TPipe M_MTE1 EVENT_ID0..2 conflicts
+        # that only trigger when each AICore executes >=2 consecutive gS1 blocks during chunked prefill).
+        _verify_qli_case(device, label="multi_gs1_odd_q511_k2048", g_size=g_size, q_lens=[511], k_lens=[2048], mode=1)
+        # mode=2 split-core / empty-first-tile & cross-gS1 bitmapSlot regression (catches missing
+        # MTE2_MTE1 before L0A pin when blkCnt==0 on isFirstS2InnerLoop and bitmap slot aliasing).
+        _verify_qli_case(device, label="mode2_ld_empty_first_q16_k32768", g_size=g_size, q_lens=[16], k_lens=[32768], mode=2)
+        _verify_qli_case(device, label="mode2_multi_gs1_q259_k32768", g_size=g_size, q_lens=[259], k_lens=[32768], mode=2)
+        stress_inp = _build_batch_inputs(device, [512], [2048], g_size=g_size, mask_mode=0)
+        for _ in range(50):
+            torch.ops._C_ascend.npu_quant_lightning_indexer_v3(
+                stress_inp["q"],
+                stress_inp["k"],
+                stress_inp["w"],
+                stress_inp["qs"],
+                stress_inp["ks"],
+                stress_inp["topk"],
+                2,
+                block_table=stress_inp["block_table"],
+                metadata=stress_inp["meta"],
+                candidate_topk_index=None,
+                candidate_mode=1,
+                candidate_topk_blocks=2048,
+                candidate_block_size=8,
+                cu_seqlens_q=stress_inp["cu_seqlens_q"],
+                seqused_k=stress_inp["seqused_k"],
+                cmp_residual_k=None,
+                max_seqlen_q=stress_inp["max_q"],
+                layout_q="TND",
+                layout_k="PA_BBND",
+                mask_mode=0,
+                cmp_ratio=1,
+            )
+        torch.npu.synchronize()
+        print(f"[PASS] QLI v8 multi-gS1 L0A pin stress: q512_k2048_mm0 x50 (G={g_size})", flush=True)
 
 
 def run_fqlim_upstream_pytest(vllm_ascend_root: Path) -> None:

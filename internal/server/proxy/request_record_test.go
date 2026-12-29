@@ -43,19 +43,21 @@ func TestCacheReportOmitsZero(t *testing.T) {
 // truncation.
 func TestCopyObservationOutcome(t *testing.T) {
 	for _, tc := range []struct {
-		name     string
-		readErr  error
-		writeErr error
-		want     uxrecord.Outcome
+		name       string
+		readErr    error
+		writeErr   error
+		clientGone bool
+		want       uxrecord.Outcome
 	}{
-		{"complete", io.EOF, nil, uxrecord.OutcomeOK},
-		{"client left while reading", context.Canceled, nil, uxrecord.OutcomeClientClosed},
-		{"client left while writing", nil, errors.New("broken pipe"), uxrecord.OutcomeClientClosed},
-		{"upstream cut", io.ErrUnexpectedEOF, nil, uxrecord.OutcomeTruncated},
-		{"upstream deadline", context.DeadlineExceeded, nil, uxrecord.OutcomeTruncated},
+		{"complete", io.EOF, nil, false, uxrecord.OutcomeOK},
+		{"client left while reading", context.Canceled, nil, true, uxrecord.OutcomeClientClosed},
+		{"upstream canceled while client alive", context.Canceled, nil, false, uxrecord.OutcomeTruncated},
+		{"client left while writing", nil, errors.New("broken pipe"), false, uxrecord.OutcomeClientClosed},
+		{"upstream cut", io.ErrUnexpectedEOF, nil, false, uxrecord.OutcomeTruncated},
+		{"upstream deadline", context.DeadlineExceeded, nil, false, uxrecord.OutcomeTruncated},
 	} {
 		got := uxrecord.Outcome(255)
-		o := &copyObservation{log: slog.New(slog.NewTextHandler(io.Discard, nil)), declaredLen: -1, status: 200}
+		o := &copyObservation{log: slog.New(slog.NewTextHandler(io.Discard, nil)), declaredLen: -1, status: 200, clientGone: tc.clientGone}
 		o.onFinish = func(_ int, _ time.Duration, _ responseStats, outcome uxrecord.Outcome) { got = outcome }
 		o.writeErr = tc.writeErr
 		o.finish(tc.readErr)
@@ -83,7 +85,7 @@ func TestCopyObservationOutcomeAfterTheLastEvent(t *testing.T) {
 		{"the last event never reached the client", middle + last, errors.New("broken pipe"), uxrecord.OutcomeClientClosed, true},
 	} {
 		got, gotStats := uxrecord.Outcome(255), responseStats{}
-		o := &copyObservation{log: slog.New(slog.NewTextHandler(io.Discard, nil)), declaredLen: -1, status: 200}
+		o := &copyObservation{log: slog.New(slog.NewTextHandler(io.Discard, nil)), declaredLen: -1, status: 200, clientGone: true}
 		o.response = newResponseObserver(chatPath, 200, sseHeader(), time.Unix(0, 0))
 		o.response.observe([]byte(tc.body))
 		o.onFinish = func(_ int, _ time.Duration, stats responseStats, outcome uxrecord.Outcome) {

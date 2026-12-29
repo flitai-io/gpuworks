@@ -225,7 +225,7 @@ func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *pack
 			r.takeMaterialReceiver(a, r.owner.materialReceiver)
 		}
 	} else {
-		enrollment, err := prepareEnrollmentServerWithClosure(r.bundle, a.store, signer, a.log, catalog, r.owner, a.singleMemberObservation(r), r.managementClosure, r.clusterClock)
+		enrollment, err := prepareEnrollmentServerWithClosure(r.bundle, a.store, signer, a.log, catalog, r.owner, a.singleMemberObservation(r), r.managementClosure, r.clusterClock, a.proxyTrust)
 		if err != nil {
 			return err
 		}
@@ -444,15 +444,22 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 			}
 		}()
 	}
+	stopStall := func() {}
+	if r.routesMemberSessions(a.store) {
+		stopStall = r.startStallHandover(ctx, a)
+	}
 	stopHeadroom := r.startStorageHeadroom(ctx, a)
 	return func() {
 		stopHeadroom()
+		stopStall()
 		control.Wait()
 		_ = adminSock.Close()
 		closeSessions()
 		a.stopEnrollment()
 	}, nil
 }
+
+func (r *memberRuntime) announceStop() { r.changes.Load().AnnounceStop() }
 
 func (r *memberRuntime) runLeaderTerm(ctx context.Context, a *App, run func(context.Context)) {
 	a.runLeaderController(ctx, r.grace, run)
@@ -517,7 +524,7 @@ func (a *App) assembleBusinessGeneration(bundle *enrollmentBundle, holdSchedulin
 		return nil, errors.New("business generation requires a closed member")
 	}
 	member := closed.member
-	if err := checkStoredPluginState(a.store); err != nil {
+	if err := checkStoredPluginState(member.cfg, a.store); err != nil {
 		return nil, err
 	}
 	if err := requireNormalizedLaunchConfigs(a.store); err != nil {

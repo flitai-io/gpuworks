@@ -1,6 +1,8 @@
 package scheduler
 
 import (
+	"slices"
+
 	serverestimate "gpuworks.ai/gpuworks/internal/server/estimate"
 	"gpuworks.ai/gpuworks/pkg/topoparse"
 )
@@ -37,17 +39,29 @@ func plan(req Request, node NodeSnapshot) ([]Plan, []Rejected) {
 	// weight-derived estimate once it sees the concrete group.
 	eligible := allowedGPUs(usableGPUs(node.GPUs, req, 0), req.AllowedGPUIndexes)
 
+	// Keep the original order and the single-device pool available even if
+	// wider groups are tried first. Whole-card nodes need no second copy.
+	multi := eligible
+	singleOnly := func(g GPU) bool { return g.SingleDeviceOnly }
+	if slices.ContainsFunc(eligible, singleOnly) {
+		multi = slices.DeleteFunc(slices.Clone(eligible), singleOnly)
+	}
+
 	for _, groupSize := range groupSizes {
 		// The tensor degree must divide the attention head count (when known) for valid sharding.
 		if heads := headTP(req, groupSize); req.HeadCount > 0 && req.HeadCount%heads != 0 {
 			rejected = append(rejected, Rejected{TP: groupSize, Reason: reasonTPNotDivisible(heads, req.HeadCount)})
 			continue
 		}
-		if len(eligible) < groupSize {
-			rejected = append(rejected, Rejected{TP: groupSize, Reason: reasonInsufficientGPUs(req, groupSize, reportNeed(req, groupSize, 0), len(eligible))})
+		pool := eligible
+		if groupSize > 1 || req.Parallel.NNodes > 1 {
+			pool = multi
+		}
+		if len(pool) < groupSize {
+			rejected = append(rejected, Rejected{TP: groupSize, Reason: reasonInsufficientGPUs(req, groupSize, reportNeed(req, groupSize, 0), len(pool))})
 			continue
 		}
-		placed, reason, ok := admit(req, node, eligible, groupSize)
+		placed, reason, ok := admit(req, node, pool, groupSize)
 		if !ok {
 			rejected = append(rejected, Rejected{GPUIndexes: placed.group, TP: groupSize, Reason: reason})
 			continue
@@ -319,38 +333,11 @@ func containsInt(values []int, want int) bool {
 	return false
 }
 
-// selectGroup chooses tp GPUs from eligible, preferring (1) a subset of a
-// fast-interconnect clique, (2) same-NUMA GPUs, (3) any. Returns the indexes, a
-// connectivity tag, and the topology score contribution.
+// selectGroup chooses tp GPUs from eligible using the node's topology matrix
+// (preferring zero cross-CPU links, full/connected fast-interconnect fabrics,
+// single-socket/NUMA locality, and best-fit domain packing).
 func selectGroup(eligible []GPU, tp int, topo *topoparse.Topology) ([]int, string, int) {
-	idx := indexesOf(eligible)
-	if tp == 1 {
-		return idx[:1], "single", 0
-	}
-
-	// (1) Fast-interconnect clique subset.
-	if topo != nil {
-		for _, clique := range fastCliques(topo) {
-			inClique := intersectPreserve(idx, clique)
-			if len(inClique) >= tp {
-				return inClique[:tp], "nvlink", 30
-			}
-		}
-	}
-	// (2) same NUMA node.
-	byNUMA := map[int][]int{}
-	numaOf := map[int]int{}
-	for _, g := range eligible {
-		byNUMA[g.NUMANode] = append(byNUMA[g.NUMANode], g.Index)
-		numaOf[g.Index] = g.NUMANode
-	}
-	for numa, gs := range byNUMA {
-		if numa >= 0 && len(gs) >= tp {
-			return gs[:tp], "numa", 10
-		}
-	}
-	// (3) any — cross-NUMA/PCIe.
-	return idx[:tp], "cross", -10
+	return selectGroupByTopology(eligible, tp, topo)
 }
 
 func fastCliques(topo *topoparse.Topology) [][]int {
@@ -369,6 +356,8 @@ func topologyReasonCode(conn string) string {
 		return ReasonTopologyNVLink
 	case "numa":
 		return ReasonTopologyNUMA
+	case "same_cpu":
+		return ReasonTopologySameCPU
 	case "cross":
 		return ReasonTopologyCross
 	default:
@@ -380,21 +369,6 @@ func indexesOf(gpus []GPU) []int {
 	out := make([]int, len(gpus))
 	for i, g := range gpus {
 		out[i] = g.Index
-	}
-	return out
-}
-
-// intersectPreserve returns the elements of a that are in b, preserving a's order.
-func intersectPreserve(a, b []int) []int {
-	set := make(map[int]bool, len(b))
-	for _, x := range b {
-		set[x] = true
-	}
-	var out []int
-	for _, x := range a {
-		if set[x] {
-			out = append(out, x)
-		}
 	}
 	return out
 }

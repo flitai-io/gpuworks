@@ -75,10 +75,23 @@ type deleter struct {
 // TestDeleteRegistryCoversEveryTable.
 var deleters = []deleter{
 	{
+		Resource: "community_release",
+		Form:     deleteImmediate,
+		SetFunc:  "deleteCommunityReleasesTx",
+		Tables: []tableFate{
+			{"community_releases", "", rowsDeleted, "a retired or unstaged version with no remaining references and its managed catalog spec"},
+			{"community_copies", "current_local_release_id", rowsUnlinked, "retirement clears the pointer before collection, and the last release removes the empty copy"},
+			{"community_operations", "object_id", rowsKept, "only the cancelled or expired stage goes away; other leases pin the release and idempotency receipts live until expiry"},
+			{"private_origins", "local_release_id", rowsKept, "private derivatives pin their original version"},
+			{"deployment_origins", "local_release_id", rowsKept, "deployment history pins the exact original after deletion"},
+		},
+		Referrers: "live deployments block copy retirement; active pointers, leases, private origins and deployment references keep the version",
+	},
+	{
 		Resource: "node",
 		Form:     deleteImmediate,
 		SetFunc:  "deleteNodesTx",
-		Cascades: []string{"deployment", "instance"},
+		Cascades: []string{"deployment", "instance", "compute_container"},
 		Tables: []tableFate{
 			{"nodes", "", rowsDeleted, "the root"},
 			{"gpus", "node_id", rowsDeleted, "the node's cards"},
@@ -97,6 +110,11 @@ var deleters = []deleter{
 			{"slurm_gpu_nodes", "name", rowsDeleted, "its row in its entry's last reported list, by name"},
 			{"provider_instances", "node_id", rowsUnlinked, "the cloud instance it was stays its account's until released"},
 			{"deleted_nodes", "uuid", rowsKept, "the tombstone the deletion writes: the name the node's history shows"},
+			{"compute_containers", "wait_node_id", rowsUnlinked, "a waiting compute container stops reserving cards on it"},
+			{"compute_containers", "want_node_id", rowsKept, "the node a user asked for, which is the user's request"},
+			{"compute_containers", "node_id", rowsRefuse, "a compute container on it keeps it; a forced deletion fails the compute container, which still names the node it was on"},
+			{"compute_container_volumes", "node_id", rowsRefuse, "a local data volume keeps it; a forced deletion keeps the row of what was lost"},
+			{"card_claims", "node_id", rowsRefuse, "a held card's compute container keeps the node; a forced deletion releases it"},
 			{"deployments", "node_ids", rowsRefuse, "a deployment that names it (node_id or node_ids) keeps it, unless every one is Idle and goes with it"},
 			{"model_files", "removal_node_id", rowsRefuse, "an unconfirmed removal keeps the node that must confirm it"},
 			{"model_files", "writer_node_id", rowsKept, "another node's or a shared storage's copy, which names the node that wrote it; the copy is not the node's"},
@@ -119,7 +137,7 @@ var deleters = []deleter{
 			{"sched_card_hourly", "node_uuid", rowsKept, "scheduling card switch history by node UUID; retention removes it (RetainStats)"},
 			{"sched_card_daily", "node_uuid", rowsKept, "scheduling card switch history by node UUID; retention removes it (RetainStats)"},
 		},
-		Refusals:  []string{"NODE_IN_USE", "NODE_DELETE_HAS_INSTANCES", "CACHE_DELETION_PENDING"},
+		Refusals:  []string{"NODE_IN_USE", "NODE_DELETE_HAS_INSTANCES", "CACHE_DELETION_PENDING", "NODE_DELETE_HAS_COMPUTE_CONTAINERS"},
 		Referrers: "deployments that name the node and instances on it that are not only leaving refuse it; a model-file removal its agent has not confirmed refuses it",
 		ReapChunk: NodeReapChunk,
 	},
@@ -136,6 +154,7 @@ var deleters = []deleter{
 			{"lifecycle_schedules", "deployment_id", rowsDeleted, "its schedules"},
 			{"api_key_deployments", "deployment_id", rowsDeleted, "the grants of API keys scoped to it"},
 			{"deleted_deployments", "id", rowsKept, "the names the deletion writes, for the usage and statistics it leaves"},
+			{"deployment_origins", "deployment_id", rowsKept, "the deleted deployment's original release, effective parameters and artifact references remain part of its history"},
 			{"usage_hourly", "deployment_id", rowsKept, "usage history; retention removes it"},
 			{"usage_daily", "deployment_id", rowsKept, "usage history; retention removes it"},
 			{"card_time_hourly", "deployment_id", rowsKept, "metered card time: written under the tenant and owner it was sampled with and never rewritten when the deployment goes (ADR 0103 decision 1); no retention removes it yet (ADR 0103 step 3)"},
@@ -159,6 +178,73 @@ var deleters = []deleter{
 			{"instance_events", "instance_id", rowsKept, "history, with an INSTANCE_REMOVED event for the cards it held; retention removes it"},
 		},
 		Referrers: "nothing keeps an instance; its deployment or node decides",
+	},
+	{
+		Resource: "compute_container",
+		// Marked deleting first; the rows go when its node reports the
+		// container removed.
+		Form:    deleteMarked,
+		SetFunc: "deleteComputeContainersTx",
+		Tables: []tableFate{
+			{"compute_containers", "", rowsDeleted, "the root"},
+			{"compute_container_args", "compute_container_id", rowsDeleted, "its entrypoint and command"},
+			{"compute_container_envs", "compute_container_id", rowsDeleted, "its environment"},
+			{"compute_container_mounts", "compute_container_id", rowsDeleted, "what it mounts"},
+			{"compute_container_ports", "compute_container_id", rowsDeleted, "its declared ports"},
+			{"compute_container_bound_cards", "compute_container_id", rowsDeleted, "the cards its container was made with"},
+			{"card_claims", "compute_container_id", rowsDeleted, "the cards it holds and asked for"},
+			{"compute_container_images", "compute_container_id", rowsKept, "an image saved from it outlives it"},
+		},
+		Referrers: "nothing keeps a compute container; its volume and saved images stay",
+	},
+	{
+		Resource: "compute_container_volume",
+		Form:     deleteMarked,
+		SetFunc:  "deleteComputeContainerVolumesTx",
+		Tables: []tableFate{
+			{"compute_container_volumes", "", rowsDeleted, "the root"},
+			{"compute_containers", "volume_id", rowsRefuse, "a compute container that mounts it keeps it"},
+		},
+		Refusals:  []string{"COMPUTE_CONTAINER_VOLUME_IN_USE"},
+		Referrers: "a compute container that mounts it refuses it",
+	},
+	{
+		Resource: "saved_image",
+		Form:     deleteImmediate,
+		SetFunc:  "deleteSavedImagesTx",
+		Tables: []tableFate{
+			{"compute_container_images", "", rowsDeleted, "the root: whose an image saved from a compute container is, deleted with its catalog row"},
+		},
+		Referrers: "the image catalog's references decide whether the image goes",
+	},
+	{
+		Resource: "ssh_key",
+		Form:     deleteImmediate,
+		SetFunc:  "deleteSSHKeysTx",
+		Tables: []tableFate{
+			{"user_ssh_keys", "", rowsDeleted, "the root"},
+		},
+		Referrers: "nothing keeps a key",
+	},
+	{
+		Resource: "compute_container_shared_dir",
+		Form:     deleteImmediate,
+		SetFunc:  "deleteComputeContainerSharedDirsTx",
+		Tables: []tableFate{
+			{"compute_container_shared_dirs", "", rowsDeleted, "the root"},
+			{"compute_container_mounts", "ref_id", rowsRefuse, "a compute container that mounts it keeps it (kind shared)"},
+		},
+		Refusals:  []string{"COMPUTE_CONTAINER_SHARED_DIR_IN_USE"},
+		Referrers: "a compute container that mounts it refuses it",
+	},
+	{
+		Resource: "compute_container_quota",
+		Form:     deleteImmediate,
+		SetFunc:  "deleteComputeContainerQuotasTx",
+		Tables: []tableFate{
+			{"user_compute_container_quotas", "", rowsDeleted, "the root: an account's override, whose removal is the site default"},
+		},
+		Referrers: "nothing keeps an override",
 	},
 }
 

@@ -11,7 +11,9 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +27,10 @@ import (
 // agentLogBytes bounds a node's agent log in a collection (agent.log and its
 // previous generation are 10 MiB each).
 const agentLogBytes = int64(24 << 20)
+
+// nodeExtraDiagBytes bounds each supplemental node diagnostics text file
+// (such as dmesg-hardware.log or accelerator-links.txt).
+const nodeExtraDiagBytes = int64(256 << 10)
 
 // doctorTimeout is how long a node's diagnosis may take (the server's own
 // wait for one, troubleshooting: agent caps it at 100 s).
@@ -115,14 +121,29 @@ func (m *Manager) buildBundle(ctx context.Context, b Bundle) (Bundle, error) {
 	// cluster did can be read from all of its members' records.
 	m.collectMembers(ctx, b, work, add)
 
-	// Debug sessions that overlap the window: the server's files as they
-	// are, and the session ids the nodes are asked for.
-	sessions := m.sessionsIn(b.From, b.To)
+	// Debug sessions that overlap the window and match the collection's scope:
+	// the server's files (filtered to selected deployments' requests) and the
+	// session ids each selected node is asked for.
+	depSet := make(map[uint]bool, len(b.Deployments))
+	for _, id := range b.Deployments {
+		depSet[id] = true
+	}
+	sessions := m.sessionsForBundle(b, depSet)
 	for _, s := range sessions {
-		dir := filepath.Join(m.DebugDir(), s)
+		dir := filepath.Join(m.DebugDir(), s.ID)
 		_ = filepath.WalkDir(dir, func(p string, d os.DirEntry, err error) error {
-			if err != nil || d.IsDir() {
+			if err != nil || d.IsDir() || !d.Type().IsRegular() || d.Name() == "session.json.tmp" {
 				return nil //nolint:nilerr // A diagnostics bundle skips unreadable files and retains the available evidence.
+			}
+			relInSession, err := filepath.Rel(dir, p)
+			if err != nil {
+				return nil //nolint:nilerr // Skip entries whose relative path cannot be computed instead of aborting the bundle.
+			}
+			if strings.HasPrefix(filepath.ToSlash(relInSession), "requests/") {
+				depID, ok := requestFileDeploymentID(d.Name())
+				if !ok || !depSet[depID] {
+					return nil
+				}
 			}
 			rel, _ := filepath.Rel(m.DebugDir(), p)
 			info, _ := d.Info()
@@ -143,12 +164,13 @@ func (m *Manager) buildBundle(ctx context.Context, b Bundle) (Bundle, error) {
 			add(skippedItem("nodes/"+uuid, messages.CheckDiagnosticsNodeOffline), nil)
 			continue
 		}
+		nodeSessions := nodeSessionsFor(sessions, uuid)
 		wg.Add(1)
-		go func(uuid string) {
+		go func(uuid string, nodeSessions []string) {
 			defer wg.Done()
 			sem <- struct{}{}
 			defer func() { <-sem }()
-			m.collectNode(ctx, uuid, sessions, b.From, b.To, work, add)
+			m.collectNode(ctx, uuid, nodeSessions, b.From, b.To, work, add)
 			if b.Doctor {
 				stage("nodes/"+uuid+"/doctor.json", func(w io.Writer) (int64, bool, error) {
 					callCtx, cancel := context.WithTimeout(ctx, doctorTimeout)
@@ -161,7 +183,7 @@ func (m *Manager) buildBundle(ctx context.Context, b Bundle) (Bundle, error) {
 					return int64(n), false, err
 				})
 			}
-		}(uuid)
+		}(uuid, nodeSessions)
 	}
 
 	// Instance logs.
@@ -185,6 +207,7 @@ func (m *Manager) buildBundle(ctx context.Context, b Bundle) (Bundle, error) {
 		names = append(names, name)
 	}
 	sort.Strings(names)
+	redactedDocs := make(map[string]any, len(docs))
 	for _, name := range names {
 		doc := docs[name]
 		stage("db/"+name+".json", func(w io.Writer) (int64, bool, error) {
@@ -196,6 +219,7 @@ func (m *Manager) buildBundle(ctx context.Context, b Bundle) (Bundle, error) {
 			if err != nil {
 				return 0, false, err
 			}
+			redactedDocs[name] = redacted
 			raw, err := json.MarshalIndent(redacted, "", "  ")
 			if err != nil {
 				return 0, false, err
@@ -204,6 +228,14 @@ func (m *Manager) buildBundle(ctx context.Context, b Bundle) (Bundle, error) {
 			return int64(n), false, err
 		})
 	}
+
+	// Summary markdown built purely from the already-collected metadata,
+	// redacted records, and node doctor reports.
+	stage("summary.md", func(w io.Writer) (int64, bool, error) {
+		text := renderBundleSummary(b, redactedDocs, work)
+		n, err := io.WriteString(w, text)
+		return int64(n), false, err
+	})
 
 	sort.Slice(b.Items, func(i, j int) bool { return b.Items[i].Path < b.Items[j].Path })
 	sort.Slice(entries, func(i, j int) bool { return entries[i].name < entries[j].name })
@@ -275,13 +307,20 @@ func (m *Manager) serverLogWindow(ctx context.Context, w io.Writer, from, to tim
 	return logWindow(ctx, m.sources.ServerLogFiles(), w, from, to, ServerLogBytes)
 }
 
-// sessionsIn are the debug sessions that overlap the window.
-func (m *Manager) sessionsIn(from, to time.Time) []string {
+// sessionsForBundle returns the debug sessions that overlap b's window and
+// intersect b's scope. Deployment-scoped sessions require an intersecting
+// deployment; node-only sessions require an intersecting node; server-only
+// sessions (no deployments and no nodes) carry no request payloads and match.
+func (m *Manager) sessionsForBundle(b Bundle, depSet map[uint]bool) []DebugSession {
 	entries, err := os.ReadDir(m.DebugDir())
 	if err != nil {
 		return nil
 	}
-	var out []string
+	nodeSet := make(map[string]bool, len(b.Nodes))
+	for _, u := range b.Nodes {
+		nodeSet[u] = true
+	}
+	var out []DebugSession
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
@@ -291,19 +330,70 @@ func (m *Manager) sessionsIn(from, to time.Time) []string {
 			continue
 		}
 		var s DebugSession
-		if json.Unmarshal(raw, &s) != nil {
+		if json.Unmarshal(raw, &s) != nil || !validID(s.ID) || s.ID != e.Name() {
 			continue
 		}
 		end := s.Until
 		if s.EndedAt != nil {
 			end = *s.EndedAt
 		}
-		if !s.StartedAt.After(to) && !end.Before(from) {
+		if s.StartedAt.After(b.To) || end.Before(b.From) {
+			continue
+		}
+		if !sessionMatchesBundle(s, depSet, nodeSet) {
+			continue
+		}
+		out = append(out, s)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].ID < out[j].ID })
+	return out
+}
+
+func sessionMatchesBundle(s DebugSession, depSet map[uint]bool, nodeSet map[string]bool) bool {
+	if len(s.DeploymentIDs) > 0 {
+		for _, id := range s.DeploymentIDs {
+			if depSet[id] {
+				return true
+			}
+		}
+		return false
+	}
+	if len(s.NodeUUIDs) > 0 {
+		for _, u := range s.NodeUUIDs {
+			if nodeSet[u] {
+				return true
+			}
+		}
+		return false
+	}
+	return true
+}
+
+func nodeSessionsFor(sessions []DebugSession, uuid string) []string {
+	var out []string
+	for _, s := range sessions {
+		if len(s.NodeUUIDs) == 0 || slices.Contains(s.NodeUUIDs, uuid) {
 			out = append(out, s.ID)
 		}
 	}
-	sort.Strings(out)
 	return out
+}
+
+// requestFileDeploymentID extracts the deployment ID prefix from a recorded
+// request filename (<deploymentID>-<requestID>.jsonl).
+func requestFileDeploymentID(name string) (uint, bool) {
+	if !strings.HasSuffix(name, ".jsonl") {
+		return 0, false
+	}
+	prefix, _, ok := strings.Cut(name, "-")
+	if !ok || prefix == "" {
+		return 0, false
+	}
+	v, err := strconv.ParseUint(prefix, 10, strconv.IntSize)
+	if err != nil {
+		return 0, false
+	}
+	return uint(v), true
 }
 
 // collectNode reads a node's part (diagnostics.read): its agent log, cut to
@@ -318,6 +408,10 @@ func (m *Manager) collectNode(ctx context.Context, uuid string, sessions []strin
 		return
 	}
 	defer rc.Close()
+	allowedSessions := make(map[string]bool, len(sessions))
+	for _, s := range sessions {
+		allowedSessions[s] = true
+	}
 	limit := agentLogBytes + int64(len(sessions))*NodeDebugBytes + (1 << 20)
 	tr := tar.NewReader(io.LimitReader(rc, limit))
 	var logs [2][]byte // agent.log.1, agent.log
@@ -340,7 +434,36 @@ func (m *Manager) collectNode(ctx context.Context, uuid string, sessions []strin
 			} else {
 				logs[1] = raw
 			}
+		case clean == "dmesg-hardware.log" || clean == "accelerator-links.txt":
+			local := filepath.Join(work, "nodes", uuid, clean)
+			if err := m.mkdirAll(filepath.Dir(local), 0o700); err != nil {
+				add(failedItem(name+"/"+clean, messages.CheckDiagnosticsItemStageFailed, err, 0), nil)
+				continue
+			}
+			f, err := m.createFile(local)
+			if err != nil {
+				add(failedItem(name+"/"+clean, messages.CheckDiagnosticsItemStageFailed, err, 0), nil)
+				continue
+			}
+			n, copyErr := io.Copy(f, io.LimitReader(tr, nodeExtraDiagBytes))
+			closeErr := f.Close()
+			if copyErr == nil {
+				copyErr = closeErr
+			}
+			if copyErr != nil {
+				code := messages.CheckDiagnosticsItemReadFailed
+				if isStorageFullError(copyErr) {
+					code = messages.CheckDiagnosticsItemStageFailed
+				}
+				add(failedItem(name+"/"+clean, code, copyErr, n), nil)
+				continue
+			}
+			add(collectedItem(name+"/"+clean, n, false), &stagedEntry{name: name + "/" + clean, path: local})
 		case strings.HasPrefix(clean, "debug/") && !strings.Contains(clean[len("debug/"):], "/"):
+			sessID, ok := strings.CutSuffix(clean[len("debug/"):], ".log")
+			if !ok || !allowedSessions[sessID] {
+				continue
+			}
 			local := filepath.Join(work, "nodes", uuid, filepath.FromSlash(clean))
 			if err := m.mkdirAll(filepath.Dir(local), 0o700); err != nil {
 				add(failedItem(name+"/"+clean, messages.CheckDiagnosticsItemStageFailed, err, 0), nil)

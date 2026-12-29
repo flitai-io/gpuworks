@@ -1,3 +1,4 @@
+import { checkSettingsHelp } from "./helpers/settingsHelp.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -37,12 +38,17 @@ const { default: PrioritySettingsCard } = await import("../src/pages/settings/Pr
 const { KeyPriorityCell } = await import("../src/pages/apikeys/KeyPriority.tsx");
 const { default: QualityClassTable } = await import("../src/pages/analytics/QualityClassTable.tsx");
 const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
+const { consoleManifestApi } = await import("../src/consoleManifest.ts");
+const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
 import type { ApiKey, PriorityClasses } from "../src/api";
 
 const original = { ...api };
+const originalManifest = consoleManifestApi.manifest;
 afterEach(() => {
   cleanup();
   Object.assign(api, original);
+  consoleManifestApi.manifest = originalManifest;
+  resetConsoleManifestForTest();
 });
 after(() => {
   closeChannels();
@@ -61,6 +67,11 @@ const classes = (): PriorityClasses => ({
 });
 const wrap = (node: React.ReactNode) => render(<I18nextProvider i18n={i18n}>{node}<FeedbackHost /></I18nextProvider>);
 const asRole = (role: string) => { api.me = async () => ({ role }) as never; };
+// The server's console manifest lists these actions to the viewer.
+const asGranted = (...actions: string[]) => {
+  resetConsoleManifestForTest();
+  consoleManifestApi.manifest = async () => ({ edition: "community", features: [], nav: [], banners: [], actions });
+};
 
 test("the settings card lists the classes, and an administrator adds one, makes one the default and deletes one", async () => {
   asRole("admin");
@@ -89,6 +100,7 @@ test("the settings card lists the classes, and an administrator adds one, makes 
   within(bound).getByRole("button", { name: "Make default" });
 
   await user.click(await screen.findByRole("button", { name: "New class" }));
+  await checkSettingsHelp(user, i18n.t("common:helpTip.label"), i18n.t("settings:priority.valueHint", { min: -100, max: 100 }), i18n.t("settings:priority.valueHelp"));
   await user.type(screen.getByLabelText("Name"), "silver");
   await user.type(screen.getByLabelText("Display name"), "Silver");
   const value = screen.getByLabelText("Value");
@@ -130,8 +142,8 @@ test("a load failure says why and retries", async () => {
 
 const key = (priority: ApiKey["priority"]): ApiKey => ({ name: "svc", prefix: "gw-svc", created_at: "", all_deployments: true, deployments: [], priority });
 
-test("a key's cell names its class and policy, and an administrator rebinds it", async () => {
-  asRole("admin");
+test("a key's cell names its class and policy, and a viewer the manifest grants priority_classes.assign rebinds it", async () => {
+  asGranted("priority_classes.assign");
   const sent: unknown[] = [];
   api.setApiKeyPriority = async (prefix, priority) => { sent.push([prefix, priority]); return key(priority); };
   let changed = 0;
@@ -148,8 +160,9 @@ test("a key's cell names its class and policy, and an administrator rebinds it",
   await waitFor(() => assert.equal(changed, 1));
 });
 
-test("an unbound key reads as the default, and a user cannot edit it", async () => {
-  asRole("user");
+test("an unbound key reads as the default, and without priority_classes.assign nobody edits it, an administrator's role included", async () => {
+  asRole("admin");
+  asGranted("apikeys.read", "apikeys.manage", "apikeys.manage_all");
   wrap(<KeyPriorityCell apiKey={key({ class: "", ceiling: "", policy: "" })} classes={classes()} onChanged={() => {}} />);
   screen.getByText("Default");
   screen.getByText("Within ceiling");
@@ -157,8 +170,26 @@ test("an unbound key reads as the default, and a user cannot edit it", async () 
   assert.equal(screen.queryByRole("button", { name: /Edit the request priority/ }), null);
 });
 
+test("a manifest that cannot be read, or lists no actions, offers no priority edit", async () => {
+  const unread: Array<[string, typeof consoleManifestApi.manifest]> = [
+    ["the read failed", async () => { throw new Error("manifest unreadable"); }],
+    ["no actions listed", async () => ({ edition: "community", features: [], nav: [], banners: [] }) as never],
+  ];
+  for (const [name, manifest] of unread) {
+    resetConsoleManifestForTest();
+    let reads = 0;
+    consoleManifestApi.manifest = () => { reads++; return manifest(); };
+    wrap(<KeyPriorityCell apiKey={key({ class: "gold", ceiling: "", policy: "fixed" })} classes={classes()} onChanged={() => {}} />);
+    screen.getByText("Gold");
+    await waitFor(() => assert.equal(reads, 1, name));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    assert.equal(screen.queryByRole("button", { name: /Edit the request priority/ }), null, name);
+    cleanup();
+  }
+});
+
 test("a refused binding says why in the dialog", async () => {
-  asRole("admin");
+  asGranted("priority_classes.assign");
   const { APIError } = await import("../src/apiError.ts");
   api.setApiKeyPriority = async () => { throw new APIError("PRIORITY_CLASS_INVALID", {}, "no class", 400); };
   wrap(<KeyPriorityCell apiKey={key({ class: "gold", ceiling: "", policy: "fixed" })} classes={classes()} onChanged={() => {}} />);
@@ -177,4 +208,45 @@ test("the quality table splits by class and names requests from before classes",
   cleanup();
   const { container } = wrap(<QualityClassTable rows={[]} />);
   assert.equal(container.querySelector("[data-testid=quality-by-class]"), null);
+});
+
+test("a poll of the keys leaves an unsaved priority alone, and the next opening starts from the saved one", async () => {
+  asGranted("priority_classes.assign");
+  const cell = (priority: ApiKey["priority"]) => <I18nextProvider i18n={i18n}><KeyPriorityCell apiKey={key(priority)} classes={classes()} onChanged={() => {}} /></I18nextProvider>;
+  const saved = { class: "gold", ceiling: "", policy: "fixed" };
+  api.setApiKeyPriority = async () => { throw new Error("server down"); };
+  const view = render(cell(saved));
+  const user = userEvent.setup({ document: dom.window.document });
+  await user.click(await screen.findByRole("button", { name: "Edit the request priority of svc" }));
+  const policy = () => screen.getByRole("combobox", { name: "What clients may ask for" }).textContent ?? "";
+  await user.click(screen.getByRole("combobox", { name: "What clients may ask for" }));
+  await user.click(await screen.findByRole("option", { name: "Down only" }));
+  await waitFor(() => assert.match(policy(), /Down only/));
+  await user.click(screen.getByRole("button", { name: "Save" }));
+  await screen.findByText("server down");
+
+  view.rerender(cell({ ...saved }));
+  assert.match(policy(), /Down only/);
+  screen.getByText("server down");
+
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+  await waitFor(() => assert.equal(!!screen.queryByRole("dialog"), false));
+  await user.click(await screen.findByRole("button", { name: "Edit the request priority of svc" }));
+  await waitFor(() => assert.match(policy(), /Fixed/));
+  assert.equal(!!screen.queryByText("server down"), false);
+});
+
+test("the priority dialog cannot be dismissed while it is saving", async () => {
+  asGranted("priority_classes.assign");
+  let finish = () => {};
+  api.setApiKeyPriority = (_, priority) => new Promise((resolve) => { finish = () => resolve(key(priority)); });
+  wrap(<KeyPriorityCell apiKey={key({ class: "gold", ceiling: "", policy: "fixed" })} classes={classes()} onChanged={() => {}} />);
+  const user = userEvent.setup({ document: dom.window.document });
+  await user.click(await screen.findByRole("button", { name: "Edit the request priority of svc" }));
+  await user.click(await screen.findByRole("button", { name: "Save" }));
+  await waitFor(() => assert.equal((screen.getByRole("button", { name: "Cancel" }) as HTMLButtonElement).disabled, true));
+  await user.keyboard("{Escape}");
+  assert.equal(!!screen.queryByRole("dialog"), true);
+  finish();
+  await waitFor(() => assert.equal(!!screen.queryByRole("dialog"), false));
 });

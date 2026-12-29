@@ -71,7 +71,7 @@ func (a *apiHandlers) startNetworkTest(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	started, err := a.networkTests().Start(req)
+	started, err := a.networkTests().StartAudited(r.Context(), a.audit(r), req)
 	if err != nil {
 		writeNetworkTestErr(w, err)
 		return

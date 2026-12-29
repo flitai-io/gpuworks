@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"encoding/json"
 	"reflect"
 	"testing"
 
@@ -69,5 +70,129 @@ func TestClosestJSONNameSuggestsWhatAnUnknownKeyMeant(t *testing.T) {
 		if got := closestJSONName(key, accepted); got != want {
 			t.Errorf("%q: %q, want %q", key, got, want)
 		}
+	}
+}
+
+func TestDecodeRequestRejectsTopLevelNullForTypedTargets(t *testing.T) {
+	for _, raw := range []string{"null", "  null\n"} {
+		var out probe
+		field, refused, err := DecodeRequest([]byte(raw), &out, true)
+		want := RequestFieldError{Field: "body", Expected: "object"}
+		if err != nil || !refused || !reflect.DeepEqual(field, want) {
+			t.Fatalf("DecodeRequest(%q) into struct = %+v refused=%v err=%v, want %+v", raw, field, refused, err, want)
+		}
+		field, refused, err = DecodeRequestAt([]byte(raw), &out, true, "deployment.overrides")
+		wantAt := RequestFieldError{Field: "deployment.overrides", Expected: "object"}
+		if err != nil || !refused || !reflect.DeepEqual(field, wantAt) {
+			t.Fatalf("DecodeRequestAt(%q) = %+v refused=%v err=%v, want %+v", raw, field, refused, err, wantAt)
+		}
+		var list []int
+		field, refused, err = DecodeRequest([]byte(raw), &list, true)
+		wantList := RequestFieldError{Field: "body", Expected: "array"}
+		if err != nil || !refused || !reflect.DeepEqual(field, wantList) {
+			t.Fatalf("DecodeRequest(%q) into slice = %+v refused=%v err=%v, want %+v", raw, field, refused, err, wantList)
+		}
+	}
+	// Concatenated values starting with null stay a syntax/multi-value body error.
+	var out probe
+	if _, refused, err := DecodeRequest([]byte("null {}"), &out, true); refused || err == nil {
+		t.Fatalf("DecodeRequest(null {}) = refused=%v err=%v, want non-nil err", refused, err)
+	}
+	// Open/self-decoding targets (json.RawMessage, any) and nested null fields stay allowed.
+	var rawMsg json.RawMessage
+	if field, refused, err := DecodeRequest([]byte("null"), &rawMsg, true); refused || err != nil {
+		t.Fatalf("DecodeRequest(null) into json.RawMessage = %+v refused=%v err=%v", field, refused, err)
+	}
+	var open any
+	if field, refused, err := DecodeRequest([]byte("null"), &open, true); refused || err != nil {
+		t.Fatalf("DecodeRequest(null) into any = %+v refused=%v err=%v", field, refused, err)
+	}
+	if field, refused, err := DecodeRequest([]byte(`{"rows":null}`), &out, true); refused || err != nil {
+		t.Fatalf("DecodeRequest(nested null) = %+v refused=%v err=%v", field, refused, err)
+	}
+}
+
+func TestDecodeRequestReportsJSONFieldPathForEmbeddedAndUnsignedNumbers(t *testing.T) {
+	type uintProbe struct {
+		IDs []uint `json:"ids"`
+		Big uint64 `json:"big"`
+	}
+	for _, tc := range []struct {
+		name string
+		raw  string
+		dest func() any
+		want RequestFieldError
+	}{
+		{
+			name: "evaluate negative model_id uses JSON field name",
+			raw:  `{"model_id":-1}`,
+			dest: func() any { return &EvaluateRequest{} },
+			want: RequestFieldError{Field: "model_id", Expected: "number"},
+		},
+		{
+			name: "deploy negative model_id matches evaluate",
+			raw:  `{"model_id":-1}`,
+			dest: func() any { return &DeployRequest{} },
+			want: RequestFieldError{Field: "model_id", Expected: "number"},
+		},
+		{
+			name: "evaluate string model_id",
+			raw:  `{"model_id":"1"}`,
+			dest: func() any { return &EvaluateRequest{} },
+			want: RequestFieldError{Field: "model_id", Expected: "number"},
+		},
+		{
+			name: "evaluate fractional model_id",
+			raw:  `{"model_id":1.5}`,
+			dest: func() any { return &EvaluateRequest{} },
+			want: RequestFieldError{Field: "model_id", Expected: "integer"},
+		},
+		{
+			name: "evaluate negative deployment_id",
+			raw:  `{"deployment_id":-3}`,
+			dest: func() any { return &EvaluateRequest{} },
+			want: RequestFieldError{Field: "deployment_id", Expected: "number"},
+		},
+		{
+			name: "slice of uint names offending element index",
+			raw:  `{"ids":[1,-2]}`,
+			dest: func() any { return &uintProbe{} },
+			want: RequestFieldError{Field: "ids[1]", Expected: "number"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			field, refused, err := DecodeRequest([]byte(tc.raw), tc.dest(), true)
+			if err != nil || !refused || !reflect.DeepEqual(field, tc.want) {
+				t.Fatalf("DecodeRequest(%s) = %+v refused=%v err=%v, want %+v", tc.raw, field, refused, err, tc.want)
+			}
+		})
+	}
+	// MaxUint64 fits uint64 and must not be rejected by Int64 checks.
+	var up uintProbe
+	if field, refused, err := DecodeRequest([]byte(`{"big":18446744073709551615}`), &up, true); refused || err != nil || up.Big != ^uint64(0) {
+		t.Fatalf("MaxUint64 decode = %+v %+v refused=%v err=%v", up, field, refused, err)
+	}
+	// Defense in depth: normalizeTypeErrorField strips embedded Go struct names
+	// from encoding/json UnmarshalTypeError.Field paths directly.
+	type inner struct {
+		ModelID uint `json:"model_id"`
+	}
+	type middle struct {
+		inner
+	}
+	type outer struct {
+		middle
+		Child struct {
+			inner
+		} `json:"child"`
+	}
+	if got := normalizeTypeErrorField(reflect.TypeOf(&EvaluateRequest{}), "DeployRequest.model_id"); got != "model_id" {
+		t.Fatalf("normalizeTypeErrorField(EvaluateRequest) = %q, want model_id", got)
+	}
+	if got := normalizeTypeErrorField(reflect.TypeOf(&outer{}), "middle.inner.model_id"); got != "model_id" {
+		t.Fatalf("normalizeTypeErrorField(nested embedded) = %q, want model_id", got)
+	}
+	if got := normalizeTypeErrorField(reflect.TypeOf(&outer{}), "child.inner.model_id"); got != "child.model_id" {
+		t.Fatalf("normalizeTypeErrorField(child embedded) = %q, want child.model_id", got)
 	}
 }

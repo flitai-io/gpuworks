@@ -164,7 +164,7 @@ func TestMultiNodeDeploymentScalesToTwoReplicas(t *testing.T) {
 	}
 
 	// Two requests in flight at once reach both leaders.
-	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("multi-replicas", 0)
+	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "multi-replicas", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -13,6 +13,8 @@ export interface UpdateSourceStatus {
 export interface CatalogUpdate {
   current: string;
   latest?: string;
+  current_date?: string;
+  latest_date?: string;
   update_available: boolean;
   /** The catalog in force was uploaded by hand (image catalog only): the channel's is then not its update. */
   uploaded?: boolean;
@@ -20,6 +22,8 @@ export interface CatalogUpdate {
   replaces_upload?: boolean;
   /** True when this server can read the catalog; check_error explains a failed check. */
   compatible: boolean;
+  /** True on a cache_only read when this catalog's compatibility has not been verified yet. */
+  check_pending?: boolean;
   /** Present when the catalog could not be checked; other updates remain usable. */
   check_error?: ProductMessage;
 }
@@ -42,6 +46,8 @@ export interface UpdateStatus {
    * False: it asks only on "check for updates", and says nothing then.
    */
   auto_check: boolean;
+  /** True on a cache_only read when automatic checks are on and a remote check is still needed. */
+  check_pending?: boolean;
   checked_at: string;
   /** False when no source served a valid index; sources say why. */
   available: boolean;

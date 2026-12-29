@@ -25,16 +25,17 @@ type FleetOccupant struct {
 type CardState string
 
 const (
-	CardOffline     CardState = "offline"      // its node is not online
-	CardUnhealthy   CardState = "unhealthy"    // faulty or unusable for a reason other than being held
-	CardHeldOutside CardState = "held_outside" // a process outside the platform uses it, and nothing of ours serves there
-	CardAwake       CardState = "awake"        // an instance claims memory on it
-	CardAsleep      CardState = "asleep"       // only sleepers' residue is on it
-	CardFree        CardState = "free"
+	CardOffline          CardState = "offline"           // its node is not online
+	CardUnhealthy        CardState = "unhealthy"         // faulty or unusable for a reason other than being held
+	CardComputeContainer CardState = "compute_container" // a compute container holds it whole
+	CardHeldOutside      CardState = "held_outside"      // a process outside the platform uses it, and nothing of ours serves there
+	CardAwake            CardState = "awake"             // an instance claims memory on it
+	CardAsleep           CardState = "asleep"            // only sleepers' residue is on it
+	CardFree             CardState = "free"
 )
 
 // CardStates are the states in their precedence.
-var CardStates = []CardState{CardOffline, CardUnhealthy, CardHeldOutside, CardAwake, CardAsleep, CardFree}
+var CardStates = []CardState{CardOffline, CardUnhealthy, CardComputeContainer, CardHeldOutside, CardAwake, CardAsleep, CardFree}
 
 // State is the card's state on a node that is online or not.
 func (c FleetCard) State(online bool) CardState {
@@ -43,6 +44,8 @@ func (c FleetCard) State(online bool) CardState {
 		return CardOffline
 	case c.Unhealthy:
 		return CardUnhealthy
+	case c.ComputeContainer != "":
+		return CardComputeContainer
 	case c.HeldOutside && c.AwakeBytes <= 0:
 		// A held card our instances serve on - partitions beside the
 		// holders (ADR 0068), or work an operator allowed - is serving.
@@ -71,7 +74,9 @@ type FleetCard struct {
 	// held by a process outside the platform (its health, its ownership).
 	Unhealthy bool
 	Switching bool
-	Occupants []FleetOccupant
+	// ComputeContainer is the compute container that holds the card.
+	ComputeContainer string
+	Occupants        []FleetOccupant
 }
 
 // FleetDeployment is what the overview names a deployment by.
@@ -113,7 +118,7 @@ func FleetCards(st FleetCardsReader, nodes []store.Node) (*FleetLedger, error) {
 	}
 	for i := range nodes {
 		node := &nodes[i]
-		out.Cards[node.ID] = nodeCards(st, node, charge.byNode[node.ID], charge.residue, charge.sleeper, charge.reported)
+		out.Cards[node.ID] = nodeCards(st, node, charge.byNode[node.ID], charge.claims[node.ID], charge.residue, charge.sleeper, charge.reported)
 	}
 	return out, nil
 }
@@ -150,6 +155,7 @@ func FleetAllocations(st FleetAllocationsReader, nodes []store.Node, instances [
 	for i := range nodes {
 		node := &nodes[i]
 		out[node.ID] = allocateInstances(st, node, charge.byNode[node.ID], ledgerView{}, charge.residue, charge.sleeper)
+		chargeCardClaims(out[node.ID], node, charge.claims[node.ID])
 	}
 	return out, nil
 }
@@ -159,6 +165,7 @@ func FleetAllocations(st FleetAllocationsReader, nodes []store.Node, instances [
 // is sized from, all derived from rows read once for the fleet.
 type fleetCharge struct {
 	byNode   map[uint][]store.Instance
+	claims   map[uint]map[int]string
 	residue  *residues
 	sleeper  func(*store.Instance) bool
 	reported func(*store.Instance) (int, uint64)
@@ -214,9 +221,13 @@ func newFleetCharge(st FleetAllocationsReader, instances []store.Instance, deplo
 	for i := range models {
 		byModel[models[i].ID] = &models[i]
 	}
+	claims, err := st.CardClaimsByNode()
+	if err != nil {
+		return nil, err
+	}
 	residue := newResidues(st)
 	residue.known = func(deploymentID uint) float64 { return modelParams(byModel[modelOf[deploymentID]]) }
-	return &fleetCharge{byNode: byNode, residue: residue, sleeper: sleeper, reported: reported}, nil
+	return &fleetCharge{byNode: byNode, claims: claims, residue: residue, sleeper: sleeper, reported: reported}, nil
 }
 
 // NodeCards is one node's cards, as FleetCards gives them, from that node's
@@ -228,14 +239,19 @@ func NodeCards(st GPUAllocationsReader, node *store.Node) ([]FleetCard, error) {
 	}
 	reported := func(in *store.Instance) (int, uint64) { return reportedSleep(st, in) }
 	sleeper := func(in *store.Instance) bool { return chargesResidue(st, in) }
-	return nodeCards(st, node, rows, newResidues(st), sleeper, reported), nil
+	claims, err := st.CardClaimsForNode(node.ID)
+	if err != nil {
+		return nil, err
+	}
+	return nodeCards(st, node, rows, claims, newResidues(st), sleeper, reported), nil
 }
 
 // nodeCards charges a node's instances (rows) to its cards - the arithmetic
 // of the ledger, allocateInstances and occupantsOf - with what a card shows
 // besides.
-func nodeCards(st deploymentReader, node *store.Node, rows []store.Instance, residue *residues, sleeper func(*store.Instance) bool, reported func(*store.Instance) (int, uint64)) []FleetCard {
+func nodeCards(st deploymentReader, node *store.Node, rows []store.Instance, claims map[int]string, residue *residues, sleeper func(*store.Instance) bool, reported func(*store.Instance) (int, uint64)) []FleetCard {
 	allocations := allocateInstances(st, node, rows, ledgerView{}, residue, sleeper)
+	chargeCardClaims(allocations, node, claims)
 	occupants := occupantsOf(st, node, rows, residue, sleeper)
 	cards := make([]FleetCard, 0, len(node.GPUs))
 	for _, gpu := range node.OwnedGPUs() {
@@ -245,6 +261,7 @@ func nodeCards(st deploymentReader, node *store.Node, rows []store.Instance, res
 		alloc := allocations[gpu.Index]
 		card := cardOf(node, gpu)
 		card.AwakeBytes, card.SleepingBytes = alloc.AllocatedBytes, alloc.SleepingBytes
+		card.ComputeContainer = alloc.ComputeContainer
 		for _, o := range occupants[gpu.Index] {
 			card.Occupants = append(card.Occupants, FleetOccupant{
 				DeploymentID: o.Instance.DeploymentID, Asleep: o.Asleep, Instance: o.Instance.UUID,

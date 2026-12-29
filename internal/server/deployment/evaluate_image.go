@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -211,6 +212,13 @@ func (r *evaluateState) resolveAcquisition() bool {
 		ctx: r.ctx, request: r.req, response: &r.resp, engine: r.eng, selection: r.selection,
 		targetVendor: r.targetVendor, profileNode: r.profileNode, node: r.node, nodeFound: r.nodeFound, weightFacts: r.weightFacts,
 	})
+	if err := planning.CheckSleepRunner(r.req.Sleepable, r.eng.Name(), r.resp.Image); err != nil {
+		eligible := dto.EligibilityOf(err.Code())
+		r.resp.YieldPolicyEligible = &eligible
+		r.errs.add("sleepable", err)
+		r.writeFieldErrors()
+		return false
+	}
 	if r.resp.Acquisition != nil {
 		if pinned := pinnedNodeUUIDs(r.req); len(pinned) > 0 {
 			known := map[string]*bool{}
@@ -226,7 +234,7 @@ func (r *evaluateState) resolveAcquisition() bool {
 		return false
 	}
 	if r.resp.Acquisition != nil {
-		r.resp.Acquisition.Components = r.s.evaluateComponentAcquisition(r.req.ModelSource, r.model, r.selection.Components, store.StoragePins(r.req.NodeRequirements), r.rankNodes)
+		r.resp.Acquisition.Components = r.s.evaluateComponentAcquisition(r.req.ModelSource, r.model, r.selection.Components, r.selection.pendingComponentModels, store.StoragePins(r.req.NodeRequirements), r.rankNodes)
 	}
 	if r.parallelInvalid {
 		r.writeFieldErrors()

@@ -18,7 +18,6 @@
   "page": {
     "linkedSeriesMissing": "链接指向的镜像已不在目录里。",
     "title": "镜像",
-    "description": "按系列、版本和节点分布管理 GPUWorks 运行镜像",
     "breadcrumb": {
       "platform": "AI 算力平台",
       "resources": "资源",
@@ -33,7 +32,7 @@
     },
     "catalog": {
       "update": "检查更新",
-      "hint": "系统镜像由 GPUWorks 维护。可以从 GPUWorks manifest 站点检查更新；服务器离线时上传 manifest JSON 文件。",
+      "hint": "系统镜像由 GPUWorks 维护，可在线检查更新", "hintHelp": "更新来自 GPUWorks manifest 站点。服务器离线时，上传 manifest JSON 文件。",
       "updateFailed": "目录更新失败",
       "upload": "上传 manifest",
       "version": "已导入目录 {{version}}",
@@ -107,6 +106,7 @@
   },
   "seriesTable": {
     "searchPlaceholder": "搜索镜像系列、厂商、引擎或框架",
+    "noMatch": "没有符合搜索条件的镜像系列",
     "enabledLabel": "启用镜像系列 {{name}}",
     "column": {
       "series": "系列",

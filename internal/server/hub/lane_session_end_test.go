@@ -30,6 +30,28 @@ func dialCtrlLaneWithCaps(t *testing.T, srv *httptest.Server, token string, caps
 // front of a test server.
 func dialCtrlLaneAt(t *testing.T, baseURL, token string, caps []string) (ctrlSess *yamux.Session, reg proto.Registered, synced <-chan struct{}) {
 	t.Helper()
+	ysess, _, dec, reg := openCtrlLane(t, baseURL, token, caps)
+	replayed := make(chan struct{})
+	go func() {
+		seen := false
+		for {
+			var env proto.Envelope
+			if dec.Decode(&env) != nil {
+				return
+			}
+			if env.T == proto.TStateSync && !seen {
+				seen = true
+				close(replayed)
+			}
+		}
+	}()
+	return ysess, reg, replayed
+}
+
+// openCtrlLane registers an agent and leaves its ctrl stream to the caller,
+// at the first message after the server's hello.
+func openCtrlLane(t *testing.T, baseURL, token string, caps []string) (*yamux.Session, *yamux.Stream, *json.Decoder, proto.Registered) {
+	t.Helper()
 	wsURL := "ws" + strings.TrimPrefix(baseURL, "http") + "/api/v1/agent/connect?lane=ctrl"
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -47,27 +69,14 @@ func dialCtrlLaneAt(t *testing.T, baseURL, token string, caps []string) (ctrlSes
 	if err != nil {
 		t.Fatalf("open ctrl: %v", err)
 	}
+	var reg proto.Registered
 	hdr, _ := json.Marshal(proto.StreamHeader{Kind: proto.StreamCtrl})
 	_, _ = ctrl.Write(append(hdr, '\n'))
 	_ = json.NewEncoder(ctrl).Encode(proto.Envelope{T: proto.THello, D: mustJSON(t, proto.Hello{ProtoMin: 1, ProtoMax: 1, NodeToken: token, Caps: caps})})
 	dec := json.NewDecoder(ctrl)
 	readEnvelopeInto(t, dec, proto.TRegistered, &reg)
 	readEnvelopeInto(t, dec, proto.THello, nil)
-	replayed := make(chan struct{})
-	go func() {
-		seen := false
-		for {
-			var env proto.Envelope
-			if dec.Decode(&env) != nil {
-				return
-			}
-			if env.T == proto.TStateSync && !seen {
-				seen = true
-				close(replayed)
-			}
-		}
-	}()
-	return ysess, reg, replayed
+	return ysess, ctrl, dec, reg
 }
 
 // TestDataLaneEndsWhenItsCtrlConnectionEndsBeforeTheLeaderChangeDrop is the

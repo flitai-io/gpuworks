@@ -1,6 +1,10 @@
-import { Button, Checkbox, Input, Radio, Select, Space, Typography } from "antd";
-import { DeleteOutlined, PlusOutlined } from "@ant-design/icons";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Input } from "../../components/ui/input";
+import { RadioGroup, RadioItem } from "../../components/ui/radio-group";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
+import { MultiSelect } from "../../ui-kit/MultiSelect";
 import type { Node } from "../../api";
 import { nodeDisplayName } from "../../nodeDisplay";
 import { storageTypeInfo } from "../../storageTypes";
@@ -38,7 +42,8 @@ export default function StorageTargetsEditor({ values, nodes, errors, onChange }
       ...(existing.get(uuid) ?? { node_uuid: uuid, path: "", cache_path: "", existing: false }),
       override_only: cache && values.scope === "all" ? (existing.get(uuid)?.override_only ?? true) : false,
     }));
-    onChange({ nodes: [...preserved, ...selected],
+    onChange({
+      nodes: [...preserved, ...selected],
       ...(values.scope === "mixed" && !values.allNodes && !selected.length ? { scope: "labels" as const } : {}),
     });
   };
@@ -46,93 +51,102 @@ export default function StorageTargetsEditor({ values, nodes, errors, onChange }
     onChange({ labels: values.labels.map((l, i) => (i === index ? { ...l, ...patch } : l)) });
   const overrides = cache ? null : values.nodes.map((node) => (
     <div key={node.node_uuid} className="storage-node-override">
-      <Typography.Text strong>{nodeName(node.node_uuid)}</Typography.Text>
-      <Space wrap style={{ marginTop: 4 }}>
-        <Input style={{ width: 260 }} aria-label={t("form.scope.pathOverride", { node: nodeName(node.node_uuid) })} placeholder={t("form.scope.pathOverridePlaceholder")} value={node.path} onChange={(e) => setNode(node.node_uuid, { path: e.target.value })} />
+      <strong className="font-semibold text-fg-default">{nodeName(node.node_uuid)}</strong>
+      <div className="mt-1 flex flex-wrap items-center gap-2">
+        <Input className="w-[260px]" aria-label={t("form.scope.pathOverride", { node: nodeName(node.node_uuid) })} placeholder={t("form.scope.pathOverridePlaceholder")} value={node.path} onChange={(e) => setNode(node.node_uuid, { path: e.target.value })} />
         {storageTypeInfo(values.type).cache && (
-          <Input style={{ width: 260 }} aria-label={t("form.scope.cachePathOverride", { node: nodeName(node.node_uuid) })} placeholder={t("form.scope.cachePathOverridePlaceholder")} value={node.cache_path} onChange={(e) => setNode(node.node_uuid, { cache_path: e.target.value })} />
+          <Input className="w-[260px]" aria-label={t("form.scope.cachePathOverride", { node: nodeName(node.node_uuid) })} placeholder={t("form.scope.cachePathOverridePlaceholder")} value={node.cache_path} onChange={(e) => setNode(node.node_uuid, { cache_path: e.target.value })} />
         )}
         {storageTypeInfo(values.type).nfs && (
-          <Checkbox checked={node.existing} onChange={(e) => setNode(node.node_uuid, { existing: e.target.checked })}>{t("form.scope.existing", { node: nodeName(node.node_uuid) })}</Checkbox>
+          <label className="inline-flex items-center gap-2 text-body text-fg-default">
+            <Checkbox checked={node.existing} onCheckedChange={(checked) => setNode(node.node_uuid, { existing: checked })} />
+            <span>{t("form.scope.existing", { node: nodeName(node.node_uuid) })}</span>
+          </label>
         )}
-      </Space>
+      </div>
     </div>
   ));
   const nodePicker = (label: string, allowClear: boolean) => (
-    <Select
-      mode="multiple"
-      allowClear={allowClear}
-      style={{ width: "100%" }}
+    <MultiSelect
+      clearable={allowClear}
       aria-label={label}
       placeholder={label}
       value={values.nodes.filter((n) => !cache || !n.override_only).map((n) => n.node_uuid)}
       onChange={pickNodes}
-      optionFilterProp="label"
       options={nodes.map((node) => ({ value: node.uuid, label: nodeDisplayName(node) }))}
     />
   );
   const labelRows = (
-    <>
+    <div className="flex flex-col gap-2">
       {values.labels.map((label, index) => (
-        <Space key={index} align="start">
+        <div key={index} className="flex items-start gap-2">
           <Input aria-label={t("form.scope.labelKey")} placeholder={t("form.scope.labelKey")} value={label.key} onChange={(e) => setLabel(index, { key: e.target.value })} />
           <Input aria-label={t("form.scope.labelValue")} placeholder={t("form.scope.labelValue")} value={label.value} onChange={(e) => setLabel(index, { value: e.target.value })} />
-          <Button type="text" icon={<DeleteOutlined />} aria-label={t("form.scope.removeLabel")} disabled={values.labels.length <= 1} onClick={() => onChange({ labels: values.labels.filter((_, i) => i !== index) })} />
-        </Space>
+          <Button type="button" variant="ghost" size="sm" iconOnly aria-label={t("form.scope.removeLabel")} disabled={values.labels.length <= 1} onClick={() => onChange({ labels: values.labels.filter((_, i) => i !== index) })}><ConsoleIcon.delete size={16} aria-hidden /></Button>
+        </div>
       ))}
-      <Button size="small" icon={<PlusOutlined />} onClick={() => onChange({ labels: [...values.labels, { key: "", value: "" }] })}>{t("form.scope.addLabel")}</Button>
-    </>
+      <div>
+        <Button type="button" variant="secondary" size="sm" leadingIcon={ConsoleIcon.add} onClick={() => onChange({ labels: [...values.labels, { key: "", value: "" }] })}>{t("form.scope.addLabel")}</Button>
+      </div>
+    </div>
   );
+  const scopeOptions = [
+    { value: "all", label: t("form.scope.all") },
+    { value: "labels", label: t("form.scope.labels") },
+    { value: "nodes", label: t("form.scope.nodes") },
+    // A storage held with several kinds of target keeps them all; this choice only exists while it is one.
+    ...(values.scope === "mixed" ? [{ value: "mixed", label: t("form.scope.mixed") }] : []),
+  ];
   return (
     <div>
-      <Radio.Group
+      <RadioGroup
         aria-label={t("form.scope.title")}
         value={values.scope}
-        onChange={(event) => {
-          const scope = event.target.value as NodeScope;
+        onValueChange={(next) => {
+          const scope = next as NodeScope;
           onChange(scope === "labels" && values.nodes.some((node) => !node.override_only)
             ? { scope: "mixed", allNodes: false }
             : { scope });
         }}
-        options={[
-          { value: "all", label: t("form.scope.all") },
-          { value: "labels", label: t("form.scope.labels") },
-          { value: "nodes", label: t("form.scope.nodes") },
-          // A storage held with several kinds of target keeps them all; this choice only exists while it is one.
-          ...(values.scope === "mixed" ? [{ value: "mixed", label: t("form.scope.mixed") }] : []),
-        ]}
-        optionType="button"
-      />
+        className="flex w-auto flex-row flex-wrap gap-1"
+      >
+        {scopeOptions.map((option, index) => (
+          <RadioItem key={option.value} index={index} value={option.value} label={option.label} />
+        ))}
+      </RadioGroup>
       {values.scope === "all" && (
-        <Space direction="vertical" style={{ marginTop: 8, width: "100%" }}>
-          <Typography.Text type="secondary">{t("form.scope.allHelp")}</Typography.Text>
+        <div className="mt-2 flex w-full flex-col gap-2">
+          <span className="text-label text-fg-muted">{t("form.scope.allHelp")}</span>
           {!cache && nodePicker(t("form.scope.overrideNodes"), true)}
           {!cache && overrides}
-        </Space>
+        </div>
       )}
       {values.scope === "labels" && (
-        <Space direction="vertical" style={{ marginTop: 8, width: "100%" }}>
-          <Typography.Text type="secondary">{t("form.scope.labelsHelp")}</Typography.Text>
+        <div className="mt-2 flex w-full flex-col gap-2">
+          <span className="text-label text-fg-muted">{t("form.scope.labelsHelp")}</span>
           {labelRows}
-        </Space>
+        </div>
       )}
       {values.scope === "nodes" && (
-        <Space direction="vertical" style={{ marginTop: 8, width: "100%" }}>
+        <div className="mt-2 flex w-full flex-col gap-2">
           {nodePicker(t("form.scope.chooseNodes"), false)}
           {!cache && overrides}
-        </Space>
+        </div>
       )}
       {values.scope === "mixed" && (
-        <Space direction="vertical" style={{ marginTop: 8, width: "100%" }}>
-          <Typography.Text type="secondary">{t("form.scope.mixedHelp")}</Typography.Text>
-          <Checkbox checked={values.allNodes} onChange={(e) => onChange({ allNodes: e.target.checked })}>{t("form.scope.mixedAll")}</Checkbox>
+        <div className="mt-2 flex w-full flex-col gap-2">
+          <span className="text-label text-fg-muted">{t("form.scope.mixedHelp")}</span>
+          <label className="inline-flex items-center gap-2 text-body text-fg-default">
+            <Checkbox checked={values.allNodes} onCheckedChange={(checked) => onChange({ allNodes: checked })} />
+            <span>{t("form.scope.mixedAll")}</span>
+          </label>
           {labelRows}
           {nodePicker(t(values.allNodes ? "form.scope.overrideNodes" : "form.scope.chooseNodes"), true)}
           {!cache && overrides}
-        </Space>
+        </div>
       )}
-      {errors.targets && <Typography.Text type="danger" style={{ display: "block", marginTop: 4 }}>{t(`form.error.${errors.targets}`)}</Typography.Text>}
-      {errors.overrides && <Typography.Text type="danger" style={{ display: "block", marginTop: 4 }}>{t(`form.error.${errors.overrides}`)}</Typography.Text>}
+      {errors.targets && <span role="alert" className="mt-1 block text-label text-fg-danger">{t(`form.error.${errors.targets}`)}</span>}
+      {errors.overrides && <span role="alert" className="mt-1 block text-label text-fg-danger">{t(`form.error.${errors.overrides}`)}</span>}
     </div>
   );
 }

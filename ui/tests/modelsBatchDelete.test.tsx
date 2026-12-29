@@ -22,6 +22,7 @@ const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
 const restoreToasts = keepToastsOpen(message);
 const { default: ModelsPage } = await import("../src/pages/ModelsPage.tsx");
 const { installFleet } = await import("./helpers/fakeFleet.ts");
+const { installModelsManifest } = await import("./helpers/modelsManifest.ts");
 
 const presence = { ready_nodes: 1, cached_nodes: 0, ready_storages: 0, in_flight: 0, in_flight_percent: 0, failed: 0 };
 const fleet = Array.from({ length: 45 }, (_, i) => ({
@@ -30,19 +31,19 @@ const fleet = Array.from({ length: 45 }, (_, i) => ({
 }));
 
 let limit = 200;
-let role = "admin";
+let restoreManifest = () => {};
 const sent: unknown[] = [];
 let answers: Array<{ status: number; body: unknown }> = [];
 // While set, a batch deletion's answer waits for it.
 let hold: Promise<void> | null = null;
-const originals = { modelsPage: api.modelsPage, models: api.models, me: api.me, nodes: api.nodes, nodesPage: api.nodesPage, nodeFacets: api.nodeFacets };
+const originals = { modelsPage: api.modelsPage, models: api.models, nodes: api.nodes, nodesPage: api.nodesPage, nodeFacets: api.nodeFacets };
 const originalFetch = globalThis.fetch;
 beforeEach(() => {
   localStorage.clear();
   localStorage.setItem("gpuworks-model-view", "list");
-  limit = 200; role = "admin"; sent.length = 0; answers = []; hold = null;
+  limit = 200; sent.length = 0; answers = []; hold = null;
+  restoreManifest = installModelsManifest(["models.read", "models.delete"]);
   installFleet(api as never, [] as never);
-  api.me = async () => ({ role }) as never;
   api.models = async () => { throw new Error("the page fetched every model"); };
   api.modelsPage = async (query: ListQuery): Promise<ModelPage> => {
     const sources = query.extra?.source ?? [];
@@ -65,6 +66,7 @@ beforeEach(() => {
 });
 afterEach(async () => {
   await act(async () => { message.destroy(); cleanup(); });
+  restoreManifest();
   Object.assign(api, originals);
   globalThis.fetch = originalFetch;
 });
@@ -78,6 +80,8 @@ const inUse = { count: 1, deletable_with_deployments: true, deployments: [{ id: 
 const result = (over: Partial<ModelBatchDeleteResult>): ModelBatchDeleteResult => ({ total: 0, deleted: 0, not_found: 0, failed: 0, items: [], ...over });
 
 test("checked rows are deleted after a confirmation that names their count, and every model left says why", async () => {
+  restoreManifest();
+  restoreManifest = installModelsManifest(["models.read", "models.delete", "deployments.read"]);
   renderPage();
   const user = userEvent.setup();
   await user.click(await screen.findByRole("checkbox", { name: tt("models:batch.selectModel", { name: "model-45" }) }));
@@ -92,7 +96,7 @@ test("checked rows are deleted after a confirmation that names their count, and 
   const confirm = await screen.findByRole("dialog", { name: tt("models:batch.confirmSelected", { count: 3 }) });
   // Escape leaves without deleting anything; the selection stays.
   await user.keyboard("{Escape}");
-  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
   assert.equal(sent.length, 0);
   assert.ok(confirm);
 
@@ -122,7 +126,7 @@ test("checked rows are deleted after a confirmation that names their count, and 
   answers.push({ status: 200, body: result({ total: 1, deleted: 1, items: [{ id: 44, name: "model-44", status: "deleted", deleted_deployments: [{ id: 9, name: "shell" }] }] }) });
   await user.click(within(results).getByRole("button", { name: tt("models:batch.deleteWithStopped", { count: 1 }) }));
   await waitFor(() => assert.deepEqual(sent.at(-1), { ids: [44], delete_stopped_deployments: true }));
-  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: batch.resultTitle }), null));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog", { name: batch.resultTitle }) === null, true));
   await screen.findByText(tt("models:batch.summary", { deleted: 1, notFound: 0, failed: 0 }));
 });
 
@@ -192,10 +196,11 @@ test("past the server's limit the whole filter results cannot be chosen, and a n
 });
 
 test("a user who may not delete models sees no selection", async () => {
-  role = "viewer";
+  restoreManifest();
+  restoreManifest = installModelsManifest(["models.read"]);
   renderPage();
   await screen.findByText("model-45");
-  // Give the role lookup its turn before asserting nothing appears.
+  // Give the manifest lookup its turn before asserting nothing appears.
   await new Promise((done) => setTimeout(done, 50));
   assert.equal(screen.queryByRole("checkbox", { name: tt("models:batch.selectModel", { name: "model-45" }) }), null);
   assert.equal(screen.queryByRole("checkbox", { name: tt("common:resourceTable.selectPage") }), null);
@@ -221,6 +226,6 @@ test("while the deletion is under way the confirmation cannot send it again", as
   await act(async () => { confirmButton.click(); });
   assert.equal(sent.length, 1, "a second click sends nothing");
   await act(async () => { answer(); });
-  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
   assert.equal(sent.length, 1);
 });

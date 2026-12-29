@@ -101,7 +101,7 @@ func (a *apiHandlers) updateAIConfig(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	patch.IsDefault = req.IsDefault
-	c, err := a.d.Store.UpdateAIConfig(id, patch)
+	c, err := a.d.Store.UpdateAIConfigAudited(r.Context(), a.audit(r), id, patch)
 	if err != nil {
 		writeAIStoreErr(w, err)
 		return
@@ -184,6 +184,15 @@ func (a *apiHandlers) testAIConfig(w http.ResponseWriter, r *http.Request) {
 		defer cancelImage()
 		image := client.ProbeImage(imageCtx)
 		out.Image, out.ImageStatus, out.ImageDetail = string(image.Check), image.Status, image.Detail
+	}
+	if a.d.Store != nil {
+		var obj store.AuditObject
+		if req.ID != 0 {
+			if stored, err := a.d.Store.AIConfigByID(req.ID); err == nil {
+				obj = store.AIConfigAuditObject(stored)
+			}
+		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), obj, store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, out)
 }

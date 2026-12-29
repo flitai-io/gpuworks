@@ -1,6 +1,6 @@
 "use client";
 import { Children, useRef, useState, useEffect, createContext, useContext, forwardRef, isValidElement, type ReactNode, type HTMLAttributes, } from "react";
-import { motion, AnimatePresence, useReducedMotion } from "framer-motion";
+import { motion, AnimatePresence, useReducedMotion } from "motion/react";
 import { RadioGroup as RadioGroupPrimitive } from "@base-ui/react/radio-group";
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
 import { cn } from "@/lib/utils";
@@ -10,9 +10,9 @@ export type RadioGroupItemProps = RadioPrimitive.Root.Props;
 /** Atomic radio control shared by simple groups and enhanced RadioItem rows. */
 function RadioGroupItem({ className, ...props }: RadioGroupItemProps) {
     const reduceMotion = useReducedMotion() ?? false;
-    return (<RadioPrimitive.Root className={cn("peer relative inline-flex size-5 shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border border-input bg-transparent p-0 outline-none transition-[border-color,box-shadow,opacity,transform] duration-moderate active:scale-[.92] motion-reduce:active:scale-100", "data-unchecked:hover:border-input-hover", "data-checked:border-brand", "focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base", "aria-invalid:border-danger-border aria-invalid:ring-1 aria-invalid:ring-danger-border/30 aria-invalid:focus-visible:outline-1 aria-invalid:focus-visible:outline-focus-ring aria-invalid:focus-visible:outline-offset-2", "data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50", className)} data-slot="radio-group-item" {...props}>
-      <RadioPrimitive.Indicator className="pointer-events-none absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-moderate data-starting-style:scale-50 data-starting-style:opacity-0 data-ending-style:scale-50 data-ending-style:opacity-0" data-slot="radio-group-indicator">
-        <motion.span animate={{ opacity: 1, scale: 1 }} className="size-2.5 rounded-full bg-brand" initial={false} transition={reduceMotion ? { duration: 0 } : spring.fast}/>
+    return (<RadioPrimitive.Root className={cn("peer relative inline-flex size-4 shrink-0 cursor-pointer appearance-none items-center justify-center rounded-full border border-input bg-surface-floating p-0 shadow-control outline-none transition-[border-color,box-shadow,opacity,transform] duration-fast active:scale-[.92] motion-reduce:active:scale-100", "data-unchecked:not-aria-invalid:hover:border-input-hover", "data-checked:border-brand", "focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-surface-base", "aria-invalid:border-danger-border aria-invalid:focus-visible:ring-danger-border", "data-disabled:pointer-events-none data-disabled:cursor-not-allowed data-disabled:opacity-50", className)} data-slot="radio-group-item" {...props}>
+      <RadioPrimitive.Indicator className="pointer-events-none absolute inset-0 flex items-center justify-center transition-[opacity,transform] duration-fast data-starting-style:scale-50 data-starting-style:opacity-0 data-ending-style:scale-50 data-ending-style:opacity-0" data-slot="radio-group-indicator">
+        <motion.span animate={{ opacity: 1, scale: 1 }} className="size-2 rounded-full bg-brand" initial={false} transition={reduceMotion ? { duration: 0 } : spring.fast}/>
       </RadioPrimitive.Indicator>
     </RadioPrimitive.Root>);
 }
@@ -66,14 +66,26 @@ const RadioGroup = forwardRef<HTMLDivElement, RadioGroupProps>(({ children, clas
         measureItems();
     }, [measureItems, children]);
     const [focusedIndex, setFocusedIndex] = useState<number | null>(null);
-    const resolvedSelectedIndex = value !== undefined
-        ? childValues.findIndex((childValue) => childValue === value)
-        : selectedIndex ?? selectedChildIndex;
+    // Enhanced rows need the same value for their visual state, roving tab
+    // stop, and the primitive's form input. Simple groups stay uncontrolled.
+    const [internalValue, setInternalValue] = useState(defaultValue);
+    const indexSelection = selectedIndex ?? selectedChildIndex;
+    const byIndex = selectedIndex !== undefined || selectedChildIndex >= 0;
+    const selectedValue = value ?? (enhancedMode && !byIndex ? internalValue : undefined);
+    const resolvedSelectedIndex = selectedValue === undefined
+        ? indexSelection
+        : childValues.findIndex((childValue) => childValue === selectedValue);
     const hasSelection = resolvedSelectedIndex >= 0;
-    const primitiveValue = value ??
-        (resolvedSelectedIndex >= 0
-            ? `__zeron-radio-index-${resolvedSelectedIndex}`
-            : undefined);
+    const primitiveValue = selectedValue ?? (hasSelection
+        ? childValues[resolvedSelectedIndex] ?? `__zeron-radio-index-${resolvedSelectedIndex}`
+        : enhancedMode ? null : undefined);
+    const changeValue = (next: string) => {
+        if (disabled || readOnly || next === primitiveValue)
+            return;
+        if (enhancedMode && value === undefined && !byIndex)
+            setInternalValue(next);
+        onValueChange?.(next);
+    };
     const activeRect = activeIndex !== null ? itemRects[activeIndex] : null;
     const focusRect = focusedIndex !== null ? itemRects[focusedIndex] : null;
     const selectedRect = resolvedSelectedIndex >= 0 ? itemRects[resolvedSelectedIndex] : null;
@@ -188,11 +200,12 @@ const RadioGroup = forwardRef<HTMLDivElement, RadioGroupProps>(({ children, clas
             disabled: disabled ?? false,
             readOnly: readOnly ?? false,
             selectedIndex: resolvedSelectedIndex >= 0 ? resolvedSelectedIndex : null,
-            selectedValue: value,
-            onValueChange,
+            selectedValue,
+            onValueChange: changeValue,
             hasSelection,
         }}>
-        <RadioGroupPrimitive defaultValue={value === undefined ? defaultValue : undefined} disabled={disabled} form={form} inputRef={inputRef} name={name} onValueChange={(nextValue) => onValueChange?.(nextValue as string)} readOnly={readOnly} render={content} required={required} value={primitiveValue}/>
+        <RadioGroupPrimitive defaultValue={!enhancedMode && value === undefined ? defaultValue : undefined} disabled={disabled} form={form} inputRef={inputRef} name={name} onValueChange={(nextValue) => { if (typeof nextValue === "string")
+        changeValue(nextValue); }} readOnly={readOnly} render={content} required={required} value={primitiveValue}/>
       </RadioGroupContext.Provider>);
 });
 RadioGroup.displayName = "RadioGroup";

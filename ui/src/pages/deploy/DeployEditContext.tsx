@@ -1,8 +1,8 @@
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { createContext, useContext, type ReactNode } from "react";
-import { ConfigProvider } from "antd";
-import { LockOutlined } from "@ant-design/icons";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { DisabledScope } from "../../ui-kit/DisabledScope";
 
 /**
  * How the page was opened: to create, to edit the deployment `deploymentID`
@@ -13,6 +13,8 @@ export interface DeployEdit {
   deploymentID?: number;
   /** The form controls the draft locks (see deployEditLocks). */
   locked: ReadonlySet<string>;
+  /** Why the server lets nobody clone the deployment; absent when it can be. */
+  cloneRefusal?: string;
 }
 
 export const DeployEditContext = createContext<DeployEdit>({
@@ -28,18 +30,18 @@ export function useControlLocked(...controls: string[]): boolean {
 
 /**
  * LockedHint says a locked control cannot change in an edit, and that cloning
- * is how to change it. It renders nothing while the controls are editable.
+ * is how to change it, or why it cannot be cloned either. It renders nothing while the controls are editable.
  */
 export function LockedHint({ controls }: { controls: string[] }) {
   const { t } = useTranslation("deploy");
-  const { deploymentID } = useContext(DeployEditContext);
+  const { deploymentID, cloneRefusal } = useContext(DeployEditContext);
   const locked = useControlLocked(...controls);
   if (!locked) return null;
   return (
     <div className="deploy-locked-hint">
-      <LockOutlined aria-hidden />
-      <span>{t("edit.locked")}</span>
-      <Link to={`/deploy?from=${deploymentID}`}>{t("edit.lockedClone")}</Link>
+      <ConsoleIcon.locked aria-hidden />
+      <span>{cloneRefusal ?? t("edit.locked")}</span>
+      {!cloneRefusal && <Link to={`/deploy?from=${deploymentID}`}>{t("edit.lockedClone")}</Link>}
     </div>
   );
 }
@@ -48,7 +50,7 @@ export function LockedHint({ controls }: { controls: string[] }) {
  * LockedGroup disables the controls it wraps when an edit cannot change them,
  * and says why beneath: changing them is a clone's job. Unlocked, it renders
  * its children as they are. The native fieldset takes the plain inputs and
- * buttons out of reach, the config provider greys the antd controls.
+ * buttons out of reach, and the scope disables composite controls.
  */
 export function LockedGroup({
   controls,
@@ -64,7 +66,7 @@ export function LockedGroup({
   return (
     <>
       <fieldset disabled className="deploy-locked-group">
-        <ConfigProvider componentDisabled>{children}</ConfigProvider>
+        <DisabledScope disabled>{children}</DisabledScope>
       </fieldset>
       {hint && <LockedHint controls={controls} />}
     </>

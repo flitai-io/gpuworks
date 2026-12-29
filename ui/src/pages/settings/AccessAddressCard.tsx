@@ -8,6 +8,7 @@ import {
   type AccessAddressStatus,
 } from "../../api";
 import { APIError, apiErrorText } from "../../apiError";
+import CopyButton from "../../components/CopyButton";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Input } from "../../components/ui/input";
@@ -164,7 +165,7 @@ export default function AccessAddressCard() {
         </div>
       }
     >
-      <div className="flex w-full max-w-[860px] flex-col gap-3">
+      <div className="flex w-full flex-col gap-3 settings-fields">
         {loading && <Spinner label={t("accessAddress.title")} />}
         {loadError && <Notice tone="danger" title={loadError} />}
 
@@ -179,11 +180,15 @@ export default function AccessAddressCard() {
             }
           >
             {t("accessAddress.httpsStayFix")}
+            <span className="flex items-center gap-1">
+              <code>{t("accessAddress.httpsStayCommand")}</code>
+              <CopyButton size="small" text={t("accessAddress.httpsStayCommand")} label={tCommon("copy.code")} />
+            </span>
           </Notice>
         )}
 
         <div className="flex flex-col gap-1">
-          <label htmlFor="access-address-url" className="text-sm font-medium">
+          <label htmlFor="access-address-url" className="text-body font-medium text-fg-default">
             {t("accessAddress.url")}
           </label>
           <Input
@@ -226,13 +231,13 @@ export default function AccessAddressCard() {
 
         {activeCheck && activeCheck.items.length > 0 && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">{t("accessAddress.checks")}</span>
+            <span className="text-body font-medium text-fg-default">{t("accessAddress.checks")}</span>
             {activeCheck.items.map((item) => (
               <div key={`${item.id}-${item.code ?? ""}`} className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge size="sm" status={badgeStatus(item.status)}>{item.status}</Badge>
                 <span className="font-medium">{t(`accessAddress.checkSteps.${item.id}`, { defaultValue: item.id })}</span>
                 {item.code && (
-                  <span className={item.status === "fail" ? "text-danger-fg" : "text-fg-muted"}>
+                  <span className={item.status === "fail" ? "text-fg-danger" : "text-fg-muted"}>
                     {itemText(tCommon, item)}
                   </span>
                 )}
@@ -244,7 +249,7 @@ export default function AccessAddressCard() {
         {status && (status.convergence.total > 0 || status.convergence.buckets.length > 0) && (
           <div className="flex flex-col gap-2">
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm font-medium">{t("accessAddress.convergence")}</span>
+              <span className="text-body font-medium text-fg-default">{t("accessAddress.convergence")}</span>
               <span className="text-sm text-fg-muted">
                 {status.convergence.known}/{status.convergence.total}
               </span>
@@ -281,7 +286,7 @@ export default function AccessAddressCard() {
 
         {status && status.entries.length > 0 && (
           <div className="flex flex-col gap-1.5">
-            <span className="text-sm font-medium">{t("accessAddress.entries")}</span>
+            <span className="text-body font-medium text-fg-default">{t("accessAddress.entries")}</span>
             {status.entries.map((entry) => (
               <div key={`${entry.kind}-${entry.uuid}`} className="flex flex-wrap items-center gap-2 text-sm">
                 <Badge size="sm" status="neutral">{entry.kind}</Badge>

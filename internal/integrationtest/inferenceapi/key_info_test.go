@@ -24,7 +24,7 @@ func TestKeyInfoThroughTheRouterIsNotTraffic(t *testing.T) {
 	engine.letAll()
 	env := testenv.New(t)
 	depID := deployBusyModel(t, env, engine)
-	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("poller", 0)
+	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "poller", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -47,16 +47,29 @@ func (p *Proxy) serveTarget(w http.ResponseWriter, r *http.Request, tgt target, 
 	caller := live.caller
 	facts := requestFacts{id: id, trace: ident.trace, model: ident.model, deploymentID: deploymentID, caller: caller, path: r.URL.Path,
 		dispatchedAt: dispatched, body: body, pd: tgt.stage.record(live.receivedAt), priorityClass: priorityClassFrom(r.Context())}
+	origW := w
 	ob := &copyObservation{
-		log:         p.log,
-		requestID:   id,
-		method:      r.Method,
-		path:        r.URL.Path,
-		started:     dispatched,
-		declaredLen: -1,
-		reading:     reading,
-		live:        live,
-		injected:    injected,
+		log:          p.log,
+		requestID:    id,
+		method:       r.Method,
+		path:         r.URL.Path,
+		deploymentID: deploymentID,
+		instanceUUID: tgt.instanceUUID,
+		model:        ident.model,
+		currentInstance: func() string {
+			if tgt.attempt != nil && tgt.attempt.sentTo != "" {
+				return tgt.attempt.sentTo
+			}
+			return tgt.instanceUUID
+		},
+		started:          dispatched,
+		declaredLen:      -1,
+		reading:          reading,
+		live:             live,
+		injected:         injected,
+		clientCtx:        r.Context(),
+		isServerStopping: p.cutoff.stopping,
+		onServerShutdown: func() { noteServerShutdown(origW) },
 	}
 	ob.pdCached, ob.pdCachedKnown = tgt.stage.prefillCached()
 	if p.recorder != nil && probe == nil {
@@ -94,7 +107,9 @@ func (p *Proxy) serveTarget(w http.ResponseWriter, r *http.Request, tgt target, 
 		}
 	}()
 	cw := &countingResponseWriter{ResponseWriter: w, obs: ob, firstByte: tgt.firstByte}
-	ctx := context.WithValue(r.Context(), targetKey, tgt)
+	reqCtx, leaveCutoff := p.cutoff.enter(r.Context())
+	defer leaveCutoff()
+	ctx := context.WithValue(reqCtx, targetKey, tgt)
 	if tgt.attempt != nil {
 		ctx = context.WithValue(ctx, attemptKey, tgt.attempt)
 	}
@@ -110,18 +125,16 @@ func (p *Proxy) serveTarget(w http.ResponseWriter, r *http.Request, tgt target, 
 			probe.instanceUUID = tgt.attempt.current.c.instanceUUID
 		}
 	}
+	releaseOutcome := outcomeOK
+	if ob.clientGone {
+		releaseOutcome = outcomeCanceled
+	} else if ob.status == http.StatusBadGateway || ob.status == http.StatusServiceUnavailable || ob.status == http.StatusGatewayTimeout {
+		releaseOutcome = outcomeUpstreamUnavailable
+	}
 	if tgt.attempt != nil && tgt.attempt.current != nil {
-		outcome := outcomeOK
-		if ob.status == http.StatusBadGateway || ob.status == http.StatusServiceUnavailable || ob.status == http.StatusGatewayTimeout {
-			outcome = outcomeUpstreamUnavailable
-		}
-		tgt.attempt.current.release(outcome)
+		tgt.attempt.current.release(releaseOutcome)
 	} else if tgt.lease != nil {
-		outcome := outcomeOK
-		if ob.status == http.StatusBadGateway || ob.status == http.StatusServiceUnavailable || ob.status == http.StatusGatewayTimeout {
-			outcome = outcomeUpstreamUnavailable
-		}
-		tgt.lease.release(outcome)
+		tgt.lease.release(releaseOutcome)
 	}
 }
 

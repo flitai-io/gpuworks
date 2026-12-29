@@ -96,7 +96,7 @@ func (w World) Deployment(t *testing.T, name string, limit int64) *store.Deploym
 	}
 	// Allocation fixtures are the default tenant's, owned by account 1.
 	dep.OwnerAccountID = 1
-	created, err := w.Store.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(dep, nil)
+	created, err := w.Store.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

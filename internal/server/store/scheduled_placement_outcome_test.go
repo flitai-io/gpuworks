@@ -27,6 +27,7 @@ func TestAPlacementsCommitOutcomeIsUnknownOnlyAfterItsWrites(t *testing.T) {
 	}{
 		{"committed", nil, true, false},
 		{"lost connection at commit", driver.ErrBadConn, true, true},
+		{"canceled at commit", context.Canceled, true, true},
 		{"deadline at commit", context.DeadlineExceeded, true, true},
 		{"cut stream at commit", io.ErrUnexpectedEOF, true, true},
 		{"stopping member's commit", stopUnknown, true, true},
@@ -34,6 +35,7 @@ func TestAPlacementsCommitOutcomeIsUnknownOnlyAfterItsWrites(t *testing.T) {
 		{"database's own answer at commit", errors.New("constraint failed"), true, false},
 		{"stale before the writes", ErrStaleSchedulingGeneration, false, false},
 		{"lost connection before the writes", driver.ErrBadConn, false, false},
+		{"canceled before the writes", context.Canceled, false, false},
 		{"deadline before the writes", context.DeadlineExceeded, false, false},
 	} {
 		t.Run(c.name, func(t *testing.T) {

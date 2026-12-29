@@ -93,6 +93,7 @@
 - [配置与环境变量](reference/configuration.md)
 - [控制面安装布局](reference/install-layout.md)（含节点上的 agent 配置文件）
 - [安全默认值清单](reference/security.md)
+- [审计事件的存储与哈希链](reference/audit-events.md)
 - [GPU、探测、部署与 dGPU 支持矩阵](reference/support-matrix.md)
 - [昇腾 CANN 组合矩阵](reference/ascend-support-matrix.md)
 - [镜像目录与推理镜像家族](reference/image-families.md)
@@ -114,6 +115,7 @@
 - [dGPU 的语义与边界](explanation/dgpu.md)
 - [出让策略：几个部署怎样共用一批 GPU](explanation/service-levels.md)
 - [请求优先级](explanation/request-priority.md)
+- [算力容器](explanation/compute-containers.md)
 - [部署启动配置的语义](explanation/launch-config.md)
 - [runveil 与 udocker：无 docker 节点的容器运行时](explanation/runveil-and-udocker.md)
 - [安全模型与信任边界](explanation/security-model.md)

@@ -30,9 +30,18 @@ func (tw *termWriter) write(ctx context.Context, typ websocket.MessageType, b []
 	return tw.c.Write(ctx, typ, b)
 }
 
+// terminalAccess re-checks, while a session lasts, that its caller may have it:
+// every so often, and on each of changes (nil for none).
+type terminalAccess struct {
+	check   func(context.Context) streamAccess
+	every   time.Duration
+	changes <-chan bus.Event
+}
+
 // bridgeTerminal pumps bytes both ways until one side ends, and reports the
 // close reason for the audit record.
-func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, sess *webterm.Session, checkAccess func(context.Context) streamAccess, changes <-chan bus.Event) string {
+func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, sess *webterm.Session, access terminalAccess) string {
+	changes := access.changes
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
@@ -56,7 +65,7 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 	// delay delivering agentDone or closing the terminal WebSocket.
 	accessFailed := make(chan streamAccess, 1)
 	go func() {
-		ticker := time.NewTicker(time.Second)
+		ticker := time.NewTicker(access.every)
 		defer ticker.Stop()
 		for {
 			if ctx.Err() != nil {
@@ -75,11 +84,11 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 			if ctx.Err() != nil {
 				return
 			}
-			if access := checkAccess(ctx); access != streamAllowed {
+			if now := access.check(ctx); now != streamAllowed {
 				if ctx.Err() != nil {
 					return
 				}
-				accessFailed <- access
+				accessFailed <- now
 				return
 			}
 		}
@@ -87,8 +96,8 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 
 	for {
 		select {
-		case access := <-accessFailed:
-			endForAccess(ctx, c, access)
+		case now := <-accessFailed:
+			endForAccess(ctx, c, now)
 			return webterm.ReasonClientClosed
 		case reason := <-agentDone:
 			// A browser close tears down the peer stream too, so the agent pump can

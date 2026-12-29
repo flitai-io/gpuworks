@@ -21,7 +21,7 @@ from playwright.sync_api import Page, expect, sync_playwright
 
 
 def select_mode(page: Page, label: str) -> None:
-    page.locator(".playground-mode .ant-segmented-item").filter(has_text=label).click()
+    page.locator(".playground-mode [role=tab]").filter(has_text=label).click()
 
 
 def login(page: Page, base_url: str, password: str) -> None:
@@ -48,39 +48,39 @@ def chat(page: Page) -> None:
     expect(page.locator(".playground-composer")).to_be_visible()
     composer = page.get_by_role("textbox", name="Message Input")
     composer.fill("hello through the real browser")
-    page.locator(".playground-composer button.ant-btn-primary").click()
+    page.get_by_role("button", name="Send", exact=True).click()
     expect(page.get_by_text("hello from fake-engine")).to_be_visible(timeout=10_000)
 
 
 def audio(page: Page, upload_file: Path) -> None:
     select_mode(page, "Audio")
-    page.locator(".playground-audio-toolbar .ant-segmented-item").filter(has_text="Speech").click()
-    page.locator(".playground-audio-input button.ant-btn-primary").click()
+    page.locator(".playground-audio-toolbar [role=tab]").filter(has_text="Speech").click()
+    page.get_by_role("button", name="Generate Speech", exact=True).click()
     expect(page.locator("audio")).to_be_visible()
-    page.locator(".playground-audio-toolbar .ant-segmented-item").filter(has_text="Transcription").click()
+    page.locator(".playground-audio-toolbar [role=tab]").filter(has_text="Transcription").click()
     page.locator('input[type="file"]').set_input_files(str(upload_file))
-    page.locator(".playground-audio-input > button.ant-btn-primary").click()
+    page.get_by_role("button", name="Start Transcription", exact=True).click()
     expect(page.get_by_text("hello from fake-engine")).to_be_visible()
 
 
 def image(page: Page) -> None:
     select_mode(page, "Image")
-    page.locator(".playground-operation-grid button.ant-btn-primary").click()
+    page.get_by_role("button", name="Generate Image", exact=True).click()
     expect(page.locator("img.playground-generated-image")).to_be_visible()
 
 
 def video(page: Page) -> None:
     select_mode(page, "Video")
-    generate = page.locator(".playground-operation-grid button.ant-btn-primary")
+    generate = page.get_by_role("button", name="Generate Video", exact=True)
     generate.click()
     expect(page.locator("video.playground-generated-video")).to_be_visible(timeout=10_000)
     expect(page.locator("video.playground-generated-video")).to_have_attribute("src", re.compile(r"^blob:"))
     expect(generate).to_be_enabled()
-    expect(generate).not_to_have_class(re.compile(r"ant-btn-loading"))
+    expect(generate).not_to_have_attribute("aria-busy", "true")
 
     page.get_by_role("spinbutton").fill("60")
     generate.click()
-    cancel = page.locator(".playground-operation-grid button.ant-btn-dangerous")
+    cancel = page.get_by_role("button", name="Cancel Job", exact=True)
     expect(cancel).to_be_visible()
     cancel.click()
     expect(page.get_by_text("deleted", exact=True)).to_be_visible()
@@ -88,7 +88,7 @@ def video(page: Page) -> None:
     page.get_by_role("spinbutton").fill("4")
     page.locator(".playground-operation-grid textarea").fill("fail requested")
     generate.click()
-    expect(page.locator(".ant-message-error")).to_contain_text("Video generation ended with status failed")
+    expect(page.get_by_role("alert")).to_contain_text("Video generation ended with status failed")
 
 
 def return_state(page: Page, base_url: str) -> None:

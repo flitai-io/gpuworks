@@ -1,3 +1,4 @@
+import { openSelect, pressInList } from "./helpers/zeronSelect.ts";
 // The weights row of the deploy form. A request can say only two things about
 // the model's files: which of the template's public weight sources to run
 // (model_source.provider) and which storage a node saves the model into when it
@@ -14,11 +15,15 @@ import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["deploy"]);
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { cleanup, render, screen, waitFor, fireEvent, within } = await import("@testing-library/react");
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
 type AcquisitionResult = import("../src/api.ts").AcquisitionResult;
 type Candidate = import("../src/api.ts").AcquisitionCandidate;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployWeightSourceFields = (await import("../src/pages/deploy/DeployWeightSourceFields.tsx")).default;
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
 const { weightStorageInvalid, askProvider, askSaveTo } = await import("../src/pages/deploy/deployWeightChoices.ts");
@@ -45,14 +50,14 @@ const nfsPresent: Candidate = {
 
 const acq = (parts: Partial<AcquisitionResult>): AcquisitionResult => ({ image: { image: "vllm:v1" }, ...parts });
 
-let form!: FormInstance;
+let form!: DeployFormInstance;
 function Harness({ acquisition, modelSource }: { acquisition?: AcquisitionResult; modelSource?: string }) {
-  const [instance] = Form.useForm();
+  const instance = useDeployForm();
   form = instance;
   return (
-    <Form form={instance}>
+    <DeploymentForm form={instance}>
       <DeployWeightSourceFields acquisition={acquisition} modelSource={modelSource} />
-    </Form>
+    </DeploymentForm>
   );
 }
 const tree = (acquisition?: AcquisitionResult, modelSource?: string) => (
@@ -62,12 +67,11 @@ const mount = (acquisition?: AcquisitionResult, modelSource?: string) => render(
 
 // The model_source the evaluation request would carry for the form as it is.
 const requested = () => buildPayload({ engine: "vllm", model_id: 1, ...form.getFieldsValue(true) }).payload.model_source;
-const key = (select: HTMLElement, name: "ArrowDown" | "Enter") =>
-  fireEvent.keyDown(select, { key: name, code: name, keyCode: name === "Enter" ? 13 : 40 });
+const userEvent = (await import("@testing-library/user-event")).default;
 const targetName = (name: string, type: string) =>
   text("storageTarget").replace("{{name}}", name).replace("{{type}}", typeName(type));
 const optionRow = (label: string) => {
-  const row = screen.getAllByText(label).map((node) => node.closest(".ant-select-item-option")).find(Boolean);
+  const row = screen.getAllByText(label).map((node) => node.closest("[role=option]")).find(Boolean);
   assert.ok(row, `an option row for ${label}`);
   return row as HTMLElement;
 };
@@ -78,13 +82,14 @@ test("two public weight sources ask which to run, default to the recommended one
   mount(acq({ providers: [huggingface, modelscope] }));
   const select = screen.getByRole("combobox", { name: text("modelProvider") });
   await waitFor(() => assert.deepEqual(requested(), { provider: "modelscope" }));
-  assert.equal(document.querySelector(".ant-select-selection-item")?.textContent, "modelscope", "the recommended source is what the control shows");
+  assert.equal(document.querySelector("[data-slot=select-value]")?.textContent, "modelscope", "the recommended source is what the control shows");
 
   // Open the list (the highlight starts on its first entry) and pick with the keyboard alone.
-  key(select, "ArrowDown");
-  key(select, "Enter");
+  select.focus();
+  await userEvent.setup().keyboard("{ArrowDown}");
+  await pressInList("Home", "Enter");
   await waitFor(() => assert.deepEqual(requested(), { provider: "huggingface" }));
-  assert.equal(document.querySelector(".ant-select-selection-item")?.textContent, "huggingface");
+  assert.equal(document.querySelector("[data-slot=select-value]")?.textContent, "huggingface");
 });
 
 test("a model registered from a given source locks the provider: no select, the locked label is sent", async () => {
@@ -110,8 +115,9 @@ test("a provider the next evaluation no longer offers gives way to the recommend
   const view = mount(acq({ providers: [huggingface, modelscope] }));
   await waitFor(() => assert.deepEqual(requested(), { provider: "modelscope" }));
   const select = screen.getByRole("combobox", { name: text("modelProvider") });
-  key(select, "ArrowDown");
-  key(select, "Enter");
+  select.focus();
+  await userEvent.setup().keyboard("{ArrowDown}");
+  await pressInList("Home", "Enter");
   await waitFor(() => assert.deepEqual(requested(), { provider: "huggingface" }));
 
   view.rerender(tree(acq({ providers: [modelscope, { ...huggingface, label: "gitee" }] })));
@@ -124,8 +130,8 @@ test("a local model with no template sources clears the provider and preserves t
   const targets = [localTarget, nfsTarget];
   const view = mount(acq({ providers: [huggingface, modelscope], targets }), "huggingface");
   await waitFor(() => assert.deepEqual(requested(), { provider: "huggingface", storage_id: 1 }));
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: text("saveTo") }));
-  fireEvent.click(optionRow(targetName("model-archive", "nfs")));
+  await openSelect(screen.getByRole("combobox", { name: text("saveTo") }));
+  await userEvent.setup().click(optionRow(targetName("model-archive", "nfs")));
   await waitFor(() => assert.deepEqual(requested(), { provider: "huggingface", storage_id: 7 }));
 
   // The API omits providers when there are no candidates.
@@ -150,15 +156,15 @@ test("several writable storages ask where to save, default to the recommended on
   await waitFor(() => assert.deepEqual(requested(), { storage_id: 1 }));
   assert.ok(screen.getByText(targetName("default", "local")), "the default storage is preselected");
 
-  key(saveTo, "ArrowDown");
-  key(saveTo, "ArrowDown");
-  key(saveTo, "Enter");
+  saveTo.focus();
+  await userEvent.setup().keyboard("{ArrowDown}");
+  await pressInList("Home", "ArrowDown", "Enter");
   await waitFor(() => assert.deepEqual(requested(), { storage_id: 3 }));
   assert.equal(form.getFieldValue(["model_source", "storage_picked"]), true);
 
   // The shared storage is listed too: a node may fetch straight into it.
-  fireEvent.mouseDown(saveTo);
-  fireEvent.click(optionRow(targetName("model-archive", "nfs")));
+  await openSelect(saveTo);
+  await userEvent.setup().click(optionRow(targetName("model-archive", "nfs")));
   await waitFor(() => assert.deepEqual(requested(), { storage_id: 7 }));
 });
 
@@ -196,8 +202,8 @@ test("models already stored are listed for information; a storage that cannot se
 test("an explicit save target is retained and reported when zero or one alternative remains", async () => {
   const view = mount(acq({ targets: [localTarget, nfsTarget] }));
   const saveTo = await screen.findByRole("combobox", { name: text("saveTo") });
-  fireEvent.mouseDown(saveTo);
-  fireEvent.click(optionRow(targetName("model-archive", "nfs")));
+  await openSelect(saveTo);
+  await userEvent.setup().click(optionRow(targetName("model-archive", "nfs")));
   await waitFor(() => assert.equal(form.getFieldValue(["model_source", "storage_id"]), 7));
   for (const targets of [[localTarget], []]) {
     view.rerender(tree(acq({ targets })));
@@ -211,15 +217,15 @@ test("an explicit save target is retained and reported when zero or one alternat
 
 test("a selected save target becoming a complete readable copy stays valid", async () => {
   const view = mount(acq({ targets: [localTarget, nfsTarget] }));
-  fireEvent.mouseDown(await screen.findByRole("combobox", { name: text("saveTo") }));
-  fireEvent.click(optionRow(targetName("model-archive", "nfs")));
+  await openSelect(await screen.findByRole("combobox", { name: text("saveTo") }));
+  await userEvent.setup().click(optionRow(targetName("model-archive", "nfs")));
   await waitFor(() => assert.equal(form.getFieldValue(["model_source", "storage_id"]), 7));
   const ready = acq({ targets: [localTarget], present: [nfsPresent] });
   view.rerender(tree(ready));
   await waitFor(() => assert.equal(weightStorageInvalid(ready, form.getFieldValue("model_source")), false));
   assert.deepEqual(requested(), { storage_id: 7 });
   assert.equal(screen.queryByRole("alert"), null);
-  assert.ok(screen.getByText(targetName("model-archive", "nfs"), { selector: ".ant-select-selection-item" }));
+  assert.ok(screen.getByText(targetName("model-archive", "nfs"), { selector: "[data-slot=select-value]" }));
 });
 
 test("a storage the form chose by itself follows the evaluation; one the person picked is kept and flagged", async () => {
@@ -232,8 +238,8 @@ test("a storage the form chose by itself follows the evaluation; one the person 
   await waitFor(() => assert.equal(form.getFieldValue(["model_source", "storage_id"]), 1), "a still-offered storage is kept");
 
   const saveTo = screen.getByRole("combobox", { name: text("saveTo") });
-  fireEvent.mouseDown(saveTo);
-  fireEvent.click(optionRow(targetName("model-archive", "nfs")));
+  await openSelect(saveTo);
+  await userEvent.setup().click(optionRow(targetName("model-archive", "nfs")));
   await waitFor(() => assert.equal(form.getFieldValue(["model_source", "storage_id"]), 7));
   assert.equal(screen.queryAllByRole("alert").length, 0);
 
@@ -247,14 +253,10 @@ test("a storage the form chose by itself follows the evaluation; one the person 
   assert.deepEqual(requested(), { storage_id: 7 }, "a request would still name it; the create refuses it (below)");
 
   // Choosing again clears it.
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: text("saveTo") }));
-  fireEvent.click(optionRow(targetName("scratch", "local")));
+  await openSelect(screen.getByRole("combobox", { name: text("saveTo") }));
+  await userEvent.setup().click(optionRow(targetName("scratch", "local")));
   await waitFor(() => assert.equal(screen.queryAllByText(text("storageGone")).length, 0));
-  // antd keeps the field's explain block through its collapse motion and only then
-  // resets the field's reserved height. Flagging the field again before that ends
-  // lets the stale reset hide the new message (the field turns red, explains nothing),
-  // so the next step waits for the block to be gone, as a person's next action would.
-  await waitFor(() => assert.ok(document.querySelector(".ant-form-item-explain") === null, "the previous explanation has unmounted"));
+  await waitFor(() => assert.ok(document.querySelector("[data-form-field] [role=alert]") === null, "the previous explanation has unmounted"));
   assert.deepEqual(requested(), { storage_id: 3 });
   assert.equal(weightStorageInvalid(second, form.getFieldValue("model_source")), false);
 
@@ -263,8 +265,8 @@ test("a storage the form chose by itself follows the evaluation; one the person 
   assert.ok(await screen.findByText(text("storageGone")));
   assert.deepEqual(requested(), { storage_id: 3 });
   assert.equal(form.getFieldValue(["model_source", "storage_picked"]), true);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: text("saveTo") }));
-  fireEvent.click(optionRow(targetName("default", "local")));
+  await openSelect(screen.getByRole("combobox", { name: text("saveTo") }));
+  await userEvent.setup().click(optionRow(targetName("default", "local")));
   await waitFor(() => assert.equal(screen.queryAllByText(text("storageGone")).length, 0));
   assert.deepEqual(requested(), { storage_id: 1 });
 });
@@ -307,6 +309,7 @@ test("the captured evaluate fixtures ask what they offer: two weight sources, on
 
 test("a create is not sent while the storage the person picked is no longer offered", async () => {
   const { renderHook, act } = await import("@testing-library/react");
+  const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
   const { default: useDeploySubmit } = await import("../src/pages/deploy/useDeploySubmit.ts");
   const { api } = await import("../src/api.ts");
   const created: unknown[] = [];
@@ -315,13 +318,13 @@ test("a create is not sent while the storage the person picked is no longer offe
   try {
     const acquisition = acq({ providers: [huggingface, modelscope], targets: [localTarget, nfsTarget] });
     const hook = renderHook(() => {
-      const [instance] = Form.useForm();
+      const instance = useDeployForm();
       const submit = useDeploySubmit({
         form: instance, nodes: [], evalErr: null, evaluating: false, onCreated: () => {},
         evalResult: { ok: true, acquisition } as never,
       });
       return { instance, ...submit };
-    }, { wrapper: ({ children }) => <I18nextProvider i18n={i18n}>{children}</I18nextProvider> });
+    }, { wrapper: ({ children }) => <I18nextProvider i18n={i18n}><FeedbackHost />{children}</I18nextProvider> });
     const base = { model_id: 3, name: "demo", node_uuid: "n1", node_selection_mode: "manual" };
     // The picked storage 9 is gone: nothing is created, nobody is substituted.
     hook.result.current.instance.setFieldsValue({ ...base, model_source: { provider: "huggingface", storage_id: 9, storage_picked: true } });

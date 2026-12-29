@@ -30,7 +30,7 @@ func TestAKeyChangedThroughAnotherMemberIsFollowedWithinTheRecheck(t *testing.T)
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = a.Close() })
-	if _, _, _, err := a.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := a.EnsureAdmin(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	b, err := Open(dsn, bus.New())
@@ -44,15 +44,15 @@ func TestAKeyChangedThroughAnotherMemberIsFollowedWithinTheRecheck(t *testing.T)
 	owner := insertUser(t, a, "erin", "user", false)
 	first := scopeTestDeployment(t, a, "first")
 	second := scopeTestDeployment(t, a, "second")
-	revoked, err := a.InTenant(DefaultTenantID).CreateAPIKey("revoked", 0)
+	revoked, err := a.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "revoked", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	scoped, err := a.InTenant(DefaultTenantID).CreateScopedAPIKey("scoped", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{first, second}})
+	scoped, err := a.InTenant(DefaultTenantID).CreateScopedAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "scoped", 0, APIKeyScope{Restricted: true, DeploymentIDs: []uint{first, second}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	owned, err := a.InTenant(DefaultTenantID).CreateAPIKey("owned", owner.ID)
+	owned, err := a.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "owned", owner.ID)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,13 +63,13 @@ func TestAKeyChangedThroughAnotherMemberIsFollowedWithinTheRecheck(t *testing.T)
 	}
 	slow := calls.Load()
 
-	if err := a.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(revoked)); err != nil {
+	if err := a.InTenant(DefaultTenantID).RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), auth.PrefixOf(revoked)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.InTenant(DefaultTenantID).SetAPIKeyScope(auth.PrefixOf(scoped), APIKeyScope{Restricted: true, DeploymentIDs: []uint{first}}); err != nil {
+	if err := a.InTenant(DefaultTenantID).SetAPIKeyScope(SystemAudit(AuditSourceSeed, "tests.prepare"), auth.PrefixOf(scoped), APIKeyScope{Restricted: true, DeploymentIDs: []uint{first}}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := a.DisableUser(owner.ID); err != nil {
+	if _, err := a.DisableUser(SystemAudit(AuditSourceSeed, "tests.prepare"), owner.ID); err != nil {
 		t.Fatal(err)
 	}
 	// Inside the recheck interval B still serves what it verified.
@@ -131,11 +131,11 @@ func TestAKeyThatCannotBeReReadIsRefusedAsUnavailablePastTheLimit(t *testing.T) 
 	start := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
 	now := start
 	b.apiKeys.now = func() time.Time { return now }
-	kept, err := a.InTenant(DefaultTenantID).CreateAPIKey("kept", 0)
+	kept, err := a.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "kept", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	revoked, err := a.InTenant(DefaultTenantID).CreateAPIKey("revoked", 0)
+	revoked, err := a.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "revoked", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,7 +148,7 @@ func TestAKeyThatCannotBeReReadIsRefusedAsUnavailablePastTheLimit(t *testing.T) 
 
 	armed, failed := failReadsOf(t, b, "api_keys", 0)
 	armed.Store(true)
-	if err := a.InTenant(DefaultTenantID).RevokeAPIKey(auth.PrefixOf(revoked)); err != nil {
+	if err := a.InTenant(DefaultTenantID).RevokeAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), auth.PrefixOf(revoked)); err != nil {
 		t.Fatal(err)
 	}
 	for elapsed := apiKeyRecheckEvery; elapsed < apiKeyUnconfirmedLimit; elapsed += apiKeyRecheckEvery {
@@ -233,7 +233,7 @@ func TestAnUnconfirmedKeyWaitsForTheReReadInProgress(t *testing.T) {
 	var now atomic.Pointer[time.Time]
 	now.Store(&start)
 	st.apiKeys.now = func() time.Time { return *now.Load() }
-	key, err := st.InTenant(DefaultTenantID).CreateAPIKey("idle", 0)
+	key, err := st.InTenant(DefaultTenantID).CreateAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), "idle", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

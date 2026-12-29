@@ -24,7 +24,7 @@ func TestGatewayCredentialCheckAnswersAsTheGateway(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("gateway-credential-secret", 24*time.Hour)
@@ -79,7 +79,7 @@ func TestGatewayCredentialCheckAnswersAsTheGateway(t *testing.T) {
 		}, benchexec.CredentialTokenInvalid},
 		{"a session token whose session signed out", func() string {
 			token := session()
-			if err := st.DeleteManagementSession(claimsOf(token).SessionID); err != nil {
+			if err := st.DeleteManagementSession(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), claimsOf(token).SessionID); err != nil {
 				t.Fatal(err)
 			}
 			return token
@@ -94,25 +94,25 @@ func TestGatewayCredentialCheckAnswersAsTheGateway(t *testing.T) {
 			return token
 		}, benchexec.CredentialSessionEnded},
 		{"a live platform token", func() string {
-			full, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(dora.ID, "live", store.PlatformTokenWrite, nil)
+			full, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dora.ID, "live", store.PlatformTokenWrite, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
 			return full
 		}, ""},
 		{"a platform token past its expiry", func() string {
-			full, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(dora.ID, "expired", store.PlatformTokenWrite, &past)
+			full, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dora.ID, "expired", store.PlatformTokenWrite, &past)
 			if err != nil {
 				t.Fatal(err)
 			}
 			return full
 		}, benchexec.CredentialPlatformTokenInvalid},
 		{"a deleted platform token", func() string {
-			full, row, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(dora.ID, "deleted", store.PlatformTokenWrite, nil)
+			full, row, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dora.ID, "deleted", store.PlatformTokenWrite, nil)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := st.InTenant(store.DefaultTenantID).DeletePlatformToken(dora.ID, row.ID); err != nil {
+			if _, err := st.InTenant(store.DefaultTenantID).DeletePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dora.ID, row.ID); err != nil {
 				t.Fatal(err)
 			}
 			return full
@@ -128,16 +128,16 @@ func TestGatewayCredentialCheckAnswersAsTheGateway(t *testing.T) {
 
 	// Locking, then disabling, the account refuses its platform token with
 	// that reason; its sign-in sessions end with the lock.
-	full, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(dora.ID, "owner-held", store.PlatformTokenWrite, nil)
+	full, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dora.ID, "owner-held", store.PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.InTenant(store.DefaultTenantID).LockUser(dora.ID, store.LockReasonAdmin, nil); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).LockUser(store.SystemAudit(store.AuditSourceSeed, fixtureAction), dora.ID, store.LockReasonAdmin, nil); err != nil {
 		t.Fatal(err)
 	}
 	assertRefusal(t, check(full), benchexec.CredentialAccountLocked)
 	assertGatewayAgrees(t, router, full, false)
-	if _, err := st.DisableUser(dora.ID); err != nil {
+	if _, err := st.DisableUser(store.SystemAudit(store.AuditSourceSeed, fixtureAction), dora.ID); err != nil {
 		t.Fatal(err)
 	}
 	assertRefusal(t, check(full), benchexec.CredentialAccountDisabled)
@@ -164,7 +164,7 @@ func TestGatewayCredentialCheckThatCannotBeMadeIsNotANo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("gateway-credential-secret", 24*time.Hour)
@@ -177,7 +177,7 @@ func TestGatewayCredentialCheckThatCannotBeMadeIsNotANo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	full, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(admin.ID, "unread", store.PlatformTokenWrite, nil)
+	full, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, "unread", store.PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -112,7 +112,7 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	c, err := a.d.Store.CreateAIConfig(&store.AIConfig{
+	c, err := a.d.Store.CreateAIConfigAudited(r.Context(), a.audit(r), &store.AIConfig{
 		Name: name, Preset: req.Preset, BaseURL: req.BaseURL, APIKey: encryptedKey,
 		Model: req.Model, IsDefault: req.IsDefault,
 		ProxyMode: proxy.mode, ProxyURL: sealedProxy, ImageInput: imageInput,
@@ -129,7 +129,7 @@ func (a *apiHandlers) createAIConfig(w http.ResponseWriter, r *http.Request) {
 // same transaction, and the answer names it: the console says which service the
 // assistant moved to, instead of the egress notice silently changing host.
 func (a *apiHandlers) deleteAIConfig(w http.ResponseWriter, r *http.Request) {
-	promoted, err := a.d.Store.DeleteAIConfig(parseUint(chi.URLParam(r, "id")))
+	promoted, err := a.d.Store.DeleteAIConfigAudited(r.Context(), a.audit(r), parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeAIStoreErr(w, err)
 		return
@@ -156,7 +156,7 @@ func (a *apiHandlers) aiAsk(w http.ResponseWriter, r *http.Request) {
 		Task: body.Task, Question: strings.TrimSpace(body.Question), Locale: body.Locale,
 		Target: aihelper.Target{InstanceUUID: strings.TrimSpace(body.InstanceUUID), ModelID: body.ModelID, DeploymentID: body.DeploymentID, NodeUUID: strings.TrimSpace(body.NodeUUID)},
 		// The tools read the platform API as this user, with their permissions.
-		API:    a.apiReaderFor(r),
+		API:    a.apiReaderFor(r, store.AuditByAssistant),
 		Tenant: uint(requestTenant(r)),
 	}
 	for _, m := range body.History {

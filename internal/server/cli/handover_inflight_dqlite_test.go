@@ -85,6 +85,8 @@ func (c *handoverCluster) inflightWork() []inflight {
 		{row: "T1", begin: c.debugSessionAcrossTheEvent},
 		// Expired cluster admission release on the new leader (cluster_admission_release).
 		{row: "A1", begin: c.admissionReleaseAcrossTheEvent},
+		// A compute container that waits for cards another holds (compute containers).
+		{row: "W1", begin: c.computeContainerQueueAcrossTheEvent},
 		// The rent's answer is held for createHeld only, so it begins
 		// last, and its in-flight check runs first.
 		{row: "C12", begin: c.rentAcrossTheEvent},

@@ -106,11 +106,11 @@ func TestStrataDeepSeekEvaluateAndCreateAdmission(t *testing.T) {
 }
 
 // Exercise the launch inputs read from a newly created deployment, using
-// synthetic node paths in place of the six large GGUF inputs.
+// synthetic node paths in place of the large GGUF inputs.
 func assertStrataDeepSeekLaunch(t *testing.T, st *store.Store) {
 	t.Helper()
-	const quay = "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5@sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9"
-	const dockerHub = "gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5@sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9"
+	const quay = "quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r6@sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715"
+	const dockerHub = "gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r6@sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715"
 	rows, err := st.ListDeployments()
 	if err != nil || len(rows) != 1 {
 		t.Fatalf("deployments = %d, %v", len(rows), err)
@@ -121,7 +121,7 @@ func assertStrataDeepSeekLaunch(t *testing.T, st *store.Store) {
 		t.Fatal(err)
 	}
 	wantMounts := []string{"/model", "/models/deepseek-shard2", "/models/deepseek-shard3",
-		"/models/deepseek-shard4", "/models/deepseek-engram", "/models/deepseek-dspark"}
+		"/models/deepseek-shard4", "/models/deepseek-shard5", "/models/deepseek-engram", "/models/deepseek-dspark"}
 	if len(selection.Components) != len(wantMounts) {
 		t.Fatalf("bound %d GGUF components, want %d", len(selection.Components), len(wantMounts))
 	}

@@ -4,6 +4,8 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
+import { chooseOption, openSelect } from "./helpers/zeronSelect.ts";
+import { fillDateTimeRange, openDateTimeRange, rangeTrigger } from "./helpers/dateTimeRange.ts";
 
 // The residency timeline card: its loading / error / empty / success states,
 // the lanes drawn to scale with their ticks and legend, the tooltip a hovered
@@ -11,7 +13,8 @@ import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 Object.defineProperty(globalThis, "Document", { value: dom.window.Document, configurable: true });
 const closeChannels = trackMessageChannels();
-const { i18n, locale } = await createI18n(["scheduling", "deployments", "deploy"]);
+for (const name of ["AbortController", "AbortSignal"] as const) Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+const { i18n, locale } = await createI18n(["scheduling", "deployments", "deploy", "dateRange"]);
 const { cleanup, render, screen, waitFor, within, fireEvent } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, useLocation } = await import("react-router-dom");
@@ -240,10 +243,7 @@ test("a block names itself to assistive tech and shows a tooltip on hover and on
 const rangeBox = () => screen.getByRole("combobox", { name: i18n.t("deployments:timeRange.ariaLabel") });
 const timeRange = (key: string) => i18n.t("deployments:timeRange." + key);
 
-async function pickQuick(user: ReturnType<typeof userEvent.setup>, key: string) {
-  await user.click(await screen.findByRole("combobox", { name: i18n.t("deployments:timeRange.ariaLabel") }));
-  await user.click(await screen.findByTitle(timeRange(key)));
-}
+const pickQuick = async (key: string) => chooseOption(await waitFor(rangeBox), timeRange(key));
 
 // Answers a quick window with the lanes of its length, as the server does.
 const answerWindow = (query: { window?: string }) => {
@@ -263,26 +263,23 @@ test("the range picker offers the server's windows and a custom range, asks for 
   // The first read leaves the window to the server, whose answer lists the choices.
   assert.deepEqual(asked, [{ nodes: ["node-a"], window: undefined }]);
   const box = await waitFor(() => rangeBox());
-  assert.ok(within(box.closest(".ant-select") as HTMLElement).getByTitle(timeRange("6h")), "the picker shows the server's default window");
-  await user.click(box);
-  const offered = [...document.querySelectorAll(".ant-select-item-option")].map((el) => el.getAttribute("title"));
-  assert.deepEqual(offered, [timeRange("15m"), timeRange("1h"), timeRange("6h"), timeRange("1d"), timeRange("custom")]);
-  await user.click(await screen.findByTitle(timeRange("15m")));
+  assert.equal(rangeBox().textContent, timeRange("6h"), "the picker shows the server's default window");
+  assert.deepEqual(await openSelect(box), [timeRange("15m"), timeRange("1h"), timeRange("6h"), timeRange("1d"), timeRange("custom")]);
+  await userEvent.setup({ document }).keyboard("{Escape}");
+  await pickQuick("15m");
   await waitFor(() => assert.deepEqual(asked.at(-1), { nodes: ["node-a"], window: "15m" }));
   assert.ok(screen.getByRole("row", { name: i18n.t("scheduling:timeline.gpuAria", { node: "gpu-a", index: 0 }) }));
-  await pickQuick(user, "1h");
+  await pickQuick("1h");
   await waitFor(() => assert.deepEqual(asked.at(-1), { nodes: ["node-a"], window: "1h" }));
-  await pickQuick(user, "1d");
+  await pickQuick("1d");
   await waitFor(() => assert.deepEqual(asked.at(-1), { nodes: ["node-a"], window: "24h" }));
-  assert.ok(within(rangeBox().closest(".ant-select") as HTMLElement).getByTitle(timeRange("1d")));
+  assert.equal(rangeBox().textContent, timeRange("1d"));
 });
 
 test("only the windows the server lists are offered", async () => {
   schedulingApi.timeline = async () => timeline({ windows: [{ key: "6h", seconds: 21600 }, { key: "24h", seconds: 86400 }] });
   const user = mount();
-  await user.click(await waitFor(() => rangeBox()));
-  const offered = [...document.querySelectorAll(".ant-select-item-option")].map((el) => el.getAttribute("title"));
-  assert.deepEqual(offered, [timeRange("6h"), timeRange("1d"), timeRange("custom")]);
+  assert.deepEqual(await openSelect(await waitFor(rangeBox)), [timeRange("6h"), timeRange("1d"), timeRange("custom")]);
 });
 
 test("the sharing table lists the yield policy, awake time, switches, yields and the held requests' waits", async () => {
@@ -317,8 +314,8 @@ test("the stats' title says, from the server's scope, that they count only this 
   schedulingApi.timeline = async () => timeline();
   const user = mount();
   const title = await expandSharing();
-  const hint = within(title).getByRole("img", { name: s.timeline.scopeNode });
-  assert.equal(hint.getAttribute("tabindex"), "0");
+  const hint = within(title).getByRole("button", { name: s.timeline.scopeNode });
+  assert.equal(hint.tabIndex, 0);
   // Tab to it: the tooltip opens on focus with the sentence.
   for (let i = 0; i < 50 && document.activeElement !== hint; i += 1) await user.tab();
   assert.equal(document.activeElement, hint, "the hint is reachable by keyboard");
@@ -329,7 +326,7 @@ test("the stats' title says, from the server's scope, that they count only this 
   schedulingApi.timeline = async () => timeline({ scope: "fleet" });
   mount();
   const fleetTitle = await expandSharing();
-  assert.equal(within(fleetTitle).queryByRole("img"), null);
+  assert.equal(within(fleetTitle).queryByRole("button", { name: s.timeline.scopeNode }), null);
 });
 
 test("a deleted deployment that shared cards is listed greyed and marked, with no link, no policy and its share of the time it existed", async () => {
@@ -343,7 +340,7 @@ test("a deleted deployment that shared cards is listed greyed and marked, with n
   assert.equal(history.queryByRole("link", { name: /old-batch/ }), null);
   const table = within(within(sharing).getByRole("table"));
   const name = table.getByText(i18n.t("scheduling:history.deleted", { name: "old-batch" }));
-  assert.ok(name.closest(".ant-typography-secondary"), "the deleted name is greyed");
+  assert.ok(name.closest(".text-fg-muted"), "the deleted name is greyed");
   assert.equal(table.queryByRole("link", { name: /old-batch/ }), null);
   const row = within(name.closest("tr") as HTMLElement);
   // No policy kept: a dash for the level, as for no cards; awake 1 h 55 min
@@ -361,23 +358,16 @@ test("a failed refresh keeps the last timeline and warns", async () => {
   };
   const user = mount();
   await screen.findByRole("row", { name: i18n.t("scheduling:timeline.gpuAria", { node: "gpu-a", index: 0 }) });
-  await pickQuick(user, "1d");
+  await pickQuick("1d");
   assert.ok(await screen.findByText(i18n.t("scheduling:timeline.refreshFailed", { detail: "boom" })));
   assert.ok(screen.getByRole("row", { name: i18n.t("scheduling:timeline.gpuAria", { node: "gpu-a", index: 0 }) }));
 });
 
 // Picks a custom range in the shared picker: the range option reveals the date
-// inputs, the typed dates are confirmed with OK.
-async function pickCustom(user: ReturnType<typeof userEvent.setup>, start: string, end: string) {
-  await user.click(await screen.findByRole("combobox", { name: i18n.t("deployments:timeRange.ariaLabel") }));
-  await user.click(await screen.findByTitle(timeRange("custom")));
-  const inputs = () => [...document.querySelectorAll<HTMLInputElement>(".ant-picker-input input")];
-  await waitFor(() => assert.equal(inputs().length, 2));
-  await user.click(inputs()[0]);
-  await user.type(inputs()[0], start + "{Enter}");
-  await user.type(inputs()[1], end + "{Enter}");
-  // The OK button animates in with pointer events off; a click event is what a press delivers.
-  fireEvent.click(document.querySelector(".ant-picker-ok button") as HTMLElement);
+// picker, whose ends are chosen and applied.
+async function pickCustom(start: string, end: string) {
+  await pickQuick("custom");
+  await fillDateTimeRange(timeRange("custom"), start, end);
 }
 
 // The intervals the page set up, to tell a polled range from one read once.
@@ -411,20 +401,20 @@ test("a custom range is asked for by since and until, is read once and is not po
     await screen.findByRole("row", { name: i18n.t("scheduling:timeline.gpuAria", { node: "gpu-a", index: 0 }) });
     const polled = () => intervals.seen.filter((ms) => ms === 60_000).length;
     assert.equal(polled(), 1, "the default window is polled once a minute");
-    await pickCustom(user, CUSTOM_START, CUSTOM_END);
+    await pickCustom(CUSTOM_START, CUSTOM_END);
     await waitFor(() => assert.deepEqual(asked.at(-1), {
       nodes: ["node-a"], since: new Date(local(CUSTOM_START)).toISOString().replace(".000Z", "Z"), until: new Date(local(CUSTOM_END)).toISOString().replace(".000Z", "Z"),
     }));
     // The answer is drawn, the picker shows the range, and nothing polls it.
     await screen.findByRole("row", { name: i18n.t("scheduling:timeline.gpuAria", { node: "gpu-a", index: 0 }) });
-    assert.deepEqual([...document.querySelectorAll<HTMLInputElement>(".ant-picker-input input")].map((input) => input.value), [CUSTOM_START, CUSTOM_END]);
+    assert.equal((await rangeTrigger(timeRange("custom"))).textContent, `${CUSTOM_START} – ${CUSTOM_END}`);
     const polledAtCustom = polled();
     const readsAtCustom = asked.length;
     assert.equal(polledAtCustom, 1, "a custom range sets up no 1-minute poll");
     await new Promise((resolve) => setTimeout(resolve, 100));
     assert.equal(asked.length, readsAtCustom, "and is not read again");
     // Back to a quick window: polled again, and no custom bounds in the query.
-    await pickQuick(user, "1h");
+    await pickQuick("1h");
     await waitFor(() => assert.deepEqual(asked.at(-1), { nodes: ["node-a"], window: "1h" }));
     assert.equal(polled(), 2);
   } finally {
@@ -440,9 +430,9 @@ test("a range nobody held a card in says which: the last 15 minutes by length, a
   };
   const user = mount();
   assert.ok(await screen.findByText(i18n.t("scheduling:timeline.noneInWindow", { span: i18n.t("scheduling:timeline.hours", { hours: 6 }) })));
-  await pickQuick(user, "15m");
+  await pickQuick("15m");
   assert.ok(await screen.findByText(i18n.t("scheduling:timeline.noneInWindow", { span: i18n.t("scheduling:timeline.minutes", { minutes: 15 }) })));
-  await pickCustom(user, CUSTOM_START, CUSTOM_END);
+  await pickCustom(CUSTOM_START, CUSTOM_END);
   const w = customWindow();
   assert.ok(await screen.findByText(i18n.t("scheduling:timeline.noneInRange", { from: formatTime(w.from), to: formatTime(w.to) })));
   assert.equal(screen.queryByText(new RegExp(i18n.t("scheduling:timeline.noneInWindow", { span: "X" }).split("X")[0])), null);
@@ -455,7 +445,7 @@ test("a custom range the server refuses keeps the last timeline and says why; a 
   };
   const user = mount();
   await screen.findByRole("row", { name: i18n.t("scheduling:timeline.gpuAria", { node: "gpu-a", index: 0 }) });
-  await pickCustom(user, CUSTOM_START, CUSTOM_END);
+  await pickCustom(CUSTOM_START, CUSTOM_END);
   assert.ok(await screen.findByText(i18n.t("scheduling:timeline.refreshFailed", { detail: "since is at most 7 days before until" })));
   assert.ok(screen.getByRole("row", { name: i18n.t("scheduling:timeline.gpuAria", { node: "gpu-a", index: 0 }) }));
   // Retrying asks again.
@@ -481,7 +471,7 @@ test("when the server cannot give the switch counts for the range, the columns s
   const qwen = qwenRow();
   assert.ok(qwen.getByText("3"), "the counts are shown when the server has them");
   assert.equal(screen.queryByText(s.timeline.switchesUnavailable), null);
-  await pickCustom(user, CUSTOM_START, CUSTOM_END);
+  await pickCustom(CUSTOM_START, CUSTOM_END);
   assert.ok(await screen.findByText(s.timeline.switchesUnavailable));
   const after = qwenRow();
   assert.equal(after.queryByText("3"), null, "switches");
@@ -519,6 +509,21 @@ test("ticks follow the range: minutes for a quarter hour, ten minutes for an hou
   assert.match(tickLabel(week[0].ms, spanOf(7 * 86_400_000)), /^\d\d-\d\d$/);
 });
 
+test("closing the custom range unapplied goes back to the window in view", async () => {
+  let asked = 0;
+  schedulingApi.timeline = (async () => { asked++; return timeline(); }) as typeof schedulingApi.timeline;
+  mount();
+  await waitFor(() => assert.equal(rangeBox().textContent, timeRange("6h")));
+  const before = asked;
+  for (let again = 0; again < 2; again++) {
+    await pickQuick("custom");
+    await openDateTimeRange(timeRange("custom"));
+    fireEvent.click(screen.getByRole("button", { name: i18n.t("dateRange:cancel") }));
+    await waitFor(() => assert.equal(rangeBox().textContent, timeRange("6h")));
+  }
+  assert.equal(asked, before);
+});
+
 test("the picker follows the answered window: 15 minutes, then a custom range, shows each", async () => {
   schedulingApi.timeline = async (query) => {
     if ("since" in query) return timeline({ window: customWindow() });
@@ -526,13 +531,13 @@ test("the picker follows the answered window: 15 minutes, then a custom range, s
   };
   const user = mount();
   await screen.findByRole("row", { name: i18n.t("scheduling:timeline.gpuAria", { node: "gpu-a", index: 0 }) });
-  await pickQuick(user, "15m");
-  await waitFor(() => assert.ok(within(rangeBox().closest(".ant-select") as HTMLElement).getByTitle(timeRange("15m"))));
+  await pickQuick("15m");
+  await waitFor(() => assert.equal(rangeBox().textContent, timeRange("15m")));
   // The lanes' axis is the 15 minute window: ticks at whole minutes.
   const labels = [...document.querySelectorAll(".timeline-axis-ticks > span")].map((el) => el.textContent ?? "");
   assert.ok(labels.length >= 2 && labels.every((text) => /^\d\d:\d\d$/.test(text)), labels.join(","));
-  await pickCustom(user, CUSTOM_START, CUSTOM_END);
-  await waitFor(() => assert.ok(within(rangeBox().closest(".ant-select") as HTMLElement).getByTitle(timeRange("custom"))));
+  await pickCustom(CUSTOM_START, CUSTOM_END);
+  await waitFor(() => assert.equal(rangeBox().textContent, timeRange("custom")));
 });
 
 for (const summarized of [false, true]) test(`deleted non-sharing deployments stay on scheduling (${summarized ? "summary" : "raw"})`, async () => {

@@ -56,6 +56,7 @@ test("a reason without a code is shown as written", async () => {
 
 test("a ready capability shows no reason", async () => {
   const { container } = await show("en", { ...base, status: "ready" });
+  assert.equal(container.querySelector('[data-slot="alert"]')?.getAttribute("data-status"), "info");
   assert.ok(container.textContent?.includes("dGPU available"));
   assert.equal(container.textContent?.includes("missing"), false);
 });

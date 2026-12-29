@@ -20,6 +20,10 @@ const (
 // readRouteExclusions are the routes of effect read that are not read
 // routes, each with its reason.
 var readRouteExclusions = map[string]string{
+	// Refreshing signed streams can commit a new verification time.
+	"GET /api/v1/community/plans":                             exWrites,
+	"GET /api/v1/community/plans/{plan_id}":                   exWrites,
+	"POST /api/v1/community/imports/preview":                  exWrites,
 	"GET /*":                                                  exNoLedger,
 	"GET /api/v1/agent-upgrades":                              exDependency,
 	"GET /api/v1/agent-upgrades/summary":                      exDependency,
@@ -61,6 +65,7 @@ var readRouteExclusions = map[string]string{
 	"GET /api/v1/nodes/{uuid}/network":                        exDependency,
 	"GET /api/v1/nodes/{uuid}/ssh":                            exAgent,
 	"GET /api/v1/nodes/{uuid}/terminal":                       exWrites,
+	"GET /api/v1/compute-containers/{id}/terminal":            exWrites,
 	"GET /api/v1/peer-transfers":                              exDependency,
 	"GET /api/v1/playground/openapi.json":                     exDataPlane,
 	"GET /api/v1/playground/v1/*":                             exDataPlane,

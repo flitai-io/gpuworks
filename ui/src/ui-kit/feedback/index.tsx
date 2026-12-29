@@ -1,14 +1,17 @@
-import { WarningOutlined } from "@ant-design/icons";
-import { useState, useSyncExternalStore, type ReactNode } from "react";
+import { createHugeIcon } from "../../lib/huge-icon";
+import Alert02Icon from "@hugeicons/core-free-icons/Alert02Icon";
+import { useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { toast, Toaster } from "../../components/ui/toast";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "../../components/ui/dialog";
 import { Button } from "../../components/ui/button";
 
+const WarningIcon = createHugeIcon(Alert02Icon);
+
 type MessageContent = ReactNode | { content: ReactNode; duration?: number; key?: string | number };
 function notify(status: "success" | "error" | "info" | "neutral" | "loading" | "warning", input: MessageContent, duration?: number) {
   const options = input && typeof input === "object" && "content" in input ? input : { content: input, duration };
-  const id = toast[status === "warning" ? "neutral" : status](options.content, { icon: status === "warning" ? <WarningOutlined className="text-fg-warning" /> : undefined, duration: options.duration == null ? (status === "loading" ? 0 : 3000) : options.duration * 1000, id: "key" in options ? options.key : undefined });
+  const id = toast[status](options.content, { icon: status === "warning" ? <WarningIcon size={16} className="text-fg-warning" /> : undefined, duration: options.duration == null ? (status === "loading" ? 0 : 3000) : options.duration * 1000, id: "key" in options ? options.key : undefined });
   return () => toast.dismiss(id);
 }
 /** Temporary message call bridge. Migrate callers as their page moves to Zeron. */
@@ -45,6 +48,7 @@ function ConfirmationDialog({ item }: { item: Confirmation }) {
   const { t } = useTranslation("common");
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const cancelRef = useRef<HTMLButtonElement>(null);
   const cancel = () => { if (!pending) { item.onCancel?.(); remove(item.id); } };
   const accept = async () => {
     if (pending) return;
@@ -54,12 +58,14 @@ function ConfirmationDialog({ item }: { item: Confirmation }) {
     finally { setPending(false); }
   };
   return <Dialog open onOpenChange={(open) => { if (!open) cancel(); }} disablePointerDismissal>
-    <DialogContent closeButtonLabel={t("actions.close")} closeButtonDisabled={pending}>
+    <DialogContent nestedBackdrop className="flex flex-col" closeButtonLabel={t("actions.close")} closeButtonDisabled={pending} initialFocus={item.okButtonProps?.danger ? cancelRef : undefined}>
       <DialogHeader><DialogTitle>{item.title}</DialogTitle></DialogHeader>
-      {item.content}
-      {error && <p role="alert" className="text-fg-danger">{error}</p>}
+      <div className="min-h-0 overflow-y-auto">
+        {item.content}
+        {error && <p role="alert" className="text-fg-danger">{error}</p>}
+      </div>
       <DialogFooter>
-        <Button variant="ghost" disabled={pending} onClick={cancel}>{item.cancelText ?? t("actions.cancel")}</Button>
+        <Button ref={cancelRef} variant="ghost" disabled={pending} onClick={cancel}>{item.cancelText ?? t("actions.cancel")}</Button>
         <Button variant={item.okButtonProps?.danger ? "destructive" : "primary"} disabled={item.okButtonProps?.disabled} loading={pending} onClick={() => void accept()}>{item.okText ?? t("actions.confirm")}</Button>
       </DialogFooter>
     </DialogContent>
@@ -68,7 +74,7 @@ function ConfirmationDialog({ item }: { item: Confirmation }) {
 export function FeedbackHost() {
   const { t } = useTranslation("common");
   const items = useSyncExternalStore(subscribe, () => queue, () => queue);
-  return <><Toaster position="top-center" closeLabel={t("actions.close")} aria-label={t("notices.title")} />
+  return <><Toaster classNames={{ title: "whitespace-normal overflow-visible text-clip [overflow-wrap:anywhere]" }} position="top-center" closeLabel={t("actions.close")} aria-label={t("notices.title")} />
     {items[0] && <ConfirmationDialog key={items[0].id} item={items[0]} />}
   </>;
 }

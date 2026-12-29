@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { afterEach, test } from "node:test";
+import { afterEach, beforeEach, test } from "node:test";
 import { createI18n, dom } from "./helpers/dom.ts";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
@@ -9,6 +9,7 @@ Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStora
 const { i18n, locale } = await createI18n(["models"]);
 const text = locale.models;
 const common = locale.common;
+const { installModelsManifest } = await import("./helpers/modelsManifest.ts");
 
 // The page subscribes to the shared server-sent event stream; the test fires
 // "modelfile" events itself, the same trigger a running download produces.
@@ -41,6 +42,11 @@ let visible = true;
 let heldPresence: ((response: Response) => void) | null = null;
 let holdPresence = false;
 const patches: unknown[] = [];
+let pendingSave: Promise<void> | undefined;
+let restoreManifest = () => {};
+beforeEach(() => {
+  restoreManifest = installModelsManifest(["models.read", "models.update", "models.distribute", "deployments.create"]);
+});
 
 // Every list request answers with freshly parsed objects, as a real HTTP
 // response does, while the download keeps advancing.
@@ -79,6 +85,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
   }
   if (url.pathname === "/api/v1/models/9/inference-config" && init?.method === "PATCH") {
     patches.push(JSON.parse(String(init.body)));
+    await pendingSave;
     return Response.json(modelList()[0]);
   }
   if (url.pathname === "/api/v1/me") return Response.json({ role: "admin" });
@@ -88,6 +95,7 @@ globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
 
 afterEach(() => {
   cleanup();
+  restoreManifest();
   downloadedGiB = 1;
   modelListRequests = 0;
   detailRequests = 0;
@@ -96,18 +104,20 @@ afterEach(() => {
   visible = true;
   heldPresence = null;
   holdPresence = false;
+  pendingSave = undefined;
   patches.length = 0;
   localStorage.removeItem("gpuworks-model-view");
 });
 
 async function pickOption(combobox: HTMLElement, label: string) {
   const user = userEvent.setup({ document: dom.window.document });
-  fireEvent.mouseDown(combobox);
-  await user.click(await screen.findByText(label, { selector: ".ant-select-item-option-content" }));
+  await user.click(combobox);
+  await user.click(await screen.findByRole("option", { name: label }));
+  await user.keyboard("{Escape}");
 }
 
 const selectedTags = (combobox: HTMLElement) =>
-  [...(combobox.closest(".ant-select") as HTMLElement).querySelectorAll(".ant-select-selection-item-content")].map((el) => el.textContent);
+  [...(combobox.closest('[data-slot="combobox-chips"]') as HTMLElement).querySelectorAll('[data-slot="combobox-chip"]')].map((el) => el.textContent);
 
 test("a background model refresh during a download keeps unsaved capability and input modality edits", async () => {
   render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/models?detail=9"]}><ModelsPage /></MemoryRouter></I18nextProvider>);
@@ -137,8 +147,15 @@ test("a background model refresh during a download keeps unsaved capability and 
   assert.deepEqual(selectedTags(modalities), [common.inputModality.text, common.inputModality.image], "input modality edit survived the refresh");
 
   const user = userEvent.setup({ document: dom.window.document });
+  let release!: () => void;
+  pendingSave = new Promise<void>(resolve => { release = resolve; });
   await user.click(within(dialog).getByRole("button", { name: text.action.save }));
   await waitFor(() => assert.equal(patches.length, 1));
+  for (const name of [text.action.close, text.action.deployInferenceTemplate, text.action.registerPath, text.action.copyTo, text.action.downloadToNode]) {
+    assert.ok(within(dialog).getAllByRole("button", { name }).every(button => (button as HTMLButtonElement).disabled), name);
+  }
+  release();
+  await waitFor(() => assert.ok(!(within(dialog).getByRole("button", { name: text.action.copyTo }) as HTMLButtonElement).disabled));
   assert.deepEqual(patches[0], {
     operations: [{ type: "openai.chat" }, { type: "openai.embeddings" }],
     input_modalities: ["text", "image"],
@@ -192,3 +209,45 @@ test("a late progress response cannot restore a transfer after its terminal stat
   assert.ok(screen.getByRole("button", { name: i18n.t("models:presenceSummary.nodes", { count: 1 }) }));
   assert.ok(screen.queryByText(i18n.t("models:presenceSummary.inFlight", { count: 1, percent: 40 })) === null, "late progress cannot restore a finished transfer");
 });
+
+test("closing without saving discards edits when the same model reopens", async () => {
+  const { ModelDetailModal } = await import("../src/pages/ModelsPageParts.tsx");
+  const detail = (open: boolean) => (
+    <I18nextProvider i18n={i18n}>
+      <ModelDetailModal model={open ? modelList()[0] : null}
+        onClose={() => {}} onDownload={() => {}} onCopy={() => {}} onRegisterPath={() => {}} onChanged={() => {}} />
+    </I18nextProvider>
+  );
+  const view = render(detail(true));
+  const operations = () => screen.getByRole("combobox", { name: text.detail.operations });
+  const modalities = () => screen.getByRole("combobox", { name: text.detail.inputModalities });
+  await pickOption(operations(), common.operation.embeddings);
+  await pickOption(modalities(), common.inputModality.image);
+  view.rerender(detail(true));
+  assert.deepEqual(selectedTags(operations()), [common.operation.chat, common.operation.embeddings]);
+  assert.deepEqual(selectedTags(modalities()), [common.inputModality.text, common.inputModality.image]);
+  view.rerender(detail(false));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog") === null, true));
+  view.rerender(detail(true));
+  assert.deepEqual(selectedTags(operations()), [common.operation.chat]);
+  assert.deepEqual(selectedTags(modalities()), [common.inputModality.text]);
+  assert.deepEqual(patches, []);
+});
+
+for (const action of ["click", "Tab"]) {
+  test(`the Chinese modality label focuses a picker searchable by the wire value with ${action}`, async () => {
+    const { ModelDetailModal } = await import("../src/pages/ModelsPageParts.tsx");
+    const zh = await createI18n(["models"], "zh");
+    const user = userEvent.setup({ document: dom.window.document });
+    render(<I18nextProvider i18n={zh.i18n}>
+      <ModelDetailModal model={modelList()[0]} onClose={() => {}} onDownload={() => {}} onCopy={() => {}} onRegisterPath={() => {}} onChanged={() => {}} />
+    </I18nextProvider>);
+    const picker = screen.getByRole("combobox", { name: zh.locale.models.detail.inputModalities });
+    await user.click(screen.getByText(zh.locale.models.column.inputModalities, { selector: "label" }));
+    assert.ok(document.activeElement === picker);
+    await user.keyboard("image");
+    if (action === "Tab") await user.tab();
+    else await user.click(await screen.findByRole("option", { name: zh.locale.common.inputModality.image }));
+    assert.ok(selectedTags(picker).includes(zh.locale.common.inputModality.image));
+  });
+}

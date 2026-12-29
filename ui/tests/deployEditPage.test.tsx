@@ -23,7 +23,7 @@ register(pathToFileURL(new URL("./deploySleepableCssHook.mjs", import.meta.url).
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
 for (const name of [
-  "window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLTextAreaElement", "SVGElement",
+  "window", "document", "navigator", "HTMLElement", "NodeFilter", "KeyboardEvent", "Document", "AbortController", "AbortSignal", "ShadowRoot", "HTMLInputElement", "HTMLTextAreaElement", "SVGElement",
   "Element", "Node", "MutationObserver", "ShadowRoot", "KeyboardEvent", "Document", "HTMLBodyElement",
 ] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
@@ -55,7 +55,7 @@ await i18n.use(initReactI18next).init({
 const { cleanup, render, screen, waitFor, within, act } = await import("@testing-library/react");
 const { MemoryRouter, Route, Routes, useLocation } = await import("react-router-dom");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { ConfigProvider, message } = await import("antd");
+const { message, FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
 const { default: DeployPage } = await import("../src/pages/DeployPage.tsx");
@@ -124,7 +124,7 @@ let saveAnswer: () => Promise<unknown>;
 const plan = (over: Record<string, unknown> = {}) => ({
   changes: [{ field: "replicas", layer: "live", from: "2", to: "3" }],
   restart: false, apply_options: [], default_apply: "none", can_start: false, can_wake: false,
-  revision: "rev-1", ...over,
+  revision: "rev-1", generated_task_args: "", ...over,
 });
 
 function reset() {
@@ -179,14 +179,14 @@ async function open(url: string) {
   const user = userEvent.setup({ document: dom.window.document });
   render(
     <MemoryRouter initialEntries={[url]}>
-      <I18nextProvider i18n={i18n}>
+      <I18nextProvider i18n={i18n}><FeedbackHost />
         {/* jsdom fires no transitionend, so a leaving dialog would never leave */}
-        <ConfigProvider theme={{ token: { motion: false } }}>
+        <>
           <Routes>
             <Route path="/deploy" element={<DeployPage />} />
             <Route path="*" element={<Probe />} />
           </Routes>
-        </ConfigProvider>
+        </>
       </I18nextProvider>
     </MemoryRouter>,
   );
@@ -256,7 +256,7 @@ test("the draft fills the form, and the first evaluation cannot replace what it 
 });
 
 const prefixPosition = (label = "Prefix caching") =>
-  (screen.getAllByLabelText(label)[0].closest(".ant-select") as HTMLElement).querySelector(".ant-select-selection-item")?.textContent;
+  screen.getAllByLabelText(label)[0].textContent;
 
 test("a launch key the deployment stated shows as stated", async () => {
   const request = draft();
@@ -299,7 +299,7 @@ test("a template's own defaults never replace what the deployment runs", async (
 
 test("focus names the controls to bring into view", async () => {
   await loaded("/deploy?edit=5&focus=replicas,not_a_field");
-  await waitFor(() => assert.ok(document.getElementById("replicas")?.closest(".ant-form-item")?.classList.contains("deploy-edit-highlight")));
+  await waitFor(() => assert.ok(document.getElementById("replicas")?.closest("[data-form-field]")?.classList.contains("deploy-edit-highlight")));
 });
 
 test("the header names the deployment and its state; what it is stays locked", async () => {
@@ -360,12 +360,13 @@ test("review changes waits for a change, shows the plan, and the save goes to th
   assert.equal(calls.dryRuns[0].body.deployment.replicas, 3);
   assert.equal(calls.dryRuns[0].body.deployment.name, "qwen-prod");
   assert.ok(!("apply" in calls.dryRuns[0].body));
+  assert.ok(!("expected_generated_task_args" in calls.dryRuns[0].body), "a dry run does not echo task args");
   assert.ok(within(dialog).getByText("replicas"));
   assert.ok(within(dialog).getByText(deployLocale.edit.layer.live));
   assert.ok(within(dialog).getByText(deployLocale.edit.layer.restart));
   assert.equal(within(dialog).getAllByText("••••").length, 2, "a masked value shows neither side");
   const rolling = within(dialog).getByRole("radio", { name: new RegExp(deployLocale.edit.apply.rolling.label) }) as HTMLInputElement;
-  assert.equal(rolling.checked, true, "the server's default is preselected");
+  assert.equal(rolling.getAttribute("aria-checked") === "true", true, "the server's default is preselected");
   await user.click(within(dialog).getByRole("radio", { name: new RegExp(deployLocale.edit.apply.all.label) }));
   await user.click(within(dialog).getByRole("button", { name: deployLocale.edit.ok.all }));
 
@@ -373,18 +374,23 @@ test("review changes waits for a change, shows the plan, and the save goes to th
   assert.equal(calls.saves[0].body.apply, "all");
   assert.equal(calls.saves[0].body.base_revision, "rev-1");
   assert.ok(!("wake" in calls.saves[0].body));
+  assert.equal(calls.saves[0].body.expected_generated_task_args, "", "an empty task args selection is echoed back");
   await waitFor(() => assert.equal(screen.getByTestId("route").textContent, "/deployments?deployment=5"));
 });
 
 test("renaming a deployment sends the reviewed name with a plain Save", async () => {
   const user = await loaded();
-  planAnswer = async () => plan({ changes: [{ field: "name", layer: "live", from: "qwen-prod", to: "客服" }] });
+  planAnswer = async () => plan({
+    changes: [{ field: "name", layer: "live", from: "qwen-prod", to: "客服" }],
+    generated_task_args: "--task embed",
+  });
   await user.clear(nameInput());
   await user.type(nameInput(), "客服");
   await waitFor(() => assert.equal(reviewButton().disabled, false));
   await user.click(reviewButton());
   const dialog = await screen.findByRole("dialog");
   assert.equal(calls.dryRuns[0].body.deployment.name, "客服");
+  assert.ok(!("expected_generated_task_args" in calls.dryRuns[0].body), "a dry run does not echo task args");
   assert.equal(within(dialog).getAllByText("客服").length, 1);
   assert.equal(within(dialog).queryAllByRole("radio").length, 0);
   await user.click(within(dialog).getByRole("button", { name: deployLocale.edit.ok.save }));
@@ -393,6 +399,29 @@ test("renaming a deployment sends the reviewed name with a plain Save", async ()
   assert.equal(calls.saves[0].body.deployment.name, "客服");
   assert.equal(calls.saves[0].body.deployment.served_name, "qwen-served");
   assert.ok(!("apply" in calls.saves[0].body), "no apply is sent where none is offered");
+  assert.equal(calls.saves[0].body.expected_generated_task_args, "--task embed", "the plan's task args are echoed back unchanged");
+});
+
+// GET /deployments/{id}/draft of a deployment of a market template.
+const notCloneable = () => ({ ...draft(), clone_eligible: { ok: false, reason: "DEPLOYMENT_CLONE_MANAGED" } });
+const cloneRefusal = read("en", "common").apiError.DEPLOYMENT_CLONE_MANAGED as string;
+
+test("a deployment the server lets nobody clone opens no clone form, and says why", async () => {
+  draftAnswer = async () => notCloneable();
+  const user = await open("/deploy?from=5");
+  await screen.findByText(deployLocale.edit.cloneUnavailable);
+  assert.ok(screen.getByText(cloneRefusal));
+  assert.ok(screen.queryByPlaceholderText("my-qwen") === null, "no form that could not be submitted");
+  assert.equal(calls.evaluate.length, 0);
+  await user.click(screen.getByRole("button", { name: deployLocale.edit.backToList }));
+  await waitFor(() => assert.equal(screen.getByTestId("route").textContent, "/deployments"));
+});
+
+test("it can still be edited, and its locked controls offer no clone", async () => {
+  draftAnswer = async () => notCloneable();
+  await loaded();
+  assert.ok(screen.getAllByText(cloneRefusal).length > 0);
+  assert.equal(screen.queryAllByRole("link", { name: deployLocale.edit.lockedClone }).length, 0);
 });
 
 // The edit of a sleeping Ascend deployment (GWKS-548), against the server's

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { useTranslation } from "react-i18next";
+import { manifestGrants, useConsoleActions } from "../../extensions/featureAccess";
 import { Link } from "react-router-dom";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
@@ -33,13 +34,13 @@ export default function ModelInUseDialog({ name, deployments, deletable, onDelet
   };
   return (
     <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-      <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(640px, calc(100vw - 32px))" }} className="flex flex-col gap-4">
         <DialogHeader><DialogTitle>{t("inUse.title", { name })}</DialogTitle></DialogHeader>
         <Notice tone={deletable ? "info" : "warning"} title={t(deletable ? "inUse.idle" : "inUse.running", { count: deployments.length })} />
-        <ul className="m-0 flex list-none flex-col gap-1 p-0">
+        <ul className="m-0 flex min-h-0 list-none flex-col gap-1 overflow-y-auto p-0">
           {deployments.map((d) => (
             <li key={d.id} className="flex flex-wrap items-center gap-2">
-              <Link to={`/deployments?deployment=${d.id}`}>{d.name || `#${d.id}`}</Link>
+              <ModelDeploymentLink deployment={d} />
               <span className="text-fg-muted">{t("inUse.row", { state: t(`inUse.state.${d.state}`, { defaultValue: d.state }), count: d.instances })}</span>
             </li>
           ))}
@@ -51,4 +52,12 @@ export default function ModelInUseDialog({ name, deployments, deletable, onDelet
       </DialogContent>
     </Dialog>
   );
+}
+
+export function ModelDeploymentLink({ deployment }: { deployment: ModelReference }) {
+  const { manifest } = useConsoleActions();
+  const label = deployment.name || `#${deployment.id}`;
+  return manifestGrants(manifest, "deployments.read")
+    ? <Link to={`/deployments?deployment=${deployment.id}`}>{label}</Link>
+    : <>{label}</>;
 }

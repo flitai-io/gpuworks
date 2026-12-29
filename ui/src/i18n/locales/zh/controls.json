@@ -1,0 +1,11 @@
+{
+  "select": "请选择…",
+  "breadcrumb": "面包屑导航",
+  "columns": {
+    "movingPointer": "正在移动“{{name}}”列，请选择新位置。",
+    "movingKeyboard": "正在移动“{{name}}”列，请用上下方向键调整顺序。",
+    "moved": "“{{name}}”列已移至第 {{position}} 位。",
+    "placed": "“{{name}}”列已放在第 {{position}} 位。",
+    "cancelled": "已取消移动。"
+  }
+}

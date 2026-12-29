@@ -131,17 +131,17 @@ def check_rerank(page, text, locale, model, *, dialect="vllm"):
 def check_vector_modes(page, model=None, locale="en"):
     labels = json.loads((UI / "i18n/locales" / locale / "playground.json").read_text())
     model = model or parse_qs(urlsplit(page.url).query).get("model", [None])[0]
-    page.locator(".playground-mode .ant-segmented-item").filter(has_text=labels["page"]["vector"]).click()
+    page.get_by_role("tab", name=labels["page"]["vector"], exact=True).click()
     expect(page).to_have_url(re.compile(r"/playground/vector\?.*model="))
     selected = parse_qs(urlsplit(page.url).query)["model"][0]
     if model is not None and selected != model:
         # Switching renderer selects its default model. Target the fixture when several are eligible.
         page.locator(".playground-model-select").get_by_role("combobox").press("Enter")
-        option = page.locator(".ant-select-dropdown:visible .ant-select-item-option")
+        option = page.get_by_role("option")
         option.filter(has_text=re.compile("^" + re.escape(model) + "$")).click()
         expect(page).to_have_url(re.compile(r"[?&]model=" + re.escape(quote_plus(model)) + r"(?:&|$)"))
         selected = model
     text = labels["vector"]
     embedding = check_embedding(page, text, locale, selected)
-    page.get_by_role("radio", name=text["rerank"], exact=True).locator("..").click()
+    page.get_by_role("tab", name=text["rerank"], exact=True).click()
     return {"semantic_search": embedding, "embeddings": "ok", "rerank": check_rerank(page, text, locale, selected)}

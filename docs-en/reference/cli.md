@@ -168,7 +168,7 @@ Key behavior:
 - Local builds (`dev` or `-dirty`) are rejected unless `--force` is supplied.
 - The edition does not change: the distribution channel accepts only signed indexes of this edition (an index that names no edition is community), and before the service is stopped the new binary is asked for its edition with the `edition` subcommand (an older release that does not know it counts as community). If it differs from the installed binary, the upgrade is refused and nothing is changed; with `--allow-edition-change` it is installed, followed by a reminder to run the new binary's `install` once more so its own install steps are applied. Console upgrades have no such switch and always refuse another edition (`SERVER_EDITION_MISMATCH`).
 - `--source`, `--base-url`, and `--archive` are mutually exclusive. `--channel` can only be used with release channels (the default or `--source`).
-- If the channel version is older than the current build (for example, when switching from nightly to release), do not downgrade; print a message and exit with code 0. Supply `--force` to install it. Migrations only go forward: when the database holds a core version marker the target release does not know (such as `tenancy`, once accounts carry a tenant, or `account_states`, once accounts can be locked: the database may hold locked accounts, which a release that does not know the marker would let sign in; once tenants can be disabled it is at version 2, and a release that knows only version 1 is refused too; or `mfa`, once accounts can enroll a second factor: a release that does not know it would let such accounts sign in with their password alone), the target refuses to start with `PLUGIN_STATE_TOO_NEW` and the upgrade rolls back automatically when its health probe fails; to downgrade, restore the snapshot as in [rollback in upgrade and compatibility](../how-to/upgrade-and-compatibility.md#回滚). Once a second tenant has existed (`tenancy` at version 2 or above), a target older than v26.12.0 (a nightly build by its build time, before 2026-11-26) reads no marker and would start as usual, so it is refused before the service is stopped (`SERVER_RELEASE_TOO_OLD_FOR_DATA`), `--force` and `--check` alike; it is refused too when the database's markers cannot be read (a single-member replicated database cannot be read while the service runs: run `./gpuworks stop` first), and not when there is no database. A build with the cluster runtime serves the replicated database; when it upgrades a single server still on SQLite, the version markers are read, read-only, from that SQLite file, which is the file this upgrade converts; a file SQLite cannot read counts as markers that cannot be read and is refused the same way, not taken as having no markers.
+- If the channel version is older than the current build (for example, when switching from nightly to release), do not downgrade; print a message and exit with code 0. Supply `--force` to install it. Migrations only go forward: when the database holds a core version marker the target release does not know (such as `tenancy`, once accounts carry a tenant, or `account_states`, once accounts can be locked: the database may hold locked accounts, which a release that does not know the marker would let sign in; once tenants can be disabled it is at version 2, and a release that knows only version 1 is refused too; or `mfa`, once accounts can enroll a second factor: a release that does not know it would let such accounts sign in with their password alone), the target refuses to start with `PLUGIN_STATE_TOO_NEW` and the upgrade rolls back automatically when its health probe fails; to downgrade, restore the snapshot as in [rollback in upgrade and compatibility](../how-to/upgrade-and-compatibility.md#回滚). Once a second tenant has existed (`tenancy` at version 2 or above), a target older than v26.12.0 (a nightly build by its build time, before 2026-11-26) reads no marker and would start as usual, so it is refused before the service is stopped (`SERVER_RELEASE_TOO_OLD_FOR_DATA`), `--force` and `--check` alike; once the database keeps audit events (the `audit` marker) such a target is refused the same way, however many tenants there are; it is refused too when the database's markers cannot be read (a single-member replicated database cannot be read while the service runs: run `./gpuworks stop` first), and not when there is no database. A build with the cluster runtime serves the replicated database; when it upgrades a single server still on SQLite, the version markers are read, read-only, from that SQLite file, which is the file this upgrade converts; a file SQLite cannot read counts as markers that cannot be read and is refused the same way, not taken as having no markers.
 - Release channels: request `<channel>/index.json` from all sources simultaneously and use the first one whose signature passes verification (ed25519, with the public key compiled into the binary; the source itself does not need to be trusted). Download the archive from that source first. On failure or no new data for 30 seconds, switch to the next source and resume using Range. Finally, verify the size and sha256 against the index. The output identifies the source used. Built-in sources are Alibaba Cloud OSS (`https://gpuworks-dl.oss-cn-shanghai.aliyuncs.com`), Huawei Cloud OBS (`https://gpuworks-dl.obs.cn-east-3.myhuaweicloud.com`), and Cloudflare R2 (`https://dl.gpuworks.ai`). An edition other than community that configures no sources of its own has no release channel: an upgrade without `--source` queries no source and fails, pointing to `--archive` or `--source`.
 - `--base-url`: the release site's manifest is unsigned; trust comes from the site's TLS. Verify the archive against the sha256 in the manifest. This mode is for internal release sites.
 - `--archive`: extract `gpuworks` from the archive to `<dir>/tmp/`, run its `version` once, and use the release ID in the output as the target version. Subsequent steps match the online path. Before stopping the service, reject archives that cannot be extracted, have the wrong architecture (check the ELF header first rather than attempting execution, so hosts with qemu binfmt installed are also protected), cannot run, or do not report a release ID (local builds). Keep the release archive unchanged. Integrity relies on gzip's built-in check; after copying the archive to the host, verify sha256 yourself against the release's `SHA256SUMS`.
@@ -289,7 +289,7 @@ Run migrations and seed the built-in catalogs in the main database (including sy
 | `--db PATH` | `<data>/gpuworks.db` | Main database path; a replicated database is the `<PATH>.dqlite` directory beside it |
 
 - SQLite: a missing database is created. Replicated: a missing database is refused, not created; the server creates it when it first starts.
-- After the migrations it makes the same check as the server's start: a core version marker this build does not know (written by a newer build) is refused with `PLUGIN_STATE_TOO_NEW`, and the command exits. `reset-password`, the `plugin` subcommands (except `compat`), `support-bundle` and extension commands make the same check after opening the database (which first applies missing migrations); when they refuse they exit, and the change the command was to make does not happen.
+- After the migrations it makes the same check as the server's start: a core version marker this build does not know (written by a newer build) is refused with `PLUGIN_STATE_TOO_NEW`, and the command exits; a database that keeps audit events is refused with `AUDIT_REQUIRED` when this build records none. `reset-password`, the `plugin` subcommands (except `compat`), `support-bundle` and extension commands make the same check after opening the database (which first applies missing migrations); when they refuse they exit, and the change the command was to make does not happen.
 
 ## gpuworks reset-password
 
@@ -379,7 +379,7 @@ Collects diagnostics without the server, for when the server does not start or t
 | `--data DIR` | As for `reset-password` | Data directory |
 | `--db PATH` | `<data>/gpuworks.db` | SQLite path |
 | `--log-file PATH` | `<data>/logs/gpuworks-server.log`; for a cluster member see below | Server log file (with its rotated generations) |
-| `--since DURATION` | `1h` | Collect this much recent time; ignored with `--from`/`--to` |
+| `--since DURATION` | `24h` | Collect this much recent time; ignored with `--from`/`--to` |
 | `--from T`, `--to T` | None | Time range (RFC 3339); give both |
 | `--deployments IDS` | None | Comma-separated deployment IDs whose records and instance logs to include |
 | `--instances UUIDS` | None | Comma-separated instance UUIDs whose logs to include |
@@ -470,7 +470,7 @@ Manually upgrade the agent: download the new version from the server, replace th
 
 By default, print a node environment self-check. Use `--state DIR` to select the Agent directory:
 
-- Host, CPU, memory, root partition capacity, and filesystem type (mount flags: network, noexec, read-only, container layer). "Diagnostics" in node details additionally includes paths such as the model, udocker, and agent directories, and reports checks for runtime initialization failures, `noexec` / read-only mounts, and data in container layers. See [Troubleshooting](../how-to/troubleshooting.md#运行时初始化失败与容器节点的文件系统).
+- Host, CPU, memory, memory page size and transparent hugepage settings, `/dev/shm` capacity and mount options, root partition capacity, and filesystem type (mount flags: network, noexec, read-only, container layer). "Diagnostics" in node details additionally includes paths such as the model, udocker, and agent directories, and reports checks for runtime initialization failures, `noexec` / read-only mounts, and data in container layers. See [Troubleshooting](../how-to/troubleshooting.md#运行时初始化失败与容器节点的文件系统).
 - Availability and versions of `docker`, `python3`, and `dcgmi`.
 - GPU: vendor, driver version, and each card's model/GPU memory/architecture/NUMA/health status.
 - Runtime plugin detection results and whether device injection can be planned.
@@ -735,7 +735,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 9acc4b0b80dab92dd448889f72d6ed540ed36ee615a635ca31df508492127fcd ## gpuworks install -->
 
-<!-- translation-source-sha256: 40589a32282b701dea87fe85eb744a86b97994cd375da61802f457a8df9473ad ## gpuworks upgrade -->
+<!-- translation-source-sha256: 368068f525772fda7121fbd2dc717e3d2cbba86f60bd6869c5c059f8ae2312b3 ## gpuworks upgrade -->
 
 <!-- translation-source-sha256: acdfdd24ced9d56ffb3601439abb32c569b8332987987b23c805f001994acd27 ## gpuworks restart -->
 
@@ -745,7 +745,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: cbb992b64ad03aede3a5133878992ab0c28eecb41f8427845209e69388bfc07e ## gpuworks expose -->
 
-<!-- translation-source-sha256: a7440977cfb6892fcf1580b60c634f6fb932767e4764644dd177eb34ccf4cf05 ## gpuworks migrate -->
+<!-- translation-source-sha256: 589eccaf7a61583a09397b2ebd09e5e221fa58f395f87ca928264511bec22a78 ## gpuworks migrate -->
 
 <!-- translation-source-sha256: 5c69344d93c43707d42a46ca45c3fe05cdad010c7a4dd439604c40a489990018 ## gpuworks reset-password -->
 
@@ -757,7 +757,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 762521050469bb46a7abbd2d1e614997566572221a86387838656f54066db0df ### Maintenance journal -->
 
-<!-- translation-source-sha256: d4f68796006b655c9857cc4e05b8c33c2b527107c2b193c351d44d8ef3ca2e54 ## gpuworks support-bundle -->
+<!-- translation-source-sha256: f52fff78970d94323bbbd1b4d43c93dcadb1c4111ca8fdd0353a127277940cef ## gpuworks support-bundle -->
 
 <!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
 
@@ -767,7 +767,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 5731cc34927db6de988ad28f03ac7dbd4db006e51ac679d9b86172a80f079840 ## gpuworks-agent upgrade -->
 
-<!-- translation-source-sha256: aca0959be080b318b5542440d6379ee7084de5f9d4773c1ff29aa09af5cca0cf ## gpuworks-agent doctor -->
+<!-- translation-source-sha256: 8d408b85b403d4c022022d4c053abf814e57bd6cc2e2f7d26ddad5eee20a2b47 ## gpuworks-agent doctor -->
 
 <!-- translation-source-sha256: 6b9fac49d2172a7533468857d9496a0770a2a427bbbb4230a933f67a1dde4e37 ## gpuworks-agent grant-device-access -->
 

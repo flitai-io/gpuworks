@@ -83,11 +83,15 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
+for (const name of ["KeyboardEvent", "Document", "AbortController", "AbortSignal", "NodeFilter", "HTMLInputElement", "HTMLButtonElement", "ShadowRoot"] as const) {
+  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+}
+Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 const { cleanup, fireEvent, render, screen, waitFor, within } =
   await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployQuickForm = (
   await import("../src/pages/deploy/DeployQuickForm.tsx")
 ).default;
@@ -118,19 +122,18 @@ const profile = {
 } as never;
 
 test("Quick and Expert expose one keyboard-editable runtime environment draft", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
-    const [expert, setExpert] = React.useState(false);
-    form = instance;
-    return (
-      <Form
-        form={instance}
-        initialValues={{
+    const instance = useDeployForm({
           engine: "vllm",
           image_mode: "auto",
           command_mode: "engine",
-        }}
+        });
+    const [expert, setExpert] = React.useState(false);
+    form = instance;
+    return (
+      <DeploymentForm
+        form={instance}
       >
         <button type="button" onClick={() => setExpert((value) => !value)}>
           {expert ? "Show Quick" : "Show Expert"}
@@ -163,7 +166,7 @@ test("Quick and Expert expose one keyboard-editable runtime environment draft", 
             runPreflight={() => {}}
           />
         )}
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -289,12 +292,12 @@ test("Quick and Expert expose one keyboard-editable runtime environment draft", 
 });
 
 test("a blank mount row is ignored while a half-filled row is rejected", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm();
     form = instance;
     return (
-      <Form form={instance}>
+      <DeploymentForm form={instance}>
         <DeployImageFields
           runtimeOnly
           engines={{ data: [profile], loading: false }}
@@ -307,7 +310,7 @@ test("a blank mount row is ignored while a half-filled row is rejected", async (
           compatibilityWarnings={[]}
           onlineNodes={[]}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -346,12 +349,12 @@ test("a mount row can mount a registered model read-only", async () => {
     { id: 42, name: "org/target-dflash", source: "huggingface", source_id: "org/target-dflash" },
   ]);
   try {
-    let form: FormInstance | undefined;
+    let form: DeployFormInstance | undefined;
     function Host() {
-      const [instance] = Form.useForm();
+      const instance = useDeployForm();
       form = instance;
       return (
-        <Form form={instance}>
+        <DeploymentForm form={instance}>
           <DeployImageFields
             runtimeOnly
             engines={{ data: [profile], loading: false }}
@@ -364,7 +367,7 @@ test("a mount row can mount a registered model read-only", async () => {
             compatibilityWarnings={[]}
             onlineNodes={[]}
           />
-        </Form>
+        </DeploymentForm>
       );
     }
     render(
@@ -392,8 +395,8 @@ test("a mount row can mount a registered model read-only", async () => {
       assert.equal(screen.queryByPlaceholderText(texts.hostPathPlaceholder), null),
     );
     const readOnly = screen.getByRole("checkbox", { name: texts.readOnly }) as HTMLInputElement;
-    assert.equal(readOnly.checked, true);
-    assert.equal(readOnly.disabled, true);
+    assert.equal(readOnly.getAttribute("aria-checked") === "true", true);
+    assert.equal(readOnly.getAttribute("aria-disabled") === "true", true);
     assert.equal(
       buildPayload(form!.getFieldsValue(true)).payload.container_overrides,
       undefined,
@@ -402,7 +405,7 @@ test("a mount row can mount a registered model read-only", async () => {
 
     // The model picker carries its own name: the row has no label above it.
     const picker = screen.getByRole("combobox", { name: texts.mountModelLabel });
-    fireEvent.mouseDown(picker);
+    fireEvent.keyDown(picker, { key: "ArrowDown", code: "ArrowDown" });
     const option = await screen.findByText("org/target-dflash");
     await user.click(option);
     await user.type(screen.getByPlaceholderText(texts.modelContainerPathPlaceholder), "/draft");
@@ -415,7 +418,7 @@ test("a mount row can mount a registered model read-only", async () => {
     await user.click(sourceSelect);
     await user.click(await screen.findByRole("option", { name: texts.source.host }));
     await user.type(await screen.findByPlaceholderText(texts.hostPathPlaceholder), "/srv/draft");
-    assert.equal((screen.getByRole("checkbox", { name: texts.readOnly }) as HTMLInputElement).disabled, false);
+    assert.equal((screen.getByRole("checkbox", { name: texts.readOnly }) as HTMLInputElement).getAttribute("aria-disabled") === "true", false);
     assert.deepEqual(buildPayload(form!.getFieldsValue(true)).payload.container_overrides, {
       extra_mounts: [{ host_path: "/srv/draft", container_path: "/draft", purpose: "models", read_only: true }],
     });
@@ -425,12 +428,12 @@ test("a mount row can mount a registered model read-only", async () => {
 });
 
 test("the start timeout field shows the cluster default and sends only a stated value", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "vllm", command_mode: "engine" });
     form = instance;
     return (
-      <Form form={instance} initialValues={{ engine: "vllm", command_mode: "engine" }}>
+      <DeploymentForm form={instance}>
         <DeployQuickForm
           templates={[]}
           nodes={[]}
@@ -444,7 +447,7 @@ test("the start timeout field shows the cluster default and sends only a stated 
           preflighting={false}
           runPreflight={() => {}}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -487,13 +490,13 @@ test("the start timeout field shows the cluster default and sends only a stated 
 });
 
 test("the /dev/shm field shows the engine default and sends only a stated size", async () => {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   const shmProfile = { ...(profile as object), shm_bytes: 16 * 2 ** 30 } as never;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "vllm", command_mode: "engine" });
     form = instance;
     return (
-      <Form form={instance} initialValues={{ engine: "vllm", command_mode: "engine" }}>
+      <DeploymentForm form={instance}>
         <DeployQuickForm
           templates={[]}
           nodes={[]}
@@ -506,7 +509,7 @@ test("the /dev/shm field shows the engine default and sends only a stated size",
           preflighting={false}
           runPreflight={() => {}}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(
@@ -573,9 +576,9 @@ test("the /dev/shm field shows the engine default and sends only a stated size",
 test("the /dev/shm field shows the size the evaluated draft resolves to", async () => {
   const shmProfile = { ...(profile as object), shm_bytes: 16 * 2 ** 30 } as never;
   function Host({ result, loading }: { result: unknown; loading?: boolean }) {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "vllm", command_mode: "engine" });
     return (
-      <Form form={instance} initialValues={{ engine: "vllm", command_mode: "engine" }}>
+      <DeploymentForm form={instance}>
         <DeployQuickForm
           templates={[]}
           nodes={[]}
@@ -589,7 +592,7 @@ test("the /dev/shm field shows the size the evaluated draft resolves to", async 
           preflighting={false}
           runPreflight={() => {}}
         />
-      </Form>
+      </DeploymentForm>
     );
   }
   const shmField = () =>

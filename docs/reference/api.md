@@ -113,7 +113,8 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 `GET /api/v1/events` 和 `GET /api/v1/instances/{uuid}/logs` 是 SSE，即服务器持续推送的事件流，
 使用 `Content-Type: text/event-stream`，不能按一次性 JSON 响应读取。
 其中 `/api/v1/events` 只通知哪些资源发生了变化，不携带资源对象；客户端收到通知后重新拉取相应资源。
-默认租户之外的账号只在两种事件上收到 `key`：所有租户共用的目录（`model`、`image`、`inference_template`），以及本租户账号的 `account_state`（它的 `key` 为 `<租户 id>:<账号 id>`）；租户的 `tenant_state` 不发给它；其余事件 `key` 为空。目录的事件原样保留 `reason`；`deployment`、`instance`、`batch`、`benchmark`、`apikey`、`modelfile` 的事件，以及 `node` 的上下线（`state:` 开头）与例行状态上报（`status`），只在 `reason` 是由小写字母、`_`、`-`、`:` 组成的短词时保留它；其余事件（节点的其他变化、存储、网络、设置等，以及流不认识的事件名）只有事件名。别的租户的 `account_state` 不发给它。连接建立时的 `node`（`connected`）与合并的 `status` 照常发出。这样它看不出别的租户的哪一行变了，也拿不到角色上限不给它看的平台数据。默认租户的账号收不到别的租户的 `account_state`，其余事件（包括 `tenant_state`）原样收到。
+`deployment`、`instance`、`batch`、`benchmark`、`apikey` 事件的 `key` 是某个租户的一行，只发给读得到这一行的账号：该行所在租户的账号，以及能做 `fleet.read` 的账号（对任何租户的 `deployment` 与 `instance`）。别的租户的 `batch`、`benchmark`、`apikey`，平台管理员也收不到 `key`。其余账号收到的同一事件 `key` 为空，`reason` 只在它是由小写字母、`_`、`-`、`:` 组成的短词时保留：它知道哪个列表可能变了，不知道别的租户的哪一行变了。没有记下租户的这几种事件对所有账号都是 `key` 为空：agent 成批上报的 `instance` 进度（`reason` 为 `progress`），以及 server 重启后补发的通知。账号能做什么随登录每秒重新核对一次，对打开着的连接同样生效。
+其余事件里，`account_state`（`key` 为 `<租户 id>:<账号 id>`）只发给该账号所在租户的账号，`tenant_state` 只发给默认租户的账号；平台数据的事件（节点、存储、网络、设置等）原样发给默认租户的账号。默认租户之外的账号只在所有租户共用的目录（`model`、`image`、`inference_template`）的事件上收到 `key` 与原样的 `reason`；`modelfile` 的事件，以及 `node` 的上下线（`state:` 开头）与例行状态上报（`status`），`key` 为空，`reason` 按上面的短词规则保留；别的平台数据事件只有事件名，因为角色上限不给它看这些数据。连接建立时的 `node`（`connected`）与合并的 `status` 照常发出。
 每个 agent 每分钟上报一次状态，对应 `node` 事件的 `reason` 为 `status`；同一条连接上这类事件每 5 秒最多推送一次：
 窗口内第一条立即推送，其余合并为窗口结束时的一条，`key` 为空。节点的其他变化（上下线、调度、删除等）不合并。
 连接建立时先推送 `node`（`reason` 为 `connected`；在控制面集群的 leader 任期内另带 `since`（RFC3339 UTC，本任期开始时刻）与 `since_reason: "leader_change"`，平台管理员还带 `leader_change`，即本成员为什么成为 leader：`{at, notice, code, params, message}`，`at` 是接管时刻，`notice` 为真表示计划外、且不超过 24 小时的换主，数据库进程启动后的第一个任期没有它；单机都省略，见 [ADR 0120](../adr/0120-member-local-data-in-a-cluster.md) 决策 8）和一条 `ping`，之后每 2 秒推送一条 `ping`（`event: ping`、`data: {}`）。`ping` 不对应任何资源，只说明连接仍在传输，客户端不需要为它重新拉取；它是具名事件而不是 SSE 注释，因为 `EventSource` 不把注释交给页面。控制台在断开或收到可重试结束事件后 3 秒内重连到新 leader，在收到过 `ping` 的连接上约 4 秒没有收到任何事件时，认为连接已经失效（例如控制面地址切换到另一个成员后，旧连接既不断开也不再传输），断开并立即重连；没有推送过 `ping` 的连接不按此判断。
@@ -137,12 +138,11 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 | GET | `/api/v1/auth/me` | 返回当前用户与实时权限；不延长空闲期限 | 管理会话或平台 API Token |
 | POST | `/api/v1/auth/activity` | 报告真实操作并延长空闲期限；无请求体，成功返回 204 | 管理会话 |
 | POST | `/api/v1/auth/password` | 修改当前登录用户自己的密码；成功后该用户的全部管理会话失效 | 管理会话 |
-| PUT | `/api/v1/auth/display-name` | 设置当前账号自己的显示名：`{display_name}`，返回与 `auth/me` 相同的结构；只对没有链接外部身份的账号开放 | 管理会话 |
 | GET | `/api/v1/auth/mfa` | 当前账号的两步验证：server 支持的每种方法，各带是否已绑定、绑定与最近使用时刻和可做的动作 | 管理会话 |
 | POST | `/api/v1/auth/mfa/totp/enrollment` | 开始绑定身份验证器应用（TOTP）：返回新密钥、`otpauth://` URI 与绑定票据；此时什么都不保存 | 管理会话 |
 | POST | `/api/v1/auth/mfa/totp` | 完成 TOTP 绑定：`{token, code, current_password}` | 管理会话 |
 | POST | `/api/v1/auth/mfa/{method}/remove` | 解绑当前账号某种方法：`{code, current_password}` | 管理会话 |
-| GET | `/api/v1/auth/sign-in-options` | 登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?, notice?, tenant?}`；`?tenant=<slug>` 是租户登录页 `/t/<slug>/login` 的方式 | 无 |
+| GET | `/api/v1/auth/sign-in-options` | 登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?, return_path?, notice?, tenant?}`；`?tenant=<slug>` 是租户登录页 `/t/<slug>/login` 的方式 | 无 |
 | GET | `/api/v1/auth/sign-in/start?source=<来源>` | 通过身份连接器登录的起点：设浏览器绑定 Cookie，302 到连接器的起始路由 | 无 |
 | GET | `/api/v1/auth/complete?ticket=<票据>` | 在开始登录的浏览器里兑换登录票据，建会话后 302 到控制台 | 无（浏览器绑定 Cookie） |
 
@@ -170,10 +170,10 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 `token` 是后续请求使用的 JWT；`user` 包含用户 ID、用户名和角色（`admin` 或 `user`）。
 完整请求示例见[设置地址并登录](api-conventions.md#1-设置地址并登录)。
 
-`auth/me` 返回当前用户信息和新密码的长度要求，结构为 `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"can_set_display_name":true,"password_policy":{"min_length":8,"max_length":128},"mfa_methods":[],"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`。
+`auth/me` 返回当前用户信息和新密码的长度要求，结构为 `{"id":1,"username":"admin","display_name":"","role":"admin","local_admin":true,"password_policy":{"min_length":8,"max_length":128},"mfa_methods":[],"tenant":{"id":1,"slug":"default","name":"Default","sign_in_path":"/login"}}`。
 `mfa_methods` 是账号已绑定的[两步验证](#两步验证)方法，没有时为 `[]`；平台 API Token 访问时总是 `[]`。
 `tenant` 是账号所在的租户，也就是会话所在的租户，不论从哪个登录页开始；控制台清单给出 `tenant_shown` 时，控制台据此在账号菜单显示登录后实际所在的租户（只有默认租户、也不能建别的租户的安装不显示）。`tenant.sign_in_path` 是这个租户的登录页（默认租户是 `/login`，别的租户是 `/t/<slug>/login`），控制台退出登录后回到这里。
-`display_name` 是账号的[显示名](#显示名)，没有时为 `""`。`can_set_display_name` 表示当前请求能否用 `PUT /api/v1/auth/display-name` 改自己的显示名：用登录会话访问、且账号没有链接任何外部身份时为 `true`；平台 API Token 总是 `false`。控制台只按它决定是否给出入口。
+`display_name` 是账号的[显示名](#显示名)，没有时为 `""`。
 `local_admin` 表示当前请求是否享有插件宿主的本地管理员兜底（见[可安装扩展](../dev/extensions.md#本地管理员兜底)）：只有角色为 `admin`、库里标记为本地管理员、且用登录会话访问时才为 `true`；平台 API Token 总是 `false`。它只用于显示。
 Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话凭证，不是 JWT。
 请求同时带 Bearer 与 Cookie 时优先使用 Bearer；无效 Bearer 不会回退到 Cookie。
@@ -229,32 +229,34 @@ server 没有主密钥、无法加密第二因素时，这些路由返回 `503 M
 | 字段 | 含义 |
 |---|---|
 | `local_password` | `server.yaml` 的 `auth.local_password`：`all`，或 `local_admin`（只有本地管理员用密码登录，见[配置](configuration.md)） |
-| `password_form` | 登录页怎样放密码表单：`shown`，或 `folded`（`local_password` 为 `local_admin` 且有可用的连接器时，表单折叠在「以本地管理员身份用密码登录」之后） |
+| `password_form` | 登录页怎样放密码表单：`shown`，或 `folded`（`local_password` 为 `local_admin` 且有可用的连接器时，表单折叠在「以本地管理员身份用密码登录」之后），或 `hidden`（`local_password` 为 `local_admin` 时非默认租户的登录页：本地管理员都在默认租户里，那一页上没有人能用密码登录） |
+| `entries` | 这个登录页上现在可用的入口：连接器可以让自己的入口只出现在某些租户的登录页上 |
 | `entries[].source` | 连接器的来源名 |
 | `entries[].label` | 按钮文字，由连接器给出，原样显示 |
 | `entries[].icon` | 连接器给出的图标名，原样返回；这是预留字段，控制台目前不显示它 |
-| `entries[].url` | 按钮链接，即 server 的登录起点 |
+| `entries[].url` | 按钮链接，即 server 的登录起点；非默认租户的登录页上带 `&tenant=<slug>` |
 | `refusal` | 这个浏览器上一次经连接器登录被拒的原因，是一条产品消息 `{code, params, message}`（同评估接口的产品消息：`message` 是英文兜底文字，`SERVICE_UNAVAILABLE` 时为空，界面按 `code` 与 `params` 显示本地化文字）；没有时不出现。来自拒绝 Cookie（见下文），码只会是下表之一 |
-| `tenant` | 带 `?tenant=<slug>` 时，这个登录页登录到的租户 `{slug, name}`；默认租户的 `/login`（不带参数）没有这个字段，只有默认租户、也不能建别的租户的安装（控制台清单不给 `tenant_shown` 时）对 `?tenant=default` 同样不给。没有租户用这个 slug（含空值）时回答 `404 TENANT_NOT_FOUND`（`params.slug`），参数给了不止一次时回答 `400 FIELD_INVALID`。知道 slug 才能看到租户的名字，没有租户列表。连接器的入口出现在每个租户的登录页上，经连接器登录落在登录工单写明的租户，与登录页无关（ADR 0136 决策 4） |
-| `notice` | `local_password` 为 `local_admin` 而现在没有可用的连接器时，登录页说明除本地管理员外没人能登录的原因：连接器提供了入口但现在不可用（功能被锁定或隐藏）时为 `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}`，根本没有连接器提供入口时为 `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}`；其他时候不出现 |
+| `return_path` | 那次被拒的登录是从某个租户的登录页开始、而连接器的回调把浏览器送到了 `/login` 时，那一页的路径（`/t/<slug>/login`）：登录页转到那里显示拒绝。只在不带 `?tenant=` 的请求里、与 `refusal` 一起出现 |
+| `tenant` | 带 `?tenant=<slug>` 时，这个登录页登录到的租户 `{slug, name}`；默认租户的 `/login`（不带参数）没有这个字段，只有默认租户、也不能建别的租户的安装（控制台清单不给 `tenant_shown` 时）对 `?tenant=default` 同样不给。没有租户用这个 slug（含空值）时回答 `404 TENANT_NOT_FOUND`（`params.slug`），参数给了不止一次时回答 `400 FIELD_INVALID`。知道 slug 才能看到租户的名字，没有租户列表。连接器的入口默认出现在每个租户的登录页上，经连接器登录落在登录工单写明的租户，与登录页无关（ADR 0136 决策 4） |
+| `notice` | `local_password` 为 `local_admin` 而现在没有可用的连接器时，登录页说明除本地管理员外没人能登录的原因：连接器提供了入口但现在不可用（功能被锁定或隐藏）时为 `{code:"IDENTITY_SOURCES_UNAVAILABLE", message}`，这个登录页上根本没有连接器的入口时为 `{code:"IDENTITY_SOURCES_NOT_CONFIGURED", message}`；其他时候不出现 |
 
 所属功能被锁定或隐藏的连接器不出现在 `entries` 里。登录页只按这份答复渲染：放不放、折不折密码表单，显示什么拒绝，都由 server 决定；地址栏里的参数不起作用。
 
 一次登录的经过：
 
-1. 浏览器打开 `GET /api/v1/auth/sign-in/start?source=<来源>`。server 生成一个随机的浏览器绑定，连同来源名写进一次性 Cookie（`HttpOnly`、`SameSite=Lax`、10 分钟，路径 `/api/v1/auth`；`Secure` 与会话 Cookie 相同），再 302 到连接器的起始路由，查询参数 `handle` 是由来源与绑定派生、反推不出绑定的句柄。来源不存在或不可用时同样走拒绝 Cookie 302 到 `/login`（见下），登录页显示 `IDENTITY_SOURCE_UNAVAILABLE`，来源是本服务端某个扩展提供了登录入口的时带 `params.source`；不会跳转到别处。
+1. 浏览器打开 `GET /api/v1/auth/sign-in/start?source=<来源>`。server 生成一个随机的浏览器绑定，连同来源名写进一次性 Cookie（`HttpOnly`、`SameSite=Lax`、10 分钟，路径 `/api/v1/auth`；`Secure` 与会话 Cookie 相同），再 302 到连接器的起始路由，查询参数 `handle` 是由来源与绑定派生、反推不出绑定的句柄。来源不存在或不可用时同样走拒绝 Cookie 302 到 `/login`（见下），登录页显示 `IDENTITY_SOURCE_UNAVAILABLE`，来源是本服务端某个扩展提供了登录入口的时带 `params.source`；不会跳转到别处。从租户登录页开始时另带 `tenant=<slug>`：slug 一并写进绑定 Cookie，并以查询参数 `tenant` 告诉连接器，只作提示，会话落在票据的租户里；没有租户用这个 slug（或给了不止一次）时同样以 `IDENTITY_SOURCE_UNAVAILABLE` 拒绝。不带 `tenant` 等同于从 `/login` 开始，连接器的入口不在某个登录页上也不影响从链接开始登录。
 2. 连接器把浏览器带去身份源，回来后自己校验，再由 server 签发绑定到 `handle` 的一次性票据（60 秒内有效，只能兑换一次，库里只存哈希），并把浏览器 302 到 `GET /api/v1/auth/complete?ticket=<票据>`。连接器被拒时（例如 `IDENTITY_NOT_PROVISIONED`），server 直接把浏览器送到登录页，带上拒绝。
 3. `/api/v1/auth/complete` 先确认该来源的登录仍可用，再兑换票据：只核对票据与浏览器带来的绑定 Cookie 是否对应（票据须是为浏览器开始登录时的那个来源签发的），不看 `Origin` 与 `Sec-Fetch-Site`（经身份源跳回的这次请求本来就是跨站的）。对应且账号启用时建立会话、写会话 Cookie，302 到 `/`；绑定 Cookie 无论成败都被清除。
 
 出示过的票据一律作废：不论兑换成败，也不论请求是否带了绑定 Cookie、Cookie 是否成形、来源是否仍可用，带来的票据都被删除，在另一个浏览器里试过一次就不能再试。两个请求同时兑换同一张票据时只有一个成功。
 
-登录被拒时，server 写一张一次性的拒绝 Cookie `gpuworks_sign_in_refusal`（属性同绑定 Cookie，60 秒；内容是码与参数，用 master key 为此单独派生的密钥签名），302 到不带参数的 `/login`。登录页读 `sign-in-options` 的 `refusal` 显示它：读取不清除它，下一次 `sign-in/start` 或任何一次登录成功时清除；签名不对、过期或码不在下表的 Cookie 当作没有。登录页可能显示的拒绝只有下表这些，其他原因记在 server 日志里，显示为 `SERVICE_UNAVAILABLE`：
+登录被拒时，server 写一张一次性的拒绝 Cookie `gpuworks_sign_in_refusal`（属性同绑定 Cookie，60 秒；内容是码与参数，用 master key 为此单独派生的密钥签名），302 到开始登录的那个登录页，不带参数：`/login`，或租户的 `/t/<slug>/login`。连接器回调里的拒绝总是先到 `/login`，再由 `return_path` 转回租户的登录页；只转回一次，那一页取过登录方式之后，再打开 `/login` 就留在 `/login`。登录页读 `sign-in-options` 的 `refusal` 显示它：读取不清除它，下一次 `sign-in/start` 或任何一次登录成功时清除；签名不对、过期或码不在下表的 Cookie 当作没有。登录页可能显示的拒绝只有下表这些，其他原因记在 server 日志里，显示为 `SERVICE_UNAVAILABLE`：
 
 | 码 | 情况 |
 |---|---|
 | `IDENTITY_TICKET_INVALID` | 票据不存在、过期、已用过，不是为这个浏览器开始登录的来源签发的，或与这个浏览器的绑定不对应（例如在另一个浏览器打开了兑换链接） |
 | `IDENTITY_SOURCE_UNAVAILABLE` | 开始登录时，或签发票据之后，该来源的登录不可用（没有扩展经它提供登录，或功能被锁定、隐藏）；来源有登录入口时带 `params.source` |
-| `TENANT_DISABLED` | 账号所在的租户已停用 |
+| `TENANT_DISABLED` | 登录到的租户已停用；还没有账号的人不会在其中建账号 |
 | `USER_DISABLED` | 账号已停用 |
 | `ACCOUNT_LOCKED` | 账号已锁定（`params.reason` 为 `admin`、`policy` 或 `security`，有结束时间时另带 `params.until`） |
 | `IDENTITY_NOT_PROVISIONED` | 这个外部身份没有链接账号，而现在不为它建号：`auth.external.provision` 为 `existing`，或连接器以不建号的方式完成登录（例如它的功能只读时，见 [ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)） |
@@ -380,8 +382,7 @@ server 没有主密钥、无法加密第二因素时，这些路由返回 `503 M
 显示名是账号上可选的、给人看的名字（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）。它不唯一，不用于登录、查找或链接账号；控制台用它称呼账号时，用户名也看得到。
 
 - 请求体是 `{"display_name":"…"}`，不认识的字段返回 400。先去掉首尾空白；剩下的须是合法 UTF-8、最多 128 个字符、不含控制字符，否则（包括省略 `display_name` 或为 `null`）返回 `400 DISPLAY_NAME_INVALID`，参数 `max`（128）。去掉空白后为空即清除。输入先于账号检查。
-- 有三个来源会写它：管理员用 `PUT /api/v1/users/{id}/display-name`；身份连接器在创建账号与目录同步时按身份源的资料写（不能改管理员的，见[可安装扩展](../dev/extensions.md#身份连接器)）；没有链接外部身份的账号用 `PUT /api/v1/auth/display-name` 改自己的。
-- 链接了外部身份的账号改自己的显示名返回 `403 DISPLAY_NAME_SET_BY_IDENTITY_SOURCE`：显示名由身份源决定，下一次同步会覆盖它；管理员仍可以改。
+- 有两个来源会写它：管理员用 `PUT /api/v1/users/{id}/display-name`；身份连接器在创建账号与目录同步时按身份源的资料写（不能改管理员的，见[可安装扩展](../dev/extensions.md#身份连接器)）。
 - 每次修改写一行 `account changed` 日志，`action` 为 `display_name`，不记新值与旧值。
 
 ## Tenants（租户）
@@ -390,7 +391,7 @@ server 没有主密钥、无法加密第二因素时，这些路由返回 `503 M
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/tenants` | 按 id 顺序列出全部租户（默认租户在前）：`{items:[租户], total, actions:{can_create}, create_refusal}`。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时只返回那一页：`{items, page, page_size, total, actions, create_refusal}`；不接受 `q` 与 `state`（`400 LIST_FILTER_INVALID`） | 管理员登录会话 |
+| GET | `/api/v1/tenants` | 按 id 顺序列出全部租户（默认租户在前）：`{items:[租户], total, actions:{can_create}, create_refusal}`。带 `page` 或 `page_size`（每页 1 到 200 个，缺省 50）时只返回那一页：`{items, page, page_size, total, actions, create_refusal}`；`q` 按名称或标识包含的文字搜索，不区分大小写，此时 `total` 是匹配的数量，`actions` 与 `create_refusal` 仍按全部租户判断；不接受 `state`（`400 LIST_FILTER_INVALID`） | 管理员登录会话 |
 | POST | `/api/v1/tenants` | 建租户：`{slug, name, admin?: {username, password?, display_name?}}`。给了 `admin` 时，在同一个事务里按 `POST /api/v1/users` 的规则建这个账号并让它成为新租户的管理员；任何一步被拒都什么也不建。返回 201 与租户，另带 `admin`（建出的账号，字段同账号列表；没有要求时为 `null`） | 管理员登录会话 |
 | GET | `/api/v1/tenants/{id}` | 读一个租户 | 管理员登录会话 |
 | PATCH | `/api/v1/tenants/{id}` | 改租户的名字：`{name}`，只有 `name` 能改，`slug` 建好之后不变。名字与原来相同时什么也不写。返回改后的租户 | 管理员登录会话 |
@@ -452,11 +453,11 @@ server 没有主密钥、无法加密第二因素时，这些路由返回 `503 M
 | GET | `/api/v1/agent/connect` | agent 长连接 WS upgrade 入口 | 节点 token（非管理 JWT） |
 | GET | `/install.sh` | curl\|sh 安装脚本 | 无 |
 | GET | `/api/v1/healthz` | 健康检查（管理面）：正文同 `/healthz`。控制面集群的成员另带本成员的回答 `live`、`business_ready`、`schedulable`、`entry_candidate`（布尔值；`/api/v1/readyz` 因资格确认已在就绪余量内、到 leader 的成员通道不通或时钟偏差回 503 时，`business_ready` 与 `entry_candidate` 为 false），出现过拒绝后还有 `business_refusals`（按拒绝代码给出进程启动以来的次数），有成员证书时还有 `certificate_expires_at`（本成员出示的证书中最早的到期时间，RFC 3339，见 [ADR 0119](../adr/0119-member-certificate-renewal.md)），不是 leader 的成员量过时钟后还有 `clock_offset`（本成员时钟减 leader 时钟的中位数 `offset_ms`、误差界 `uncertainty_ms`、参照的 `leader`、状态 `state` 为 `ok`/`warn`/`closed`、测量时间 `measured_at`，见 [ADR 0109](../adr/0109-member-serving-state.md) 决定 12），存储停顿告警成立时还有 `storage_stalls`（码 `code` 与参数 `tier`、`recorded_tier`、`election_timeout_ms`、`threshold_ms`、`log_write_max_ms`、`loop_late_max_ms`、`over_minutes`、`window_minutes`，第一个码另有 `suggested_tier` 与 `steps`，第三个码另有 `limit_ms`，以及成立时间 `since`，见 [ADR 0125](../adr/0125-storage-stalls-against-the-election-timeout.md)），数据目录余量采样后还有 `storage_headroom`（级别 `level` 为 `ok`/`low`/`critical`、可用字节 `available_bytes`、总字节 `total_bytes`、所需字节 `required_bytes`、临界字节 `critical_bytes`、采样时间 `sampled_at` 与 `member_storage_headroom` 诊断检查 `check`，见 [ADR 0109](../adr/0109-member-serving-state.md) 决策 7），信任根摘要落后时还有 `material_digests`（码 `code` 为 `CLUSTER_MATERIAL_DIGESTS_BEHIND` 或 `CLUSTER_MATERIAL_DIGESTS_STALE`，参数 `oldest_age_ms`、`warn_ms`、`limit_ms`、`entries`、`bytes`、`read_bytes_per_s`，以及成立时间 `since`，见 [ADR 0109](../adr/0109-member-serving-state.md) 决定 10），出现慢于存储档位预算 S 的资格确认续期后还有 `proof_renewals`（进程启动以来的慢续期计数 `slow_count`、档位 `tier`、预算 `slow_renewal_ms` 以及最近一次慢续期的总耗时 `last_total_ms`、就绪结论 `last_ready`、失败阶段 `last_failure_stage`、各阶段耗时明细 `last_stages` 与观测时间 `last_observed_at`，见 [ADR 0109](../adr/0109-member-serving-state.md) 决定 10），数据档物料存在缺失或不稳定文件时还有 `materials`（`missing`、`material_unstable`，见 [ADR 0148](../adr/0148-data-materials-degrade-trust-roots-close.md) 决策 6），leader 等待全体成员构建一致以重放内嵌目录时还有 `catalog_replay`（`state`、`reason`、`build`、`seeded_build`、`total_members`、`matching_members`、`mismatched_members`、`unanswered_members`、`since`，见 [ADR 0151](../adr/0151-start-steps-in-a-cluster.md) 决策 1–2），并带 `Cache-Control: no-store`；客户端是否接受 gzip 不影响这些字段 | JWT |
-| GET | `/api/v1/readyz` | 业务就绪检查（无需登录，供负载均衡与集群入口探测）：就绪时 200，正文固定为 `{"status":"ready"}`；业务库不可读或成员尚未开放业务时 503（某个设置项存的值读不出不算：它只在 `GET /api/v1/settings` 与该项的读取处报出）；控制面集群中不是 leader 的成员到 leader 的成员通道被判定不通时也是 503（拒绝代码 `leader_unreachable`），它的时钟与 leader 相差超过 30 秒时同样是 503（拒绝代码 `clock_skew`，产品码 `CLUSTER_CLOCK_SKEW`，回到 5 秒以内后恢复）；成员的数据被集群恢复取代（它看到同一集群更高的代际）时同样是 503（拒绝代码 `cluster_data_superseded`，产品码 `CLUSTER_DATA_SUPERSEDED`，不带 `Retry-After`，直到进程停止）；响应不含任何配置、身份或计数 | 无 |
+| GET | `/api/v1/readyz` | 业务就绪检查（无需登录，供负载均衡与集群入口探测）：就绪时 200，正文固定为 `{"status":"ready"}`；业务库不可读或成员尚未开放业务时 503（某个设置项存的值读不出不算：它只在 `GET /api/v1/settings` 与该项的读取处报出）；控制面集群中本成员数据库进程启动后尚未重放追上时同样是 503（拒绝代码 `database_catching_up`，一次性条件，追上后该进程不再出现），不是 leader 的成员到 leader 的成员通道被判定不通时也是 503（拒绝代码 `leader_unreachable`），它的时钟与 leader 相差超过 30 秒时同样是 503（拒绝代码 `clock_skew`，产品码 `CLUSTER_CLOCK_SKEW`，回到 5 秒以内后恢复）；成员的数据被集群恢复取代（它看到同一集群更高的代际）时同样是 503（拒绝代码 `cluster_data_superseded`，产品码 `CLUSTER_DATA_SUPERSEDED`，不带 `Retry-After`，直到进程停止）；响应不含任何配置、身份或计数 | 无 |
 | GET | `/api/v1/entry-proof` | 入口证明（无需登录，每个监听器均回答，成员业务关闭时亦回答）：校验 `nonce`（16–64 位十六进制，非法回 400 `ENTRY_PROOF_NONCE_INVALID`）；集群成员返回 ed25519 公钥 SPKI、集群代际、就绪状态与签名（不含证书），单机返回本进程启动随机密钥的 HMAC；按来源 50 次/秒（突发 100）与进程 500 次/秒限速，超限回 429 与 `Retry-After: 1`，经成员通道预登记的核对随机数免限速 | 无 |
 | GET | `/api/v1/peer-transfers` | 当前管理节点进程的 peer 传输观测；可选单个 `transfer_id`，返回有效中继预算、活动中继数、带宽额度等待数、累计结果及有界运行观测。无对应观测返回空列表，未接入观测能力返回 503；非法筛选返回 400。计数为内层 TLS 流字节，不代表文件校验进度。在控制面集群的 leader 任期内另带 `since`（RFC3339 UTC，本任期开始时刻）与 `since_reason: "leader_change"`，单机省略（[ADR 0120](../adr/0120-member-local-data-in-a-cluster.md) 决策 8）。 | JWT |
 | GET | `/healthz` | 健康检查（无需登录，供探活/负载均衡）：进程在运行就回 200，正文为 JSON `{"status":"ok","version":…,"edition":…,"nodes":…,"sessions":…}`，`nodes`、`sessions` 是节点数与 agent 连接数。节点数最多等 1 秒，读不出（库出错或停顿）时不等，同样回 200，正文只有 `status`、`version`、`edition`，不报 0。控制面集群的成员业务关闭时（尚未开放、材料资格证明失效、集群升级窗口内、业务被撤下，或请求进入后业务才关闭）回的也是这一份：两个计数要由业务服务读取，成员不给出。业务是否就绪看 `/api/v1/readyz` | 无 |
-| GET | `/api/v1/engines?target_vendor=amd` | 面向指定厂商的引擎参数字典（省略 `target_vendor` 时使用通用 profile，未知厂商返回 400）。指定厂商时只发布该厂商上能用的 KV 卸载参数：引擎自带的内存层、磁盘层在不支持它们的厂商上（如昇腾上的 vLLM）不出现在 `param_specs`、`quick_form_keys` 与 `param_dict` 里，`kv_offload_backend` 的选项与 `kv_backends` 一致、没有可选后端时不发布；AMD profile 只表示实现准入范围，不证明特定 GPU/ROCm 版本已通过真机验收 | JWT |
+| GET | `/api/v1/engines?target_vendor=amd` | 面向指定厂商的引擎参数字典。省略 `target_vendor` 时使用通用画像，未知厂商返回 400。当引擎返回 `image_dependent: true` 时，可传入解析出的 `image` 镜像引用，P/D 部署同时传 `pd=true`。只有参数依赖镜像时才读取目录，读取需要 `images.read`，无权限返回 403 `ACTION_NOT_ALLOWED`。昇腾仅在非 P/D 且系统目录中的 CANN vLLM 镜像明确支持内存层时发布 `kv_offloading_size`。不支持的层及其依赖键从 `param_specs`、`quick_form_keys` 与 `param_dict` 移除。`kv_offload_backend` 的选项与 `kv_backends` 一致，没有可选后端时不发布。AMD 画像只表示实现准入范围，不证明特定 GPU/ROCm 版本已通过真机验收 | JWT |
 | GET | `/api/v1/accelerator-vendors` | 加速卡厂商字典，由各厂商的定义给出，与集群里有哪些节点无关：每项含 `id`、`brand`、`frameworks`（归属该厂商的镜像框架）、`runtimes`（卡可承载负载的运行时驱动，空表示只发现和监控）、`features`（卡上提供的平台功能）、可选的 `partition_backend`（dGPU 后端）。控制台据此得到厂商的顺序、名称与框架归属 | JWT |
 | GET | `/api/v1/nodes` | 节点列表；带 `page`/`page_size` 时分页并可按 `q`/`state`/`label` 筛选（见“错误与响应约定”）；`source=` 按来源筛选，逗号分隔的几个值任一满足即可：`provider:<外部平台账号 id>` 是经该账号接入的节点（装在它的实例上，或经由它接入的集群），`cluster:<集群条目 uuid>` 是经该集群接入的节点，`manual` 是手动添加的节点；不存在的账号或集群匹配不到任何节点，格式不对的值回 400 `LIST_FILTER_INVALID`；分页响应另带 `sources`：全部节点（不受筛选影响）有哪些来源可选，每项 `{value,provider_name?,provider_kind?,cluster_name?,nodes}`，`value` 即上面的筛选值，账号在前、集群其次、`manual` 最后，账号的 `nodes` 含它的集群的节点；每项的 `source` 是节点经由的外部平台 `{resource,provider_id?,provider_name?,provider_kind?,cluster_uuid?,cluster_name?}`（`resource` 为 `vm`、`container`、`host`、`kubernetes` 或 `slurm`，判断不出资源类型时（账号的类型能接入几种实例、而实例没有说明自己是哪种，或类型未知）为空字符串，字段仍然出现；自行接入的集群没有 `provider_*`；手动添加的节点没有 `source`）；server 读不到节点来源时，每项改带 `source_unknown: true`、没有 `source`（与手动添加的节点区分；读到时省略该字段），分页响应的 `sources` 为空数组，带 `source=` 筛选时回 500；从 Kubernetes 集群接入的节点带系统标签 `gpuworks.ai/kubernetes-cluster` 与 `gpuworks.ai/kubernetes-node`（见“节点标签：写入的与生成的”），被 Kubernetes cordon 时 `cordon_reason` 为 `kube_unschedulable` | JWT |
 | GET | `/api/v1/nodes/facets` | 筛选项及节点数量分布；查询参数 `q`、`state`、`label` 同节点列表，返回用户标签、系统标签与卡型号分布（含已报告的 `arch_id`），见[节点列表](#节点列表的筛选与返回字段) | JWT |
@@ -487,6 +488,7 @@ server 没有主密钥、无法加密第二因素时，这些路由返回 `503 M
 | GET | `/api/v1/nodes/{uuid}/health-checks/detail?pcie_bdf=&check=` | 一张卡一项检查最近一次运行的详情（`last`；`last` 是跳过时另给 `last_ran`；更早出过问题时给 `last_problem`；每次运行含 `status`、`code`、`at`、`duration_ms`、`probe` 复核命令、`evidence`），经 RPC 向 agent 取，agent 只读内存、不跑命令。同一格并发请求只发一次，答案复用 5 秒；每节点最多 2 个、全局最多 16 个在途请求，超出 429（带 `Retry-After`）。缺卡或检查名非法 400 `FIELD_INVALID`；节点离线 409 `NODE_OFFLINE`；agent 版本过旧 409 `CARD_CHECKS_UNSUPPORTED`（两者都不发 RPC） | JWT |
 | GET | `/api/v1/nodes/{uuid}/health-records` | 节点的失败记录（某项检查告警或失败的一段时间）：进行中的在前，其余新的在前；`?pcie_bdf=`（或 `uuid=`）、`?check=` 筛选，`page`/`page_size` 分页（默认每页 50）。每条含 `card_ident`、仍在节点上的卡的 `card_index`/`card_name`/`pcie_bdf`（已移除的卡 `removed` 为 true）、`check`、`status`（`warn`/`fail`）、`code`、`started_at`、`ended_at`（进行中没有）、`last_seen_at`、`duration_seconds`、`count`、`flapping`、`ongoing`、`first_evidence`、`latest_evidence`；`retention_days` 是保留天数（30） | JWT |
 | POST | `/api/v1/nodes/{uuid}/gpus/recheck` | 立即对一张卡做一次运行时检查：`{"pcie_bdf":"0000:3f:00.0"}`（或 `uuid`）。结果像周期检查一样记到卡上，下一次上报卡的状态随之变化；返回同 `health-checks/detail` 的运行时检查详情（卡正在服务、被平台外进程占用、宿主暂时不能检查，或节点上另一项运行时检查正在进行（如这张卡超时后正在按更宽的预算复查，结论随下一次上报出现）时 `last.status` 为 `skip`，`last.code` 说明原因）。错误同上 | JWT |
+| POST | `/api/v1/nodes/{uuid}/gpus/vf-pool` | 管理员切分或恢复空闲 P800 OAM。填写父卡 `uuid`、`pcie_bdf`、当前 `from_count` 和目标 `count`。仅允许 0 与 2 或 4 之间切换。成功返回核验后的 `count`。409 时请先核对占用和实际布局 | JWT(admin) |
 | GET | `/api/v1/nodes/{uuid}/replicas` | 节点上仍在运行的实例与驱逐对它的处理：`{"scheduling", "items": [{"instance", "deployment_id", "deployment", "state", "kind"}]}`，`kind` 为 `pool`（迁到别的节点）、`pinned`（部署只钉在这台，等待）或 `named`（多机、PD 的 rank：驱逐时先在别的节点起替代，运行后切过去，没有节点可去则等待；强制驱逐才立即撤下）；已停止、已失败的实例不列。驱逐时还可返回 `drain_reason`（最近的结构化调度反馈）、`drain_reason_at`、`drain_message`（其他节点最近一次失败尝试的英文信息）与 `drain_failure`（该尝试的结构化失败原因，形状同实例的 `runtime_failure`；旧尝试缺省）。这些是现有观测，不是新的驱逐状态；反馈时间用于辨别历史记录。 驱逐时还可返回顶层 `drain_offline`，表示当前 agent 连接已离线，退役和容器移除尚无法确认；重连后此标记清除。 | JWT |
 | POST | `/api/v1/nodes/{uuid}/evict` | 强制驱逐：不等替代副本，把节点上每个副本立即撤下（所在副本的 leader 进入排空，follower 随之），副本在能放的地方重建，不计入重试次数；返回 `{"evicted": [leader UUID…]}`（202）。节点仍可调度时 409 `NODE_SCHEDULABLE` | JWT |
 | PUT | `/api/v1/nodes/{uuid}/labels` | 替换节点标签（key/value；空对象清空）。键名不得使用平台保留的 `gpuworks.ai/` 命名空间及其子域 | JWT |
@@ -504,7 +506,7 @@ server 没有主密钥、无法加密第二因素时，这些路由返回 `503 M
 | PUT | `/api/v1/nodes/{uuid}/server-dial-address` | 修改 Server 发起连接节点的地址，见[下文](#修改-server-发起连接节点的地址) | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/recovery/probe` | 手动触发一次离线节点恢复探测；什么都没做时 `skipped_code`（`RECOVERY_SKIPPED_*`）说明原因，失败时 `error_code` 是记在节点上的同一个码，`skipped_reason`、`error` 是英文原文 | JWT(admin) |
 | POST | `/api/v1/nodes/{uuid}/token/regenerate` | 重新生成节点 token（会踢掉当前连接） | JWT(admin) |
-| DELETE | `/api/v1/nodes/{uuid}` | 默认通过保存的 SSH 凭据卸载 agent（Kubernetes 节点不卸载：agent 属于集群的 DaemonSet，只要 DaemonSet 仍选中该节点就会重新接入），确认完成后删除记录，返回 `{"status":"deleted","agent_uninstalled":true}`。没有已保存的 SSH 凭据时回 409 `NODE_DELETE_SSH_REQUIRED`，保留节点并提示配置 SSH 后重试，或手动卸载后使用 `?force=true`。卸载未确认回 409 `NODE_UNINSTALL_UNCONFIRMED`，保留节点及 SSH 凭据，并提示修复 SSH 后重试或手动卸载后强制移除。显式 `?force=true` 跳过卸载，仅删除记录，返回 `agent_uninstalled:false`。有部署使用该节点（在其上有实例，或把它列为部署节点）时两种方式都先于卸载返回 409 `NODE_IN_USE`，`params.deployments` 列出各部署 `{id, name, state, instances}`，`count` 是调用方租户的这些部署数（列表至多 20 项）；节点由所有租户共用，这里只点名调用方租户的部署，别的租户使用该节点的部署只给个数 `other_tenants`（没有时不出现），`deployment_count` 是所有租户里的总数（参数形状见[「仍被使用」的拒绝](api-conventions.md#仍被使用的拒绝)）。`deletable_with_deployments` 表示调用方能否把它们与节点一起删除：它们全部已停止且已没有任何实例记录，并且全在调用方的租户里，或调用方是平台管理员；此时带 `?delete_stopped_deployments=true` 会把这些部署（含别的租户的）与节点在同一事务里一起删除，仍有运行中的、或调用方不能删别的租户的部署时整体拒绝，什么都不删；节点上还有不属于任何部署的实例时回 409 `NODE_DELETE_HAS_INSTANCES`（`instance_count`）；计算实例数时不算该节点上只等待被移除的实例行（它们随节点一起清掉）。SSH 卸载完成后才因新出现的部署被拒时，参数另带 `agent_uninstalled: true`，节点保留，可改用 `force=true` 重试。force 非布尔值或重复参数回 400；节点不存在回 404 | JWT |
+| DELETE | `/api/v1/nodes/{uuid}` | 默认通过保存的 SSH 凭据卸载 agent（Kubernetes 节点不卸载：agent 属于集群的 DaemonSet，只要 DaemonSet 仍选中该节点就会重新接入），确认完成后删除记录，返回 `{"status":"deleted","agent_uninstalled":true}`。没有已保存的 SSH 凭据时回 409 `NODE_DELETE_SSH_REQUIRED`，保留节点并提示配置 SSH 后重试，或手动卸载后使用 `?force=true`。卸载未确认回 409 `NODE_UNINSTALL_UNCONFIRMED`，保留节点及 SSH 凭据，并提示修复 SSH 后重试或手动卸载后强制移除。显式 `?force=true` 跳过卸载，仅删除记录，返回 `agent_uninstalled:false`。有部署使用该节点（在其上有实例，或把它列为部署节点）时两种方式都先于卸载返回 409 `NODE_IN_USE`，`params.deployments` 列出各部署 `{id, name, state, instances}`，`count` 是调用方租户的这些部署数（列表至多 20 项）；节点由所有租户共用，这里只点名调用方租户的部署，别的租户使用该节点的部署只给个数 `other_tenants`（没有时不出现），`deployment_count` 是所有租户里的总数（参数形状见[「仍被使用」的拒绝](api-conventions.md#仍被使用的拒绝)）。`deletable_with_deployments` 表示调用方能否把它们与节点一起删除：它们全部已停止且已没有任何实例记录，并且全在调用方的租户里，或调用方是平台管理员；此时带 `?delete_stopped_deployments=true` 会把这些部署（含别的租户的）与节点在同一事务里一起删除，仍有运行中的、或调用方不能删别的租户的部署时整体拒绝，什么都不删；节点上还有不属于任何部署的实例时回 409 `NODE_DELETE_HAS_INSTANCES`（`instance_count`）；计算实例数时不算该节点上只等待被移除的实例行（它们随节点一起清掉）；节点上有算力容器或本地数据卷时回 409 `NODE_DELETE_HAS_COMPUTE_CONTAINERS`，只有平台管理员对已离线的节点带 `?force=true` 才会放弃它们：容器标为丢失（`NODE_LOST`）。SSH 卸载完成后才因新出现的部署被拒时，参数另带 `agent_uninstalled: true`，节点保留，可改用 `force=true` 重试。force 非布尔值或重复参数回 400；节点不存在回 404 | JWT |
 | GET | `/api/v1/events` | SSE 变更事件流（集群 leader 任期内首帧 `node` `connected` 事件带 `since` 与 `since_reason: "leader_change"`，平台管理员还带换主原因 `leader_change`，单机省略） | JWT |
 
 ### Agent 批量升级
@@ -569,7 +571,7 @@ server 没有主密钥、无法加密第二因素时，这些路由返回 `503 M
 | `current_metrics.vram_used_bytes`、`current_metrics.vram_total_bytes` | 在线节点自有卡的显存已用与总量，只累加最近两分钟内两项都有采样的卡，两者之比即显存利用率；没有这样的卡时均为 `null` |
 | `deployments.running`、`warming`、`sleeping`、`pending`、`other` | 部署按有效状态分桶，每个部署只落一个桶，相加等于 `total`。`warming` 为拉镜像或启动中，`sleeping` 为整体休眠或正在休眠，`pending` 为等待放置，`other` 包含部分就绪（`partial`）的 PD 部署以及已停止、失败或离线等部署 |
 | `cards` | 与 `GET /api/v1/scheduling/overview` 的 `summary` 相同的卡状态计数，另加 `allocated`；调度总览无法构建时为 `null`，表示未知而非没有卡 |
-| `cards.allocated` | 部署占用的卡数，即 `awake + asleep`：休眠部署的卡仍为唤醒保留，算作已分配；平台外占用、不健康和离线的卡不算。`allocated / cards` 即分配率 |
+| `cards.allocated` | 部署与算力容器占用的卡数，即 `awake + asleep + compute_container`：休眠部署的卡仍为唤醒保留，算作已分配；平台外占用、不健康和离线的卡不算。`allocated / cards` 即分配率 |
 | `tasks.batches` | 调用者可见的批处理数（管理员为全部用户，其他用户只算自己的）：`active` 为执行或收尾中，`waiting` 为校验输入中；未启用 Batch API 或计数失败时为 `null` |
 | `tasks.benchmarks` | 已准入、等待开始或运行中的评测数，统计全部用户（评测不按用户归属） |
 | `tasks.benchmarks_queued` | 排队中、尚未准入的评测数，同样统计全部用户；与 `tasks.benchmarks` 分开计 |
@@ -861,10 +863,10 @@ macOS 忽略 `no_systemd`。
 该操作只登记已有文件，不复制或搬迁目录。共享存储的库导入使用存储扫描/导入接口。
 
 成功返回 `200 {"status":"registered"}`。节点检查目录（agent 的 `model.inspect_dir`）并返回每条发现，是否登记由管理节点决定：
-目录可读、有非空文件且没有未完成下载，元数据识别出恰好一个完整模型入口时才登记；GGUF 等自带元数据的格式不要求 `config.json`。`registered` 表示调用方选定的模型目录已登记，
+普通登记要求目录可读、有非空文件、没有未完成下载，且能识别一个独立模型入口并核对其声明的文件。未知组件类名或仅缺少按类名推测的文件不阻止登记。索引明确列出的分片缺失时，返回 `declared_file_missing` 和缺失路径。GGUF 等自带元数据的格式不要求 `config.json`。`registered` 表示调用方选定的模型目录已登记，
 不保证引擎可以加载该模型。不能用“路径在存储范围外”判断请求无效。
 
-请求加 `"force":true` 用于识别规则或识别代码误判的目录。空目录（`empty_model_directory`）、未完成的下载（`unfinished_download`，确认是残留时删除 `.part` 文件即可）和已知属于另一模型的组件（`model_component`）仍会阻止登记。其余发现可越过，包括未识别出或识别出多个模型、未知组件、缺失的文件和无法读取的文件。
+请求加 `"force":true` 用于识别规则或识别代码误判的目录。空目录（`empty_model_directory`）、未完成的下载（`unfinished_download`，确认是残留时删除 `.part` 文件即可）和已知属于另一模型的组件（`model_component`）仍会阻止登记。其余发现可越过，包括未识别出或识别出多个模型、缺失的文件和无法读取的文件。若旧 agent 仅报告组件布局未验证、推测文件缺失，或因读取管线清单失败而未识别出入口，`findings` 会提示升级（`agent_upgrade_recommended`），仍可强制登记。
 成功响应带 `registration_findings` 列出这些发现（`status` 为 `warn`），server 日志记一条 warn（节点、路径、越过的检查）。越过发现的登记不改写模型已有的元数据；目录本身完整时，带不带 `force` 结果相同。`POST /api/v1/models/local` 与 `POST /api/v1/storages/{id}/import` 的每个导入项接受同样的 `force`，检查与判定相同；导入项的发现在 `imported[].registration_findings`，拒绝原因在 `failed[].error_detail`。
 
 空 `path` 返回 400；目标模型不存在返回 404；目录未通过检查返回 409 `MODEL_DIRECTORY_REJECTED`，`params.findings` 列出全部发现（`check`、`status`、`path`、`detail`，阻止登记的为 `fail`），`params.forceable` 为 true 表示带 `"force":true` 重试会登记（带 `force` 被拒时总是 false），已有登记不被替换。
@@ -875,7 +877,7 @@ macOS 忽略 `no_systemd`。
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
 | GET | `/api/v1/images` | 镜像系列列表 | JWT |
-| GET | `/api/v1/images/versions` | 镜像版本行列表；每行带 `present_nodes`/`total_nodes` 与 `reference_count`，不带逐节点行（节点行见系列详情） | JWT |
+| GET | `/api/v1/images/versions` | 镜像版本行列表；每行带 `present_nodes`/`total_nodes` 与 `reference_count`，不带逐节点行（节点行见系列详情）。从算力容器保存的镜像只列给它的主人、所在租户的管理员和平台管理员 | JWT |
 | GET | `/api/v1/images/engines` | 镜像表单可选的引擎字典 `[{"name","label"}]`，按展示顺序：全部部署引擎加目录专用的 `vllm-omni` | JWT |
 | GET | `/api/v1/images/community/repos` | 社区镜像仓库卡片（内置六类与 `image_community_catalog` 设置合并后的结果，不含 tag） | JWT |
 | GET | `/api/v1/images/community/browse` | `?repo=` 列出该仓库上游的全部 tag（任意仓库均可，不做 semver 过滤；内存缓存 1 小时）；仓库名为空或格式错误返回 400，上游报告仓库不存在返回 404 | JWT |
@@ -995,7 +997,7 @@ const importBody = {
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
 | GET | `/api/v1/inference-templates` | 推理模板列表。在线目录可同时传 `weight_provider`、`weight_repo`、`weight_revision`，仅返回权重来源、仓库 ID 和提交版本均匹配仓库根目录的规格。每行的 `master_state`（`present`/`absent`/`unregistered`）说明对应的已登记模型是否有就位文件，规则见上文「节点与部署：页码、筛选和排序」 | JWT |
-| DELETE | `/api/v1/inference-templates?model_id=…` | 按 model_id 删除自定义模板及全部档位。存在部署引用时返回 409 `INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE`（`deployments` 列出 `{id, name}`，`deployment_count`），其他模板引用时返回 409，都保留全部档位。删除单个档位（`DELETE /api/v1/inference-templates/spec`）被部署钉住时回 409 `INFERENCE_SPEC_DEPLOYMENT_REFERENCE`（`spec` 加同样的 `deployments`、`deployment_count`）。 | JWT(admin) |
+| DELETE | `/api/v1/inference-templates?model_id=…` | 按 model_id 删除自定义模板及全部档位。存在部署引用时返回 409 `INFERENCE_TEMPLATE_DEPLOYMENT_REFERENCE`（`deployments` 列出 `{id, name}`，`deployment_count`），其他模板引用时返回 409，都保留全部档位。删除单个档位（`DELETE /api/v1/inference-templates/spec`）被部署钉住时回 409 `INFERENCE_SPEC_DEPLOYMENT_REFERENCE`（`spec` 加同样的 `deployments`、`deployment_count`）。删除单个方案时传入 `keep_template=true`，若只剩最后一个方案则拒绝删除并返回 409 `STATE_CHANGED`。省略此参数时，删除最后一个自定义方案会一并删除其自定义模板。 | JWT(admin) |
 | GET | `/api/v1/inference-templates/index` | 模板索引（轻量列表，用于选择器） | JWT |
 | GET | `/api/v1/inference-templates/organizations` | 模板涉及的组织/发布方列表 | JWT |
 | GET | `/api/v1/inference-templates/chips` | 模板声明支持的静态加速卡目录（含规范 `key`、`display_name`、可选 `aliases`、`arch_id`） | JWT |
@@ -1007,11 +1009,11 @@ const importBody = {
 | GET | `/api/v1/inference-templates/channels` | 列出支持的模板渠道和默认渠道，查询无需外网。 | JWT |
 | GET | `/api/v1/inference-templates/channels/{channel}` | 查询所选签名目录中本版本支持的模型和档位，返回渠道、版本、包摘要和导入权限。 | JWT |
 | GET | `/api/v1/inference-templates/channels/{channel}/spec` | 按列表给出的 `package_digest`、`model_id` 和 `spec_name` 查看在线档位详情，包含模型说明、镜像、权重来源、API、监控和附件。 | JWT |
-| POST | `/api/v1/inference-templates/channels/{channel}` | 用同样的三个字段导入指定档位及其依赖，保留渠道和版本。目录更新时返回 409，覆盖同名用户档位需明确传 `overwrite: true`。 | JWT(admin) |
+| POST | `/api/v1/inference-templates/channels/{channel}` | 用同样的三个字段导入指定档位及其依赖，保留渠道和版本。目录更新时返回 409，覆盖同名用户档位需明确传 `overwrite: true`。模型标识已被共享模板库之外的模板使用时返回 409 `ONLINE_TEMPLATE_MODEL_ID_TAKEN`，传 `overwrite` 也不能导入。 | JWT(admin) |
 | GET | `/api/v1/inference-templates/export` | 传入 `model_id` 下载当前模型的模板包，包含说明、附件和引用的组件模型信息。可同时指定 `spec_source` 和 `spec_name` 导出单个档位，存在同名档位时必须指定。 | JWT(admin) |
 | GET | `/api/v1/inference-templates/export/{digest}` | 按内容摘要导出可执行模板包 | JWT(admin) |
-| GET | `/api/v1/inference-templates/model/*` | 按模型路径获取模板详情。`can_delete` 表示当前调用方有权请求删除整个模板，引用检查在删除时执行。 | JWT |
-| GET | `/api/v1/inference-templates/yaml?model_id=…` | 模板编辑器里的平铺 YAML：server 用导入同一套目录类型写出，可加 `spec_source=user`（或 `upstream`）只留该来源的 spec，`readme_*` 字段只在 spec 全部列出或模板本身归用户时写出；原样保存（`import?overwrite=true`）不丢字段 | JWT |
+| GET | `/api/v1/inference-templates/model/*` | 按模型路径获取模板详情。`can_delete` 表示当前调用方有权请求删除整个模板。多方案模板中，`can_delete_spec` 为真表示允许删除其中的自定义方案。引用检查在删除时执行。 | JWT |
+| GET | `/api/v1/inference-templates/yaml?model_id=…` | 按导入格式返回平铺 YAML。编辑器可传 `spec_source=user` 或 `upstream` 读取指定来源的全部方案，原样保存时保留所有字段。详情预览同时传 `spec_source` 和 `spec_name`，仅返回所选方案。仅在未指定来源或模板归用户时写出 `readme_*` 字段。 | JWT |
 | GET | `/api/v1/inference-templates/schema` | 平铺 YAML 编辑器的字典：字段的补全、悬停说明与客户端首轮校验所需的约束（权威校验仍在导入时）；可选 `spec.gpus.arch_id` 必须非空且与已报告架构 ID 精确匹配（忽略大小写，缺失时不匹配） | JWT |
 | POST | `/api/v1/inference-templates/clone` | 克隆模板为可编辑的用户档位。传入 `source_model_id`，可同时指定 `spec_source` 和 `spec_name` 克隆单个档位。内置与用户档位同名时必须指定，否则返回 409 | JWT(admin) |
 | POST | `/api/v1/inference-templates/evaluate` | 检查平铺 YAML 或目录包，不写入；请求与 `import` 相同，支持 `?overwrite=true`。返回 200 `{valid, errors, warnings}`；检查范围与结果见[导入前检查](#导入前检查) | JWT(admin) |
@@ -1023,7 +1025,118 @@ const importBody = {
 
 `GET /api/v1/inference-templates/index` 默认保留完整索引。带 `compatibility=detected&vendor=<已知厂商>` 时，服务端按在线节点实际报告的卡计算每个 profile 的 `detected_compatible`，并返回参与计算的 `hardware`；可加 `node_uuid` 限定手工选择的节点；它要读这个节点，所以还需要 `nodes.read`，没有的调用方（默认租户之外的调用方都没有）不论节点存不存在都得到 `403 ACTION_NOT_ALLOWED`，`params.action` 为 `nodes.read`。无效 mode/vendor 返回 400，未知节点返回 404；离线节点没有兼容卡。该字段仅表示芯片规则匹配，不保证显存、具体选卡或完整启动可准入，这些仍由部署 evaluate 判断。
 
+传入 `related_to=org/model` 可仅查询当前用户可见的同模型模板。响应的 `model_key` 指向解析出的原模型。各方案按可用数据返回 `weight_sources` 和 `context_length`，优先采用方案声明的上下文上限。有节点读取权限且检测到显卡时，响应还包含 `detected_compatible`。同模型查询不返回 `hardware`。
+
 模板详情的 `detected_support` 提供服务端选择的 `preferred_engine` 与 `warnings`（含 `alternative_available`）。前端只展示这些事实；列表硬件过滤、详情与推荐共用服务端 chipmatch 的 unsupported 否决和特异性规则，不在浏览器重新编译名称正则或推导架构资格。
+
+### 市场签名方案的离线预览
+
+集群允许在线浏览时，`GET /api/v1/auth/me` 返回 `template_market_online: true`。激活离线目录后返回 `template_market_local: true`，允许浏览、预览和导入目录中的精确版本。只有在线来源可解析粘贴的市场链接。两者均未开启时隐藏「模板市场」，仍可查看已导入副本及上传单个签名文件。这些字段仅决定入口可见性。服务端每次读取目录均检查联动策略。浏览需要 `templates.read`，导入需要 `templates.manage`，进入部署配置还要检查 `deployments.create`。
+
+管理员先通过 `GET /api/v1/server/template-repository` 读取 `revision`，再向同一路径提交 `PUT`。内网市场的请求体为 `{"revision":"<revision>","mode":"private","enabled":true,"endpoint":"https://market.internal"}`。服务端通过 HTTPS 获取并固定仓库标识和公钥，验证三份签名流后一起保存，无需传入 `hub_id` 或 `trust`。声明 `flitai` 标识的内网地址在尚未固定 FlitAI 公钥时返回 422。使用 FlitAI 时传入 `mode=flitai` 和 `enabled=true`，省略地址。升级而来的控制面在管理员这样启用前不访问公网市场。版本过时返回 409。完全离线时设置 `mode=offline`、`enabled=false`，省略地址。已安装的目录过期或核验失败时，仍会切换为离线并移除该目录，响应中的 `offline_unavailable` 为 `true`。使用 `multipart/form-data` 上传时，`config` 是同一 JSON 文本，`catalog` 是签名 ZIP。首次离线导入且没有可信公钥时，另在 `config.trust` 传入独立获取的 `trust.json` 文本。详见[配置模板市场仓库](../how-to/deploy-offline.md#配置模板市场仓库)。保存后由数据库决定来源，旧 `online.json` 不再生效。
+
+| Method | Path | 说明 | 鉴权 |
+|---|---|---|---|
+| GET | `/api/v1/community/plans` | 检索已核验的本地索引，关联当前副本。离线配置返回 403 `COMMUNITY_OFFLINE` | JWT |
+| GET | `/api/v1/community/plans/{plan_id}` | 必传 `hub` 和 `release_id`，只读同版签名详情、可选展示资料、本地差异和适配检查。此接口不发票据或下载原件 | JWT |
+| GET | `/api/v1/community/copies` | 返回 `items, total`。每个只读副本提供 `copy_id, revision`、原档位名、发布者和当前发布版本。`template_id, local_spec_name` 对应当前版本的本地目录父记录和受管档位 | JWT |
+| POST | `/api/v1/community/imports/resolve-link` | 本地解析受信市场的导入链接，仅返回指定版本的定位信息 | JWT |
+| POST | `/api/v1/community/imports/preview` | 按精确版本在线预览或上传一份签名文件，核对差异、风险、文件和资源，不安装模板 | JWT(admin) |
+| POST | `/api/v1/community/imports` | 确认在线或离线导入、切换版本，按幂等键复用结果 | JWT(admin) |
+| POST | `/api/v1/community/copies/{id}/clone` | 复制为可独立编辑的用户模板，保留来源。返回 201 及 `template_id, spec_name` | JWT(admin) |
+| DELETE | `/api/v1/community/copies/{id}` | 检查运行引用后移除市场副本，成功返回 204 | JWT(admin) |
+| DELETE | `/api/v1/community/stages/{id}` | 取消本人本租户的暂存授权，重复取消返回 204 | JWT(admin) |
+
+克隆和删除都需要 `Idempotency-Key` 和强版本标记 `If-Match: "1"`，其中 1 换成列表返回的 `revision`。同一账号重试同一操作时复用原结果。版本过期返回 412，同键不同请求或存在运行引用返回 409。版本的 `docker_args` 含有普通导入会拒绝的参数时，克隆返回 400 和该参数的错误码，见[docker 参数里不允许的项](deployment-launch-sources.md#docker-参数里不允许的项)。删除检查所有版本及派生模板，保留快照、私有来源和共享权重。冲突信息只列出调用方有权读取的部署 ID。
+
+通用导入、覆盖与评估检测到市场信封时先验签。有效原件返回 409 `COMMUNITY_PREVIEW_REQUIRED`，请改用市场预览和确认。错签或撤回不能转为普通导入。无信封 YAML 仍按用户模板处理。原件下载使用 `GET /api/v1/inference-templates/export`，指定 `model_id`、`spec_source=community`、`spec_name=<local_spec_name>`。按摘要和整模型导出都不能重封装受管档位。命令行使用 `gpuworks community export --server URL --copy-id ID --token-file PATH --out PATH`。客户端按实收 SHA-256 校验，目标文件必须尚不存在。
+
+评估已导入的市场方案时，先用 `GET /api/v1/inference-templates/weight-models` 查询本地权重。将副本的 `template_id`、`community` 和 `local_spec_name` 分别传给 `template_id`、`spec_source` 和 `spec_name`。再向 `POST /api/v1/evaluate` 提交完整部署配置，使用同一个目录父记录 `template_id`、`template_spec_source=community`、`template_spec_name=<local_spec_name>` 和选中的本地权重 `model_id`。选择可见副本时只能部署当前版。私有派生模板使用自己的父记录、`user` 来源和精确档位名，限所属租户的创建账号访问，保留原始发布版本。
+
+服务端从本地原件复核签名和已知撤回，按最终启动参数、选中节点的 GPU、镜像与可读权重重新计算。评估成功时，受管档位的响应附带 `community_check`，包含 `token`、`hub`、`plan_id`、`release_id`、`source`、`effective_config_sha`、`risks`。票据最长有效五分钟，重启后失效。操作者、租户、版本、参数、实际资源或风险变化后请重新评估。普通模板不返回该字段。`risks` 按本次请求实际启动的内容判断，凡是不能确定无害的设置都列为高危项，规则见[模板与受管部署的风险规则](#模板与受管部署的风险规则)。
+
+明确确认启动后，向 `POST /api/v1/deployments` 提交评估时的部署配置。请求须各带一个 `X-Community-Check`、`X-Accepted-Risks` 和 `Idempotency-Key`。高危 ID 取自本次评估，去重排序后用逗号连接。无高危项时显式传空风险头。幂等键为 1–128 个可见 ASCII 字符，不能含逗号。服务端重新核对实际资源和信任状态，在同一事务内创建部署，保存原版本、启动参数、附件引用和票据消费记录。201 表示创建成功。请通过 `GET /api/v1/deployments/{id}` 检查实例状态后再验证推理。
+
+同一租户和账号在 24 小时内以原键重试同一档位的相同请求，可取回原部署 ID，服务重启后仍有效。原键改请求返回 409 `IDEMPOTENCY_CONFLICT`。换键重用票据返回 409 `PREVIEW_CONSUMED`。未提交成功且评估已过期时需要重新评估。
+
+编辑受管部署时，部署始终使用创建时的原版本，副本之后升级、移除，或私有副本被所有者改写，都不影响编辑，租户内能编辑部署的账号都可以操作。带 `deployment_id` 的 `POST /api/v1/evaluate` 按该版本预览，不返回 `community_check`，也不要求节点已准备好镜像和权重。预览与 `PUT /api/v1/deployments/{id}`（含 `dry_run=1`）执行相同的检查。镜像、启动参数或容器覆盖有变化时，重新核验原版本的签名、撤回和信任有效期。若变化带来创建时未确认的高危项，返回 `DEPLOYMENT_EDIT_RISK_UNCONFIRMED`，`params.fields` 列出涉及的字段，请重新部署该模板并确认风险。启动参数和容器参数按单个高危选项及其取值比较，在已确认的高危选项旁增删普通参数可以直接保存。挂载按行比较，把已确认的可写挂载改为只读可以直接保存。完整启动命令（`manual_command`）按整段比较。启动配置不变的编辑不受影响，例如改名或调整副本数。刷新受管部署的镜像来源时，同样重新核验原版本，新来源带来未确认的高危项时返回相同的错误码。
+
+受管部署不能克隆，也不能「克隆并修改」，因为副本是一次新的部署，需要重新核验版本并确认风险。部署详情、列表和 draft 的 `clone_eligible` 给出判断，`POST /api/v1/deployments/{id}/clone` 返回 409 `DEPLOYMENT_CLONE_MANAGED`。请从模板重新部署。
+
+从受管部署另存时，先调用 `POST /api/v1/deployments/{id}/catalog-template`。当 `managed=true` 且 `saveable=true` 时，将原始附件包的解码字节或 YAML 原文提交至 `POST /api/v1/inference-templates/import?from_deployment={id}`，用 `X-Template-Save-Token` 携带 `save_token`。凭证有效五分钟，绑定操作者、租户、运行配置、来源和文件。参数变化后需重新预览。响应中的 `model_id` 指向新的私有模板。部署使用其他账号的私有模板时，仍返回 YAML 预览，`managed=true`、`saveable=false`，不签发凭证。源模板已删除时返回 409 `TEMPLATE_EXPORT_UNAVAILABLE`，`params.reason=template_missing`。
+
+采用离线文件预置时，管理员在数据目录的 `marketplace/` 下预置 `trust.json`，其中 `hub_id` 为预设别名，`root` 和可选的 `official` 各含独立的 `key_id` 与无填充 Base64url 编码的 Ed25519 `public_key`。同目录放根签名的 `keys.json` 和可选的 `revocations.json`。单机重启时校验并接受更新，删除文件不会清空已知撤回。高可用成员启动时只读已复制的签名流，本地输入与库内记录不一致时停用预览。缺少受信材料时不能核验签名。完全离线且未安装目录时，JSON 版本引用返回 403。
+
+单机也可在首次保存仓库设置前通过文件启用，方法是在 `marketplace/online.json` 写入 `{"enabled":true,"hub_id":"flitai","endpoint":"https://hub.example.org"}` 后重启。请用 `trust.json` 中的别名和对应的可信 HTTPS 源替换示例。服务启动后按出站策略同步密钥、撤回清单和签名索引，验签后保存在本地。正常情况下每轮结束后等 55 至 65 秒再检查，连续失败时逐步延长至最多 15 分钟。若 Hub 支持合并核对，三条签名流均未变化时只需一次请求。版本变化时立即保存，内容不变时仅定期保存核验时间。重启后首次成功核验前，页面显示上次写入数据库的时间。浏览最多复用五分钟的成功结果，签名材料到期时提前失效。后台同步不下载原件，不更新已导入副本。如需在新副本保存后发送匿名回执，在同一文件显式设置 `"import_receipts":true`，默认关闭。
+
+首次保存设置前，公开市场与 Hub 不同源时，可在 `marketplace/online.json` 增加 `"market_origin":"https://market.example.org"` 并重启。该值仅用于比对粘贴链接，配置后取代默认的 `endpoint` 源。填写单个 HTTPS 源，不附加用户信息、路径、查询或片段。主机名忽略大小写，省略端口等价于 443。后续核验只访问已配置的 Hub。
+
+开启联动后，`POST /api/v1/community/imports/resolve-link` 要求 `templates.read`。请求无查询参数，`application/json` 正文只接受 `{"link":"https://market.example.org/import/P2/R20"}`。两个标识均以 ASCII 字母或数字开头，最多 128 个字符，另可用 `._+-`。路径中的 `+` 保留原义，转成查询参数时编码为 `%2B`。附加字段、用户信息、转义、查询或片段返回 400 `COMMUNITY_LINK_INVALID`，未受信的市场源返回 422 `COMMUNITY_UNTRUSTED`，没有可用目录时返回 403 `COMMUNITY_OFFLINE`。解析只返回 `{"hub":"flitai","plan_id":"P2","release_id":"R20"}` 供后续查询，不联网、不读写目录、不签发预览票据。
+
+查看指定版本时，`GET /api/v1/community/plans/{plan_id}?hub=flitai&release_id=…` 返回核验来源 `resolution_source`。有效目录精确命中时，`catalog` 响应提供目录修订号 `index_revision` 和目录核验时间。目录尚未建立、正常到期或缺少该版时，集群独立复核密钥、完整撤回清单和实时签名详情，无需等待索引同步。`release` 响应中的 `last_verified_at` 为本次单版核验时间，省略目录修订号、标题、引擎、量化、显卡选择条件和推荐标记。缺少依据的适配项显示待核验。
+
+同一 Hub、方案和发布版本的并发读取共用公开资料，权限与本地差异按请求核对。每个 Hub 的单版读取每分钟最多发起 60 次，每个账号在同一 Hub 最多 12 次，超过限制返回 429 `TOO_MANY_REQUESTS`。暂时无法核验返回 500 `COMMUNITY_UNAVAILABLE`。冲突或撤回会阻止继续，集群不会改选其他版本。详情和预览分别合并并发读取。确认按方案串行核验，取件前后的检查均使用新的请求。各阶段共享单版读取限额。
+
+在线或离线目录预览使用 `POST /api/v1/community/imports/preview` 和 `Content-Type: application/json`。请求仅含 `{"hub":"flitai","plan_id":"P2","release_id":"R20"}`，请使用指定版本的精确值。没有可用目录时返回 403，换版返回 409，下架或撤回返回 410，未知别名、过期或不可信材料返回 422。成功响应头 `X-Community-Resolution` 标明本次核验路径。`catalog` 核验三条签名流、详情和本地副本。`release` 在目录缺版时独立复验密钥、撤回清单、指定版本签名详情和本地副本，无需索引。缺少可信依据时，硬件和放置条件显示待核验。按版票据可用 `intent=import_only` 确认，保存后立即可通过 `GET /api/v1/community/copies` 查看。只读详情不发票据。预览不申请取件凭证、下载原件或写入副本。在线票据无法用于离线确认。
+
+首页传 `limit`（1–100），可选 `hub, model_key, q, source, engine, gpu, compatible_only` 在集群内筛选。`model_key` 在分页前精确匹配模型 ID。`q` 按空白分词，忽略大小写，支持跨模型、方案、发布者、引擎和量化等字段组合查询，所有词都须命中。已识别的显卡型号和别名按方案的适配和排除规则筛选。例如 `qwen 5090` 查找支持 GeForce RTX 5090 的 Qwen 方案。搜索词与 `gpu` 筛选都不改变集群上报的显卡和 `gpu_match`。续页保持条件与页大小不变，把 `next_cursor` 作为 `cursor`，连同 `index_revision` 传回，直至 `next_cursor` 为 null。遇 409 `COMMUNITY_CATALOG_CHANGED` 时从首页重查。只传旧参数 `hub, q` 保留非分页响应。查看 `last_verified_at`、`expired` 和可选 `sync_failed` 判断时效，过期数据仅供浏览。
+
+分页响应的 `page` 从 1 开始。请求上一页或末页时，将 `previous_cursor` 或 `last_cursor` 作为 `cursor` 传入，并携带相同的 `index_revision`。返回首页或更改每页条数时，省略 `cursor` 和 `index_revision`。
+
+分页响应的 `engines` 列出当前目录中未撤销方案使用的全部引擎，不受筛选和分页影响。`gpu` 可指定目标显卡。若硬件目录未收录该型号，按名称精确匹配当前用户可见、可调度的显卡。`compatible_only=true` 仅保留与可见、可调度显卡型号匹配的方案。选中版本才检查卡数、显存、镜像、权重、资源分布和部署权限。信息或资源读取权限不足的项目显示待核验。未经签名的发布者声明仅供查看。
+
+`templates.manage` 调用方用 `multipart/form-data` 的唯一 `file` 部分提交原始 YAML 或 `.gpuworks-catalog.tar.gz`，上限 16,000,000 字节。结构错误返回 400，超限返回 413，内容或签名无效返回 422，已知撤回返回 410，发布标识冲突返回 409。成功返回 200 和 `Cache-Control: no-store`。
+
+`hub, plan_id, release_id, publisher_id, source, model_key, spec_name, version` 标识方案，`file_sha, manifest_sha, format, files, image, weights` 描述收到的文件及依赖。`last_verified_at` 是本地撤回清单的核验时间，未知为 null，`revocations_stale` 表示无法确认最新撤回状态。首次预览的 `expected_local_release_id` 为 null，已有副本时返回其当前发布 ID 和强 ETag。`diff` 列出变化，`risks` 保留原始字段和值。`risks` 除发布方签名声明的风险外，还包括服务端从模板内容自行识别的项目，如手工启动命令、启动前命令、备用镜像地址、随附文件，规则见[模板与受管部署的风险规则](#模板与受管部署的风险规则)。在线来源不提供模板正文时，预览只列出签名声明的风险，确认导入时先要求接受这些风险，再按下载的原件核对。原件中有未确认的高危项时返回 422 `RISK_ACK_REQUIRED` 并列出全部高危风险，核对后可用同一预览和新的幂等键重新提交。
+
+`can_import` 表示内容允许在确认后保存。缺少硬件、镜像、权重或 `deployments.create` 仅影响 `blockers` 与 `can_deploy`。在线预览的 `REQUIREMENT_UNKNOWN` 表示部分条件待核验，不能进入部署配置。`can_deploy` 只反映本地预检，不预留资源。`preview_token` 绑定当前账号、租户、文件、签名清单和副本版本，有效期最长五分钟，截止时间为 `expires_at`。取消只需丢弃票据。重启后需重新预览。
+
+确认时必须具有 `templates.manage`。在线预览后向 `POST /api/v1/community/imports` 直接提交 `application/json` 格式的 `metadata`，无文件、外部地址或下载凭证。离线预览后提交 `multipart/form-data`，包含预览时的原始 `file` 和唯一的 `metadata` JSON（不超过 64 KiB）。`metadata` 须有 `preview_token, expected_local_release_id, accepted_risk_ids, intent` 四个字段。首次导入显式传 null 且不带 `If-Match`。已有副本时传当前发布 ID 和预览返回的强 ETag 作为 `If-Match`，过期或缺失返回 412 `REVISION_MISMATCH`。接收人独立勾选全部高危风险，无高危项传空数组。遗漏、重复或额外确认返回 422 `RISK_ACK_REQUIRED`，`params.required_risk_ids` 列出必选 ID，`params.risks` 按预览 `risks` 的格式给出这些风险的内容。
+
+`intent=import_only` 仅保存只读副本并返回 `next=copies`。`intent=configure` 再查 `deployments.create` 和资源，受阻时返回 422 `DEPLOYMENT_BLOCKED` 和 `params.blockers`，不保存。通过时返回 `next=configure`。成功均为 200，包含 `copy_id, release_id, reused, next`。`docker_args` 含有普通导入会拒绝的参数时，签名文件的预览和两种方式的确认都返回 400 和该参数的错误码，不保存；已导入的同一版本不受影响。导入不会下载镜像或权重，也不创建部署。升级保留旧版附件。
+
+`intent=deploy_only` 返回 `next=deploy_only`、`template_id`、`local_spec_name`，不推进可见副本。新暂存返回 `stage_id`，仅限该租户、账号和发布版，有效期 15 分钟。将相同的 `stage_id` 放入评估和创建的 JSON 请求体。每个窗口使用自己的授权，创建事务成功时消费一次。取消后、过期后或缺失授权时不能使用旧评估启动。复用当前可见版本时省略该字段。副本响应总是带布尔值 `can_deploy`，旧响应缺失时隐藏启动入口。
+
+普通依赖故障返回 500 `COMMUNITY_UNAVAILABLE`（请求超时时附带 `params.reason="timeout"`）。只有控制面明确确认未执行的拒绝才返回 503。写入结果不明时返回 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`，先读取结果，再按原幂等键和原请求恢复，不得另发新键。
+
+在线确认沿用票据绑定的核验路径。目录路径要求三条签名流有效。按版路径在取件前后独立复查密钥、撤回清单和当前签名详情，不要求索引。写事务核对同一版本的摘要、签名流和本地副本修订号，不推进目录核验时间。同步追平后同版复用，冲突时停止。需要新文件时，由集群申请一次性凭证，限长读取并复核完整原件。同版复用已核验的本地原件。响应丢失或传输中断时用原键、原请求重试。已提交的结果直接返回，未完成的取件须重新申请凭证。版本或差异变化时重新预览。仅首次保存新副本可发送匿名回执，回执失败不影响导入。
+
+每次确认带唯一的 `Idempotency-Key`（1–128 个可见 ASCII 字符，不含空格和逗号）。同一租户、账号和方案内，24 小时内用相同键重试相同请求返回原结果。文件摘要、票据、预期版本、确认集合和意图均须一致。请求变化返回 409 `IDEMPOTENCY_CONFLICT`，已消费票据换键重放返回 409 `PREVIEW_CONSUMED`。票据过期或不匹配返回 403 `PREVIEW_INVALID`。重新预览并确认当前已装版本时，`reused=true`，沿用首次保存的原件。
+
+### 模板与受管部署的风险规则
+
+市场版本与受管部署用同一套规则，导入预览、部署评估、创建、编辑和刷新镜像来源都按它判断。除引擎参数和环境变量只识别已知种类外，凡是不能确定无害的设置都是高危项，列出具体内容，接受后才能继续。签名声明的风险照常列出，下表是服务端判断的设置，其中一部分签名规则也会列出。
+
+部署按实际启动的内容判断：命令、入口程序、启动前命令和环境变量都先填入模板放置解析器给出的变量，再判断和显示。之后增加的副本、重新调度的实例可能用别的显卡，解析器给出的变量也可能不同，所以判断不只看预览时的取值：
+
+- 解析器只会给出数字、布尔值或 `"0,1"`、`"0.25"` 这样由数字组成的文本时，引用变量不需要接受。服务端另外把全部变量设为 1、再设为 `true` 各判断一次，由此多出的高危项一并列出。
+- 其他解析器的变量，凡是被设置引用，该设置就是高危项 `unresolved_variable`，需要接受。内容是设置和引用的原文，后面是预览时的取值，如 `--tokenizer ${TOK} -> qwen/tok`。平台自己给出的变量不算，如 `${GPU_COUNT}`、`${GPUWORKS_API_PORT}`。脚本里解析器没有提到的变量名属于 shell，也不算。平台只填写模板的设置和手工命令（`command_mode` 为 `manual`）里的变量，手工命令里只填写带 `GPUWORKS_` 前缀的名字。部署自己填写的引擎参数、环境变量、入口程序、其他命令模式下的完整命令，以及写成参数列表的手工命令里不带前缀的名字，都原样进入容器，这些引用不算 `unresolved_variable`；设置本身是高危项的（如 `LD_PRELOAD`）仍按原文列出。
+
+解析器的源码中出现其他文本（拒绝原因、比较用的文本和变量名除外），把 `gpu.names`、`gpu.vendor` 用在比较之外，或有服务端不认识的写法，都按可能给出文本处理。导入预览按模板原文判断，不填入变量。平台自己加的准备脚本和环境变量不算。端口、节点地址、模型路径、对外模型名这类由平台填写的值，在显示的内容里写作 `${GPUWORKS_API_PORT}` 这样的变量名。
+
+| 设置 | 高危项 `code` | 不算高危的情况 |
+|---|---|---|
+| 容器参数 `docker_args` | `docker_option`，每个选项一项，带取值；签名规则已把整组参数列为 `privileged_docker_args` 时不重复列出 | 选项在 [ADR 0129](../adr/0129-container-host-access-refused-by-default.md) 决策 9 的清单里且取值不指向节点，并且不运行程序、不影响加载哪些代码、不改变域名解析、不把日志发往别处。所以 `--health-cmd`、`--workdir`、`--add-host`、`--dns` 及其他域名解析选项、`--annotation` 总是高危；`--label` 的键带命名空间（含 `.` 或 `/`）、`--log-driver` 不是 `json-file`、`local`、`journald`、`none`，或 `--log-opt` 写了地址、凭据、证书类的键时也是高危 |
+| 环境变量 | `host_access_env`：厂商容器运行时据此交出设备或改动宿主机的变量（ADR 0129 决策 8）；`code_loading_env`：决定加载哪些代码的变量；`download_source_env`：更改下载来源的变量，或取值含网址 | 其他变量 |
+| 启动命令 | `manual_command`：手工脚本，以及任何命令模式下的完整命令 `cmd_display`，内容是入口程序加全部参数；镜像自己的入口程序写作 `<image entrypoint>`。命令模式选 `image-entry` 而没有填命令和入口程序时也算，内容就是 `<image entrypoint>` | 引擎自己的命令。模板带有手工脚本、但部署选用引擎命令（`command_mode` 为 `engine`）时，没有运行的脚本不列出 |
+| 模板的入口程序 | `custom_entrypoint`（`spec.entrypoint`） | 没有写入口程序，或手工脚本代替了它 |
+| 启动前命令 | `pre_start_argv`；启动前脚本由签名规则列为 `pre_start_script` | 手工脚本已包含准备步骤（`command_includes_preparation`） |
+| 随附文件 `assets` | `bundled_files`，每个文件一项，含解压位置 | 无 |
+| 镜像 | `third_party_image`（按摘要固定）、`third_party_mutable_image`（按标签） | 地址属于受信的发布者。平台在 quay.io、华为 SWR 的 `gpuworks` 镜像仓库不在其中，直接用作镜像时是高危 |
+| 备用镜像地址 `image_sources` | 同上 | 地址属于受信的发布者，或是平台在 quay.io、华为 SWR 的 `gpuworks` 镜像仓库 |
+| 主机目录与命名卷 | `host_mount`，每行一项，含来源与目标 | 无 |
+| 权重的挂载路径（模板组件、已注册模型、`model_mount_path`） | `model_mount`：发布者不受信，且路径不在模型目录内 | 路径是 `/model`、`/models`、`/draft`、`/engram`、`/cal` 或在其下，或发布者受信。主组件按可能装到该路径的全部来源判断：模板的权重来源加组件自己的来源；部署时按所选模型判断 |
+| 引擎参数 | `trust_remote_code`、`engine_plugin`、`privileged_args`；`callable` 引擎只要写了参数，整条命令行就是 `custom_entrypoint`（`spec.args`） | `callable` 以外的引擎的其他参数 |
+
+只有来自 Hugging Face 或 ModelScope 的模型能看出发布者，其他模型按不受信处理。挂载的已注册模型与模板组件一样参与 `trust_remote_code` 判断。
+
+引擎参数和环境变量没有无害清单，只识别上表列出的种类。引擎参数的规则覆盖远程代码及其来源仓库、插件文件和签名规则列出的选项，识别缩写、点号和 JSON 写法。它不识别引擎以其他方式加载代码或读取文件的参数，也不判断自定义入口程序如何使用收到的参数。
+
+编辑时按同一套规则比较前后两份启动配置，只拒绝新增或放宽的高危内容。两份配置都按上面的规则判断放置解析器的变量，与部署当前有没有实例、放在哪些显卡上无关。所以解析器只会给出数字时，去掉一个无害的覆盖、回到模板的值，可以直接保存；只改节点、显卡或副本数，不会带来新的高危内容。
+
+解析器可能给出文本时，引用其变量的每项设置各算一个高危内容：恢复一项被部署去掉或替换过的这类设置会被拒绝。引用也可能代表来源仓库或允许远程代码的选项，所以模板参数里有这类引用时，新开启远程代码，或新增不受信的仓库，同样会被拒绝。这时需要重新部署该模板。
+
+原来的启动配置已经无法生成启动命令时，没有可比较的已确认内容，编辑后的所有高危内容都算新增。
 
 ### 导入前检查
 
@@ -1053,8 +1166,8 @@ const importBody = {
 | PUT | `/api/v1/deployments/{id}/health-check` | 开关部署的健康检查并设阈值：`{"enabled": true, "threshold_sec": 60}`（`threshold_sec` 1–600，省略或 0 保持当前）。开启要求模型提供 chat、completions、embeddings、rerank 或 System One 决策，否则 400 `FIELD_INVALID`（`params.field` 为 `health_check`）；阈值越界 400 `FIELD_INVALID`；不重启实例，下一轮检查即按新设置。返回部署详情 | JWT |
 | PUT | `/api/v1/deployments/{id}/tokenize` | 开关网关对该部署的分词转发（`/v1/tokenize`、`/v1/detokenize`）：`{"enabled": false}`。`enabled` 必填，缺省 400 `FIELD_INVALID`（`params.field` 为 `enabled`），不是布尔 400；部署不存在 404。不重启实例，网关路由表随变更事件重建后生效。返回部署详情（带 `tokenize_enabled`） | JWT |
 | GET | `/api/v1/deployments/{id}/events` | 部署事件时间线（最新优先、游标分页、读取时折叠；`since`/`until` 只取时间窗口内的记录） | JWT |
-| POST | `/api/v1/deployments/{id}/clone` | 克隆已保存的部署配置，包括节点条件与放置策略。容器覆盖原样复制。即使上游目录已移除原模板或档位，也可从部署快照克隆。副本的对外模型名为原名加 `-` 和 4 位随机小写字母或数字；请求体 `{"name": ...}` 同时设定部署名与对外模型名，被本租户内的部署占用时 409 `SERVED_NAME_IN_USE`。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。 | JWT |
-| POST | `/api/v1/deployments/{id}/image-sources/refresh` | 让部署按模板档位当前的镜像来源拉取镜像（只改部署快照里的来源，下次拉取生效，不重启实例）。只在部署的 `image_sources_outdated` 为 `true` 时可用，否则 409 `DEPLOYMENT_IMAGE_SOURCES_CURRENT`；部署正在删除时 409 `DEPLOYMENT_DELETING`；期间快照被别的写入连续改动时 409 `DEPLOYMENT_CHANGED`；部署不存在 404。成功返回部署详情 | JWT |
+| POST | `/api/v1/deployments/{id}/clone` | 克隆已保存的部署配置，包括节点条件与放置策略。容器覆盖原样复制；存着平台已管的 docker 参数时 400，见[docker 参数里不允许的项](deployment-launch-sources.md#docker-参数里不允许的项)。即使上游目录已移除原模板或档位，也可从部署快照克隆。副本的对外模型名为原名加 `-` 和 4 位随机小写字母或数字；请求体 `{"name": ...}` 同时设定部署名与对外模型名，被本租户内的部署占用时 409 `SERVED_NAME_IN_USE`。由市场模板创建的部署返回 409 `DEPLOYMENT_CLONE_MANAGED`。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。 | JWT |
+| POST | `/api/v1/deployments/{id}/image-sources/refresh` | 让部署按模板档位当前的镜像来源拉取镜像（只改部署快照里的来源，下次拉取生效，不重启实例）。只在部署的 `image_sources_outdated` 为 `true` 时可用，否则 409 `DEPLOYMENT_IMAGE_SOURCES_CURRENT`；部署正在删除时 409 `DEPLOYMENT_DELETING`；期间快照被别的写入连续改动时 409 `DEPLOYMENT_CHANGED`；受管部署的新来源带来创建时未确认的高危项时 400 `DEPLOYMENT_EDIT_RISK_UNCONFIRMED`；部署不存在 404。成功返回部署详情 | JWT |
 | POST | `/api/v1/deployments/{id}/catalog-template` | 把运行中的部署写成推理模板：先对 chat、completions、embeddings、System One 决策等低成本操作各发一个最小请求，再按部署实际运行的启动参数、权重 commit 与 GPU 生成平铺 YAML，不写入目录。见[另存为推理模板](#另存为推理模板) | JWT |
 | POST | `/api/v1/deployments/{id}/stop` | 停止部署：删除全部实例，保留配置 | JWT |
 | POST | `/api/v1/deployments/{id}/start` | 启动已停止的部署，按保留的配置重新调度（每个副本的重试次数重新计）；已在运行则不做任何事；删除中的部署 409 `DEPLOYMENT_DELETING`；可休眠的部署按创建同样检查所在节点的宿主内存，海光节点放不下休眠显存池时 409 `SLEEP_HOST_BACKING_INSUFFICIENT`（参数同创建），部署保持停止。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。 | JWT |
@@ -1064,7 +1177,7 @@ const importBody = {
 | POST | `/api/v1/deployments/{id}/units/suggest` | 为多机部署推荐一个副本的节点；请求体 `{"units":[...]}` 为已选副本，返回推荐 `unit` 或无法放置的原因，不保存；见[推荐多机副本节点](#推荐多机副本节点) | JWT |
 | POST | `/api/v1/deployments/{id}/units/retry` | 让一个副本重新获得重试次数：请求体 `{"role","index"}`（普通部署 `role` 为空），该副本的失败尝试被移除（容器清理、时间线保留），控制器随后重建它，其他副本不受影响；没有该副本 404 `UNIT_UNKNOWN`，没有失败尝试或仍有实例 409 `UNIT_NOT_FAILED`，部署非运行中 409 `UNIT_RETRY_NOT_ACTIVE` | JWT |
 | PUT | `/api/v1/deployments/{id}/replicas` | 单机部署修改副本数（增加时可加 `place_on` 指定新副本首次启动的节点），手动放置的多机部署修改副本节点列表，自动放置的多机部署按副本数增减（`place_on` 为新副本各 rank 的节点）；完整字段与条件见[普通部署的副本调整](#普通部署的副本调整)。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。 | JWT |
-| PUT | `/api/v1/deployments/{id}/placement-mode` | 切换多机或 PD 部署的放置方式：请求体 `{"mode":"auto"}` 或 `{"mode":"manual"}`，不重启实例，单元沿用现有节点；切到 `auto` 同时去掉 PD 单元钉住的卡；200 返回部署详情（`placement_mode` 为新值）。`mode` 不是这两个值 400 `FIELD_INVALID`（`params.field` 为 `mode`），单机部署 400 `PLACEMENT_MODE_SHAPE`，部署不存在 404；见[自动放置多机与 PD 部署](#自动放置多机与-pd-部署) | JWT |
+| PUT | `/api/v1/deployments/{id}/placement-mode` | 切换多机或 PD 部署的放置方式：请求体 `{"mode":"auto"}` 或 `{"mode":"manual"}`，不重启实例，单元沿用现有节点；切到 `auto` 同时去掉 PD 单元钉住的卡；200 返回部署详情（`placement_mode` 为新值）。`mode` 不是这两个值 400 `FIELD_INVALID`（`params.field` 为 `mode`），单机部署 400 `PLACEMENT_MODE_SHAPE`，PD 部署切到 `auto` 时放置在请求期间已被改动 409 `REPLICAS_CHANGED`，部署不存在 404；见[自动放置多机与 PD 部署](#自动放置多机与-pd-部署) | JWT |
 | DELETE | `/api/v1/deployments/{id}/wake-waiting` | 撤销该部署所有等位中的唤醒，返回 `{"items":[实例 UUID],"total":n}` | JWT |
 | POST | `/api/v1/deployments/{id}/wake-on-request` | 允许请求唤醒：解除该部署全部实例的保持休眠，不唤醒任何实例（休眠意图不变），并撤销部署整体的睡眠命令；返回 `{"released":[实例 UUID]}`，没有被保持的实例时为空列表。有解除时时间线记 `SLEEP_HOLD_RELEASED`（`instances`、`actor`）。部署不可睡 400（同休眠的码），部署不存在 404 | JWT |
 | GET | `/api/v1/deployments/{id}/schedule` | 部署的定时计划，`{"items":[计划],"total":n}`；见[定时计划](#定时计划) | JWT |
@@ -1079,7 +1192,7 @@ const importBody = {
 | GET | `/api/v1/scheduling/timeline` | 驻留时间线：`?node=<uuid>`（可重复，至多 200 个，通常是被打开的节点）`&window=15m\|1h\|6h\|24h`（默认 6h），或自定义范围 `&since=<RFC 3339>&until=<RFC 3339>`（`until` 缺省为现在；至多 7 天；`until` 不晚于现在，容许一分钟的时钟偏差；不与 `window`、`hours` 同用）。每张卡窗口内各部署实例占用它的分段（`awake` / `asleep` / `switching` / `starting`），以及出现过的非常驻部署的统计；`?sharing=1&window=15m\|1h\|6h\|24h`（默认 6h）不带 `node`，只回答全集群出让策略不是 `never` 的部署（及窗口内参与过让位、已删除的部署）的统计（`nodes` 为空，约 30 秒缓存）；响应的 `windows` 列出这一读法可选的窗口；旧参数 `hours=6\|24` 仍可用，等同 `window=6h\|24h`；缺少 `node`（且没有 `sharing`）、`sharing` 不是 1 或与 `node` 同用、`window` 不在可选之列、`hours` 不是 6 / 24、`since` / `until` 不是 RFC 3339 时间、只有 `until` 没有 `since`、`since` 不早于 `until`、`until` 晚于现在、范围超过 7 天、`since` / `until` 与 `window` / `hours` / `sharing` 同用时 400 `FIELD_INVALID`（`params.field`，消息如 `window is one of 15m, 1h, 6h, 24h`），不存在的节点被略过；见[驻留时间线](#驻留时间线) | JWT |
 | GET | `/api/v1/scheduling/activity` | 调度活动：`?window=15m\|1h\|6h\|24h\|7d`（默认 24h）或 `?since=&until=`（RFC 3339，`until` 缺省为现在）。按服务端选定的桶长（`bucket_seconds`）给出每桶各原因的调度事件数（`buckets[].counts` 与 `reasons` 同序）、各原因在范围内的合计 `reasons[]`（`key`、`count`）、范围内切换最频繁的至多 20 张卡 `top_cards[]`（`node_uuid`、`node`、`gpu_index`、`switches`），范围开头超出统计保留期时 `beyond_retention` 为 true；不读事件日志，约 30 秒缓存；`window` 不在可选之列、与 `since` / `until` 同用、只给 `until`、时间格式不对、`until` 不晚于 `since`、范围超过 1825 天时 400 `FIELD_INVALID`（`params.field`）；见[调度活动](#调度活动) | JWT |
 | GET | `/api/v1/scheduling/yield-policies` | 出让策略字典：四个策略按等级从高到低，每个带 `defaults` 与可能适用的参数 `applies`，加只在另一个参数取某些值时才适用的条件 `applies_when`，各数值参数的范围 `bounds`（`at_most` 为不得超过的另一个参数）、`sleep_levels`、`unfinished`，客户端据此编辑，不另存默认值；见[出让策略](#出让策略) | JWT |
-| PUT | `/api/v1/deployments/{id}/pd` | PD 部署调整各角色副本（`roles.<role>.units`）与 `fallback`；`mode`、角色的 `tp`/`pp`、`kv_load_failure` 不可变（`PD_IMMUTABLE`）；非 PD 部署 400 `PD_NOT_PD` | JWT |
+| PUT | `/api/v1/deployments/{id}/pd` | PD 部署调整各角色副本（`roles.<role>.units`）与 `fallback`；`mode`、角色的 `tp`/`pp`、`kv_load_failure` 不可变（`PD_IMMUTABLE`）；放置在请求期间已被别的写入改动 409 `REPLICAS_CHANGED`，不写入任何改动；非 PD 部署 400 `PD_NOT_PD` | JWT |
 | POST | `/api/v1/deployments/{id}/restart` | 按当前配置重建部署，重置副本重试次数；请求体可选 `strategy`（默认 `rolling`，`all` 会中断服务）；租户已停用时 409 `TENANT_DISABLED`；见[重启策略](#重启策略) | JWT |
 | POST | `/api/v1/evaluate` | 显存估算、调度试算与获取预估（不创建部署）：响应的 `acquisition` 含 `present`（已持有模型、目标节点读得到的存储）、`targets`（节点取模型时可保存到的存储）、`providers`（模板的权重来源）、`image`，请求指定了节点时的 `nodes[]`，以及目标节点已知时模板组件的 `components[]`（见「评估请求与获取预估」）。默认租户之外的调用方读到节点名、uuid、卡与分区的事实和状态，读不到平台的地址、主机路径、存储与其他租户的工作（ADR 0136）：`plan` 只有 `plan`、`ok`、`message`（没有 `explain`）；`acquisition` 只有 `providers`、`image.image` 与 `image.options`；没有 `eviction`、`diagnostics`；`preflight` 的检查没有 `evidence`；`pool_partition_capability` 只有 `backend`、`display_name`、`vendor`、`maturity`、`status`、`reason_code`；`mounts` 没有 `source` 与 `volume`，没有 `docker_args`；`rank_commands` 与 PD 单元没有 `rank_address`、`address`，每个启动命令与环境里，本节点的地址写成 `${GPUWORKS_NODE_ADDR}`，rank 0 或所在单元首节点的地址写成 `${GPUWORKS_MASTER_ADDR}`，其他节点的地址写成 `<address>`；`selected_node`、`candidates`、`eligible_nodes`、`gpu_candidates`、`warnings`、`errors` 与各处的码，参数在任意层级去掉 `address`、`host`、`ip`、`interface`、`network`、`network_id`、`storage`、`storage_id`、`path`、`probe_detail`（`COMPUTE_NETWORK_MISMATCH` 另去掉 `expected`），`plan_failed` 候选的 `message` 换成不写出原因的英文，写出了去掉的值或回答中地址的 `detail` 也去掉，英文原文写出了它们时一并去掉；评估本身被拒绝时与建部署的拒绝同样处理 | JWT |
 | GET | `/api/v1/instances` | 实例列表，新的在前；带 `page`/`page_size` 时分页返回（`{items,page,page_size,total}`，见“错误与响应约定”），不带时返回全部命中（`{items,total}`）；分页与否都可按 `q`（实例 UUID、所属部署名或节点名的子串，不区分大小写）与 `state`（实例自身状态，逗号分隔：`pending`、`pulling`、`starting`、`optimizing`、`running`、`draining`、`removing`、`stopped`、`failed`、`pending-removal`，其他值 400 `LIST_FILTER_INVALID`）筛选；页码超过末页（无论多大）返回空 `items` 与真实 `total` | JWT |
@@ -1228,8 +1341,9 @@ const importBody = {
 | `wake_waiting_since`（可选） | RFC3339 时间 | 该部署有唤醒在等位时出现，值为等位起点 |
 | `wake_wait_limit_sec` | 整数 | 等位唤醒放弃前最多等多久（秒），目前是 1800；界面的等位提示按它写，不自带数字 |
 | `yield_policy_eligible` | 对象 | 该部署能否设出让策略（`never` 以外）：`{ok}`，不行时多一个 `reason`：`SLEEP_NOT_ENABLED`（没打开可休眠）、`SLEEP_ENGINE_UNSUPPORTED`（引擎不支持休眠）或 `YIELD_POLICY_SHAPE`（多机或 PD 部署）。设置出让策略的接口就是按它拒绝的，界面据此禁用策略并显示原因 |
+| `clone_eligible` | 对象 | 该部署能否克隆或「克隆并修改」：`{ok}`，不行时多一个 `reason`：`DEPLOYMENT_CLONE_MANAGED`（由市场模板或其私有派生模板创建）。列表行和 `GET /deployments/{id}/draft` 也带这个字段 |
 | `health_checkable` | 布尔 | 该部署的健康检查能否开启：模型提供 chat、completions、embeddings、rerank 或 System One 决策任一接口时为 `true`。`PUT /deployments/{id}/health-check` 按同一规则拒绝开启，界面只据此决定能否打开开关 |
-| `priority_scheduling` | 布尔 | 部署的引擎是否按请求优先级调度：存的是启动实际使用的值，创建与编辑只在最终有效的入口、参数与加速卡允许时才存为开启，升级前存为开启而启动并不允许的部署，在升级后第一次启动时改为关闭（只做一次，每个部署记一条 `DEPLOYMENT_PRIORITY_SCHEDULING_OFF` 事件，写明原因；只在自己持有数据库的 server 启动时做，多成员控制面集群的业务代际不做这一步，与启动配置规范化相同）（见[请求优先级](../explanation/request-priority.md)） |
+| `priority_scheduling` | 布尔 | 部署的引擎是否按请求优先级调度：存的是启动实际使用的值，创建与编辑只在最终有效的入口与参数允许时才存为开启，升级前存为开启而启动并不允许的部署，在升级后第一次启动时改为关闭（只做一次，每个部署记一条 `DEPLOYMENT_PRIORITY_SCHEDULING_OFF` 事件，写明原因；只在自己持有数据库的 server 启动时做，多成员控制面集群的业务代际不做这一步，与启动配置规范化相同）（见[请求优先级](../explanation/request-priority.md)） |
 | `schedule_capabilities` | 对象 | 该部署的定时计划能下什么动作：`sleep`、`wake`（各是 `{ok, reason?}`，`reason` 为 `SLEEP_NOT_ENABLED` 或 `SLEEP_ENGINE_UNSUPPORTED`，引擎不能休眠的部署两者都不行，界面也不显示休眠控件），以及 `replicas[]`：`{role?, minimum, maximum, ok, reason?}`，单机部署一项（无 `role`），PD 部署按模式的角色顺序每个角色一项；`minimum`/`maximum` 是定时副本数的范围（模式允许为空的 PD 角色 `minimum` 为 0），`ok` 为 `false` 时 `reason` 是不能定的原因（例如手动放置的多机或 PD 部署是 `SCHEDULE_REPLICAS_MANUAL_PLACEMENT`）。创建定时计划的接口按同一套规则校验。部署列表不带这三个字段 |
 
 `active` 表示期望运行，不代表已经能够服务；还需结合运行状态、就绪副本和健康检查判断。
@@ -1325,7 +1439,7 @@ const importBody = {
 
 ### 编辑部署
 
-`GET /api/v1/deployments/{id}/draft` 返回 `{"deployment": {...}, "revision": "...", "locked": [...], "template_param_keys": [...], "extra_arg_param_keys": [...], "composite_flag_params": [...]}`：
+`GET /api/v1/deployments/{id}/draft` 返回 `{"deployment": {...}, "revision": "...", "locked": [...], "template_param_keys": [...], "extra_arg_param_keys": [...], "composite_flag_params": [...], "clone_eligible": {"ok": true}}`：
 
 - `deployment` 与 `POST /api/v1/deployments` 的请求同形。编辑时，`name` 修改部署的显示名称，省略或传空字符串会保留原名。`quick_params` 是部署保存的完整启动配置，只是不含请求里另有字段的键：未填对外模型名的部署记下的引擎名标记不写进 draft，编辑时保持；单机部署的手动放置写成 `placement_mode: "manual"` 加 `node_uuid`，厂商写在 `target_vendor`，二者不出现在 `node_requirements` 里。
 - 模板部署的 `model_source.provider` 是部署挂载的权重来源，前提是模板规格声明了它。规格可以由任何就绪的同仓库副本满足，导入到存储里的模型来源是 `local`，这不是规格提供的选择：这时 draft 不写 `provider`，评估重新选出就绪副本（写了会被评估以 `ACQUISITION_CANDIDATE_STALE` 拒绝，而这个字段在编辑里不能改）。
@@ -1339,7 +1453,7 @@ const importBody = {
 `PUT /api/v1/deployments/{id}` 请求体：
 
 ```json
-{"deployment": {...}, "base_revision": "...", "apply": "rolling", "start": false, "wake": false}
+{"deployment": {...}, "base_revision": "...", "expected_generated_task_args": "--runner pooling", "apply": "rolling", "start": false, "wake": false}
 ```
 
 `deployment` 是改过的 draft。`locked` 字段写了就必须与 draft 一致（不写则保持），否则 400 `DEPLOYMENT_FIELD_NOT_EDITABLE`（`params.field`）。其余字段按创建的规则校验（参数字典、节点条件、健康检查、「永远放不下」检查 `DEPLOYMENT_NEVER_FITS` 等）。新建的多机部署只能有一个副本（`DISTRIBUTED_REPLICA_COUNT`），之后用[普通部署的副本调整](#普通部署的副本调整)增加；编辑这类部署时沿用它现有的副本数，不因副本数大于 1 被拒，编辑预览（`POST /evaluate` 带 `deployment_id`）同样如此。单机部署编辑后的副本数超过钉住的整卡同时放得下的数量时 400 `PINNED_GPUS_TOO_FEW`；卡、并行度、节点和 dGPU 配额都没改、副本数也没有增加的编辑（例如只减少副本数）不受这条限制。出让策略不是 `never` 时不能关掉 `sleepable`（出让就是休眠），400 `YIELD_POLICY_NEEDS_SLEEP`（`params.policy`）；先用 `PUT /deployments/{id}/yield-policy` 改回 `never`。可休眠的编辑按创建同样检查宿主内存，检查编辑后部署所在的每个节点（单机部署为钉住或运行的节点，以及各副本实例所在的节点），海光节点放不下休眠显存池时 409 `SLEEP_HOST_BACKING_INSUFFICIENT`。已开启可休眠的部署留在原节点、每张卡的份额（`gpu_memory_utilization`、`vram_limit_gib`、可用的卡）不变大时不再检查，因为它自己的引擎已占着这部分内存；换节点或份额变大照常检查。已停止的部署没有引擎占着内存，带 `start` 的编辑按 `POST /deployments/{id}/start` 同样检查。
@@ -1357,7 +1471,7 @@ const importBody = {
 | 字段 | 说明 |
 |---|---|
 | `changes[]` | 逐字段的变化 `{field, layer, from, to}`，字段名同请求（启动参数为 `quick_params.<key>`，容器参数为 `container_overrides.<key>`）。环境变量逐个列出为 `container_overrides.env.<NAME>`，只带 `masked: true`，不带取值 |
-| `changes[].layer` | `live`：立即生效（部署名称、副本数、路由、健康检查、分词、启动超时、节点条件与放置策略）；`restart`：实例启动时读取（启动参数、额外参数、镜像、容器参数、并行度、休眠能力、dGPU 配额），运行中的实例在被替换前保持旧值 |
+| `changes[].layer` | `live`：立即生效（部署名称、副本数、路由、健康检查、分词、启动超时、节点条件与放置策略）；`restart`：实例启动时读取（启动参数、额外参数、镜像、容器参数、并行度、休眠能力、dGPU 配额），运行中的实例在被替换前保持旧值。若只在手填与平台生成之间切换，启动参数的值不变，则 `extra_args` 属于 `live` 层 |
 | `restart` | 是否有 `restart` 层的变化 |
 | `outdated_instances` | 编辑之前仍在运行更早配置的实例数（同部署详情的同名字段），0 时省略 |
 | `apply_options`、`default_apply` | 当前状态下可选的生效方式与默认值，见下表 |
@@ -1365,6 +1479,7 @@ const importBody = {
 | `can_wake` | 部署处于睡眠命令下，可随 `apply: "all"` 一并撤销（`wake: true`），替换出的实例醒着启动 |
 | `apply_note` | 生效方式比部署状态本身允许的更少时给出原因；`partition_change` 见下 |
 | `revision` | 计划所依据的配置 |
+| `generated_task_args` | 平台为本次编辑生成的任务参数。没有生成时为空字符串。保存时把这个值（包括空字符串）原样传入 `expected_generated_task_args`。如果模型接口或镜像信息的变化导致生成结果不同，服务端返回 409 `DEPLOYMENT_CHANGED`，不写入，需重新预览。直接编辑时可省略该字段。 |
 
 | 部署状态 | `apply_options` | 默认 |
 |---|---|---|
@@ -1386,7 +1501,7 @@ const importBody = {
 
 冲突与限制：
 
-- `base_revision` 缺省 400 `FIELD_INVALID`；与当前配置不符（部署在读出 draft 后被改过），或写入时配置、节点条件、期望状态已变化，409 `DEPLOYMENT_CHANGED`。滚动重启进度、睡眠级别等控制器自己推进的状态不算冲突。
+- 缺少 `base_revision` 时返回 400 `FIELD_INVALID`。若 `base_revision` 与当前配置不符、写入时配置、节点条件或期望状态已变化，或提交的 `expected_generated_task_args` 与重新生成的任务参数不同，则返回 409 `DEPLOYMENT_CHANGED`。滚动重启进度、睡眠级别等控制器自己推进的状态不算冲突。
 - 需要重启时与重启接口同样检查共享存储，存储不可达 409。
 - 部署删除中 409 `DEPLOYMENT_DELETING`，不存在 404。
 
@@ -1570,7 +1685,7 @@ const importBody = {
 
 | 字段 | 含义 |
 |---|---|
-| `nodes` | 分页对象（`items`、`page`、`page_size`、`total`），节点按名称排序，`q` 匹配名称、主机名或 UUID 的一部分（不分大小写，与节点列表一致）。每个节点含 `uuid`、`name`、`online`、`gpus[]`：`index`、`name`、`memory_bytes`、`awake_bytes`、`sleeping_bytes`、`free_bytes`、`state`（卡的状态，取值同[调度总览](#调度总览)的 `states`：`offline`、`unhealthy`、`held_outside`、`awake`、`asleep`、`free`，服务端算出）、`held_outside`、`switching`（卡上有实例正在启动、休眠、唤醒或排空）与 `occupants[]`（`deployment_id`、`deployment`、`yield_policy`、`instance`、`state`：`awake` / `asleep`、`sleep_level`、`claim_bytes`、`residue_bytes`） |
+| `nodes` | 分页对象（`items`、`page`、`page_size`、`total`），节点按名称排序，`q` 匹配名称、主机名或 UUID 的一部分（不分大小写，与节点列表一致）。每个节点含 `uuid`、`name`、`online`、`gpus[]`：`index`、`name`、`memory_bytes`、`awake_bytes`、`sleeping_bytes`、`free_bytes`、`state`（卡的状态，取值同[调度总览](#调度总览)的 `states`：`offline`、`unhealthy`、`compute_container`、`held_outside`、`awake`、`asleep`、`free`，服务端算出）、`held_outside`、`switching`（卡上有实例正在启动、休眠、唤醒或排空）与 `occupants[]`（`deployment_id`、`deployment`、`yield_policy`、`instance`、`state`：`awake` / `asleep`、`sleep_level`、`claim_bytes`、`residue_bytes`） |
 | `pending` | 最近 30 分钟被调度拒绝的 active 部署：`deployment_id`、`deployment`、`reason{code,params}`、`at` |
 | `waiting_wakes` | 等位中的唤醒：`deployment_id`、`deployment`、`instances`、`since` |
 | `upcoming` | 未来 24 小时的计划动作：`deployment_id`、`deployment`、`schedule_id`、`action`、`sleep_level`、`replicas`（`replicas` 动作才有，含 0）、`role`（PD 角色的 `replicas` 动作）、`at` |
@@ -1587,24 +1702,24 @@ const importBody = {
 {
   "summary": {
     "nodes": 3, "online_nodes": 2, "cards": 6,
-    "awake": 2, "asleep": 1, "free": 1, "held_outside": 1, "unhealthy": 0, "offline": 1,
+    "awake": 2, "asleep": 1, "free": 1, "compute_container": 0, "held_outside": 1, "unhealthy": 0, "offline": 1,
     "contention": {"waiting_wakes": 1, "held_requests": 3, "yields_last_hour": 1}
   },
-  "states": ["offline", "unhealthy", "held_outside", "awake", "asleep", "free"],
+  "states": ["offline", "unhealthy", "compute_container", "held_outside", "awake", "asleep", "free"],
   "models": ["L20", "H100"],
   "deployments": [{"id": 7, "name": "qwen", "yield_policy": "never"}, {"id": 9, "name": "night", "yield_policy": "idle"}],
   "nodes": [{
     "uuid": "…", "name": "gpu-a", "online": true, "labels": {"zone": "a"}, "contention": 5,
-    "cards": [[0, 0, 49152, 100, 0, 3, 0, [0]], [1, 0, 49152, 25, 4, 3, 1, [2, 1]]]
+    "cards": [[0, 0, 49152, 100, 0, 4, 0, [0]], [1, 0, 49152, 25, 4, 4, 1, [2, 1]]]
   }]
 }
 ```
 
 | 字段 | 含义 |
 |---|---|
-| `summary` | 全集群的卡数。每张卡只计入第一个成立的桶，顺序为：`offline`（节点不在线）、`unhealthy`（卡故障或因所有权、健康状态不可用）、`held_outside`（被平台外进程占用）、`awake`（有实例占着显存）、`asleep`（只有休眠者的残留）、`free`；六个桶之和等于 `cards` |
+| `summary` | 全集群的卡数。每张卡只计入第一个成立的桶，顺序为：`offline`（节点不在线）、`unhealthy`（卡故障或因所有权、健康状态不可用）、`compute_container`（被算力容器占用）、`held_outside`（被平台外进程占用）、`awake`（有实例占着显存）、`asleep`（只有休眠者的残留）、`free`；七个桶之和等于 `cards` |
 | `summary.contention` | `waiting_wakes`：有休眠实例在等位唤醒的部署数；`held_requests`：网关此刻挂起等唤醒的请求数；`yields_last_hour`：最近一小时为别的部署让位而休眠的次数。让位只有一个口径：驻留仲裁的抢占（`AUTO_SLEEP`，`trigger` 为 `preempt`）和运维的让位唤醒（`YIELDED_FOR_WAKE`）都算，时间线的 `yielded`、`yielded_to` 数的是同一批事件；让位唤醒同样记 `for_deployment` |
-| `states` | 卡的状态名，按上面互斥桶的先后：`offline`、`unhealthy`、`held_outside`、`awake`、`asleep`、`free`；卡用下标引用它。一张卡属于哪个状态由服务端判定（调度看板的 `gpus[].state` 是同一份结果），客户端只负责配色和措辞，不自己再推一遍 |
+| `states` | 卡的状态名，按上面互斥桶的先后：`offline`、`unhealthy`、`compute_container`、`held_outside`、`awake`、`asleep`、`free`；卡用下标引用它。一张卡属于哪个状态由服务端判定（调度看板的 `gpus[].state` 是同一份结果），客户端只负责配色和措辞，不自己再推一遍 |
 | `models`、`deployments` | 卡引用的字典：GPU 型号名；占着卡的部署（`id`、`name`、`yield_policy`：`never`、`idle`、`timeslice` 或 `anytime`）。各按首次出现的顺序 |
 | `nodes[]` | 按名称排序。`labels` 是运维写的节点标签（没有则省略）；`contention` 是该节点上等位的休眠实例数，加上为在该节点上休眠的部署挂起的请求数，再加上该节点上有卡的部署的让位次数（没有则省略） |
 | `nodes[].cards[]` | 数组 `[index, model, memory_mib, awake_pct, sleeping_pct, state, switching, occupants]`：`index` 是卡在节点上的设备序号；`model` 是 `models` 的下标；`memory_mib` 是显存总量（MiB）；`awake_pct` / `sleeping_pct` 是醒着的实例占用、休眠者残留各占显存的百分比（0 到 100，非零不会舍入成 0，两者之和不超过 100）；`state` 是 `states` 的下标；`switching` 为 1 表示卡上有实例正在切换（启动、休眠、唤醒、排空中），否则 0（取代旧的 `flags` 位）；`occupants` 没有时整项省略（此时数组只有 7 项），否则是 `下标 × 2 + 1（休眠时）` 的整数列表，下标指 `deployments` |
@@ -1804,6 +1919,7 @@ curl --fail-with-body -sS \
 
 - 请求体与部署形态不符（PD、手动放置的多机传数量、单机传列表、手动放置的多机带 `place_on`）：400 `REPLICAS_BODY_SHAPE`。
 - 部署正在删除：409 `DEPLOYMENT_DELETING`。
+- 多机部署的副本列表在请求期间已被别的写入改动（并发的调整、定时计划、节点失联后的重新放置）：409 `REPLICAS_CHANGED`，不写入任何改动，重新读取后再提交。
 - 整台服务端受限（只读或锁定）时，只有单机部署减少副本照常可用：请求体是 `{"replicas":N}`（可带 `remove`），N 至少为 1 且小于现在的副本数。扩容、副本数不变、带 `place_on` 或 `units`、多机部署（PD 部署除外，见下）的任何调整，以及读不出或解码不了的请求体，都返回 403 与限制的码（`PLATFORM_READ_ONLY` / `PLATFORM_LOCKED`，或设限模块给的说明），不写入任何改动（[ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md)）。受限时，请求体是数量的请求仍先按部署本身判断，与不受限时相同：部署不存在返回 404，正在删除返回 409 `DEPLOYMENT_DELETING`，PD 部署返回 400 `REPLICAS_BODY_SHAPE`，都不返回 403；PD 部署用 `PUT /api/v1/deployments/{id}/pd` 调整角色，受限时它按改动拒绝。
 
 ### 评估与创建的配置字段
@@ -1823,7 +1939,7 @@ curl --fail-with-body -sS \
 | `placement.gpus`、`placement.tp`、`placement.pp` | 明确的物理 GPU 索引；TP、PP 是整个部署的并行度（每节点 TP × PP ÷ `nnodes` 张卡，必须整除）。`placement` 只接受 `gpus`、`gpu_indexes`（旧客户端回显计划用的写法，不算运维选卡）、`tp`、`pp`、`pd`、`units`，其他键（如 `placement.nnodes`）回 400 `REQUEST_FIELD_UNKNOWN`；`tp`、`pp` 必须是整数（小数或字符串回 400 `REQUEST_FIELD_TYPE`，`params.expected` 为 `integer` 或 `number`），写了就至少为 1，GPU 索引至少为 0，否则回 400 `PLACEMENT_NUMBER_INVALID`（`params.field`、`value`、`minimum`；评估挂在该字段上），不会按未给处理。同一张卡在一个列表里（`placement.gpus`、`gpu_indexes`，或多机、PD 某个单元某个 rank 的 `gpus`）写了两次，回 400 `PLACEMENT_GPU_DUPLICATE`（`params.field` 为第二次出现的路径，`params.gpu` 为卡号）；存量行里重复的卡号按一张读。手动放置写了 TP 又钉了卡时（自动放置的卡由调度器挑，不算钉卡；PD 各角色按 PD 的规则），并行度必须与钉的卡相符，否则回 400 `PLACEMENT_PARALLEL_CARDS_MISMATCH`（`params.field` 为 `placement.tp`，另有 `tp`、`pp`、`dp`（启动配置的数据并行度，未写为 1）、`gpus`（每节点钉的卡数）、`nnodes`、`required`（TP×PP×DP）、`pinned`（钉的卡总数））：多机时 TP×PP×DP 必须等于每节点钉的卡数 × `nnodes`，每张钉的卡都跑一个 rank；单机时钉的卡是各副本取卡的池，不是预留：一个副本所需的 TP×PP×DP 张不超过钉的卡数即可，可以多钉备用的卡，能放几个副本由 `PINNED_GPUS_TOO_FEW` 判断。评估、创建与改动放置或启动配置的编辑按同一条规则判断。推理模板的放置规则只接受固定的每节点卡数、而所写的卡数（TP×PP×DP ÷ `nnodes`，未写 TP 时为钉的卡数）不在其中时，创建回 400 `PLACEMENT_GPU_COUNT_REJECTED`（`params.field` 为 `placement.tp` 或 `placement.gpus`，`requested` 为每节点卡数，`accepted` 为规则在该节点这种卡上接受、且不超过 `node_gpus` 的卡数，`node_gpus` 为该节点上符合模板 GPU 要求、且与所判定的卡显存相同的卡数，`node`、`detail` 为判定的节点与规则原文；多台节点都被规则拒绝时，优先报有可接受卡数的节点，其中可一起用的卡最多的那台，与节点顺序无关）；规则接受的卡数都超过 `node_gpus` 时改回 400 `PLACEMENT_GPU_COUNT_EXCEEDS_NODE`（参数相同，`accepted` 为规则接受的全部卡数）。评估把同一个码挂在该字段上；规则不论几张卡都不接受时仍是 `DEPLOYMENT_NEVER_FITS`。TP、PP 写在 `placement` 里，`quick_params.tensor_parallel_size`、`quick_params.pipeline_parallel_size` 回 400 `REQUEST_FIELD_MISPLACED`（`params.field` 为该键的路径，`params.use` 为 `placement.tp` / `placement.pp`）。多机手动放置钉了卡而未给 TP 或 PP 时，按钉的卡推出（每节点钉的卡数 × `nnodes` 张卡）；未钉卡且未给 TP 或 PP 时，按模型和各节点当前空闲的卡试算，每节点按 1、2、4、8 张翻倍试算，再试节点的全部卡，给了 TP 时试每一个能得出该 TP 的卡数，推荐放得下的最少卡数：同样卡数优先每节点一个流水线阶段，模板有放置偏好时偏好优先，KV 估算装不下上下文的组合排在最后；没有可行组合时评估与创建都返回 `DISTRIBUTED_PARALLELISM_UNAVAILABLE`（`params.node` 为拒绝的节点，`params.reason` 为调度器原因码或 `no_layout`，`params.reason_params` 为该原因自带的参数；评估把它挂在留空的 TP 或 PP 上），不会排队等卡；模型权重大小未知时取默认值：每节点一个流水线阶段、TP 取所选节点中最少的 GPU 数。TP、PP 都给时按固定配置校验，卡暂时不够可以排队。生效值写回 placement；单机未给 TP 时由调度器按 PP 的整数倍挑卡（TP = 卡数 ÷ PP），自动放置同样按所填 TP、PP 选节点；评估在 `parallelism`（`tp`、`pp`、`nodes`、`gpus_per_node`）中返回生效值，`form_values.tp/pp` 不回显手动多机推荐的留空项；多机评估与手动放置的 `acquisition.nodes` 逐节点给出获取预估 |
 | `routing_policy` | 多副本网关策略：`least_request`（默认）、`prefix_affinity` 或 `failover`；不属于引擎启动参数 |
 | `tokenize_enabled` | 网关是否把 `/v1/tokenize`、`/v1/detokenize` 转给该部署（见 [OpenAI 兼容网关](openai-gateway.md#分词tokenize)）：省略为开启，`false` 关闭；与引擎无关，引擎不提供时由引擎自己回错 |
-| `priority_scheduling` | 引擎是否按请求优先级调度（见[请求优先级](../explanation/request-priority.md)）：省略时，最终有效的 LLM 入口及参数允许就开启，否则关闭；显式 `true` 而不允许时创建与编辑回 400，码为拒绝原因（`PRIORITY_SCHEDULING_ENGINE_UNSUPPORTED`、`PRIORITY_SCHEDULING_LAUNCH_UNSUPPORTED`、`PRIORITY_SCHEDULING_TARGET_UNVERIFIED`、`PRIORITY_SCHEDULING_PD_UNSUPPORTED` 或 `PRIORITY_SCHEDULING_POLICY_CONFLICT`，`params.field` 为 `priority_scheduling`）。编辑省略时保持原值（参数不再允许时关闭）；修改需要重建副本 |
+| `priority_scheduling` | 引擎是否按请求优先级调度（见[请求优先级](../explanation/request-priority.md)）：省略时，最终有效的 LLM 入口及参数允许就开启，否则关闭；显式 `true` 而不允许时创建与编辑回 400，码为拒绝原因（`PRIORITY_SCHEDULING_ENGINE_UNSUPPORTED`、`PRIORITY_SCHEDULING_LAUNCH_UNSUPPORTED`、`PRIORITY_SCHEDULING_PD_UNSUPPORTED` 或 `PRIORITY_SCHEDULING_POLICY_CONFLICT`，`params.field` 为 `priority_scheduling`）。编辑省略时保持原值（参数不再允许时关闭）；修改需要重建副本 |
 | `health_check`、`health_check_threshold_sec` | 服务的健康检查（见下「健康检查」）：`health_check` 省略时，模型提供 chat、completions、embeddings、rerank 或 System One 决策就开启，否则关闭；显式 `true` 而模型都不提供时创建回 400 `FIELD_INVALID`。阈值 1–600 秒，省略或 0 为 60，越界时评估给字段错误、创建回 400，码均为 `FIELD_INVALID` |
 | `start_timeout_sec` | 本部署实例的启动健康检查预算（秒）：实例启动后等引擎健康检查通过的最长时间。省略或 0 表示自动预算（集群默认 → 模板档位的 `start_timeout_sec` → 引擎等待上限抬高，见[启动等待上限](deployment-launch-sources.md#启动等待上限)），填了值则取代自动预算；须在 60–86400，越界时评估给字段错误、创建回 400，码均为 `FIELD_INVALID`。随部署保存，部署详情里有值时返回同名字段；值在实例创建时定下，修改只影响之后启动的实例 |
 | `container_resources` | 本部署自己的容器上限 `{cpu_millis, memory_bytes}`：CPU 为毫核（CFS 配额，不是绑核），内存为字节；每项 `0` 沿用模板档位、再沿用站点默认，`-1` 明确不限，正数即上限，小于 `-1` 时评估给字段错误、创建与编辑回 400，码均为 `CONTAINER_LIMIT_INVALID`（`params.resource` 为 `cpu` 或 `memory`）。创建时省略即两项都沿用；编辑时省略保持部署现有的值，写了就整体替换。随部署保存，draft 里有值时返回；值在容器创建时定下，修改是重启类变更。解析规则见[容器 CPU 与内存上限](deployment-launch-sources.md#容器-cpu-与内存上限) |
@@ -1956,7 +2072,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 `MOUNT_TARGET_DUPLICATE`/`MOUNT_TARGET_NESTED`/`MOUNT_VOLUME_INVALID`）、json 型参数（`QUICK_PARAM_JSON_INVALID`）、
 容器路径型参数（`QUICK_PARAM_PATH_INVALID`）、同名环境变量同时设置和删除（`CONTAINER_ENV_SET_AND_UNSET`，`params.key` 为变量名）、docker 参数与平台托管项或正式字段重复
 （`DOCKER_ARG_PLATFORM_MANAGED`/`DOCKER_ARG_USE_SHM_FIELD`/`DOCKER_ARG_USE_ENV_FIELD`/
-`DOCKER_ARG_USE_MOUNT_FIELD`/`DOCKER_ARG_USE_ENTRYPOINT_FIELD`/`DOCKER_ARG_USE_RESOURCE_FIELD`）、安全设置 `container_host_access` 关闭时部署自己写的取得宿主访问的 docker 参数与挂载（`DOCKER_ARG_HOST_ACCESS_REFUSED`，`params.arg`/`option`；`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED`，`params.host_path`/`protected`，见[取得宿主访问的项](deployment-launch-sources.md#取得宿主访问的项)；创建、编辑与克隆回 400）、部署自己的环境变量里打开的厂商设备开关（同一安全设置关闭时，`ENV_HOST_ACCESS_REFUSED`）与平台自管的键（不论设置，`ENV_PLATFORM_OWNED_REFUSED`），`params.key`，见[厂商运行时读取的环境变量](deployment-launch-sources.md#厂商运行时读取的环境变量)、共享内存大小与 `--ipc=host` 同时设置
+`DOCKER_ARG_USE_MOUNT_FIELD`/`DOCKER_ARG_USE_ENTRYPOINT_FIELD`/`DOCKER_ARG_USE_RESOURCE_FIELD`）、既不是选项、也不是选项的值的 docker 参数（`DOCKER_ARG_NOT_AN_OPTION`，`params.arg`/`argument`，见[docker 参数里不允许的项](deployment-launch-sources.md#docker-参数里不允许的项)）、写在一层最后而缺了值的取值选项（`DOCKER_ARG_VALUE_MISSING`，`params.arg`/`option`，见同一节）、安全设置 `container_host_access` 关闭时部署自己写的取得宿主访问的 docker 参数与挂载（`DOCKER_ARG_HOST_ACCESS_REFUSED`，`params.arg`/`option`；`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED`，`params.host_path`/`protected`，见[取得宿主访问的项](deployment-launch-sources.md#取得宿主访问的项)；创建、编辑与克隆回 400）、部署自己的环境变量里打开的厂商设备开关（同一安全设置关闭时，`ENV_HOST_ACCESS_REFUSED`）与平台自管的键（不论设置，`ENV_PLATFORM_OWNED_REFUSED`），`params.key`，见[厂商运行时读取的环境变量](deployment-launch-sources.md#厂商运行时读取的环境变量)、默认租户之外的部署写的宿主访问项、宿主路径与命名卷（不论设置，`DOCKER_ARG_HOST_ACCESS_TENANT_REFUSED`/`MOUNT_HOST_PATH_TENANT_REFUSED`/`MOUNT_VOLUME_TENANT_REFUSED`/`ENV_HOST_ACCESS_TENANT_REFUSED`，见[取得宿主访问的项](deployment-launch-sources.md#取得宿主访问的项)）、共享内存大小与 `--ipc=host` 同时设置
 （`SHM_SIZE_WITH_HOST_IPC`）、共享内存大小小于 CPU 内存层（`SHM_BELOW_KV_CPU_TIER`）、参数冲突（`LAUNCH_CONFIG_CONFLICT`/
 `LAUNCH_CONFIG_UNSET_CONFLICT`/`LAUNCH_CONFIG_TEMPLATE_CONFLICT`）与数值界
 （`FIELD_INVALID`，`detail` 为英文兜底文本）。响应另带契约版本 `schema_version`（当前 1）。
@@ -1971,7 +2087,7 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 | `breakdown` | 每卡显存估算（PD 按实例放在 `pd.roles[].units[]`）。`tp`、`pp` 是估算所用的并行度，`tensor_parallel` 是权重分片数（TP × PP）。`cpu_offload_bytes_per_gpu` 是已从每卡权重中扣除的、放在主机内存的权重，`weight_padding_bytes_per_gpu` 是引擎补齐专家维度给每卡权重增加的量，`weight_bytes` 仍是完整权重。`offload_uncounted: true` 表示有权重放在主机内存但没有扣除，估算可能偏高 |
 | `resources` | 这份草稿的启动解析出的容器上限 `{cpu_millis, memory_bytes, cpu_source, memory_source}`：值为 0 表示该项不限，来源是决定它的那一层（`deployment`、`template`、`site_default`，都没给时为 `none`）；来源为 `site_default` 时值已按这次草稿的卡数算好。两项都不限时不出现 |
 | `eligible_nodes` | 每个节点按本草稿的节点条件（含厂商；手动选的那台节点本身不算条件，下拉正是用来选它的）/模板 GPU 谓词/在线状态判定，`eligible=false` 时 `reasons[]` 给原因（`node_offline`、`node_requirements_unmet`、`vendor_mismatch`、`chip_mismatch`；节点条件本身无效时每个节点都是 `node_requirements_invalid`，不会全部显示为合格）；没有显存限制的单机草稿里，空载也放不下一个副本的节点同样 `eligible=false`：卡数或单卡显存放不下时原因是调度器的 `no_fit`（带需要与可用的显存），所给的卡上启动命令解析不出来时是 `placement_rejected`（`params.detail` 为创建选它时返回的错误文本），模型比该节点上存储的缓存上限还大时是 `model_exceeds_cache_limit`。这个判定与放置模式、草稿当前选了哪台节点无关，只看节点本身，不看当前占用（卡被占、离线、磁盘满都不会因此标为不合格）。同一硬件规格且适用存储与缓存上限相同的节点合并判定一次，每次评估最多判定 16 种，超出的种类不判定、保持合格；某一种判定出错时该种节点同样保持合格。带显存限制的草稿、多机与 PD 草稿不做这项判定，所以 `eligible=true` 不保证创建一定成功；节点下拉只渲染此列表。`selectable` 是当前模式下节点下拉和可选节点计数共用的判定。手动模式下，若仅因整卡启动显存估算超出预算而不合格，则返回 `manual_gpu_selection: true` 和建议选定的卡数 `manual_gpu_count`。手选整组独占卡时，评估和创建都可能成功并返回 `PLANNING_MANUAL_GPU_STARTUP` 警告，参数包含 `required_gib`、`available_gib`，多机和 PD 另有 `node`、`rank`，PD 另有 `role`，同一角色有多个副本时还带从 0 开始的 `unit`。`breakdown.fits` 仍反映估算结果，`breakdown.hide_fit_summary: true` 表示只显示该警告和显存明细 |
-| `gpu_candidates` | 仅手动单机评估返回 `{node_uuid, items}`；每张卡包含 `index`、`available`，不可用时含结构化 `reason`。表示当前资源可用性，不表示单卡能承载模型，也不禁止选择资源不可用的卡；UI 仍按节点卡片的 `schedulable` 控制新增选择。字段缺失表示未评估，模型/多卡/拓扑可行性继续由 `plan` 判断。 |
+| `gpu_candidates` | 仅手动单机评估返回 `{node_uuid, items}`。每张卡包含 `index`、`available`，不可用时含结构化 `reason`。指定模板档位时，`reason.code=chip_mismatch` 表示设备与该档位不兼容，界面禁止新增选择，已选的仍可移除。临时占用不影响选择可排队的卡。字段缺失表示未评估，模型容量、多卡组合和拓扑由 `plan` 判断。 |
 | `weight_sources` | 模板 spec 声明的权重来源（`provider`/`repo_id`/`revision`/`subfolder`）+ `suggested`（服务端建议）与 `registered`（本集群已有登记行，按 repo id 身份判定）；选定后仍由客户端调注册 API |
 | `preflight` | 仅 `nnodes>1`：请求级预检 `{ok, checks}`。`checks` 列出查过的每一项（通过的也列出）：`id` 为 `node_count`、`node_list`、`port_range`、`node_online`（每个节点一项，`params.node` 为节点）或 `shared_network`；`status` 只取 `pass`/`warn`/`fail`/`skip`/`na`；`code` 与 `params` 给出结果，`message` 为英文 fallback；因前面的检查失败而未执行的项为 `skip`、`code` 为 `PREFLIGHT_BLOCKED`，`blocked_by` 给出挡住它的检查 id；`evidence` 只在没有码能说明原因时带原始错误。没有 `fail` 时 `ok` 为 true。深度网络探测仍在独立预检 RPC（CLI 保留），前端不再编排 |
 | `diagnostics` | 模型获取的检查说明 `{checks, truncated?}`（创建被拒时也在错误体里）：每项 `id`、`status`（只取 `pass`/`warn`/`fail`/`skip`/`na`；`warn` 为副本或传输仍在进行、启动时要填缓存；`skip` 为没查或没观测到，被前面的检查挡住时带 `blocked_by`；`na` 为不适用）、`message`（`{code, params, message}`，`params.reason` 为具体原因，`params.observer` 为证据来源），最多 128 项、64 KiB，超出时 `truncated` 为 true |
@@ -2065,11 +2181,11 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/benchmarks` | 评测任务列表，最新优先，总是返回分页结构 `{items,page,page_size,total}`：不带 `page`、`page_size` 时是第 1 页、每页 50 条（`page_size` 为 1–200），`total` 是符合筛选的全部任务数，读全部历史要逐页读。`state` 为评测字典 `statuses` 里的状态之一，多个值以逗号分隔；非法值返回 400 `LIST_FILTER_INVALID`，分页参数不合法返回 400 `LIST_PAGE_INVALID`；不支持 `q`，带 `q` 同样返回 400 `LIST_FILTER_INVALID`。列表项不含 `points`。排队、准入与可执行的操作见[评测冲突与排队](#评测冲突与排队) | JWT |
-| GET | `/api/v1/benchmarks/meta` | 评测字典（数据集/指标元信息）；另含 `queue_max_wait_s`（站点允许的最长排队秒数）与 `conflict_kinds`（冲突种类及各语言的名称与说明），`statuses` 含 `queued` | JWT |
-| POST | `/api/v1/benchmarks` | 创建评测任务；可选 `priority_class`：每个请求向网关请求的请求优先级类（不区分大小写），只有从 server 发压测托管部署时可以指定，否则 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`，类不存在 400 `PRIORITY_CLASS_NOT_FOUND`，非管理员指定 403；任务对象原样返回它（未指定时省略），逐请求明细的 `priority_class` 是网关实际使用的类；`tokenizer_ref` 指向文件时，从 server 发压只能是 `tokenizers/import` 返回的 `artifact://` 引用（本成员还没有这个文件时从持有它的集群成员取回）或本 server 评测物料目录里已有的上传文件，从节点发压只能是该节点上的绝对路径，否则 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`；从节点发压用 `artifact://` 引用回 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE`（参数均为 `tokenizer_ref`）；`search` 没有 `request_rates`（按并发发压）却设了只对按到达率发压生效的 `burstiness`、`max_in_flight` 或 `point_duration_s` 时 400 `BENCHMARK_LOAD_FIELD_NOT_APPLICABLE`（参数 `field`、`load_model`），什么都不写；与未结束的评测冲突时按 `conflict_policy` 处理，见[评测冲突与排队](#评测冲突与排队) | JWT |
-| POST | `/api/v1/benchmarks/probe` | 探测外部评测目标（连通性/鉴权） | JWT |
-| POST | `/api/v1/benchmarks/models` | 列出可评测模型 | JWT |
+| GET | `/api/v1/benchmarks` | 评测任务列表，最新优先，总是返回分页结构 `{items,page,page_size,total}`：不带 `page`、`page_size` 时是第 1 页、每页 50 条（`page_size` 为 1–200），`total` 是符合筛选的全部任务数，读全部历史要逐页读。`state` 为评测字典 `statuses` 里的状态之一，多个值以逗号分隔；非法值返回 400 `LIST_FILTER_INVALID`，分页参数不合法返回 400 `LIST_PAGE_INVALID`；`q` 按任务名称或评测目标（部署名称、外部端点地址）包含的文字搜索，不区分大小写，未命名的任务按 `Run #<id>` 匹配。列表项不含 `points`。排队、准入与可执行的操作见[评测冲突与排队](#评测冲突与排队) | JWT |
+| GET | `/api/v1/benchmarks/meta` | 评测字典（数据集/指标元信息）；另含 `queue_max_wait_s`（站点允许的最长排队秒数）与 `conflict_kinds`（冲突种类及各语言的名称与说明），`statuses` 含 `queued`；调用方只能从服务端发起评测时带 `server_origin_only: true` | JWT |
+| POST | `/api/v1/benchmarks` | 创建评测任务；可选 `priority_class`：每个请求向网关请求的请求优先级类（不区分大小写），只有从 server 发压测托管部署时可以指定，否则 400 `BENCHMARK_PRIORITY_CLASS_GATEWAY`，类不存在 400 `PRIORITY_CLASS_NOT_FOUND`，非管理员指定 403；任务对象原样返回它（未指定时省略），逐请求明细的 `priority_class` 是网关实际使用的类；`tokenizer_ref` 指向文件时，从 server 发压只能是 `tokenizers/import` 返回的 `artifact://` 引用（本成员还没有这个文件时从持有它的集群成员取回）或本 server 评测物料目录里已有的上传文件，从节点发压只能是该节点上的绝对路径，否则 400 `BENCHMARK_TOKENIZER_NOT_MANAGED`；从节点发压用 `artifact://` 引用回 400 `BENCHMARK_TOKENIZER_NOT_ON_NODE`（参数均为 `tokenizer_ref`）；`search` 没有 `request_rates`（按并发发压）却设了只对按到达率发压生效的 `burstiness`、`max_in_flight` 或 `point_duration_s` 时 400 `BENCHMARK_LOAD_FIELD_NOT_APPLICABLE`（参数 `field`、`load_model`），什么都不写；与未结束的评测冲突时按 `conflict_policy` 处理，见[评测冲突与排队](#评测冲突与排队)；默认租户之外的账号只能从服务端发压，见[发压位置](#发压位置) | JWT |
+| POST | `/api/v1/benchmarks/probe` | 探测外部评测目标（连通性/鉴权），由 `node_uuid` 指定的节点发出；默认租户之外的账号由服务端发出，见[发压位置](#发压位置) | JWT |
+| POST | `/api/v1/benchmarks/models` | 列出可评测模型；`node_uuid` 为 `server`、`auto` 或不写时由服务端读取，见[发压位置](#发压位置) | JWT |
 | POST | `/api/v1/benchmarks/datasets/import` | 导入评测数据集（JSONL，最大 5 MiB）。每行可以是纯文本、`{"prompt":...}`、消息数组或 `{"messages":...}`，都转成消息格式返回；返回的数据集原样放进创建评测的 `dataset`（创建评测的请求体上限 15 MiB）。返回会超过 15 MiB 减 256 KiB 时不返回数据集，回 400 `BENCHMARK_DATASET_TOO_LARGE`（`params.bytes` 为转换后的字节数，`limit` 为上限，`samples` 为样本数），保证导入成功的数据集一定能创建评测 | JWT |
 | POST | `/api/v1/benchmarks/tokenizers/import` | 导入评测 tokenizer（`tokenizer.json` 或 tiktoken 词表，最大 20 MiB）；按内容命名保存，返回 `{"tokenizer_ref":"artifact://<name>","name":"<name>"}`，同样的内容得到同样的名字 | JWT |
 | GET | `/api/v1/benchmarks/{id}` | 评测任务详情 | JWT |
@@ -2079,6 +2195,10 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 | GET | `/api/v1/benchmarks/{id}/points/{seq}/detail` | 下载某负载点的明细数据（完整的 gzip JSONL）；没有明细或明细不是完整的 gzip 流时 404 | JWT |
 | GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | 读取点位请求时间线（有界、脱敏的计时与请求身份）；`status` 为 `complete`、`disabled`、`unavailable`、`truncated` 或 `incomplete`（评测已结束而没有完整明细） | JWT |
 | POST | `/api/v1/benchmarks/{id}/cancel` | 取消未结束的评测；排队中的评测立即变为 `canceled` 并回 200，不需要停止执行 | JWT |
+
+### 发压位置
+
+创建评测的 `load_origin` 与 `probe`、`models` 的 `node_uuid` 指明请求从哪里发出。默认租户之外的账号只能用服务端：`auto` 与不写都按 `server` 处理；指名节点，或创建时用 `instance_uuid` 指名单个实例（它只能从所在的节点测量），回 403 `BENCHMARK_NODE_ORIGIN_NOT_ALLOWED`。节点存不存在答案都一样，也不会调用节点。
 
 ### 评测冲突与排队
 
@@ -2139,10 +2259,10 @@ extra_args 解析（`EXTRA_ARGS_INVALID`）、命令与 entrypoint 覆盖的文�
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/apikeys` | API key 列表（管理员可见全部，普通用户仅自己拥有的 key），每项含只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），未吊销的不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md) | JWT |
-| POST | `/api/v1/apikeys` | 创建 API key；`name` 去除首尾空白后不能为空，否则返回 400 `API_KEY_NAME_REQUIRED`；明文仅创建响应中返回一次。可选 `all_deployments` 与 `deployment_ids` 限定可调用的部署：省略 `all_deployments` 时，`deployment_ids` 为空即全部部署、非空即仅这些部署；`all_deployments` 与 `deployment_ids` 矛盾（true 且非空，或 false 且为空）返回 400 `API_KEY_SCOPE_INVALID`，不存在的部署返回 400 `API_KEY_DEPLOYMENT_UNKNOWN`（`params.ids`）。可选 `priority`（形状同列表项）同时绑定请求优先级，只有管理员可以带，其他用户带上返回 403；优先级不存在返回 400 `PRIORITY_CLASS_INVALID`，策略未知返回 400 `PRIORITY_POLICY_INVALID`，此时不创建 key | JWT |
+| GET | `/api/v1/apikeys` | API key 列表（管理员可见本租户的全部 key，普通用户仅自己拥有的 key；别的租户的 key 在这组接口里都不存在，按前缀访问回 404），每项含只读数字 `id`，供用量筛选关联；不含明文、secret 或 hash，含已吊销的 key：已吊销的带 `revoked_at`（UTC 时间），未吊销的不出现该字段。`all_deployments` 为 true 时可调用全部模型服务；为 false 时只能调用 `deployments`（`[{id,name,served_name}]`）中的部署，这些部署全被删除后列表为空、key 什么都调用不了。`priority` 是 key 的请求优先级绑定 `{class, ceiling, policy}`：`class` 为空表示使用默认优先级，`ceiling` 为空表示上限等于自身优先级，`policy` 为 `within_ceiling`（默认）、`fixed` 或 `down_only`，见[请求优先级](../explanation/request-priority.md) | JWT |
+| POST | `/api/v1/apikeys` | 创建 API key；`name` 去除首尾空白后不能为空，否则返回 400 `API_KEY_NAME_REQUIRED`；明文仅创建响应中返回一次。可选 `all_deployments` 与 `deployment_ids` 限定可调用的部署：省略 `all_deployments` 时，`deployment_ids` 为空即全部部署、非空即仅这些部署；`all_deployments` 与 `deployment_ids` 矛盾（true 且非空，或 false 且为空）返回 400 `API_KEY_SCOPE_INVALID`，不存在的部署（别的租户的部署同样算不存在）返回 400 `API_KEY_DEPLOYMENT_UNKNOWN`（`params.ids`）。可选 `priority`（形状同列表项）同时绑定请求优先级，优先级是平台数据，只有默认租户的管理员可以带，其他用户带上返回 403（成员 `ADMINISTRATOR_REQUIRED`，默认租户之外的账号 `ACTION_NOT_ALLOWED`）；优先级不存在返回 400 `PRIORITY_CLASS_INVALID`，策略未知返回 400 `PRIORITY_POLICY_INVALID`，此时不创建 key | JWT |
 | PUT | `/api/v1/apikeys/{prefix}/scope` | 修改未吊销 key 的可调用范围，`{"all_deployments":bool,"deployment_ids":[...]}`，`all_deployments` 必填，校验同创建；返回更新后的 key（同列表项）。下一次请求起生效；未知或已吊销的前缀返回 404 `API_KEY_NOT_FOUND` | JWT |
-| PUT | `/api/v1/apikeys/{prefix}/priority` | 绑定未吊销 key 的请求优先级，`{"class":"gold","ceiling":"","policy":"fixed"}`（形状同列表项的 `priority`）；仅管理员，其他用户 403。`ceiling_policies` 以外的策略会去掉 `ceiling`；上限低于 key 自身的优先级（未绑定时为默认优先级）400 `PRIORITY_CLASS_INVALID`。返回更新后的 key。下一次请求起生效；优先级不存在 400 `PRIORITY_CLASS_INVALID`，策略未知 400 `PRIORITY_POLICY_INVALID`，未知或已吊销的前缀 404 `API_KEY_NOT_FOUND` | JWT（管理员） |
+| PUT | `/api/v1/apikeys/{prefix}/priority` | 绑定未吊销 key 的请求优先级，`{"class":"gold","ceiling":"","policy":"fixed"}`（形状同列表项的 `priority`）；仅默认租户的管理员，其他用户 403（同创建）。`ceiling_policies` 以外的策略会去掉 `ceiling`；上限低于 key 自身的优先级（未绑定时为默认优先级）400 `PRIORITY_CLASS_INVALID`。返回更新后的 key。下一次请求起生效；优先级不存在 400 `PRIORITY_CLASS_INVALID`，策略未知 400 `PRIORITY_POLICY_INVALID`，未知或已吊销的前缀 404 `API_KEY_NOT_FOUND` | JWT（管理员） |
 | DELETE | `/api/v1/apikeys/{prefix}` | 按列表中的 12 字符 `prefix`（完整 key 的前 12 个字符，不是完整密钥）吊销 API key：吊销完成后的新请求不能再以该 key 认证，记录保留（名字留给它的历史用量），前缀不复用；成功返回 `{"status":"revoked"}`。未知前缀返回 404 `API_KEY_NOT_FOUND`；重复吊销已吊销的前缀仍返回 200，不改动原 `revoked_at`。所有 key 都吊销后网关**不**回到匿名访问：`/v1` 仍要求 key，会拒绝所有请求，直到再创建一个 key，或管理员打开安全设置里的 `inference_open_access`（见[OpenAI 兼容网关的认证](openai-gateway.md#认证)） | JWT |
 
 ## Priority Classes（请求优先级）
@@ -2320,15 +2440,55 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | GET | `/api/v1/nodes/{uuid}/terminal/settings` | 该节点终端能力与限制（kill switch、并发上限等） | JWT(admin) |
 | GET | `/api/v1/terminal/sessions` | 终端会话审计记录（仅元数据，不留终端内容） | JWT(admin) |
 
+## 算力容器
+
+算力容器是一个人独占整卡的开发容器（[ADR 0173](../adr/0173-native-compute-containers.md)）。成员只看到自己的容器与数据卷，别人的回 404 `COMPUTE_CONTAINER_NOT_FOUND`；租户管理员对本租户的、平台管理员对所有租户的容器与数据卷有主人的全部权限。每个容器的 `actions[]` 是调用方此刻能做的动作（`start`、`stop`、`restart`、`delete`、`save_image`、`edit_ports`、`keep`、`connect`、`logs`）。
+
+| Method | Path | 说明 | 鉴权 |
+|---|---|---|---|
+| GET | `/api/v1/compute-containers` | 容器列表，新的在前：`items[]`、`page`、`page_size`、`total`。可带 `page`、`page_size`、`state`（一个状态）、`mine=true`（管理员只看自己的）。每项含 `state`、失败或停止的原因 `code`、`gpu`（要的型号与张数，`indexes` 是现在占着的卡）、`volume`、`ports[]`、`snapshot`、`ssh_command`、排队时的 `queue_ahead` 与 `wait_deadline`、闲置的 `idle_since`、`idle_stop_at` 与 `idle_stop_soon` | JWT |
+| POST | `/api/v1/compute-containers` | 新建并启动：`{"name":"train","image":"…","gpu":{"vendor":"nvidia","model":"H200","count":2},"volume":{"name":"data","storage_id":1},"ports":[{"port":8888}],"wait":true}`。`gpu.node_uuid` 与 `gpu.gpu_indexes` 指定节点和卡，省略时由平台选；端口的 `protocol` 默认 `http`，`visibility` 默认 `public`，站点关闭公开端口后一律按 `private` 处理并显示。`web_password` 是模板网页的登录密码（8 到 128 字节），只存哈希。返回 201。现在没有空卡且没有 `wait` 时 409 `COMPUTE_CONTAINER_NO_FREE_CARDS`，并在 `start_options[]` 列出能立即启动的选择；`wait` 时进入 `waiting`。超出配额 409 `COMPUTE_CONTAINER_QUOTA_EXCEEDED`，没有节点能运行 409 `COMPUTE_CONTAINER_NO_NODE`（`params.reason`），字段无效 400 `COMPUTE_CONTAINER_REQUEST_INVALID`（`params.field`、`params.reason`） | JWT |
+| GET | `/api/v1/compute-containers/offers` | 可选的卡：`items[]` 按厂商与型号汇总空闲数与总数，并列出各节点的空闲卡 | JWT |
+| GET | `/api/v1/compute-containers/{id}` | 一个容器 | JWT |
+| DELETE | `/api/v1/compute-containers/{id}` | 删除容器和它的系统盘，数据卷保留。节点上没有容器时 204，否则 202，由节点删除后消失 | JWT |
+| POST | `/api/v1/compute-containers/{id}/start` | 启动已停止的容器，可用 `gpu` 换卡、用 `wait` 排队，拒绝同新建 | JWT |
+| POST | `/api/v1/compute-containers/{id}/stop` | 停止并交还卡，系统盘与数据卷保留；排队中的容器退出排队 | JWT |
+| POST | `/api/v1/compute-containers/{id}/restart` | 原地重启，卡不变 | JWT |
+| POST | `/api/v1/compute-containers/{id}/images` | 把容器保存为镜像 `{"name":"…"}`，进度见容器的 `snapshot` | JWT |
+| POST | `/api/v1/compute-containers/{id}/keep` | 推迟闲置停止 `{"hours":12}`，上限见策略的 `max_keep_hours` | JWT |
+| POST | `/api/v1/compute-containers/{id}/ports` | 声明一个端口 `{"port":8888,"name":"Jupyter","protocol":"http","visibility":"private"}`，不用重启 | JWT |
+| PATCH | `/api/v1/compute-containers/{id}/ports/{port}` | 改可见性 `{"visibility":"public"}`；站点关闭公开端口时 403 `COMPUTE_CONTAINER_PUBLIC_PORTS_OFF` | JWT |
+| DELETE | `/api/v1/compute-containers/{id}/ports/{port}` | 取消一个端口 | JWT |
+| POST | `/api/v1/compute-containers/{id}/ports/{port}/open` | 从浏览器打开一个 HTTP 端口。公开端口返回 `{"url":…}`，直接打开；仅自己可见的返回 `{"url":…,"ticket":…}`，在一分钟内用表单把字段 `ticket` POST 到 `url`，只能用一次，浏览器随后登录到这个端口。容器没有运行时 409 `COMPUTE_CONTAINER_STATE_CONFLICT`，站点没有入口 409 `COMPUTE_CONTAINER_ENTRY_OFF`，端口池用完 409 `COMPUTE_CONTAINER_ENTRY_WAITING` | 登录会话（不接受平台令牌） |
+| GET | `/api/v1/compute-containers/{id}/logs` | 容器日志流（SSE），同实例日志 | JWT |
+| GET | `/api/v1/compute-containers/{id}/terminal` | 容器里的网页终端（WS upgrade），可带 `rows`、`cols`；消息格式同节点终端。每个容器最多 8 个，不占节点终端的名额；有输入或输出就不算空闲。全站关闭网页终端时 403 | 登录会话（不接受平台令牌） |
+| GET | `/api/v1/compute-container-volumes` | 数据卷列表 `items[]`，可带 `mine=true`；`enforced` 表示存储强制执行 `limit_bytes`，`compute_container_id` 是挂着它的容器。`state` 为 `active`、`trashing` 或 `trashed`（在回收站，`purge_at` 时清除）、`restoring`、`deleting`；`actions[]` 是现在能做的动作（`resize`、`delete`、`restore`、`purge`） | JWT |
+| POST | `/api/v1/compute-container-volumes` | 新建数据卷 `{"name":"data","storage_id":1,"limit_bytes":0}`，省略 `limit_bytes` 用站点默认 | JWT |
+| PATCH | `/api/v1/compute-container-volumes/{id}` | 改容量上限 `{"limit_bytes":107374182400}` | JWT |
+| DELETE | `/api/v1/compute-container-volumes/{id}` | 把数据卷放进回收站，返回 202；保留时间见策略的 `volume_trash_hours`，为 0 时直接永久删除。`?permanent=true` 立即永久删除，回收站里的也可以。被容器挂着时 409 `COMPUTE_CONTAINER_VOLUME_IN_USE`，已在回收站时 409 `COMPUTE_CONTAINER_STATE_CONFLICT` | JWT |
+| POST | `/api/v1/compute-container-volumes/{id}/restore` | 从回收站恢复，请求体 `{}`，返回 202；原名已被占用时 409 `COMPUTE_CONTAINER_NAME_TAKEN`，可用 `{"name":"data-2"}` 换名恢复。开始清除后不能恢复，409 `COMPUTE_CONTAINER_STATE_CONFLICT` | JWT |
+| GET | `/api/v1/compute-container-policy` | 站点策略：开放哪些节点、配额、闲置停止、回收站保留时间、是否允许公开端口、容器不能访问的内网、容器自己的网段 | JWT(admin) |
+| PUT | `/api/v1/compute-container-policy` | 修改策略，省略的字段不变；`deny_networks` 的改动在 15 秒内通知在线节点；`container_network`（默认 `100.96.0.0/16`）是节点给容器网桥取网段的 IPv4 范围，只影响还没有建过容器网络的节点；超出范围 400 `COMPUTE_CONTAINER_POLICY_INVALID` | JWT(admin) |
+| GET | `/api/v1/compute-container-shared-dirs` | 容器可以挂载的共享目录 `items[]` | JWT |
+| POST | `/api/v1/compute-container-shared-dirs` | 新建共享目录 `{"name":"datasets","storage_id":1,"path":"datasets","read_only":true}`，返回 201 | JWT(admin) |
+| PUT | `/api/v1/compute-container-shared-dirs/{id}` | 修改共享目录 | JWT(admin) |
+| DELETE | `/api/v1/compute-container-shared-dirs/{id}` | 删除共享目录的声明，不删文件；有容器挂着时 409 `COMPUTE_CONTAINER_SHARED_DIR_IN_USE` | JWT(admin) |
+| GET | `/api/v1/users/{id}/compute-container-quota` | 账号的配额与已用量 | 管理员登录会话 |
+| PUT | `/api/v1/users/{id}/compute-container-quota` | 给账号单独的配额 `{"max_gpus":8,"max_compute_containers":10}` | 管理员登录会话 |
+| DELETE | `/api/v1/users/{id}/compute-container-quota` | 恢复站点默认配额 | 管理员登录会话 |
+| GET | `/api/v1/ssh-keys` | 自己的 SSH 公钥 `items[]` | 登录会话 |
+| POST | `/api/v1/ssh-keys` | 添加公钥 `{"name":"laptop","public_key":"ssh-ed25519 …"}`，运行中的容器随后生效；无效 400 `SSH_KEY_INVALID`（`params.reason`），重复 409 `SSH_KEY_TAKEN` | 登录会话 |
+| DELETE | `/api/v1/ssh-keys/{id}` | 删除公钥 | 登录会话 |
+
 ## Networks
 
 见[配置节点网络](../how-to/configure-networks.md)。
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/networks` | 网络列表（含加载关系、解析节点数、有提示的节点数）与角色/类型字典（`types`：`host_ethernet` / `host_rdma` / `accelerator_rdma` / `accelerator_hccs` / `accelerator_ub`；`type_roles`：每种类型可承担的角色）；第一项是管理网（`id` 0、`builtin: true`） | JWT |
+| GET | `/api/v1/networks` | 网络列表（含加载关系、解析节点数、有提示的节点数）与角色/类型字典（`types`：`host_ethernet` / `host_rdma` / `accelerator_rdma` / `accelerator_hccs` / `accelerator_ub`；`type_roles`：每种类型可承担的角色）；第一项是管理网（`id` 0、`builtin: true`），其 `carried_roles` 列出至少一个节点由管理网承担的角色，没有时为 `[]` | JWT |
 | POST | `/api/v1/networks` | 新建网络（名称、角色、类型、CIDR、网卡名通配）。加速器 RDMA、HCCS 和 UB 只能承担参数角色，否则返回 `NETWORK_TYPE_ROLE_INVALID` | JWT(admin) |
-| GET | `/api/v1/networks/{id}` | 网络详情：加载关系、解析到的节点（网卡/IP/HCA/提示，以及节点的用户标签 `labels`）、最近一次内部测试；`id` 0 是管理网，节点带 `roles_off`；不能修改、删除、加载（返回 404），可以发起内部测试 | JWT |
+| GET | `/api/v1/networks/{id}` | 网络详情：加载关系、解析到的节点（网卡/IP/HCA/提示，以及节点的用户标签 `labels`）、最近一次内部测试；`id` 0 是管理网，`carried_roles` 与列表一致，节点带 `roles_off`；不能修改、删除、加载（返回 404），可以发起内部测试 | JWT |
 | GET | `/api/v1/networks/{id}/search` | 搜索当前网络解析到的节点（`kind=nodes`）或配置的加载对象（`kind=attachments`）。可选的 `q` 按子串匹配，忽略大小写。查询节点时，可重复传入 `role` 和 `source`。同类条件匹配任一值，角色、来源和关键词同时生效。返回 `{"ids":[...]}`，元素分别为节点 UUID 或字符串形式的加载项 ID。未设置关键词和筛选条件时返回所选范围内全部 ID。 | JWT |
 | PATCH | `/api/v1/nodes/management-roles` | 批量修改管理网角色：`{"node_uuids":[...],"allow":[...],"deny":[...]}`，只改列出的角色，所有节点同一事务，返回 `{"updated":N}`（实际有变化的节点数）；节点不存在返回 404 `MANAGEMENT_ROLES_NODE_NOT_FOUND` | JWT(admin) |
 | PUT | `/api/v1/nodes/{uuid}/management-roles` | 设置该节点管理网不承担的角色（`{"roles_off":[...]}`），返回该节点的网络视图；只对新实例生效 | JWT(admin) |
@@ -2349,7 +2509,7 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/updates` | 检查 server、镜像目录和模板目录的更新；`refresh=true` 强制重查，未强制且 `auto_check=false` 时只读上次结果。返回 `update_available`，server 另有 `self_upgrade`、`self_upgrade_blocker`。无可用源仍返回 200、`available=false`，`unavailable_reason` 为 `unpublished/invalid/unreachable`；版本类型没有在线渠道时为 `no_channel`，不查询任何源。见[更新检查结果](#更新检查结果) | JWT(admin) |
+| GET | `/api/v1/updates` | 检查 server、镜像目录和模板目录的更新；`refresh=true` 强制重查，`cache_only=true` 只返回本机版本与已有缓存结果而不访问或等待远端源（自动检测开启且尚无新鲜结果时返回 `check_pending=true`），未强制且 `auto_check=false` 时只读上次结果。返回 `update_available`，server 另有 `self_upgrade`、`self_upgrade_blocker`。无可用源仍返回 200、`available=false`，`unavailable_reason` 为 `unpublished/invalid/unreachable`；版本类型没有在线渠道时为 `no_channel`，不查询任何源。见[更新检查结果](#更新检查结果) | JWT(admin) |
 | POST | `/api/v1/updates/prefetch` | 登录页请 server 在后台开始检查更新：不需登录，总是 204 空响应、不透露任何结果；已有新鲜的检查（成功 1 小时、失败 5 分钟内）或已有检查在跑、自动检测已关闭、或版本类型没有在线渠道时什么也不做，所以无论调用多频繁，server 对外的检查次数不变 | 无 |
 | PUT | `/api/v1/updates/channel` | 切换更新渠道 `{"channel":"release"\|"nightly"}`：写入 `server.yaml` 的 `update_channel` 并立即生效，返回 `{channel}`；没有 server.yaml 时 409 `UPDATE_CHANNEL_READ_ONLY`，其他值 400 `UPDATE_CHANNEL_INVALID`，版本类型没有在线渠道时 409 `UPDATE_NO_CHANNEL` | JWT(admin) |
 | PUT | `/api/v1/updates/auto-check` | 开关自动检测新版本 `{"enabled":true\|false}`：写入 `server.yaml` 的 `auto_check_updates`（开启时删除该键）并立即生效，返回 `{enabled}`；关闭后 `prefetch` 不再检查，也不拉取通知。自动检查附带安装标识与版本，节点数与 GPU 型号只在 `usage_report` 开启时附带（见[配置](configuration.md#镜像目录与镜像拉取)）。没有 server.yaml 时 409 `UPDATE_AUTO_CHECK_READ_ONLY`，缺少、为 null 或请求体不是合法 JSON 时 400 `UPDATE_AUTO_CHECK_INVALID`，不是布尔值时 400 `REQUEST_FIELD_TYPE`（`params.field` 为 `enabled`） | JWT(admin) |
@@ -2359,8 +2519,8 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | GET | `/api/v1/diagnostics/debug-session` | 当前调试采集（或上一次）`{session, limits}`：`session` 为 `{id, started_by, started_at, until, max_bytes, deployment_ids, nodes: [{uuid, name, state, reason?}], open, ended?, ended_at?, server_log_bytes, request_bytes, requests}`，从未开过时为 `null`；`limits` 是时长与大小的默认值和上限。节点 `state` 为 `collecting`、`skipped`（`reason` 为 `offline` 或 `unsupported`）或 `failed`；`ended` 为 `deadline`、`size_limit`、`stopped`、`leader_change`（随它所在的 leader 任期结束，集群换主时）或 `server_stopped`（单机服务停止）；集群上换主后，新 leader 显示上一次采集的记录，采集的文件留在原成员 | JWT(admin) |
 | POST | `/api/v1/diagnostics/debug-session` | 开始调试采集 `{duration_seconds?, max_bytes?, deployment_ids?, node_uuids?}`（省略取默认值 600 秒、10 GiB），返回 201 与状态。时长不在 60–3600 秒或大小不在 1 MiB–50 GiB 时 400 `DEBUG_SESSION_INVALID`（`params.field`、`params.max`），部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有采集 409 `DEBUG_SESSION_OPEN`，服务端未启用诊断 404 `DIAGNOSTICS_UNAVAILABLE` | JWT(admin) |
 | DELETE | `/api/v1/diagnostics/debug-session` | 停止调试采集，返回状态；没有进行中的采集时返回上一次的状态 | JWT(admin) |
-| GET | `/api/v1/diagnostics/bundles` | 保留中的诊断信息收集 `{bundles, limits}`，新的在前；每项为 `{id, requested_by, created_at, finished_at?, from, to, deployment_ids, instance_uuids, node_uuids, doctor, state, code?, error?, size_bytes, items: [{id, path, status, code?, params?, message?, evidence?, bytes}]}`，`state` 为 `running`、`ready` 或 `failed`。失败的收集在已知原因时带 `code`，`error` 是它的英文原文：`DIAGNOSTICS_COLLECTION_TERM_ENDED`（收集所在的领导任期结束了，换主或服务器停止，收集被停下，需重新发起），`DIAGNOSTICS_COLLECTION_INTERRUPTED`（运行它的服务器进程在完成前停止了）；没有 `code` 的失败只有 `error` 原文。每个 item 是一项检查：`path` 是它在压缩包里的位置，`id` 是内容类别（`server_log`、`server_host_identity`、`node_agent_log`、`node`、`records`，控制面集群上还有 `member`、`member_file`、`member_index`、`members`，以及成员表读不出来时放在 `server/` 下的 `server_member`、`server_role_events`、`server_leader_changes`、`server_cluster_status` 等）；`status` 为 `pass`（完整收集）、`warn`（达到大小上限只保留部分，`DIAGNOSTICS_ITEM_TRUNCATED`）、`skip`（未读取：节点离线 `DIAGNOSTICS_NODE_OFFLINE`，或 agent 版本不支持 `DIAGNOSTICS_AGENT_UNSUPPORTED`）或 `fail`（`DIAGNOSTICS_ITEM_READ_FAILED`、`DIAGNOSTICS_ITEM_STAGE_FAILED`，读取的错误原文在 `evidence`；控制面集群的某个成员没交出它的部分为 `DIAGNOSTICS_MEMBER_UNAVAILABLE`，`path` 是 `members/<成员>`，`evidence` 以 `unreachable`、`timeout`、`refused`、`unsupported`、`busy` 或 `failed` 开头，收集本身仍为 `ready`：有这样一项的收集缺了那个成员的部分；`path` 为 `members` 的 `DIAGNOSTICS_ITEM_READ_FAILED` 表示本成员的集群成员表读不出来，其他成员都没有被询问）；旧版 server 写下的收集照常列出。控制面集群上每个成员保存自己发起的收集，不复制给其他成员（ADR 0120 决策 3）：列表经成员通道询问每个成员后合并，每项多一个 `member`（保存它的成员，以数据库地址命名）；没有应答的成员列在 `unavailable_members` 并带 `partial: true`，它上面的收集不在列表里（每个成员都应答时、以及单机上没有这两个字段）；成员的应答放不下全部内容清单时，最早的收集带 `items_omitted: true`、`items` 为空，压缩包里内容齐全 | JWT(admin) |
-| POST | `/api/v1/diagnostics/bundles` | 开始收集 `{from?, to?, deployment_ids?, instance_uuids?, node_uuids?, doctor?}`（RFC 3339；都省略为最近 1 小时；`doctor` 默认 `true`），返回 202 与 `state: "running"` 的收集。时间范围无效或超过 7 天、节点或实例超过 64 个时 400 `DIAGNOSTICS_BUNDLE_INVALID`，部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有收集在进行 409 `DIAGNOSTICS_BUNDLE_RUNNING`，本服务器此刻不在领导任期内（换主进行中或正在停止）503 `DIAGNOSTICS_COLLECTION_TERM_ENDED`。收集在发起时的领导任期内运行，不随请求结束 | JWT(admin) |
+| GET | `/api/v1/diagnostics/bundles` | 保留中的诊断信息收集 `{bundles, limits, suggested_scope?}`，新的在前；`suggested_scope` 只在带 `include=suggested_scope` 时返回，是新收集的建议范围 `{window_seconds, deployment_ids, failed_deployment_ids, node_uuids}`：最近 24 小时有失败的部署，没有失败时为活跃的部署，加上它们所在的节点和其他近期活跃的节点，`deployment_ids` 的实例合计不超过 `limits.max_instances`，`failed_deployment_ids` 是全部有失败的部署，含放不下的；每项为 `{id, requested_by, created_at, finished_at?, from, to, deployment_ids, instance_uuids, node_uuids, doctor, state, code?, error?, size_bytes, items: [{id, path, status, code?, params?, message?, evidence?, bytes}]}`，`state` 为 `running`、`ready` 或 `failed`。失败的收集在已知原因时带 `code`，`error` 是它的英文原文：`DIAGNOSTICS_COLLECTION_TERM_ENDED`（收集所在的领导任期结束了，换主或服务器停止，收集被停下，需重新发起），`DIAGNOSTICS_COLLECTION_INTERRUPTED`（运行它的服务器进程在完成前停止了）；没有 `code` 的失败只有 `error` 原文。每个 item 是一项检查：`path` 是它在压缩包里的位置，`id` 是内容类别（`server_log`、`server_host_identity`、`node_agent_log`、`node_dmesg_hardware`、`node_accelerator_links`、`node`、`records`、`summary`，控制面集群上还有 `member`、`member_file`、`member_index`、`members`，以及成员表读不出来时放在 `server/` 下的 `server_member`、`server_role_events`、`server_leader_changes`、`server_cluster_status` 等）；`status` 为 `pass`（完整收集）、`warn`（达到大小上限只保留部分，`DIAGNOSTICS_ITEM_TRUNCATED`；`path` 为 `nodes` 时表示已删除实例所在的节点超过 64 个的上限，只收集了一部分）、`skip`（未读取：节点离线 `DIAGNOSTICS_NODE_OFFLINE`，或 agent 版本不支持 `DIAGNOSTICS_AGENT_UNSUPPORTED`）或 `fail`（`DIAGNOSTICS_ITEM_READ_FAILED`、`DIAGNOSTICS_ITEM_STAGE_FAILED`，读取的错误原文在 `evidence`；控制面集群的某个成员没交出它的部分为 `DIAGNOSTICS_MEMBER_UNAVAILABLE`，`path` 是 `members/<成员>`，`evidence` 以 `unreachable`、`timeout`、`refused`、`unsupported`、`busy` 或 `failed` 开头，收集本身仍为 `ready`：有这样一项的收集缺了那个成员的部分；`path` 为 `members` 的 `DIAGNOSTICS_ITEM_READ_FAILED` 表示本成员的集群成员表读不出来，其他成员都没有被询问）；旧版 server 写下的收集照常列出。控制面集群上每个成员保存自己发起的收集，不复制给其他成员（ADR 0120 决策 3）：列表经成员通道询问每个成员后合并，每项多一个 `member`（保存它的成员，以数据库地址命名）；没有应答的成员列在 `unavailable_members` 并带 `partial: true`，它上面的收集不在列表里（每个成员都应答时、以及单机上没有这两个字段）；成员的应答放不下全部内容清单时，最早的收集带 `items_omitted: true`、`items` 为空，压缩包里内容齐全 | JWT(admin) |
+| POST | `/api/v1/diagnostics/bundles` | 开始收集 `{from?, to?, deployment_ids?, instance_uuids?, node_uuids?, startup?, doctor?}`（RFC 3339；都省略为最近 24 小时；`doctor` 默认 `true`；`startup` 为 `true` 时由 server 选实例和省略的时间范围、节点，覆盖所选部署这次启动以来：从最早一个现有实例（没有实例时为部署）创建前 10 分钟到现在，1 小时到 7 天，含期间已删除的实例（每个部署最近 32 个）和正在准备镜像、模型的节点），返回 202 与 `state: "running"` 的收集。时间范围无效或超过 7 天、节点或实例超过 64 个时 400 `DIAGNOSTICS_BUNDLE_INVALID`，部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有收集在进行 409 `DIAGNOSTICS_BUNDLE_RUNNING`，本服务器此刻不在领导任期内（换主进行中或正在停止）503 `DIAGNOSTICS_COLLECTION_TERM_ENDED`。收集在发起时的领导任期内运行，不随请求结束 | JWT(admin) |
 | GET | `/api/v1/diagnostics/bundles/{id}` | 一次收集的状态（控制面集群上带 `member`，可以是其他成员保存的）；不存在时 404 `DIAGNOSTICS_BUNDLE_NOT_FOUND`；本成员没有、且有成员没有应答时 503 `DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE`（`params.member` 为没有应答的成员，多个时以 `, ` 连接），可以等它恢复后重试 | JWT(admin) |
 | GET | `/api/v1/diagnostics/bundles/{id}/download` | 下载已完成的收集（`application/gzip`，`gpuworks-diagnostics-<id>.tar.gz`）；控制面集群上其他成员保存的收集经成员通道从它那里流式转发；`read` 令牌返回 `403 PLATFORM_TOKEN_READ_ONLY`（见[启动配置里的密钥](#启动配置里的密钥)）；不存在或未完成时 404 `DIAGNOSTICS_BUNDLE_NOT_FOUND`；保存它的成员（或可能保存它的成员）不可达时 503 `DIAGNOSTICS_BUNDLE_MEMBER_UNAVAILABLE`，参数同上 | JWT(admin) |
 | GET | `/api/v1/experience` | 功能体验模式状态 `{enabled, ready, port, user, password?, error?}`：体验环境是否在运行、控制台是否已应答、端口（控制台端口 +10）、账号，运行时附密码；自行退出时 `error` 为原因。体验环境是独立进程与数据目录，只含模拟数据；体验环境自身的控制台与无数据目录的服务端 404 `EXPERIENCE_UNAVAILABLE`；控制面集群上本行与下面三个体验接口都回 409 `EXPERIENCE_CLUSTER_MEMBER`（`params.reason` 为 `cluster_member`），集群上不提供体验环境 | JWT(admin) |
@@ -2408,6 +2568,8 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | GET | `/api/v1/server/listen` | server 的监听地址：已保存的 `console`/`agent`/`gateway` 地址、当前实际打开的 `running` 套接字、`restart_pending`（保存的地址要重启才生效）、`config_path`，以及 `editable`/`overridden`（未用 server.yaml 启动或被 `--addr` 覆盖时不可编辑） | JWT(admin) |
 | PUT | `/api/v1/server/listen` | 保存监听地址 `{console, agent, gateway}` 到 server.yaml，重启后生效，返回同 GET。不合法 400 `SERVER_LISTEN_INVALID`，不是本机地址 400 `SERVER_LISTEN_NOT_LOCAL`，保存后本次请求所用的地址不再提供控制台 400 `SERVER_LISTEN_LOCKOUT`，没有 server.yaml 或被 `--addr` 覆盖 409 `SERVER_LISTEN_READ_ONLY`。控制面集群的成员上 409 `SERVER_SETTING_PER_MEMBER`（`setting` 为 `listen`，`config_path` 为本成员的 server.yaml）：监听地址是每个成员自己的，请求落在哪个成员由集群决定，所以在该成员主机上改它的 server.yaml，再逐台重启成员；什么都不改 | JWT(admin) |
 | POST | `/api/v1/server/restart` | 让服务管理器重启 server，202 `{"status":"restarting"}`；没有服务管理器时 409 `SERVER_RESTART_MANUAL`（`command`）。控制面集群的成员上 409 `SERVER_SETTING_PER_MEMBER`（`setting` 为 `restart`，`config_path`）：成员经自己的服务单元逐台重启，不重启任何成员 | JWT(admin) |
+| GET | `/api/v1/server/template-repository` | 读取模板市场来源、受信 Hub 标识、离线目录和设置版本。仅返回配置摘要 | JWT(admin) |
+| PUT | `/api/v1/server/template-repository` | 按 `revision` 选择 `flitai`、`private` 或 `offline`。使用 JSON 保存设置，或使用 multipart 的 `config` 和 `catalog` 上传签名离线目录 ZIP。私有源只允许内网直连，禁止公网回退 | JWT(admin) |
 | GET | `/api/v1/server/outbound-policy` | 出站私网访问策略：原始 `restrict_private_hosts`（默认 false）、`allow_private_hosts`、`editable` 与仅基于策略值的 `revision`；不返回配置文件其他字段 | JWT(admin) |
 | PUT | `/api/v1/server/outbound-policy` | 原子保存全部必填的 `restrict_private_hosts`、`allow_private_hosts` 与 `revision`，返回更新后的策略；写入 server.yaml 后立即生效。400 `SERVER_OUTBOUND_POLICY_INVALID`，409 `SERVER_OUTBOUND_POLICY_CONFLICT` / `SERVER_OUTBOUND_POLICY_READ_ONLY`，500 `SERVER_OUTBOUND_POLICY_UNAVAILABLE`；保留其他配置及注释，不支持安全编辑的文件保持原样 | JWT(admin) |
 | POST | `/api/v1/server/outbound-policy/check` | 只读检查 `{hosts:[]}` 中的纯主机名或 IP，返回 `{items:[{host,status}],total}`，状态为 `allowed` / `needs_allow` / `blocked` / `unresolved`。最多 32 项、每项 253 字节、请求体 16 KiB，总超时 10 秒；拒绝 URL、端口、CIDR 和嵌入凭据。只做 DNS 与当前出站策略检查，不连接上游、不写白名单，也不证明来源可达。非法请求返回 400 `SERVER_OUTBOUND_POLICY_INVALID`；不返回 DNS 地址或解析细节 | JWT(admin) |
@@ -2421,13 +2583,14 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 
 ### 更新检查结果
 
-`GET /api/v1/updates` 同时查询发布源，使用第一个验签通过的索引。同一渠道的结果复用 1 小时，`refresh=true` 立即重查。
+`GET /api/v1/updates` 同时查询发布源，使用第一个验签通过的索引。同一渠道的结果复用 1 小时，`refresh=true` 立即重查；`cache_only=true` 不发起也不等待远端请求，立即返回本机版本与已有缓存快照（自动检测开启且尚无新鲜检查结果或未完成模板目录兼容性校验时返回顶层 `check_pending: true`，模板目录兼容性尚未核验时同时在 `template_catalog` 返回 `check_pending: true`，供控制台先展示本机信息再在后台完成远端检查）。
 
 - `channel`、`channel_editable`：当前渠道及是否允许切换。
 - `has_channel`：服务端的版本类型有没有在线渠道。为 `false` 时不查询任何源、不发送报告，`channel_editable` 为 `false`，`unavailable_reason` 为 `no_channel`；服务端与两份目录只能上传文件更新（或在主机上执行 `gpuworks upgrade --archive`）。
 - `auto_check`：自动检测开关。为 `false` 时仅返回上次手动检查的结果；从未检查则为空答复，没有 `sources` 或 `unavailable_reason`。强制刷新仍会检查。
 - 来源信息：胜出源，以及已答复来源的 `{url,ok,latency_ms,error}`；尚未答复的慢源不列出，界面不展示来源详情。
 - `server`、`image_catalog`、`template_catalog`：各含 `current`、`latest`、`update_available`。`image_catalog` 在当前目录是手工上传的时另有 `uploaded: true`，此时 `update_available` 恒为 `false`；渠道目录与它不同时还有 `replaces_upload: true`，表示应用渠道目录会替换上传的目录。模板另有 `compatible`；server 另有 `installable`、`self_upgrade`、`self_upgrade_blocker`、`install_dir`（`server.yaml` 所在安装目录，无目录时省略）、`upgrade_command`（server 不能自升级、但能在主机上用命令行升级时给出的完整命令：一般是 `sudo gpuworks upgrade`，`shared_root` 时是 `sudo <install_dir>/gpuworks upgrade`；没有在线渠道时加 `--archive <file>`。能自升级、`cluster_member`、以及有安装目录的 `no_service_manager`（应先交给服务管理器）都不给。控制台原样显示和复制，不自己拼命令，没有这个字段就不提供命令）、`supervise_host_command` 与 `supervise_container_command`（只在有安装目录的 `no_service_manager` 时给出，把它交给服务管理器的两条命令：主机上执行 `<install_dir>/gpuworks restart --dir <install_dir>`，容器里把启动命令改为 `<install_dir>/gpuworks serve --supervise --config <install_dir>/server.yaml`；与有无在线渠道无关，控制台原样显示和复制，不自己拼）。
+- `image_catalog.current_date` 和 `image_catalog.latest_date` 是可选的目录日期（`YYYY-MM-DD`），分别来自已导入的渠道目录和本次渠道索引。缺少日期时省略。日期只用于展示，不参与 `update_available` 或上传替换判定。
 
 server 只有渠道版本更新时才标记 `update_available`。两份目录还须与当前内容不同，且发布不早于当前构建，避免把旧目录标成更新。
 
@@ -2449,7 +2612,7 @@ server 只有渠道版本更新时才标记 `update_available`。两份目录还
 - 400 `SERVER_UPGRADE_START_PREFLIGHT_FAILED`：目标版本支持协议 3，但用本服务端的启动参数和配置预检启动时没有走到启动守卫（参数不认识、配置被拒绝、初始化出错等）。`release` 是目标版本，`detail` 是它的退出状态和 stderr 的开头与结尾；什么都没改，服务继续运行。
 - 409 `SERVER_UPGRADE_UNAVAILABLE`：不能自升级，`reason` 为 `no_service_manager`、`not_installed`、`not_installed_binary`、`cluster_member`（控制面集群的成员不在控制台升级）、`shared_root`（装在 agent 的共享根目录 `/opt/gpuworks`，见[安装布局](install-layout.md#控制面装在-agent-共享根目录时)；`GET /api/v1/updates` 同时给出 `install_dir` 与 `upgrade_command`）或 `not_writable`（其他安装目录服务账户写不进）。
 - 409 `SERVER_ALREADY_AT_RELEASE`：已是目标版本；409 `SERVER_NEWER_THAN_RELEASE`：目标构建不比当前版本更新。
-- 409 `SERVER_RELEASE_TOO_OLD_FOR_DATA`：存在过第二个租户（数据库的 `tenancy` 标记 `version` 为 2 及以上）之后，目标早于 `needs`（v26.12.0）：这样的版本不读核心版本标记，会把各租户的账号当成一个租户服务。没有版本号的构建按构建时间判断，早于 v26.12.0 打标签的提交（2026-11-26）即为更早。参数 `release`、`needs`、`marker`、`version`；在备份之前拒绝，什么都没改。读不出数据库的标记时也不放行这些版本（500）。
+- 409 `SERVER_RELEASE_TOO_OLD_FOR_DATA`：存在过第二个租户（数据库的 `tenancy` 标记 `version` 为 2 及以上）之后，目标早于 `needs`（v26.12.0）：这样的版本不读核心版本标记，会把各租户的账号当成一个租户服务。数据库保留审计事件（`audit` 标记 `version` 为 1 及以上）之后，同样拒绝早于 v26.12.0 的目标，不论有几个租户，此时 `marker` 为 `audit`，`needs` 是第一个认识这个标记的版本；两个标记都不允许目标版本时也这样回答。没有版本号的构建按构建时间判断，早于 v26.12.0 打标签的提交（2026-11-26）即为更早。参数 `release`、`needs`、`marker`、`version`；在备份之前拒绝，什么都没改。读不出数据库的标记时也不放行这些版本（500）。
 - 404 `UPDATE_NOT_PUBLISHED`：渠道没有本平台的包。
 - 409 `UPDATE_NO_CHANNEL`：版本类型没有在线渠道，改用上传升级包或 `gpuworks upgrade --archive`；`GET /api/v1/updates/server/versions` 同样返回这个错误。
 - 502 `UPDATE_DOWNLOAD_FAILED`：无来源能提供与索引大小、SHA-256 一致的包。`file` 指出文件，`detail` 给出各源原因；不会替换运行中的服务。
@@ -2741,7 +2904,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| GET | `/api/v1/batches` | 批处理任务列表，最新优先，返回分页结构 `{items,page,page_size,total}`。`state` 为 8 种状态之一，多个值以逗号分隔；非法值返回 400 `LIST_FILTER_INVALID`；不支持 `q`，带 `q` 同样返回 400 `LIST_FILTER_INVALID`。管理员看到所有用户的任务，其他用户只看到自己的。列表项不含 `input_filename` | JWT |
+| GET | `/api/v1/batches` | 批处理任务列表，最新优先，返回分页结构 `{items,page,page_size,total}`。`state` 为 8 种状态之一，多个值以逗号分隔；非法值返回 400 `LIST_FILTER_INVALID`；`q` 按任务 ID 或模型包含的文字搜索，不区分大小写。管理员看到所有用户的任务，其他用户只看到自己的。列表项不含 `input_filename` | JWT |
 | GET | `/api/v1/batches/dictionary` | 创建批处理任务可用的字典：`priority_class`（不选类的任务使用的请求优先级类，即 `batch`）、`endpoints`、`completion_window_hours`（`min`/`max`/`default`）、`max_file_bytes`、`max_file_lines`、`statuses`（列表筛选顺序）、`output_retention_days`，以及 `models`：未在删除的部署（含已停止的）的对外模型名、状态和支持的端点 `{name, state, ready, endpoints}`。`ready` 由服务端计算，仅运行或请求可自动唤醒时为 true；控制台默认显示这些模型，用户显式开启等待选项后可选择其他状态。`state` 与部署列表一致，按能否尽快服务依次为 `running`（有副本醒着）、`asleep`（休眠，请求会唤醒）、`starting`（放置、拉取或启动中）、`asleep_held`（手动或定时休眠，请求不会唤醒）、`offline`（副本所在节点断开）、`failed`（启动失败）、`stopped`（已停止），列表按这个顺序再按名称排；`endpoints` 是模型推理接口声明里开放的批处理端点（网关按同一份声明放行请求）。与创建时的模型校验同一判定，同一个名字有多个部署时状态取其中最好的、端点取并集。控制台创建对话框的选项都来自这里，客户端不自行推断 | JWT |
 | GET | `/api/v1/batches/{id}` | 批处理任务详情，含 `input_filename`；不存在或不是自己的任务（管理员除外）返回 404 `BATCH_NOT_FOUND` | JWT |
 | GET | `/api/v1/batches/{id}/files/{kind}` | 下载任务的文件，`kind` 为 `input`、`output`、`error`，响应是 JSON Lines（`application/x-ndjson`，带附件文件名）；`kind` 非法返回 400 `BATCH_REQUEST_INVALID`，文件不存在或已删除返回 404 `BATCH_NOT_FOUND` | JWT |
@@ -2898,7 +3061,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 
 编译进 server 的扩展可以推动作收紧（推送表 `actions.restrictions`），按租户与账号在角色上限之内再收紧：一个账号的有效动作是上限 ∩ 它所在租户的行 ∩ 它自己的行，没有行就是上限，多个扩展对同一行取交集。被收紧的动作回 `403 ACTION_NOT_ALLOWED`（扩展路由另带 `params.extension`）；缺级别仍先回 `ADMINISTRATOR_REQUIRED`。平台管理员与本地管理员不受收紧约束。收紧对会话、平台令牌、助手与 MCP 的读、`/v1` 批处理路由的 API key 一样生效；控制台清单的 `actions` 是调用方此刻能做的核心动作。
 
-不带动作的路由是一份封闭清单：不经管理认证的路由（登录与登录选项、`readyz`、`GET /api/v1/branding`、按接入令牌访问的 kube 与 slurm 路由、agent 连接、安装脚本、`/v1/*` 的推理接口与控制台文件）、账号自己的路由（`auth/me`、`auth/activity`、`auth/password`、`auth/display-name`、`auth/mfa` 及其绑定与解绑、`notices` 的读与标记已读、`console/manifest`、`healthz`、`events`）与静态字典（`engines`、`accelerator-vendors`）。方法为 `*` 的路由对每个方法挂载。`/v1` 批处理路由按 API key 所属的账号执行同样的动作。另有几个动作不对应路由，由处理器在请求的一部分上检查：`batches.read_all`（看所有人的批处理）、`apikeys.manage_all`（看与管理所有人的 key），建 key 时绑优先级与基准测试选优先级要 `priority_classes.assign`，本地导入镜像要 `images.manage`。
+不带动作的路由是一份封闭清单：不经管理认证的路由（登录与登录选项、`readyz`、`GET /api/v1/branding`、按接入令牌访问的 kube 与 slurm 路由、agent 连接、安装脚本、`/v1/*` 的推理接口与控制台文件）、账号自己的路由（`auth/me`、`auth/activity`、`auth/password`、`auth/mfa` 及其绑定与解绑、`notices` 的读与标记已读、`console/manifest`、`healthz`、`events`）与静态字典（`engines`、`accelerator-vendors`）。方法为 `*` 的路由对每个方法挂载。`/v1` 批处理路由按 API key 所属的账号执行同样的动作。另有几个动作不对应路由，由处理器在请求的一部分上检查：`batches.read_all`（看所有人的批处理）、`apikeys.manage_all`（看与管理所有人的 key），建 key 时绑优先级与基准测试选优先级要 `priority_classes.assign`，本地导入镜像要 `images.manage`。
 
 <!-- route-actions:begin (make api-docs) -->
 
@@ -2961,6 +3124,42 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/benchmarks/{id}/points/{seq}/timeline` | `benchmarks.read` | 租户 | 成员 |
 | GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | 租户 | 成员 |
 | PATCH | `/api/v1/branding` | `settings.manage` | 平台 | 管理员 |
+| GET | `/api/v1/community/copies` | `templates.read` | 目录 | 成员 |
+| DELETE | `/api/v1/community/copies/{id}` | `templates.manage` | 平台 | 管理员 |
+| POST | `/api/v1/community/copies/{id}/clone` | `templates.manage` | 平台 | 管理员 |
+| POST | `/api/v1/community/imports` | `templates.manage` | 平台 | 管理员 |
+| POST | `/api/v1/community/imports/preview` | `templates.manage` | 平台 | 管理员 |
+| POST | `/api/v1/community/imports/resolve-link` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/community/plans` | `templates.read` | 目录 | 成员 |
+| GET | `/api/v1/community/plans/{plan_id}` | `templates.read` | 目录 | 成员 |
+| DELETE | `/api/v1/community/stages/{id}` | `templates.manage` | 平台 | 管理员 |
+| GET | `/api/v1/compute-container-policy` | `compute_containers.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/compute-container-policy` | `compute_containers.configure` | 平台 | 管理员 |
+| GET | `/api/v1/compute-container-shared-dirs` | `compute_containers.read` | 租户 | 成员 |
+| POST | `/api/v1/compute-container-shared-dirs` | `compute_containers.configure` | 平台 | 管理员 |
+| DELETE | `/api/v1/compute-container-shared-dirs/{id}` | `compute_containers.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/compute-container-shared-dirs/{id}` | `compute_containers.configure` | 平台 | 管理员 |
+| GET | `/api/v1/compute-container-volumes` | `compute_containers.read` | 租户 | 成员 |
+| POST | `/api/v1/compute-container-volumes` | `compute_containers.create` | 租户 | 成员 |
+| DELETE | `/api/v1/compute-container-volumes/{id}` | `compute_containers.delete` | 租户 | 成员 |
+| PATCH | `/api/v1/compute-container-volumes/{id}` | `compute_containers.operate` | 租户 | 成员 |
+| POST | `/api/v1/compute-container-volumes/{id}/restore` | `compute_containers.operate` | 租户 | 成员 |
+| GET | `/api/v1/compute-containers` | `compute_containers.read` | 租户 | 成员 |
+| POST | `/api/v1/compute-containers` | `compute_containers.create` | 租户 | 成员 |
+| GET | `/api/v1/compute-containers/offers` | `compute_containers.read` | 租户 | 成员 |
+| DELETE | `/api/v1/compute-containers/{id}` | `compute_containers.delete` | 租户 | 成员 |
+| GET | `/api/v1/compute-containers/{id}` | `compute_containers.read` | 租户 | 成员 |
+| POST | `/api/v1/compute-containers/{id}/images` | `compute_containers.operate` | 租户 | 成员 |
+| POST | `/api/v1/compute-containers/{id}/keep` | `compute_containers.operate` | 租户 | 成员 |
+| GET | `/api/v1/compute-containers/{id}/logs` | `compute_containers.read` | 租户 | 成员 |
+| POST | `/api/v1/compute-containers/{id}/ports` | `compute_containers.operate` | 租户 | 成员 |
+| DELETE | `/api/v1/compute-containers/{id}/ports/{port}` | `compute_containers.operate` | 租户 | 成员 |
+| PATCH | `/api/v1/compute-containers/{id}/ports/{port}` | `compute_containers.operate` | 租户 | 成员 |
+| POST | `/api/v1/compute-containers/{id}/ports/{port}/open` | `compute_containers.connect` | 租户 | 成员 |
+| POST | `/api/v1/compute-containers/{id}/restart` | `compute_containers.operate` | 租户 | 成员 |
+| POST | `/api/v1/compute-containers/{id}/start` | `compute_containers.operate` | 租户 | 成员 |
+| POST | `/api/v1/compute-containers/{id}/stop` | `compute_containers.operate` | 租户 | 成员 |
+| GET | `/api/v1/compute-containers/{id}/terminal` | `compute_containers.connect` | 租户 | 成员 |
 | GET | `/api/v1/dashboard/attention` | `fleet.read` | 平台 | 成员 |
 | GET | `/api/v1/dashboard/summary` | `fleet.read` | 平台 | 成员 |
 | GET | `/api/v1/data-retention` | `settings.read` | 平台 | 成员 |
@@ -3156,6 +3355,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/nodes/{uuid}/fs` | `nodes.read` | 平台 | 成员 |
 | POST | `/api/v1/nodes/{uuid}/gpus/recheck` | `nodes.operate` | 平台 | 成员 |
 | PUT | `/api/v1/nodes/{uuid}/gpus/scheduling` | `nodes.operate` | 平台 | 成员 |
+| POST | `/api/v1/nodes/{uuid}/gpus/vf-pool` | `nodes.access` | 平台 | 管理员 |
 | GET | `/api/v1/nodes/{uuid}/health-checks` | `nodes.read` | 平台 | 成员 |
 | GET | `/api/v1/nodes/{uuid}/health-checks/detail` | `nodes.read` | 平台 | 成员 |
 | GET | `/api/v1/nodes/{uuid}/health-records` | `nodes.read` | 平台 | 成员 |
@@ -3265,6 +3465,8 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | PUT | `/api/v1/server/outbound-policy` | `server.configure` | 平台 | 管理员 |
 | POST | `/api/v1/server/outbound-policy/check` | `server.configure` | 平台 | 管理员 |
 | POST | `/api/v1/server/restart` | `server.configure` | 平台 | 管理员 |
+| GET | `/api/v1/server/template-repository` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/server/template-repository` | `server.configure` | 平台 | 管理员 |
 | GET | `/api/v1/settings` | `settings.read` | 平台 | 成员 |
 | PUT | `/api/v1/settings/{key}` | `settings.manage` | 平台 | 管理员 |
 | GET | `/api/v1/slurm/clusters` | `clusters.read` | 平台 | 成员 |
@@ -3280,6 +3482,9 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/ssh-key` | `nodes.read` | 平台 | 成员 |
 | PUT | `/api/v1/ssh-key` | `nodes.access` | 平台 | 管理员 |
 | POST | `/api/v1/ssh-key/rotate` | `nodes.access` | 平台 | 管理员 |
+| GET | `/api/v1/ssh-keys` | `ssh_keys.manage` | 租户 | 成员 |
+| POST | `/api/v1/ssh-keys` | `ssh_keys.manage` | 租户 | 成员 |
+| DELETE | `/api/v1/ssh-keys/{id}` | `ssh_keys.manage` | 租户 | 成员 |
 | GET | `/api/v1/storages` | `storages.read` | 平台 | 成员 |
 | POST | `/api/v1/storages` | `storages.manage` | 平台 | 管理员 |
 | POST | `/api/v1/storages/probe` | `storages.manage` | 平台 | 管理员 |
@@ -3325,6 +3530,9 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/usage-report/preview` | `server.configure` | 平台 | 管理员 |
 | GET | `/api/v1/users` | `users.read` | 租户 | 管理员 |
 | POST | `/api/v1/users` | `users.manage` | 租户 | 管理员 |
+| DELETE | `/api/v1/users/{id}/compute-container-quota` | `users.manage` | 租户 | 管理员 |
+| GET | `/api/v1/users/{id}/compute-container-quota` | `users.read` | 租户 | 管理员 |
+| PUT | `/api/v1/users/{id}/compute-container-quota` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/disable` | `users.manage` | 租户 | 管理员 |
 | PUT | `/api/v1/users/{id}/display-name` | `users.manage` | 租户 | 管理员 |
 | POST | `/api/v1/users/{id}/enable` | `users.manage` | 租户 | 管理员 |
@@ -3397,6 +3605,7 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | `banners[]` | 显示在每个页面顶部的通知 `{id, severity, message, link?, ack_key?}`，`severity` 为 `info` / `warning` / `danger`（其他值按 `info` 返回），`message` 为产品消息 `{code, params?, message}`；带 `ack_key` 的通知可以由用户确认，控制台按用户记住确认过的键、不再显示带同一个键的通知，来源换了键就重新显示（`ack_key` 为字母、数字与 `._:-`，至多 128 个字符，不符合的不返回） |
 | `experience_available` | 布尔（`false` 时省略）；为 `true` 表示当前服务端提供功能体验环境；集群成员或未装配体验启动器时为 `false`，控制台据此隐藏设置页体验卡片而不发起 `/api/v1/experience` 请求 |
 | `tenants_available` | 布尔（`false` 时省略）；调用方有 `tenants.manage`，并且此刻能建租户或已有默认租户之外的租户时为 `true`。控制台据此提供租户菜单与租户页；没有扩展设定租户容量、只有默认租户时省略 |
+| `accounts_available` | 布尔（`false` 时省略）；调用方有 `users.read`，并且多租户启用、已启用外部身份或动作收紧扩展、或默认租户已有多个账号时为 `true`。控制台据此提供账号菜单与账号页；仅含单个本地管理员且无 IAM/多租户扩展的开源社区版省略 |
 | `tenant_shown` | 布尔（`false` 时省略）；调用方不在默认租户，或者此刻能建租户，或者已有默认租户之外的租户时为 `true`，不看角色。控制台据此在账号菜单显示调用方所在的租户（`/auth/me` 的 `tenant`）；没有扩展设定租户容量、只有默认租户时省略 |
 | `leader_change_notice` | 布尔（`false` 时省略）；控制面集群最近一次换主是计划外的、且不超过 24 小时（按服务端时钟）时，对平台管理员为 `true`；单机始终省略。控制台只在它为 `true` 时为换主提示打开 `GET /api/v1/events`，换主的内容在首帧的 `leader_change` 里 |
 

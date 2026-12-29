@@ -239,6 +239,15 @@ func maskTargetSnapshot(raw json.RawMessage) json.RawMessage {
 	hider.AddNames(maps.Keys(known.Env))
 	hider.AddDockerArgs(known.DockerArgs)
 	changed := false
+	if value, stated := document["base_url"]; stated {
+		var baseURL string
+		if json.Unmarshal(value, &baseURL) != nil {
+			delete(document, "base_url")
+			changed = true
+		} else if masked := redactSnapshotBaseURL(baseURL); masked != baseURL {
+			document["base_url"], changed = json.RawMessage(jsonStr(masked)), true
+		}
+	}
 	for _, key := range []string{"entrypoint", "argv", "docker_args"} {
 		value, stated := document[key]
 		if !stated {
@@ -273,4 +282,60 @@ func maskTargetSnapshot(raw json.RawMessage) json.RawMessage {
 		return raw
 	}
 	return json.RawMessage(jsonStr(document))
+}
+
+// redactTargetSnapshotSecrets applies commandlog-backed secret redaction to
+// a benchexec.Snapshot without hiding benign non-credential environment values.
+// Exported benchmark reports always run this for every caller (including
+// administrators) so historical or unredacted snapshots never leak secrets.
+func redactTargetSnapshotSecrets(raw json.RawMessage) json.RawMessage {
+	var document map[string]json.RawMessage
+	if len(raw) == 0 || json.Unmarshal(raw, &document) != nil {
+		return raw
+	}
+	changed := false
+	if value, stated := document["base_url"]; stated {
+		var baseURL string
+		if json.Unmarshal(value, &baseURL) != nil {
+			delete(document, "base_url")
+			changed = true
+		} else if masked := redactSnapshotBaseURL(baseURL); masked != baseURL {
+			document["base_url"], changed = json.RawMessage(jsonStr(masked)), true
+		}
+	}
+	for _, key := range []string{"entrypoint", "argv", "docker_args"} {
+		value, stated := document[key]
+		if !stated {
+			continue
+		}
+		var words []string
+		if json.Unmarshal(value, &words) != nil {
+			delete(document, key)
+			changed = true
+			continue
+		}
+		if masked := deploy.RedactLaunchArgv(words); !slices.Equal(masked, words) {
+			document[key], changed = json.RawMessage(jsonStr(masked)), true
+		}
+	}
+	if value, stated := document["env"]; stated {
+		var env map[string]string
+		if json.Unmarshal(value, &env) != nil {
+			delete(document, "env")
+			changed = true
+		} else if masked := deploy.RedactLaunchEnv(env); !maps.Equal(masked, env) {
+			document["env"], changed = json.RawMessage(jsonStr(masked)), true
+		}
+	}
+	if !changed {
+		return raw
+	}
+	return json.RawMessage(jsonStr(document))
+}
+
+func redactSnapshotBaseURL(raw string) string {
+	if idx := strings.IndexByte(raw, '#'); idx >= 0 && strings.Contains(raw[:idx], "://") {
+		raw = raw[:idx]
+	}
+	return deploy.RedactLaunchText(raw)
 }

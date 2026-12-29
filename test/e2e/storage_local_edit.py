@@ -20,7 +20,7 @@ def _title(storage, name):
 def _open(page, storage, name):
     # The list row and the open detail drawer each render Edit, so take the one in
     # the drawer header for the row under test.
-    header = page.locator(".ant-drawer-header").filter(has_text=name).first
+    header = page.get_by_role("dialog", name=name, exact=True).locator('[data-slot="dialog-header"]')
     expect(header).to_be_visible()
     button(header, storage["actions"]["edit"]).click()
     dialog = page.get_by_role("dialog", name=_title(storage, name), exact=True)

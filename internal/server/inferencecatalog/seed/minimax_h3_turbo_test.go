@@ -8,13 +8,23 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
-// The 2-GPU Turbo profile serves any Ampere-or-newer pair with at least 24 GB
-// per card, keeping as many DiT blocks resident as the card holds: the RTX 4090
+// The 2-GPU profiles serve any Ampere-or-newer pair with at least 24 GB per
+// card, keeping as many DiT blocks resident as the card holds: the RTX 4090
 // recipe's 12 on 24 GB cards, the RTX 5090 recipe's 20 from 32 GB up.
-func TestMiniMaxH3TwoGPUTurboSizesResidentLayersByCardMemory(t *testing.T) {
-	_, spec := catalogSpec(t, "minimaxai/minimax-h3", "bf16-vllm-nvidia-2x-turbo4")
+func TestMiniMaxH3TwoGPUProfilesSizeResidentLayersByCardMemory(t *testing.T) {
+	for name, mib := range map[string][2]int64{
+		"bf16-vllm-nvidia-2x-turbo4":   {22528, 30720},
+		"bf16-vllm-nvidia-rtx-4090-2x": {20480, 28672},
+	} {
+		t.Run(name, func(t *testing.T) { checkMiniMaxH3TwoGPUProfile(t, name, mib[0], mib[1]) })
+	}
+}
+
+func checkMiniMaxH3TwoGPUProfile(t *testing.T, name string, smallMiB, largeMiB int64) {
+	t.Helper()
+	_, spec := catalogSpec(t, "minimaxai/minimax-h3", name)
 	if spec.GPUs.CC != ">=8.0" || spec.GPUs.Name != "" {
-		t.Fatalf("2-GPU Turbo is bound to cc %q name %q, want every Ampere-or-newer card", spec.GPUs.CC, spec.GPUs.Name)
+		t.Fatalf("2-GPU profile is bound to cc %q name %q, want every Ampere-or-newer card", spec.GPUs.CC, spec.GPUs.Name)
 	}
 	if !containsArgumentPair(spec.Args, "--dlo-resident-layers", "${DLO_RESIDENT_LAYERS}") {
 		t.Fatalf("resident layers are not taken from placement: %v", spec.Args)
@@ -26,10 +36,10 @@ func TestMiniMaxH3TwoGPUTurboSizesResidentLayersByCardMemory(t *testing.T) {
 		resident  string
 		mib       int64
 	}{
-		{count: 2, memoryGiB: 23.6, resident: "12", mib: 22528}, // RTX 3090 / 4090
-		{count: 2, memoryGiB: 31.4, resident: "20", mib: 30720}, // RTX 5090
-		{count: 2, memoryGiB: 79.1, resident: "20", mib: 30720}, // A100 80 GB
-		{count: 2, memoryGiB: 15.6, reject: true},               // 16 GB cards
+		{count: 2, memoryGiB: 23.6, resident: "12", mib: smallMiB}, // RTX 3090 / 4090
+		{count: 2, memoryGiB: 31.4, resident: "20", mib: largeMiB}, // RTX 5090
+		{count: 2, memoryGiB: 79.1, resident: "20", mib: largeMiB}, // A100 80 GB
+		{count: 2, memoryGiB: 15.6, reject: true},                  // 16 GB cards
 		{count: 1, memoryGiB: 31.4, reject: true},
 	} {
 		result, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{Count: tc.count, Vendor: "nvidia", MinMemoryGiB: tc.memoryGiB})

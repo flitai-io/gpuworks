@@ -5,13 +5,14 @@ import React from "react";
 
 // A card index names a card on one machine (GWKS-522): when the operator picks
 // another node, the card choice made for the previous one starts over. The
-// hook is wired to antd's onValuesChange, as on the deploy page, so only what
+// hook is wired to the form's onValuesChange, as on the deploy page, so only what
 // the operator changes reaches it; loading an edit's values does not.
 
 const { render, cleanup, fireEvent, screen } = await import(
   "@testing-library/react"
 );
-const { Form } = await import("antd");
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployField, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const useDeployFormChanges = (
   await import("../src/pages/deploy/useDeployFormChanges.ts")
 ).default;
@@ -20,23 +21,23 @@ afterEach(() => cleanup());
 after(() => dom.window.close());
 
 function mount(initial: Record<string, unknown>) {
-  let form: import("antd").FormInstance;
+  let form: DeployFormInstance;
   function Host() {
-    [form] = Form.useForm();
+    form = useDeployForm(initial);
     const onValuesChange = useDeployFormChanges({
       form,
       templates: [],
       images: [],
     });
     return (
-      <Form form={form} initialValues={initial} onValuesChange={onValuesChange}>
-        <Form.Item name="node_uuid">
+      <DeploymentForm form={form} onValuesChange={onValuesChange}>
+        <DeployField name="node_uuid">
           <input aria-label="node" />
-        </Form.Item>
-        <Form.Item name="tp">
+        </DeployField>
+        <DeployField name="tp">
           <input aria-label="tp" />
-        </Form.Item>
-      </Form>
+        </DeployField>
+      </DeploymentForm>
     );
   }
   render(<Host />);

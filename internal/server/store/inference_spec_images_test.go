@@ -68,10 +68,10 @@ func TestSetDeploymentCatalogSelectionWritesOnlyOverTheSnapshotItRead(t *testing
 
 	const refreshed = `{"template_id":3,"spec_name":"general","image_sources":["b"]}`
 	tenant := st.InTenant(DefaultTenantID)
-	if err := st.InTenant(DefaultTenantID+1).SetDeploymentCatalogSelection(dep.ID, read, refreshed); !errors.Is(err, ErrNotFound) {
+	if err := st.InTenant(DefaultTenantID+1).SetDeploymentCatalogSelection(testAudit(), dep.ID, read, refreshed); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("another tenant's deployment: err = %v, want ErrNotFound", err)
 	}
-	if err := tenant.SetDeploymentCatalogSelection(dep.ID, read, refreshed); err != nil {
+	if err := tenant.SetDeploymentCatalogSelection(testAudit(), dep.ID, read, refreshed); err != nil {
 		t.Fatal(err)
 	}
 	select {
@@ -82,7 +82,7 @@ func TestSetDeploymentCatalogSelectionWritesOnlyOverTheSnapshotItRead(t *testing
 	case <-time.After(2 * time.Second):
 		t.Fatal("the replacement announced nothing")
 	}
-	if err := tenant.SetDeploymentCatalogSelection(dep.ID, read, `{"stale":true}`); !errors.Is(err, ErrStateChanged) {
+	if err := tenant.SetDeploymentCatalogSelection(testAudit(), dep.ID, read, `{"stale":true}`); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("write over a snapshot that changed: err = %v, want ErrStateChanged", err)
 	}
 	stored, err := st.GetDeployment(dep.ID)
@@ -92,13 +92,13 @@ func TestSetDeploymentCatalogSelectionWritesOnlyOverTheSnapshotItRead(t *testing
 	if stored.CatalogSelectionSnapshot != refreshed {
 		t.Fatalf("snapshot = %s, want %s", stored.CatalogSelectionSnapshot, refreshed)
 	}
-	if err := tenant.SetDeploymentCatalogSelection(dep.ID+100, read, refreshed); !errors.Is(err, ErrNotFound) {
+	if err := tenant.SetDeploymentCatalogSelection(testAudit(), dep.ID+100, read, refreshed); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("gone deployment: err = %v, want ErrNotFound", err)
 	}
-	if err := st.SetDeploymentState(dep.ID, DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(testAudit(), dep.ID, DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
-	if err := tenant.SetDeploymentCatalogSelection(dep.ID, refreshed, read); !errors.Is(err, ErrStateChanged) {
+	if err := tenant.SetDeploymentCatalogSelection(testAudit(), dep.ID, refreshed, read); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("deployment being deleted: err = %v, want ErrStateChanged", err)
 	}
 	if stored, err := st.GetDeployment(dep.ID); err != nil || stored.CatalogSelectionSnapshot != refreshed {

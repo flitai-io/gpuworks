@@ -13,7 +13,7 @@ const { Badge, badgeColors } = await import("../src/components/ui/badge.tsx");
 const { badgeCategoricalTokens, badgeStatusTokens } = await import("../src/components/ui/badge-colors.ts");
 const { Alert, AlertAction, AlertDescription, AlertIcon, AlertTitle } = await import("../src/components/ui/alert.tsx");
 const { Container, ContainerBody, ContainerFooter, ContainerHeader } = await import("../src/components/ui/container.tsx");
-const { useSurface } = await import("../src/lib/surface-context.tsx");
+const { SurfaceProvider, useSurface } = await import("../src/lib/surface-context.tsx");
 afterEach(cleanup);
 
 const series = (n: number, f = (i: number) => i) => Array.from({ length: n }, (_, i) => f(i));
@@ -396,12 +396,16 @@ test("a default alert without icon or description is a status and a custom role 
 
 // ---------- Container ----------
 
-test("container provides raised and floating surfaces to its header, body and footer", () => {
+test("container provides one raised surface to its header, body and footer", () => {
   function Surface({ label }: { label: string }) { return <span>{`${label}:${useSurface()}`}</span>; }
   render(<Container data-testid="c"><ContainerHeader><Surface label="header" /></ContainerHeader><ContainerBody><Surface label="body" /></ContainerBody><ContainerFooter><Surface label="footer" /></ContainerFooter></Container>);
   assert.ok(screen.getByText("header:raised"));
-  assert.ok(screen.getByText("body:floating"));
+  assert.ok(screen.getByText("body:raised"));
   assert.ok(screen.getByText("footer:raised"));
+  // The body has no level of its own any more, in a dialog neither, so a menu opened in it matches the rest of the frame.
+  render(<SurfaceProvider role="overlay"><Container><ContainerHeader><Surface label="inner header" /></ContainerHeader><ContainerBody><Surface label="inner body" /></ContainerBody></Container></SurfaceProvider>);
+  assert.ok(screen.getByText("inner header:overlay"));
+  assert.ok(screen.getByText("inner body:overlay"));
   assert.equal(screen.getByText("header:raised").closest("header")!.getAttribute("data-slot"), "container-header");
   assert.equal(screen.getByText("footer:raised").closest("footer")!.getAttribute("data-slot"), "container-footer");
 });

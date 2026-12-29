@@ -1,32 +1,17 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { afterEach, test } from "node:test";
-import { JSDOM } from "jsdom";
 import React from "react";
-import { createInstance } from "i18next";
-import { I18nextProvider, initReactI18next } from "react-i18next";
+import { I18nextProvider } from "react-i18next";
+import { createI18n, dom } from "./helpers/dom.ts";
 
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
-  Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
+if (!("getAnimations" in dom.window.Element.prototype)) {
+  Object.defineProperty(dom.window.Element.prototype, "getAnimations", { configurable: true, value: () => [] });
 }
-Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
-Object.defineProperty(dom.window, "matchMedia", { configurable: true, value: () => ({ matches: false, addListener() {}, removeListener() {}, addEventListener() {}, removeEventListener() {}, dispatchEvent: () => false }) });
-class ResizeObserverStub { observe() {} unobserve() {} disconnect() {} }
-Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub, configurable: true });
 
-const read = (ns: string) => JSON.parse(fs.readFileSync(new URL(`../src/i18n/locales/en/${ns}.json`, import.meta.url), "utf8"));
-const i18n = createInstance();
-await i18n.use(initReactI18next).init({
-  lng: "en",
-  fallbackLng: "en",
-  resources: { en: { ai: read("ai"), common: read("common") } },
-  defaultNS: "ai",
-  interpolation: { escapeValue: false },
-});
+const { i18n } = await createI18n(["ai", "common"], "en");
 
 const { cleanup, fireEvent, render, screen, waitFor, within } = await import("@testing-library/react");
-const { Drawer } = await import("antd");
+const { SideDrawer: Drawer } = await import("../src/ui-kit/SideDrawer.tsx");
 const { default: AIAssistant } = await import("../src/components/AIAssistant.tsx");
 const { default: AssistantPanel } = await import("../src/assistant/AssistantPanel.tsx");
 const { AssistantProvider, useAssistantSubjects } = await import("../src/assistant/AssistantContext.tsx");
@@ -189,6 +174,21 @@ test("one click runs the task in the side panel: rule finding first, then steps,
   await waitFor(() => assert.ok(screen.getByText("First text 1.8s · total 6.9s · 1 tool calls · 2 model calls · 3200 tokens")));
   assert.ok(screen.getByText(/the KV cache does not fit\./));
   assert.equal(screen.queryByRole("button", { name: "Stop" }), null);
+  const messages = screen.getByTestId("assistant-messages");
+  const reasoning = screen.getByText("Reasoning").closest("details")!;
+  fireEvent.click(screen.getByText("Reasoning"));
+  assert.equal(reasoning.open, true);
+  messages.scrollTop = 187;
+  fireEvent.scroll(messages);
+  const panel = screen.getByRole("dialog", { name: /AI Assistant/ });
+  fireEvent.click(within(panel).getByRole("button", { name: "Close" }));
+  await waitFor(() => assert.equal(messages.isConnected, false));
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+  const restored = await screen.findByTestId("assistant-messages");
+  assert.equal(restored.scrollTop, 187);
+  assert.equal(screen.getByText("Reasoning").closest("details")!.open, true);
+  const bubble = screen.getByText("Root cause").closest('[aria-live="polite"]')!;
+  assert.match(bubble.className, /markdown-content.*text-fg-default/);
   // The next step is a click too.
   assert.ok(within(screen.getByLabelText("Suggested follow-ups")).getByRole("button", { name: "Give me the complete corrected launch arguments" }));
 });
@@ -466,4 +466,95 @@ test("selfCorrectable covers only the model's own mistakes", () => {
   for (const e of ["HTTP 403: forbidden", "/api/v1/apikeys is not readable by the assistant (API keys)", "context deadline exceeded"]) {
     assert.ok(!selfCorrectable(e), e);
   }
+});
+
+test("empty input disables Send; Shift+Enter and IME Enter do not send; Enter submits and clears draft", async () => {
+  const asked = fakeServer({ ask: () => sse(frame("text", { delta: "ok" }), frame("done", done)) });
+  shell(null);
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+  const input = await screen.findByRole("textbox", { name: "Question" }) as HTMLTextAreaElement;
+  const sendBtn = screen.getByRole("button", { name: "Send" }) as HTMLButtonElement;
+  assert.equal(sendBtn.disabled, true);
+
+  fireEvent.change(input, { target: { value: "   " } });
+  assert.equal(sendBtn.disabled, true);
+  fireEvent.keyDown(input, { key: "Enter" });
+  assert.equal(asked.length, 0);
+
+  fireEvent.change(input, { target: { value: "check gpu" } });
+  assert.equal(sendBtn.disabled, false);
+
+  fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+  assert.equal(asked.length, 0);
+  assert.equal(input.value, "check gpu");
+
+  fireEvent.keyDown(input, { key: "Enter", isComposing: true });
+  fireEvent.keyDown(input, { key: "Enter", keyCode: 229 });
+  assert.equal(asked.length, 0);
+  assert.equal(input.value, "check gpu");
+
+  fireEvent.keyDown(input, { key: "Enter" });
+  await waitFor(() => assert.equal(asked.length, 1));
+  assert.equal(asked[0].body.question, "check gpu");
+  assert.equal(input.value, "");
+  await screen.findByText("ok");
+});
+
+test("stopping a stream can be retried to completion", async () => {
+  const stream = liveStream();
+  let calls = 0;
+  fakeServer({
+    findings: () => json({ items: [], total: 0 }),
+    ask: (body, init) => (++calls === 1 ? stream.respond(body, init) : sse(...answerFrames)),
+  });
+  renderInstance();
+  fireEvent.click(screen.getByRole("button", { name: "AI diagnose" }));
+  stream.push("text", { delta: "Partial" });
+  await screen.findByText("Partial");
+  fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+  await waitFor(() => assert.ok(screen.getByText(/^Stopped\./)));
+  assert.equal(screen.queryByRole("button", { name: "Stop" }), null);
+
+  fireEvent.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => assert.ok(screen.getByText(/the KV cache does not fit\./)));
+  assert.equal(calls, 2);
+});
+
+test("Escape closes the assistant only when focus is inside it", async () => {
+  fakeServer({});
+  shell(null);
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+  const input = await screen.findByRole("textbox", { name: "Question" });
+  assert.equal(document.body.classList.contains("assistant-open"), true);
+
+  fireEvent.keyDown(document.body, { key: "Escape", keyCode: 27 });
+  assert.equal(document.body.classList.contains("assistant-open"), true);
+  assert.ok(screen.getByRole("dialog", { name: /AI Assistant/ }));
+
+  input.focus();
+  fireEvent.keyDown(input, { key: "Escape", keyCode: 27 });
+  await waitFor(() => assert.equal(document.body.classList.contains("assistant-open"), false));
+});
+
+test("picking another page subject toggles aria-pressed and changes the ask target", async () => {
+  const asked = fakeServer({ ask: () => sse(frame("text", { delta: "checked" }), frame("done", done)) });
+  shell(<Page subjects={[
+    { subject: { kind: "deployment", id: 4, label: "qwen3" }, tasks: [] },
+    { subject: { kind: "instance", uuid: "bad-1", label: "bad-1" }, tasks: ["instance.diagnose"], attention: "Failed" },
+  ]} />);
+  fireEvent.keyDown(window, { key: "i", ctrlKey: true });
+  const group = await screen.findByRole("group", { name: "About:" });
+  const dep = within(group).getByRole("button", { name: "Deployment qwen3" });
+  const inst = within(group).getByRole("button", { name: "Instance bad-1" });
+  assert.equal(dep.getAttribute("aria-pressed"), "true");
+  assert.equal(inst.getAttribute("aria-pressed"), "false");
+
+  fireEvent.click(inst);
+  assert.equal(dep.getAttribute("aria-pressed"), "false");
+  assert.equal(inst.getAttribute("aria-pressed"), "true");
+
+  fireEvent.change(screen.getByRole("textbox", { name: "Question" }), { target: { value: "why failed?" } });
+  fireEvent.click(screen.getByRole("button", { name: "Send" }));
+  await waitFor(() => assert.equal(asked.length, 1));
+  assert.deepEqual(asked[0].body, { task: "ask", instance_uuid: "bad-1", locale: "en", question: "why failed?" });
 });

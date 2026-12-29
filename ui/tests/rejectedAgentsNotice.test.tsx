@@ -122,8 +122,8 @@ test("the notice states the hosts and the latest attempt in one line, and the fi
   assert.equal(view.container.querySelector('[data-part="sources"]'), null);
   assert.equal(view.container.querySelector('[data-part="fixes"]'), null);
   assert.ok(!document.body.textContent?.includes("41374"), "the per-attempt port is not shown");
-  // The tone of the upgrade notice, not a warning box.
-  assert.equal(view.container.querySelector('[data-slot="alert"]')?.getAttribute("data-status"), "default");
+  // A rejected connection requires attention.
+  assert.equal(view.container.querySelector('[data-slot="alert"]')?.getAttribute("data-status"), "warning");
 
   const how = await openHowTo();
   const rows = [...document.querySelectorAll('[data-part="sources"] li')].map((li) => li.textContent);

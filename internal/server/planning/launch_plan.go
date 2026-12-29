@@ -243,6 +243,9 @@ func PlanLaunch(ctx context.Context, st LaunchPlanReader, networks Networks, req
 	if req.Preview && req.NeedsMetricsPort() {
 		req.MetricsPort = PreviewMetricsPort
 	}
+	if err := req.ImageKV.ValidateDiskConfig(req.Quick); err != nil {
+		return LaunchPlan{}, err
+	}
 	input, err := launchInput(st, req)
 	if err != nil {
 		return LaunchPlan{}, err

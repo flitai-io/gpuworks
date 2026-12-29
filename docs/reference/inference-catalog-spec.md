@@ -12,9 +12,9 @@
 解析器（`ParseYAML`）的行为约定适用于全文档：
 
 > [!IMPORTANT]
-> **严格模式与小写归一**：`ParseYAML` 启用 `KnownFields(true)`，任何拼错或已退役的未知键都会直接拒绝导入；`model_id`、`source`、`engine`、`quantization`、`vendor` 等大小写不敏感字段统一转小写存储并在各自作用域内唯一。
+> **严格模式与小写归一**：`ParseYAML` 启用 `KnownFields(true)`，任何拼错或已退役的未知键都会直接拒绝导入（`model_config` 内的除外，见下）；`model_id`、`source`、`engine`、`quantization`、`vendor` 等大小写不敏感字段统一转小写存储并在各自作用域内唯一。
 
-- **未知键直接拒绝**（`KnownFields(true)`），退役字段不可能静默存活于导入；
+- **未知键直接拒绝**（`KnownFields(true)`），退役字段不可能静默存活于导入；唯一例外是 `model_config`，其中不认识的字段会被忽略并给出警告；
 - 一个文件恰好一个 YAML 文档；
 - 导出（`MarshalYAML`）同样先过校验，写出的文档一定能再导入；
 - 大小写不敏感的字段（model_id、source、engine、quantization、vendor 等）一律
@@ -123,7 +123,7 @@ models:                       # FlatCatalog：顶层只有一个 models 列表
 | `source` | `upstream` \| `user`，默认 `upstream` | 来源分类 |
 | `display_title` / `parameter_count` / `architecture` | 自由文本，trim | 展示用 |
 | `input_modalities` | 每项 ∈ `text/image/audio/video` | 去重后保序；驱动 UI 输入模态展示 |
-| `model_config` | `modelconfig.Config` 形状 | config.json 估算子集 + 目录专属 `kv_cache: false`，详见包文档 |
+| `model_config` | `modelconfig.Config` 形状 | config.json 估算子集 + 目录专属 `kv_cache: false`，详见包文档；不认识的字段被忽略，导入时给出警告 |
 | `readme_zh_cn` / `readme_en` | 只允许 `README.zh-CN.md` / `README.en.md` | 声明"包内携带该 README" |
 | `kv_bytes_per_token` | map：engine 名 → 非负整数 | **引擎自己的实测数**，不是推导值；键缺失表示该引擎无值，部署表单显示"无 token 容量"而不是错值 |
 | `context_length` | 非负 | 模型声明上下文长度 |
@@ -147,7 +147,7 @@ models:                       # FlatCatalog：顶层只有一个 models 列表
 | `memlock_unlimited` | 可选布尔，缺省 `false`；写成非布尔值（数字、字符串等）会被拒绝 | 为 `true` 时该部署的容器带 `--ulimit memlock=-1:-1`（只对这个容器取消锁定内存上限），给要锁页大块主机内存的引擎用（例如 DeepInfer 用 `cudaHostRegister` 锁住约 197 GB）。部署自己的 `docker_args` 已写 `memlock` 时以部署为准，不重复追加；与主机 RDMA 网络注入的 `memlock` 合并为一条。详见 [锁定内存](deployment-launch-sources.md#锁定内存memlock) |
 | `cpu_limit_millis` / `memory_limit_bytes` | 可选整数，毫核 / 字节；`0` 或不写表示沿用站点默认，`-1` 表示不限，小于 `-1` 报稳定错误码 `CATALOG_CPU_LIMIT_INVALID` / `CATALOG_MEMORY_LIMIT_INVALID` | 容器 CPU 上限（CFS 配额，不是绑核）与内存硬上限的模板层；部署自己的值优先。内存上限须容纳引擎整块写入的 CPU 内存层与 CPU 卸载。详见 [容器 CPU 与内存上限](deployment-launch-sources.md#容器-cpu-与内存上限) |
 | `start_timeout_sec` | 可选整数，秒；60–86400（与部署自己的 `start_timeout_sec` 同界），否则报稳定错误码 `CATALOG_START_TIMEOUT_INVALID`；显式写 `0` 等同于不写 | 该档位实例的启动健康检查预算，给首次启动要转换权重、预热缓存、耗时数十分钟的配方用。它是启动等待上限的模板一步（来源 `template`）：集群默认 → 模板 → 引擎等待上限抬高 → 部署的 `start_timeout_sec`，顺序与规则见 [启动等待上限](deployment-launch-sources.md#启动等待上限)。随档位快照保存，之后改模板不影响已有部署 |
-| `docker_args` | 可选字符串数组；每项 trim 后非空；校验与部署自己的 `container_overrides.docker_args` 完全一致（`deploy.ValidateDockerArgs`）：拒绝 `--name、`--network`、`--gpus`、`--shm-size`、`-e`、`-v`、`--mount`、`--entrypoint` 等平台已管的选项与 `--cpus`、`-m`/`--memory` 等 CPU 与内存上限选项（改写 `cpu_limit_millis`、`memory_limit_bytes`），`--ipc=host` 与本 spec 自己的 `shm_bytes` 同时出现也拒绝；取得宿主访问的项（`--privileged`、`--pid`、`--cap-add=SYS_PTRACE` 等，见[取得宿主访问的项](deployment-launch-sources.md#取得宿主访问的项)）在模板层不拒绝（模板只有平台管理员能写），部署评估时逐项警告 | 引擎需要的额外 `docker run` 选项（例如 `--cap-add=SYS_PTRACE`），是部署 `docker_args` 的模板层：先套用模板的，再套用部署自己的，最后是平台追加的（RDMA、memlock）。部署自己若没写 `--ipc=host` 但模板写了，部署自己的 `shm_bytes` 会被拒绝而不是静默失效，因为那个大小不会生效。详见 [docker run 参数的三层顺序](deployment-launch-sources.md#docker-run-参数的三层顺序) |
+| `docker_args` | 可选字符串数组；每项 trim 后非空；校验与部署自己的 `container_overrides.docker_args` 完全一致（`deploy.ValidateDockerArgs`）：拒绝 `--name、`--network`、`--gpus`、`--shm-size`、`-e`、`-v`、`--mount`、`--entrypoint` 等平台已管的选项与 `--cpus`、`-m`/`--memory` 等 CPU 与内存上限选项（改写 `cpu_limit_millis`、`memory_limit_bytes`），`--ipc=host` 与本 spec 自己的 `shm_bytes` 同时出现也拒绝，既不是选项、也不是选项的值的参数（多出来的一个词或 `--`）也拒绝，写在最后、缺了值的取值选项（如 `["--hostname"]`）也拒绝；取得宿主访问的项（`--privileged`、`--pid`、`--cap-add=SYS_PTRACE` 等，见[取得宿主访问的项](deployment-launch-sources.md#取得宿主访问的项)）在模板层不拒绝（模板只有平台管理员能写），部署评估时逐项警告 | 引擎需要的额外 `docker run` 选项（例如 `--cap-add=SYS_PTRACE`），是部署 `docker_args` 的模板层：先套用模板的，再套用部署自己的，最后是平台追加的（RDMA、memlock）。部署自己若没写 `--ipc=host` 但模板写了，部署自己的 `shm_bytes` 会被拒绝而不是静默失效，因为那个大小不会生效。详见 [docker run 参数的三层顺序](deployment-launch-sources.md#docker-run-参数的三层顺序) |
 | `dirs[]` | 可选，至多 8 项；`name` 为 1–32 个小写字母、数字或 `-`（首尾不为 `-`），spec 内唯一；`mount_path` 为容器绝对路径、规整、不是 `/`，与 spec 的其他容器路径不重叠（[一个容器路径空间](#模板与平台的分工)）；`limit_bytes` 为字节数，> 0 且 ≤ 64 TiB（`1<<46`）；`retain` 只能是 `deployment`，缺省时导入写回 | 平台为部署在它运行的每个节点上保留的可写主机目录，见 [dirs：托管的可写目录](#dirs托管的可写目录) |
 | `gpus` | 必填 | 见下 |
 | `args` | 字符串数组 | 进入引擎命令行，支持 `${VAR}` [变量展开](#变量展开)；部署时按参数字典拆分（见下） |
@@ -911,6 +911,7 @@ performance_tradeoffs:
 | `CATALOG_HEALTH_ENDPOINT_UNDECLARED` | `engine: callable` 且既没有 `api.health_endpoint` 也没有 `api.health_probe` | 就绪探测用默认的 `/health`；`vllm` / `sglang` 的 `/health` 是引擎自带的，不提示 |
 | `CATALOG_ARG_PASSED_THROUGH` | `args` 里某个字典参数的值字典读不出来（`params.flag` / `value` / `key`） | 原样传给引擎；部署表单和显存估算看不到这个值 |
 | `CATALOG_DISPLAY_PROFILE_RETIRED` | spec 还写着 `display_profile` 或 `gpus.display_target` | 这两个字段已被忽略，界面显示的是 `display_name_zh_cn` / `display_name_en`（都没有时显示 `name`） |
+| `CATALOG_MODEL_CONFIG_KEYS_IGNORED` | `model_config` 里有当前版本不使用的字段（`params.keys`，逗号分隔）；它属于模型，`params` 没有 `spec` | 这些字段被忽略，显存估算可能不够准确 |
 | `CATALOG_PERFORMANCE_TRADEOFFS_NOT_KEPT` | spec 写了 `performance_tradeoffs` | 已校验但不保留：平台只读取内置目录里的理由（见 [performance_tradeoffs](#performance_tradeoffs降速参数的理由)） |
 | `CATALOG_CALLABLE_SERVED_NAME_FIXED` | `engine: callable` 的 `args` / `entrypoint` 里 `--served-model-name` 的值没有用 `${SERVED_MODEL_NAME}`（`params.name` 是写死的值） | 会校验模型名的引擎只认这个写死的名字，部署的服务名与它不同时请求和健康检查都会 404；adapter 不看模型名或作者有意固定时可以忽略 |
 

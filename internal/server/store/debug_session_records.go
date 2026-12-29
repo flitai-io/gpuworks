@@ -39,14 +39,34 @@ const debugSessionRecordsKept = 100
 // OpenDebugSession records that a debug session opens, and drops the
 // oldest records beyond the ones kept.
 func (s *Store) OpenDebugSession(ctx context.Context, rec DebugSessionRecord) error {
+	return s.openDebugSession(ctx, nil, rec)
+}
+
+// OpenDebugSessionAudited records that a debug session opens and appends its
+// audit event in the same transaction.
+func (s *Store) OpenDebugSessionAudited(ctx context.Context, by Audit, rec DebugSessionRecord) error {
+	return s.openDebugSession(ctx, &by, rec)
+}
+
+func (s *Store) openDebugSession(ctx context.Context, audit *Audit, rec DebugSessionRecord) error {
 	rec.StartedAt, rec.Until, rec.Ended, rec.EndedAt = rec.StartedAt.UTC(), rec.Until.UTC(), "", nil
-	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	write := func(tx *gorm.DB, auditRec *auditTx) error {
 		if err := tx.Create(&rec).Error; err != nil {
 			return err
 		}
 		keep := tx.Model(&DebugSessionRecord{}).Select("id").Order("started_at DESC, id DESC").Limit(debugSessionRecordsKept)
-		return tx.Where("id NOT IN (?)", keep).Delete(&DebugSessionRecord{}).Error
-	})
+		if err := tx.Where("id NOT IN (?)", keep).Delete(&DebugSessionRecord{}).Error; err != nil {
+			return err
+		}
+		if auditRec != nil {
+			return auditRec.ok(DebugSessionAuditObject(rec.ID))
+		}
+		return nil
+	}
+	if audit != nil {
+		return s.auditedTx(ctx, *audit, txOn(s.db), write)
+	}
+	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
 }
 
 // EndDebugSession records how an open session ended; a session already
@@ -55,6 +75,24 @@ func (s *Store) EndDebugSession(ctx context.Context, id, reason string, at time.
 	at = at.UTC()
 	return s.db.WithContext(ctx).Model(&DebugSessionRecord{}).Where("id = ? AND ended = ''", id).
 		Updates(map[string]any{"ended": reason, "ended_at": &at}).Error
+}
+
+// EndDebugSessionAudited records an operator stopping a debug session and
+// appends its audit event in the same transaction.
+func (s *Store) EndDebugSessionAudited(ctx context.Context, by Audit, id, reason string, at time.Time) error {
+	at = at.UTC()
+	return s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		res := tx.Model(&DebugSessionRecord{}).Where("id = ? AND ended = ''", id).
+			Updates(map[string]any{"ended": reason, "ended_at": &at})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			rec.unchanged()
+			return nil
+		}
+		return rec.ok(DebugSessionAuditObject(id))
+	})
 }
 
 // EndOpenDebugSessions ends every session still recorded open except the

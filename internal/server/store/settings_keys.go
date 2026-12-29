@@ -1,6 +1,9 @@
 package store
 
-import "errors"
+import (
+	"errors"
+	"slices"
+)
 
 // SettingKey is the identity of a platform setting row. GetSetting/SetSetting
 // take it rather than a plain string so a new key has to be declared here
@@ -12,6 +15,9 @@ import "errors"
 type SettingKey string
 
 const (
+	// SettingTemplateRepository selects the controller's signed template source.
+	SettingTemplateRepository SettingKey = "template_repository"
+
 	// SettingNetwork is the global network/acceleration preset (URL rewrites
 	// plus HTTP proxy) applied to every node without an override.
 	SettingNetwork SettingKey = "network"
@@ -74,6 +80,9 @@ const (
 	// memory limit per card as one JSON value (store.ContainerResourcePolicy).
 	SettingContainerResources SettingKey = "container_resources"
 
+	// SettingComputeContainers holds the compute container policy (ccrow.Policy,
+	// ADR 0173).
+	SettingComputeContainers SettingKey = "compute_containers"
 	// SettingBenchmarkQueue holds how long a benchmark run may wait in the
 	// queue as one JSON value (store.BenchmarkQueuePolicy).
 	SettingBenchmarkQueue SettingKey = "benchmark_queue"
@@ -99,11 +108,22 @@ const (
 	// generic settings routes neither list nor accept it.
 	SettingDataRetention SettingKey = "data_retention"
 
+	// SettingAuditRetentionDays holds how many days audit events are kept
+	// before age-based trimming (ADR 0104 decision 6, revision 3). Kept
+	// separate from SettingDataRetention so community writes cannot overwrite
+	// it; the generic settings routes neither list nor accept it.
+	SettingAuditRetentionDays SettingKey = "audit_retention_days"
+
 	// SettingAccessAddress holds the platform access address as one JSON value
 	// (store.AccessAddress). Only its own route reads and writes it; the
 	// generic settings routes neither list nor accept it.
 	// Ownership: platform.
 	SettingAccessAddress SettingKey = "access_address"
+
+	// SettingServerListen names server.yaml's listen configuration in audit
+	// events; listen bindings stay per-member in server.yaml and are never
+	// stored in the settings table.
+	SettingServerListen SettingKey = "listen"
 )
 
 // SettingKeys returns every setting key this server writes on its own. The
@@ -120,6 +140,21 @@ func SettingKeys() []SettingKey {
 		SettingDataRetention,
 		SettingAccessAddress,
 	}
+}
+
+// otherSettingKeys are the declared keys that neither SettingKeys nor
+// ServerFileSettingKeys has.
+var otherSettingKeys = []SettingKey{
+	SettingTemplateRepository, SettingImageRegistryRewrites, SettingImageRegistryMirrors, SettingOfficialCatalogs,
+	SettingUsageReportLastDay, SettingControlPlane, SettingStoragePolicy, SettingContainerResources,
+	SettingBenchmarkQueue, SettingSecurityPolicy, SettingBranding, SettingAuditRetentionDays, SettingServerListen,
+	SettingComputeContainers,
+}
+
+// knownSettingKey reports whether key is one this server declares, a node's
+// own network settings aside.
+func knownSettingKey(key SettingKey) bool {
+	return slices.Contains(SettingKeys(), key) || IsServerFileSetting(key) || slices.Contains(otherSettingKeys, key)
 }
 
 // String makes a SettingKey usable where a plain string is required (the

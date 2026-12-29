@@ -34,7 +34,7 @@ export default function CredentialLoginAccess({ credential, onClose, onTest }: {
   };
 
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) onClose(); }}>
-    <DialogContent closeButtonDisabled={busy}>
+    <DialogContent nestedBackdrop closeButtonLabel={t("common:actions.close")} closeButtonDisabled={busy}>
       <DialogHeader>
         <DialogTitle>{t("pull.credentials.testFor", { host: credential.host })}</DialogTitle>
         <DialogDescription>{t("pull.credentials.host")}: {credential.host}</DialogDescription>

@@ -70,6 +70,14 @@ func clusterUpgradeHandler(bundle *enrollmentBundle, session joinedRaftSession, 
 				response.AgentConnections = &held
 			}
 		}
+		if catchUp, ok := session.(interface{ DatabaseCatchUp() (bool, string, bool) }); ok {
+			if met, lastErr, known := catchUp.DatabaseCatchUp(); known {
+				response.DatabaseCaughtUp = &met
+				if !met {
+					response.DatabaseCatchUpError = lastErr
+				}
+			}
+		}
 		for _, member := range status.Members {
 			response.Members = append(response.Members, enrollment.ClusterUpgradeMember{
 				Address: member.Address, Reported: member.Reported, Markers: member.Markers, Last: member.Last,

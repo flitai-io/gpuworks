@@ -24,11 +24,11 @@ func TestMaterialWantedCacheLargeClusterScale(t *testing.T) {
 	db := st.DB().WithContext(ctx)
 	digest := func(i int) string { return fmt.Sprintf("%064x", i+1) }
 
-	t2Created, err := st.CreateTenant(ctx, store.NewTenant{Slug: "scale-t2", Name: "Scale T2"}, func() *store.TenantLimit { return nil })
+	t2Created, err := st.CreateTenant(ctx, store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.NewTenant{Slug: "scale-t2", Name: "Scale T2"}, func() *store.TenantLimit { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}
-	t3Created, err := st.CreateTenant(ctx, store.NewTenant{Slug: "scale-t3", Name: "Scale T3"}, func() *store.TenantLimit { return nil })
+	t3Created, err := st.CreateTenant(ctx, store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.NewTenant{Slug: "scale-t3", Name: "Scale T3"}, func() *store.TenantLimit { return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

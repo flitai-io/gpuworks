@@ -1,5 +1,5 @@
 // Selected text has its own colour, and the rule that applies it stays outside
-// the cascade layers so it beats Zeron's managed inputs and antd without
+// the cascade layers so it beats Zeron's managed inputs without
 // editing them (GWKS-540).
 import assert from "node:assert/strict";
 import fs from "node:fs";

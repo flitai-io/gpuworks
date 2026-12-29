@@ -116,7 +116,7 @@ func (s *ClusterRaftSession) installJoinedEnrollmentIdentity(ctx context.Context
 
 // clusterGeneration is the cluster generation the joined database records.
 func (s *ClusterRaftSession) clusterGeneration(ctx context.Context) (uint64, error) {
-	st, err := store.OpenJoinedMemberStore(ctx, s.Database(), bus.New())
+	st, err := store.OpenJoinedMemberStoreWith(ctx, s.Database(), bus.New(), store.OpenOptions{Audit: s.audit})
 	if err != nil {
 		return 0, err
 	}

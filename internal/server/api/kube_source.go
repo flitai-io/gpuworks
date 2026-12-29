@@ -194,10 +194,12 @@ func (a *apiHandlers) kubeClusterOperation(w http.ResponseWriter, r *http.Reques
 		if a.d.Log != nil && !dryRun {
 			a.d.Log.Info("kubernetes cluster manifest", "cluster", c.Name, "removed", remove, "objects", len(results))
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.KubeClusterAuditObject(c), store.AuditResultOK, "")
 		writeJSON(w, http.StatusOK, out)
 	case errors.As(err, &opErr):
 		out.Code, out.Error = ErrorKubeClusterOperationFailed, err.Error()
 		out.Params = &dto.KubeOperationErrorParams{Step: opErr.Step, Reason: opErr.Err.Error()}
+		noteProductError(w, out.Code, map[string]any{"step": opErr.Step})
 		writeJSON(w, statusProviderFailed, out)
 	case errors.Is(err, store.ErrNotFound):
 		// The account the entry came from is gone.

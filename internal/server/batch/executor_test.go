@@ -733,7 +733,7 @@ func TestAMemberWithoutTheInputFileHoldsTheBatch(t *testing.T) {
 func TestAHoldIsWrittenOnceAndNeverOnAFinishedBatch(t *testing.T) {
 	r := newRig(t, Config{FilesElsewhere: true}, echo)
 	repo := r.repo
-	if err := repo.CreateBatch(Batch{ID: "batch_done", InputFileID: "file_x", Status: StatusCompleted}); err != nil {
+	if err := repo.CreateBatch(Audit{}, Batch{ID: "batch_done", InputFileID: "file_x", Status: StatusCompleted}); err != nil {
 		t.Fatal(err)
 	}
 	if err := repo.Hold("batch_done", HeldInputNotHere, "m"); err != nil {
@@ -747,7 +747,7 @@ func TestAHoldIsWrittenOnceAndNeverOnAFinishedBatch(t *testing.T) {
 	}
 	held := &countingRepo{memRepo: repo}
 	r.svc = New(held, r.send, r.cfg)
-	if err := repo.CreateBatch(Batch{ID: "batch_elsewhere", InputFileID: "file-0123456789abcdef01234567", Status: StatusInProgress, ExpiresAt: r.clock.Now().Add(time.Hour)}); err != nil {
+	if err := repo.CreateBatch(Audit{}, Batch{ID: "batch_elsewhere", InputFileID: "file-0123456789abcdef01234567", Status: StatusInProgress, ExpiresAt: r.clock.Now().Add(time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
 	for range 2 {

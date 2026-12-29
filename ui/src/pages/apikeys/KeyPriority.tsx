@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 
 import { api, type ApiKey, type ApiKeyPriority, type PriorityClasses } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
-import { useIsAdmin } from "../../components/useIsAdmin";
+import { useConsoleActions } from "../../extensions/featureAccess";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
@@ -20,8 +20,8 @@ function nameOf(classes: PriorityClasses | null, name: string): string {
   return found ? classLabel(found) : name;
 }
 
-// KeyPriorityDialog binds a key's requests to a priority class; only an
-// administrator may. The classes and policies offered are the server's.
+// KeyPriorityDialog binds a key's requests to a priority class. The classes
+// and policies offered are the server's.
 function KeyPriorityDialog({ apiKey, classes, open, onClose, onSaved }: {
   apiKey: ApiKey;
   classes: PriorityClasses;
@@ -34,11 +34,15 @@ function KeyPriorityDialog({ apiKey, classes, open, onClose, onSaved }: {
   const [draft, setDraft] = useState<ApiKeyPriority>(apiKey.priority);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // The draft starts from the key once per opening: the page polls its keys
+  // behind the dialog, and a poll must not undo what is being chosen.
+  const startedFor = useRef<string | null>(null);
   useEffect(() => {
-    if (open) {
-      setDraft({ ...apiKey.priority, policy: apiKey.priority.policy || classes.default_policy });
-      setError(null);
-    }
+    if (!open) { startedFor.current = null; return; }
+    if (startedFor.current === apiKey.prefix) return;
+    startedFor.current = apiKey.prefix;
+    setDraft({ ...apiKey.priority, policy: apiKey.priority.policy || classes.default_policy });
+    setError(null);
   }, [open, apiKey, classes.default_policy]);
   const classOptions = (noneLabel: string) => [
     { value: NONE, label: noneLabel },
@@ -58,36 +62,36 @@ function KeyPriorityDialog({ apiKey, classes, open, onClose, onSaved }: {
   };
   const defaultClass = classes.items.find((c) => c.default);
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
+      <DialogContent closeButtonDisabled={saving} closeButtonLabel={t("actions.close")}>
         <DialogHeader>
           <DialogTitle>{t("priority.title", { name: apiKey.name })}</DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-3">
-          <label className="flex flex-col gap-1">
-            <span>{t("priority.class")}</span>
+          <div className="flex flex-col gap-1">
+            <span className="text-body font-medium text-fg-default">{t("priority.class")}</span>
             <OptionSelect aria-label={t("priority.class")} value={draft.class || NONE}
               options={classOptions(t("priority.useDefault", { name: defaultClass ? classLabel(defaultClass) : "" }))}
               onChange={(value) => setDraft({ ...draft, class: value === NONE ? "" : value })} />
-          </label>
-          <label className="flex flex-col gap-1">
-            <span className="inline-flex items-center gap-1">{t("priority.policy")}<HelpTip content={t("priority.policyHelp")} /></span>
+          </div>
+          <div className="flex flex-col gap-1">
+            <span className="inline-flex items-center gap-1 text-body font-medium text-fg-default">{t("priority.policy")}<HelpTip content={t("priority.policyHelp")} /></span>
             <OptionSelect aria-label={t("priority.policy")} value={draft.policy}
               options={classes.policies.map((p) => ({ value: p, label: t(`priority.policies.${p}`, { defaultValue: p }) }))}
               onChange={(value) => setDraft({ ...draft, policy: value, ceiling: classes.ceiling_policies.includes(value) ? draft.ceiling : "" })} />
-          </label>
+          </div>
           {classes.ceiling_policies.includes(draft.policy) && (
-            <label className="flex flex-col gap-1">
-              <span>{t("priority.ceiling")}</span>
+            <div className="flex flex-col gap-1">
+              <span className="text-body font-medium text-fg-default">{t("priority.ceiling")}</span>
               <OptionSelect aria-label={t("priority.ceiling")} value={draft.ceiling || NONE}
                 options={classOptions(t("priority.ownClass"))}
                 onChange={(value) => setDraft({ ...draft, ceiling: value === NONE ? "" : value })} />
-            </label>
+            </div>
           )}
           {error && <Notice tone="danger" title={error} />}
         </div>
         <DialogFooter>
-          <Button variant="secondary" onClick={onClose}>{tc("actions.cancel")}</Button>
+          <Button variant="secondary" disabled={saving} onClick={onClose}>{tc("actions.cancel")}</Button>
           <Button variant="primary" loading={saving} onClick={save}>{t("priority.save")}</Button>
         </DialogFooter>
       </DialogContent>
@@ -96,15 +100,18 @@ function KeyPriorityDialog({ apiKey, classes, open, onClose, onSaved }: {
 }
 
 // KeyPriorityCell shows a key's class and policy, with a button that opens
-// the binding dialog for an administrator. classes is the server's list; until
-// it loads the cell shows the raw names.
+// the binding dialog for a viewer the console manifest grants
+// priority_classes.assign. A manifest that could not be read grants nothing
+// here: the viewer may be one whose save the server refuses. classes is the
+// server's list; until it loads, or for a viewer who may not read it, the
+// cell shows the raw names.
 export function KeyPriorityCell({ apiKey, classes, onChanged }: {
   apiKey: ApiKey;
   classes: PriorityClasses | null;
   onChanged: () => void;
 }) {
   const { t } = useTranslation("apikeys");
-  const isAdmin = useIsAdmin();
+  const mayAssign = useConsoleActions().actions.has("priority_classes.assign");
   const [open, setOpen] = useState(false);
   const p = apiKey.priority ?? { class: "", ceiling: "", policy: "" };
   const label = p.class ? nameOf(classes, p.class) : t("priority.defaultClass");
@@ -113,7 +120,7 @@ export function KeyPriorityCell({ apiKey, classes, onChanged }: {
     <span className="inline-flex flex-wrap items-center gap-1">
       <span>{label}</span>
       {policy && <span className="text-label text-fg-muted">{t(`priority.policies.${policy}`, { defaultValue: policy })}</span>}
-      {isAdmin && !apiKey.revoked_at && classes && (
+      {mayAssign && !apiKey.revoked_at && classes && (
         <>
           <Button size="sm" variant="ghost" aria-label={t("priority.editAria", { name: apiKey.name })} onClick={() => setOpen(true)}>
             {t("priority.edit")}
@@ -126,14 +133,16 @@ export function KeyPriorityCell({ apiKey, classes, onChanged }: {
   );
 }
 
-// usePriorityClasses reads the classes once for the page; a failure leaves the
-// cells showing names without the edit button.
-export function usePriorityClasses(): PriorityClasses | null {
+// usePriorityClasses reads the classes once for the page, unless readable is
+// false (the viewer may not read them); a failure leaves the cells showing
+// names without the edit button.
+export function usePriorityClasses(readable = true): PriorityClasses | null {
   const [classes, setClasses] = useState<PriorityClasses | null>(null);
   useEffect(() => {
+    if (!readable) return;
     let live = true;
     api.priorityClasses().then((found) => { if (live) setClasses(found); }, () => {});
     return () => { live = false; };
-  }, []);
+  }, [readable]);
   return classes;
 }

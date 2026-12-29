@@ -1,9 +1,11 @@
 package pushstate
 
 import (
+	"cmp"
 	"reflect"
 	"slices"
 	"strconv"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -11,10 +13,14 @@ import (
 	"gpuworks.ai/gpuworks/pkg/extapi"
 )
 
+// defaultMemberRestrictionMarker is the core version marker written when any
+// default-member fallback row is stored (ADR 0101 decision 5).
+const defaultMemberRestrictionMarker = "pstate." + extapi.KindActionRestrictions + ".default_member"
+
 // actionRestrictionsKind is the action restrictions table (ADR 0101
 // decision 5): a restriction that narrows, per tenant and per account and
 // per namespace, the actions the role ceiling allows. Several owners'
-// rows of one key intersect (mergeIntersect), so a push only ever takes
+// contributions intersect (mergeIntersect), so a push only ever takes
 // away. It needs the administrator's approved push:actions.restrictions,
 // which today only a compiled module's declaration gives (extapi keeps the
 // kind out of the plugin vocabulary). Its rows never lapse: an owner that
@@ -22,18 +28,29 @@ import (
 // uninstall, a withdrawal, a clear or an override of a row releases one.
 // A table is written whole on every push.
 var actionRestrictionsKind = &tableKind{
-	name:        extapi.KindActionRestrictions,
-	class:       extapi.Restrict,
-	access:      accessApproved,
-	merge:       mergeIntersect,
-	modulesOnly: true,
-	owns:        ownsActionRestrictions,
-	count:       func(t extapi.Table) int { return len(t.(*extapi.ActionRestrictionsV1).Rows) },
+	name:           extapi.KindActionRestrictions,
+	class:          extapi.Restrict,
+	access:         accessApproved,
+	merge:          mergeIntersect,
+	modulesOnly:    true,
+	featureMarkers: map[string]int{defaultMemberRestrictionMarker: 1},
+	writeMarkers: func(table extapi.Table) map[string]int {
+		for _, r := range table.(*extapi.ActionRestrictionsV1).Rows {
+			if r.DefaultMember {
+				return map[string]int{defaultMemberRestrictionMarker: 1}
+			}
+		}
+		return nil
+	},
+	owns:  ownsActionRestrictions,
+	count: func(t extapi.Table) int { return len(t.(*extapi.ActionRestrictionsV1).Rows) },
 	normalize: func(table extapi.Table) extapi.Table {
 		t := table.(*extapi.ActionRestrictionsV1)
 		out := &extapi.ActionRestrictionsV1{}
 		for _, r := range t.Rows {
-			out.Rows = append(out.Rows, extapi.ActionRestriction{TenantID: r.TenantID, UserID: r.UserID, Extension: r.Extension, Allow: normActions(r.Allow)})
+			out.Rows = append(out.Rows, extapi.ActionRestriction{
+				TenantID: r.TenantID, UserID: r.UserID, DefaultMember: r.DefaultMember, Extension: r.Extension, Allow: normActions(r.Allow),
+			})
 		}
 		slices.SortFunc(out.Rows, extapi.CompareRestrictions)
 		return out
@@ -51,15 +68,20 @@ var actionRestrictionsKind = &tableKind{
 			if !keep(row.Key()) {
 				continue
 			}
-			r.ActionRestrictions = append(r.ActionRestrictions, pstate.ActionRestriction{Owner: owner,
-				TenantID: int64(row.TenantID), UserID: int64(row.UserID), Extension: row.Extension, Allow: pstate.ActionSet(slices.Clone(row.Allow))})
+			r.ActionRestrictions = append(r.ActionRestrictions, pstate.ActionRestriction{
+				Owner: owner, TenantID: int64(row.TenantID), UserID: int64(row.UserID),
+				DefaultMember: row.DefaultMember, Extension: row.Extension, Allow: pstate.ActionSet(slices.Clone(row.Allow)),
+			})
 		}
 	},
 	empty: func() extapi.Table { return &extapi.ActionRestrictionsV1{} },
 	load: func(r *pstate.Rows, l *loader) {
 		for _, a := range r.ActionRestrictions {
 			if t, ok := l.table(a.Owner, extapi.KindActionRestrictions).(*extapi.ActionRestrictionsV1); ok {
-				t.Rows = append(t.Rows, extapi.ActionRestriction{TenantID: uint64(a.TenantID), UserID: uint64(a.UserID), Extension: a.Extension, Allow: normActions(a.Allow)})
+				t.Rows = append(t.Rows, extapi.ActionRestriction{
+					TenantID: uint64(a.TenantID), UserID: uint64(a.UserID),
+					DefaultMember: a.DefaultMember, Extension: a.Extension, Allow: normActions(a.Allow),
+				})
 			}
 		}
 	},
@@ -75,23 +97,23 @@ var actionRestrictionsKind = &tableKind{
 		// Rows do not follow the clock: a recombination for a step, a
 		// grace or an owner going down reuses them.
 		if e.prev != nil && !e.dirty {
-			c.actionRows, c.actions = e.prev.actionRows, e.prev.actions
+			c.actionRows, c.actionCompiled, c.actions = e.prev.actionRows, e.prev.actionCompiled, e.prev.actions
 			return
 		}
-		c.actionRows = s.combineActionRowsLocked(e.overrides)
-		c.actions = compileActionRows(c.actionRows)
+		c.actionRows, c.actionCompiled = s.combineActionRowsLocked(e.overrides)
+		c.actions = auth.NewActionRestrictions(c.actionCompiled)
 	},
 	// A change of what is allowed changes the console's action set.
 	changed: func(_ *State, prev, c *Combined) ([]uint, bool) {
 		if prev == nil {
-			return nil, len(c.actionRows) > 0
+			return nil, len(c.actionCompiled) > 0
 		}
-		return nil, !reflect.DeepEqual(prev.actionRows, c.actionRows)
+		return nil, !reflect.DeepEqual(prev.actionCompiled, c.actionCompiled)
 	},
 	// The accounts whose rows loosen: those the owner's rows narrowed that
 	// no other owner narrows as much, each counted once whatever the
-	// namespaces. A tenant's row (user 0) binds every account of the
-	// tenant, which pushed state does not read; it is not counted.
+	// namespaces. Tenant hard rows and default-member fallback rows (both
+	// user 0) bind accounts pushed state does not read; neither is counted.
 	impact: func(_ *State, with, without *Combined, im *Impact) {
 		type account struct{ tenant, user uint64 }
 		loosened := map[account]bool{}
@@ -180,40 +202,66 @@ func restrictionsOf(p *part) map[string]extapi.ActionRestriction {
 	return r
 }
 
-// combineActionRowsLocked is every installed owner's action restrictions
-// intersected per key (mergeIntersect), less the rows an override released.
-// An owner that is down or no longer verifies counts: a restriction never
-// lapses.
-func (s *State) combineActionRowsLocked(overrides map[ownerKind]map[string]*Override) map[string]extapi.ActionRestriction {
-	out := map[string]extapi.ActionRestriction{}
+// combineActionRowsLocked collects every installed owner's action
+// restrictions, less the rows an override released: merged by key for
+// uninstall impact, and per-owner (marking released account rows so an
+// override does not cause fallback to default_member, ADR 0101 decision 5)
+// for compilation. An owner that is down or no longer verifies counts: a
+// restriction never lapses.
+func (s *State) combineActionRowsLocked(overrides map[ownerKind]map[string]*Override) (map[string]extapi.ActionRestriction, []auth.RestrictionRow) {
+	merged := map[string]extapi.ActionRestriction{}
+	var compiled []auth.RestrictionRow
 	for _, p := range s.sortedParts(extapi.KindActionRestrictions, false) {
 		ov := overrides[ownerKind{p.owner, extapi.KindActionRestrictions}]
 		for key, r := range restrictionsOf(p) {
 			if _, released := ov[key]; released {
+				if r.UserID > 0 {
+					compiled = append(compiled, auth.RestrictionRow{
+						Owner: p.owner, TenantID: uint(r.TenantID), UserID: uint(r.UserID),
+						Extension: r.Extension, Released: true,
+					})
+				}
 				continue
 			}
-			if cur, ok := out[key]; ok {
+			compiled = append(compiled, auth.RestrictionRow{
+				Owner: p.owner, TenantID: uint(r.TenantID), UserID: uint(r.UserID),
+				DefaultMember: r.DefaultMember, Extension: r.Extension, Allow: r.Allow,
+			})
+			if cur, ok := merged[key]; ok {
 				cur.Allow = intersect(cur.Allow, r.Allow)
-				out[key] = cur
+				merged[key] = cur
 				continue
 			}
-			out[key] = r
+			merged[key] = r
 		}
 	}
-	if len(out) == 0 {
-		return nil
+	if len(merged) == 0 {
+		merged = nil
 	}
-	return out
+	slices.SortFunc(compiled, compareCompiledRestrictions)
+	return merged, compiled
 }
 
-// compileActionRows is the restrictions the hooks read; nil for none.
-func compileActionRows(rows map[string]extapi.ActionRestriction) *auth.ActionRestrictions {
-	if len(rows) == 0 {
-		return nil
+func compareCompiledRestrictions(a, b auth.RestrictionRow) int {
+	switch {
+	case a.Owner != b.Owner:
+		return strings.Compare(a.Owner, b.Owner)
+	case a.TenantID != b.TenantID:
+		return cmp.Compare(a.TenantID, b.TenantID)
+	case a.UserID != b.UserID:
+		return cmp.Compare(a.UserID, b.UserID)
+	case a.DefaultMember != b.DefaultMember:
+		if !a.DefaultMember {
+			return -1
+		}
+		return 1
+	case a.Extension != b.Extension:
+		return strings.Compare(a.Extension, b.Extension)
+	case a.Released != b.Released:
+		if !a.Released {
+			return -1
+		}
+		return 1
 	}
-	list := make([]auth.RestrictionRow, 0, len(rows))
-	for _, r := range rows {
-		list = append(list, auth.RestrictionRow{TenantID: uint(r.TenantID), UserID: uint(r.UserID), Extension: r.Extension, Allow: r.Allow})
-	}
-	return auth.NewActionRestrictions(list)
+	return 0
 }

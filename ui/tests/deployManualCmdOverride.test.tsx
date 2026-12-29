@@ -26,8 +26,8 @@ await i18n.use(initReactI18next).init({
 });
 const { cleanup, render, screen } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployImageFields = (await import("../src/pages/deploy/DeployImageFields.tsx")).default;
 const DeployRuntimeCommand = (await import("../src/pages/deploy/DeployRuntimeCommand.tsx")).default;
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
@@ -39,12 +39,12 @@ const profile = { name: "vllm", sleep: { supported: false }, quick_form_keys: []
 const script = 'set -eu\ncase "${GPUWORKS_NODE_RANK}" in\n  0) exec vllm serve /model ;;\n  *) exec vllm serve /model --headless ;;\nesac';
 
 function open(commandMode: string, command?: string) {
-  let form: FormInstance | undefined;
+  let form: DeployFormInstance | undefined;
   function Host() {
-    const [instance] = Form.useForm();
+    const instance = useDeployForm({ engine: "vllm", image_mode: "auto", command_mode: commandMode, container_cmd: command });
     form = instance;
     return (
-      <Form form={instance} initialValues={{ engine: "vllm", image_mode: "auto", command_mode: commandMode, container_cmd: command }}>
+      <DeploymentForm form={instance}>
         <DeployImageFields
           engines={{ data: [profile], loading: false }}
           imageMode="auto"
@@ -55,7 +55,7 @@ function open(commandMode: string, command?: string) {
           compatibilityWarnings={[]}
         />
         <DeployRuntimeCommand result={null} loading={false} error={null} />
-      </Form>
+      </DeploymentForm>
     );
   }
   render(<I18nextProvider i18n={i18n}><Host /></I18nextProvider>);

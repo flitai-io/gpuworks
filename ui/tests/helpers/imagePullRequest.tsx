@@ -7,7 +7,8 @@
 // body names none. Only an archive URL and a manual copy from a node carry
 // choices, and registry hosts are never offered.
 import assert from "node:assert/strict";
-import { test } from "node:test";
+import { test, beforeEach } from "node:test";
+import { loadImageActions } from "./imageActions.ts";
 import React from "react";
 import { dom } from "./dom.ts";
 import {
@@ -76,6 +77,7 @@ export function detailWith(n3: NodeRow, registrySources: string[] = ["quay.io/vl
   };
 }
 
+beforeEach(loadImageActions);
 // Each test file passes the setter of its own `restoreFetch`, so its afterEach
 // hook restores the fetch this page installed.
 export const makeRenderPage = (setRestore: (restore: () => void) => void) =>
@@ -108,7 +110,6 @@ export async function openNightly(user: ReturnType<typeof userEvent.setup>) {
   return { drawer, row: node.closest("tr") as HTMLElement };
 }
 
-// antd puts a space between the two characters of a Chinese button label.
 export const spaced = (label: string) => (label.length === 2 ? new RegExp(`^${label.split("").join(" ?")}$`) : label);
 export const PULL = spaced(z.nodeTable.pull);
 

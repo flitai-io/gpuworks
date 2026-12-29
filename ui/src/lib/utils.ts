@@ -1,6 +1,6 @@
 import { clsx, type ClassValue } from "clsx";
 import { extendTailwindMerge } from "tailwind-merge";
-import { mergeBorderWidthTokenNames, mergeMotionDurationTokenNames, mergeTypographyTokenNames, } from "@/lib/tailwind-merge-tokens";
+import { mergeBorderWidthTokenNames, mergeHeightTokenNames, mergeMotionDurationTokenNames, mergeTypographyTokenNames, } from "@/lib/tailwind-merge-tokens";
 // Tailwind v4 exposes both semantic font sizes and colors through `text-*`
 // utilities. tailwind-merge cannot discover custom @theme names at runtime,
 // so without this list it treats e.g. `text-body` as a color and removes
@@ -18,6 +18,8 @@ const mergeTailwindClasses = extendTailwindMerge({
             "border-w-b": [{ "border-b": mergeBorderWidthTokenNames }],
             "border-w-l": [{ "border-l": mergeBorderWidthTokenNames }],
             duration: [{ duration: mergeMotionDurationTokenNames }],
+            h: [{ h: mergeHeightTokenNames }],
+            "min-h": [{ "min-h": mergeHeightTokenNames }],
         },
         theme: {
             text: [...mergeTypographyTokenNames],

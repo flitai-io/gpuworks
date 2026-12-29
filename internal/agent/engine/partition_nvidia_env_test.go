@@ -2,6 +2,7 @@ package engine
 
 import (
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -9,6 +10,9 @@ import (
 
 func TestLibvgpuInjectionUsesContainerPreloadAndPerGPULimits(t *testing.T) {
 	env := buildLibvgpuInjection("/gpuworks/libvgpu.so", "instance-a", "/gpuworks/cache", 4, 8<<30, 50)
+	if got := env["GPUWORKS_DGPU_LIVE_LIMITS"]; (runtime.GOARCH == "amd64" && got != "1") || (runtime.GOARCH != "amd64" && got != "") {
+		t.Fatalf("GPUWORKS_DGPU_LIVE_LIMITS = %q on %s", got, runtime.GOARCH)
+	}
 	if got := env["LD_PRELOAD"]; got != "/gpuworks/libvgpu.so" {
 		t.Fatalf("LD_PRELOAD = %q", got)
 	}

@@ -1,8 +1,10 @@
+import { useConsoleActions } from "../../extensions/featureAccess";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "../../components/ui/card";
 import { Input } from "../../components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import { Tooltip } from "../../components/ui/tooltip";
 import EmptyState from "../../components/EmptyState";
 import { Notice } from "../../ui-kit/Notice";
@@ -74,7 +76,9 @@ export default function ImageCommunityBrowser({ onPick }: Props) {
   const reposReady = repos !== null && !reposError;
   const accessUnknown = Boolean(manualRepo.trim()) && (!reposReady || Boolean(configured && !configured.access_host));
   const accessAddress = reposReady ? (configured ? configured.access_host || "" : repositoryAPIAddress(manualRepo)) : "";
-  const access = useOutboundHostAccess([accessAddress], !accessUnknown);
+  const { actions } = useConsoleActions();
+  const canConfigure = actions.has("server.configure");
+  const access = useOutboundHostAccess([accessAddress], canConfigure && !accessUnknown);
 
   useEffect(() => {
     let alive = true;
@@ -152,6 +156,7 @@ export default function ImageCommunityBrowser({ onPick }: Props) {
   const openCard = async (repo: string) => {
     const version = ++requestVersion.current;
     setApprovalRepo("");
+    if (!canConfigure) return open(repo, cardFor(repo));
     try {
       const policy = await outboundPolicyApi.get();
       if (version !== requestVersion.current) return;
@@ -254,7 +259,7 @@ export default function ImageCommunityBrowser({ onPick }: Props) {
             {t("import.community.browse")}
           </Button>
         </div>
-        {accessUnknown && <p className="text-body text-fg-muted">
+        {canConfigure && accessUnknown && <p className="text-body text-fg-muted">
           {t("import.community.accessUnknown")}{" "}
           <a className="underline" href="/settings#outbound-policy">{tCommon("outboundAccess.settings")}</a>
         </p>}
@@ -275,7 +280,7 @@ export default function ImageCommunityBrowser({ onPick }: Props) {
               value={query}
               onChange={event => { setQuery(event.target.value); setPage(1); }}
             />
-            <Table variant="bordered" size="md" className="min-w-[560px] table-fixed">
+            <FramedTable size="md" className="min-w-[560px] table-fixed">
               <TableHeader><TableRow>
                 <TableHead className="w-[43%]">{t("import.community.column.tag")}</TableHead>
                 <TableHead className="w-[27%]">{t("import.community.column.labels")}</TableHead>
@@ -300,7 +305,7 @@ export default function ImageCommunityBrowser({ onPick }: Props) {
                         {tag.upstream_gone && <Badge size="sm" status="danger">{t("tag.upstreamGone")}</Badge>}
                         {tag.engine_version && <span className="text-fg-muted">{tag.engine_version}</span>}
                       </div></TableCell>
-                      <TableCell className="text-fg-muted">{formatTime(tag.last_updated)}</TableCell>
+                      <TableCell><span className="text-fg-muted">{formatTime(tag.last_updated)}</span></TableCell>
                     </TableRow>
                   );
                 })}
@@ -308,12 +313,12 @@ export default function ImageCommunityBrowser({ onPick }: Props) {
                   <EmptyState compact description={t(browse.result.tags?.length ? "import.community.noMatch" : "import.community.noTags")} />
                 </TableCell></TableRow>}
               </TableBody>
-            </Table>
+            </FramedTable>
             {visible.length > TAGS_PER_PAGE && <Pager page={tagPage} pageSize={TAGS_PER_PAGE} total={visible.length} onChange={setPage} />}
           </div>
         )}
       </CardContent>
-      {approvalRepo && <CommunityBrowseApproval key={approvalRepo} repo={approvalRepo} address={addressFor(approvalRepo)}
+      {canConfigure && approvalRepo && <CommunityBrowseApproval key={approvalRepo} repo={approvalRepo} address={addressFor(approvalRepo)}
         onBrowse={() => open(approvalRepo, cardFor(approvalRepo))} onClose={() => setApprovalRepo("")} />}
     </Card>
   );

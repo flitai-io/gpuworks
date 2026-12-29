@@ -26,7 +26,6 @@
   },
   "overview": {
     "title": "监控中心",
-    "description": "集群、服务与实例三层运行视图。",
     "asOf": "数据截至 {{time}}",
     "noSamples": "暂无样本",
     "stale": "数据滞后 —— 最近 30 秒内没有新样本",
@@ -78,7 +77,9 @@
     "prefillTokS": "Prefill tok/s",
     "decodeTokS": "Decode tok/s",
     "placement": "{{engine}} · {{placement}}",
-    "signalFilter": "信号"
+    "signalFilter": "信号",
+    "search": "搜索服务、引擎或节点",
+    "noMatch": "没有符合搜索条件的服务"
   },
   "placement": {
     "none": "尚未放置",

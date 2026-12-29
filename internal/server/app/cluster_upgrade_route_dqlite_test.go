@@ -8,6 +8,8 @@ import (
 	"crypto/x509"
 	"encoding/json"
 	"errors"
+	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -158,6 +160,68 @@ func TestClusterUpgradeLeadStepIsServedToAdmittedMembersOnly(t *testing.T) {
 	}
 	if code, _, body := upgradeStepCall(t, handler, fixture.requesterPair.Leaf, "takeover"); code != http.StatusBadRequest {
 		t.Fatalf("an unknown step = %d %s; want 400", code, body)
+	}
+}
+
+type catchUpUpgradeStepSession struct {
+	upgradeStepSession
+	caughtUpKnown bool
+	caughtUp      bool
+	catchUpErr    string
+}
+
+func (s *catchUpUpgradeStepSession) DatabaseCatchUp() (bool, string, bool) {
+	return s.caughtUp, s.catchUpErr, s.caughtUpKnown
+}
+
+// The upgrade status route reports database_caught_up (true, false with last
+// error, or absent when unknown), including on a closed member's enrollment
+// listener while business is closed (ADR 0109 decision 20).
+func TestClusterUpgradeStatusReportsDatabaseCaughtUpIncludingWhileClosed(t *testing.T) {
+	fixture := newClosedFactsTLSFixture(t)
+	bareSession := &upgradeStepSession{admitted: fixture.requesterKey}
+	bare, err := clusterUpgradeHandler(fixture.bundle, bareSession, newMaterialRequestTracker(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	code, resp, body := upgradeStepCall(t, bare, fixture.requesterPair.Leaf, enrollment.ClusterUpgradeStatus)
+	if code != http.StatusOK || resp.DatabaseCaughtUp != nil || strings.Contains(body, "database_caught_up") {
+		t.Fatalf("bare session answered %d %s; want database_caught_up absent", code, body)
+	}
+
+	session := &catchUpUpgradeStepSession{
+		upgradeStepSession: upgradeStepSession{admitted: fixture.requesterKey},
+	}
+	// Closed member's enrollment server (newClosedFactsEnrollmentServer) mounts
+	// the upgrade status route while business is closed.
+	closedServer, err := newClosedFactsEnrollmentServer(fixture.bundle, session, Config{}, slog.New(slog.NewTextHandler(io.Discard, nil)), nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	closedHandler := closedServer.handler
+
+	// Unknown (no running database yet) -> absent.
+	code, resp, body = upgradeStepCall(t, closedHandler, fixture.requesterPair.Leaf, enrollment.ClusterUpgradeStatus)
+	if code != http.StatusOK || resp.DatabaseCaughtUp != nil || strings.Contains(body, "database_caught_up") {
+		t.Fatalf("closed unknown answered %d %s; want database_caught_up absent", code, body)
+	}
+	// Still catching up -> false + last error.
+	session.caughtUpKnown = true
+	session.caughtUp = false
+	session.catchUpErr = "read raft progress: context deadline exceeded"
+	code, resp, body = upgradeStepCall(t, closedHandler, fixture.requesterPair.Leaf, enrollment.ClusterUpgradeStatus)
+	if code != http.StatusOK || resp.DatabaseCaughtUp == nil || *resp.DatabaseCaughtUp ||
+		!strings.Contains(body, `"database_caught_up":false`) ||
+		!strings.Contains(body, `"database_catch_up_error":"read raft progress: context deadline exceeded"`) {
+		t.Fatalf("closed catching up answered %d %s", code, body)
+	}
+	// Caught up -> true, error omitted.
+	session.caughtUp = true
+	code, resp, body = upgradeStepCall(t, closedHandler, fixture.requesterPair.Leaf, enrollment.ClusterUpgradeStatus)
+	if code != http.StatusOK || resp.DatabaseCaughtUp == nil || !*resp.DatabaseCaughtUp ||
+		!strings.Contains(body, `"database_caught_up":true`) ||
+		strings.Contains(body, "database_catch_up_error") {
+		t.Fatalf("closed caught up answered %d %s", code, body)
 	}
 }
 

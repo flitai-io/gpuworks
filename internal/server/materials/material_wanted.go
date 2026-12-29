@@ -8,6 +8,7 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/server/benchexec"
@@ -47,6 +48,10 @@ type Wanted struct {
 	// cache watermarks at that point, so sweep re-checks read only the delta
 	// since then instead of re-deriving every table (ADR 0148 decision 4).
 	revision uint64
+	// readAt is taken just before the derivation opened its snapshot, so
+	// the set names every row committed before it; the holder routes tell
+	// the newer of two sets by it.
+	readAt time.Time
 }
 
 // WantedSource is what the derivation reads: one read-only snapshot
@@ -152,6 +157,15 @@ func WantedAt(ctx context.Context, tx WantedSource) (Wanted, error) {
 	result.Faults = append(result.Faults, faults...)
 	for _, seg := range segments {
 		add(MaterialBatchFile, seg.SHA256, seg.ID, seg.Bytes)
+	}
+
+	originals, faults, err := catalogOriginalDigests(ctx, tx)
+	if err != nil {
+		return Wanted{}, err
+	}
+	result.Faults = append(result.Faults, faults...)
+	for _, digest := range originals {
+		add(MaterialCatalogOriginal, digest, digest, 0)
 	}
 
 	items, conflicts := materialsync.Settle(result.Items)

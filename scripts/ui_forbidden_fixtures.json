@@ -1,0 +1,17 @@
+{
+  "script": "ui_antd_inventory.mjs",
+  "snapshot": "antd-inventory.json",
+  "siteBudget": "ui_antd_sites",
+  "styleBudget": "ui_antd_css_rules",
+  "tables": "import { Button, Table } from \"antd\";\n<Table<Row>><Table.Summary /></Table>;<table />",
+  "withoutTable": "import { Tabs } from \"antd\";\n<FramedTable />",
+  "threeSites": "import { List, Select } from \"antd\";\nexport const a = <List<Row> rowKey=\"id\" />;\nexport const b = <Select<string> />;\nexport const c = <List />;\n",
+  "style": ".ant-table { color: var(--a, inherit); }\n",
+  "imports": [
+    "import '@ant-design/v5-patch-for-react-19';",
+    "export * from 'antd/locale/zh_CN';",
+    "const icons = require('@ant-design/icons');",
+    "const styles = import('@ant-design/cssinjs');"
+  ],
+  "manifest": "{\"dependencies\":{\"antd\":\"5\"}}"
+}

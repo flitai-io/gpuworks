@@ -1,0 +1,644 @@
+model_id: inclusionai/ling-3.3-flash
+source: upstream
+display_title: Ling-3.3-flash
+parameter_count: 560B
+architecture: moe
+input_modalities:
+- text
+- image
+- video
+context_length: 1048576
+release_date: '2026-12-24'
+model_config:
+  model_type: bailing_moe_v3_vl
+  num_hidden_layers: 72
+  hidden_size: 4096
+  num_attention_heads: 64
+  num_key_value_heads: 64
+  head_dim: 128
+  max_position_embeddings: 1048576
+  kv_lora_rank: 512
+  qk_rope_head_dim: 64
+  qk_nope_head_dim: 128
+  v_head_dim: 128
+kv_bytes_per_token:
+  sglang: 10368
+specs:
+# Eight T-Head PPU-ZW810E (96 GiB HBM3/card, single-socket ICN) running the
+# official 527.79 GiB inclusionAI/Ling-3.3-flash block-FP8 checkpoint directly
+# with online EP-filtered GPU conversion to BF16 dense (KDA/CSA/shared-experts/
+# ViT) + MSE-optimal W4A8 MoE (38.06 GiB/card target + 1.57 GiB/card DSpark
+# draft), KDA 6-way fused_qkvbfg_proj, SM 8.0 native CSA INT8 Indexer + Triton
+# Paged INT8 MQA, adaptive SAIL FlashMLA, DSpark speculative decoding
+# (block_size=4, draft=5, Triton SWA-2048), and a 1,751,488-token (>1.75M)
+# native BF16 HBM KV pool covering the full 1M (1,048,576) context window.
+# Measured on 8x PPU-ZW810E (temp=0): 179.8 tok/s math, 172.4 tok/s JSON,
+# 127.9 tok/s code, 121.3 tok/s chat (up to 235.1 tok/s steady decode),
+# 376.9 tok/s at C=4, 1,131.3 tok/s E2E at C=32 (1,526.5 steady), 1,955.8 tok/s
+# steady peak at C=48, 12/12 (100%) GSM8K-12, 5/5 NIAH 4K-128K (128K cold
+# prefill 7,634 tok/s, warm prefix 194,177 tok/s), reasoning/tool/vision 3/3.
+- name: w4a8-sglang-ppu-810e-tp8-dspark
+  display_name_zh_cn: PPU 810E · W4A8 · 8 卡 · DSpark 极速单路 + 1.75M 原生 BF16 KV
+  display_name_en: PPU 810E · W4A8 · 8 GPUs · DSpark Low Latency + 1.75M Native BF16 KV
+  scenario: latency
+  engine: sglang
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: inclusionAI/Ling-3.3-flash
+        revision: aa96a22799a0aec50dfd8355295d55ee8b419463
+    - huggingface:
+        repo_id: inclusionAI/Ling-3.3-flash
+        revision: dc830a57e4d00d675978946b7a48f33115a6af6c
+  weight_bytes: 566710255784
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  dirs:
+  - name: jit-cache
+    mount_path: /root/.cache/sglang
+    limit_bytes: 21474836480
+  - name: ppu-rtccache
+    mount_path: /root/.cache/ppu_rtccache
+    limit_bytes: 10737418240
+  assets:
+  - file: assets/ling33-flash-ppu-810e.tar.gz
+    sha256: 880649bcac3da01e7751501310428b7dd43d924ef0d173d53a4edd75ebe39785
+    size_bytes: 76990
+    unpack_to: /opt/gpuworks/ling33-flash-ppu-810e
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --ep-size
+  - '${TP_SIZE}'
+  - --dtype
+  - bfloat16
+  - --kv-cache-dtype
+  - bfloat16
+  - --attention-backend
+  - dsa
+  - --moe-runner-backend
+  - deep_gemm
+  - --disable-shared-experts-fusion
+  - --page-size
+  - '64'
+  - --mem-fraction-static
+  - '0.85'
+  - --chunked-prefill-size
+  - '16384'
+  - --max-running-requests
+  - '48'
+  - --cuda-graph-bs-decode
+  - '1'
+  - '2'
+  - '4'
+  - '8'
+  - '16'
+  - '32'
+  - '48'
+  - --disable-prefill-cuda-graph
+  - --scheduler-recv-interval
+  - '10'
+  - --speculative-algorithm
+  - DSPARK
+  - --speculative-draft-model-path
+  - /models/draft
+  - --speculative-draft-attention-backend
+  - triton
+  - --speculative-dspark-block-size
+  - '4'
+  - --speculative-num-draft-tokens
+  - '5'
+  - --reasoning-parser
+  - ling3
+  - --tool-call-parser
+  - ling3
+  - --dist-timeout
+  - '3600'
+  - --watchdog-timeout
+  - '3600'
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    PYTHONPATH: /opt/gpuworks/ling33-flash-ppu-810e
+    GPUWORKS_LING33_PPU_ADAPTER: '1'
+    GPUWORKS_LING33_PPU_BF16_DENSE: '1'
+    GPUWORKS_LING33_PPU_MOE_MODE: w4a8
+    SGLANG_SAIL_DEEPGEMM_MOE_TP_FUSED: '0'
+    SGLANG_JIT_DEEPGEMM_FAST_WARMUP: '1'
+    SGLANG_DSA_FLASHMLA_BACKEND_DECODE_COMPUTE_FP8: '0'
+    SGLANG_CUDA_GRAPH_PADDING_MODE: nearest
+    SGLANG_OPT_FUSED_KDA_VERIFY: '1'
+    SGLANG_CACHE_DIR: /root/.cache/sglang/srt
+    TRITON_CACHE_DIR: /root/.cache/sglang/triton
+    PPU_RTCCACHE_DIR: /root/.cache/ppu_rtccache
+    GLOO_SOCKET_IFNAME: lo
+    NCCL_IB_DISABLE: '1'
+    NCCL_P2P_LEVEL: SYS
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  pre_start_script: |
+    set -e
+    python3 /opt/gpuworks/ling33-flash-ppu-810e/apply_patch.py
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: fp8
+      sources:
+      - modelscope:
+          repo_id: inclusionAI/Ling-3.3-flash
+          revision: aa96a22799a0aec50dfd8355295d55ee8b419463
+      - huggingface:
+          repo_id: inclusionAI/Ling-3.3-flash
+          revision: dc830a57e4d00d675978946b7a48f33115a6af6c
+    weight_bytes: 566710255784
+    mount_path: /models/target
+  - name: draft
+    role: speculative_draft
+    model_id: inclusionai/ling-3.3-flash-dspark
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: gpuworks/Ling-3.3-flash-dspark
+          revision: d5142ee10d8d93f743da5f22b183c4e1b5191d91
+      - huggingface:
+          repo_id: inclusionAI/Ling-3.3-flash-dspark
+          revision: 75169994ab632375fed7c84011b090390ab04abc
+    weight_bytes: 12857471025
+    mount_path: /models/draft
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8 or gpu.nnodes != 1:
+              return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
+          return accept(gpu_memory_mib_per_device=81920,
+                        variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+
+# Eight T-Head PPU-ZW810E without speculative decoding, using SAIL DeepEP
+# auto-dispatch for maximum batch throughput (max_running_requests=128) and a
+# 2,276,032-token (>2.27M) native BF16 HBM KV pool (holds two full 1M contexts
+# concurrently). Measured on 8x PPU-ZW810E (temp=0): 1,549.2 tok/s E2E at C=64
+# (1,908.4 steady), 2,340.7 tok/s E2E at C=128 (2,724.2 steady peak, 340.5 tok/s/GPU).
+- name: w4a8-sglang-ppu-810e-tp8-throughput
+  display_name_zh_cn: PPU 810E · W4A8 · 8 卡 · DeepEP 高并发吞吐 + 2.27M KV
+  display_name_en: PPU 810E · W4A8 · 8 GPUs · DeepEP High Throughput + 2.27M KV
+  scenario: throughput
+  engine: sglang
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: inclusionAI/Ling-3.3-flash
+        revision: aa96a22799a0aec50dfd8355295d55ee8b419463
+    - huggingface:
+        repo_id: inclusionAI/Ling-3.3-flash
+        revision: dc830a57e4d00d675978946b7a48f33115a6af6c
+  weight_bytes: 566710255784
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  dirs:
+  - name: jit-cache
+    mount_path: /root/.cache/sglang
+    limit_bytes: 21474836480
+  - name: ppu-rtccache
+    mount_path: /root/.cache/ppu_rtccache
+    limit_bytes: 10737418240
+  assets:
+  - file: assets/ling33-flash-ppu-810e.tar.gz
+    sha256: 880649bcac3da01e7751501310428b7dd43d924ef0d173d53a4edd75ebe39785
+    size_bytes: 76990
+    unpack_to: /opt/gpuworks/ling33-flash-ppu-810e
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --ep-size
+  - '${TP_SIZE}'
+  - --dtype
+  - bfloat16
+  - --kv-cache-dtype
+  - bfloat16
+  - --attention-backend
+  - dsa
+  - --moe-runner-backend
+  - deep_gemm
+  - --moe-a2a-backend
+  - deepep
+  - --deepep-mode
+  - auto
+  - --disable-shared-experts-fusion
+  - --page-size
+  - '64'
+  - --mem-fraction-static
+  - '0.88'
+  - --chunked-prefill-size
+  - '16384'
+  - --max-running-requests
+  - '128'
+  - --cuda-graph-bs-decode
+  - '1'
+  - '2'
+  - '4'
+  - '8'
+  - '16'
+  - '32'
+  - '64'
+  - '96'
+  - '128'
+  - --disable-prefill-cuda-graph
+  - --scheduler-recv-interval
+  - '10'
+  - --reasoning-parser
+  - ling3
+  - --tool-call-parser
+  - ling3
+  - --dist-timeout
+  - '3600'
+  - --watchdog-timeout
+  - '3600'
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    PYTHONPATH: /opt/gpuworks/ling33-flash-ppu-810e
+    GPUWORKS_LING33_PPU_ADAPTER: '1'
+    GPUWORKS_LING33_PPU_BF16_DENSE: '1'
+    GPUWORKS_LING33_PPU_MOE_MODE: w4a8
+    SGLANG_SAIL_DEEPGEMM_MOE_TP_FUSED: '0'
+    SGLANG_JIT_DEEPGEMM_FAST_WARMUP: '1'
+    SGLANG_DSA_FLASHMLA_BACKEND_DECODE_COMPUTE_FP8: '0'
+    SGLANG_CUDA_GRAPH_PADDING_MODE: nearest
+    SGLANG_OPT_FUSED_KDA_VERIFY: '1'
+    SGLANG_CACHE_DIR: /root/.cache/sglang/srt
+    TRITON_CACHE_DIR: /root/.cache/sglang/triton
+    PPU_RTCCACHE_DIR: /root/.cache/ppu_rtccache
+    GLOO_SOCKET_IFNAME: lo
+    NCCL_IB_DISABLE: '1'
+    NCCL_P2P_LEVEL: SYS
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  pre_start_script: |
+    set -e
+    python3 /opt/gpuworks/ling33-flash-ppu-810e/apply_patch.py
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8 or gpu.nnodes != 1:
+              return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
+          return accept(gpu_memory_mib_per_device=84992,
+                        variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+
+# Eight T-Head PPU-ZW810E running near-lossless per-channel symmetric INT8
+# routed MoE experts (69.59 GiB/card target + 1.76 GiB/card DSpark draft) +
+# BF16 dense layers + DSpark speculative decoding (block_size=4, draft=5),
+# with a 572,160-token native BF16 HBM KV pool. Measured on 8x PPU-ZW810E
+# (temp=0): 108.4 tok/s math, 105.2 tok/s code, 95.9 tok/s JSON (143.1 steady
+# peak), 509.8 tok/s at C=16, 650.9 tok/s at C=32, 12/12 (100%) GSM8K-12,
+# 5/5 NIAH 4K-128K (64K cold 8,304 tok/s, 128K cold 7,853 tok/s), 3/3 func.
+- name: int8-sglang-ppu-810e-tp8-dspark
+  display_name_zh_cn: PPU 810E · INT8 · 8 卡 · 高精度 DSpark + 572K 原生 BF16 KV
+  display_name_en: PPU 810E · INT8 · 8 GPUs · High-Precision DSpark + 572K BF16 KV
+  scenario: balanced
+  engine: sglang
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: inclusionAI/Ling-3.3-flash
+        revision: aa96a22799a0aec50dfd8355295d55ee8b419463
+    - huggingface:
+        repo_id: inclusionAI/Ling-3.3-flash
+        revision: dc830a57e4d00d675978946b7a48f33115a6af6c
+  weight_bytes: 566710255784
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  dirs:
+  - name: jit-cache
+    mount_path: /root/.cache/sglang
+    limit_bytes: 21474836480
+  - name: ppu-rtccache
+    mount_path: /root/.cache/ppu_rtccache
+    limit_bytes: 10737418240
+  assets:
+  - file: assets/ling33-flash-ppu-810e.tar.gz
+    sha256: 880649bcac3da01e7751501310428b7dd43d924ef0d173d53a4edd75ebe39785
+    size_bytes: 76990
+    unpack_to: /opt/gpuworks/ling33-flash-ppu-810e
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --ep-size
+  - '${TP_SIZE}'
+  - --dtype
+  - bfloat16
+  - --kv-cache-dtype
+  - bfloat16
+  - --attention-backend
+  - dsa
+  - --moe-runner-backend
+  - deep_gemm
+  - --disable-shared-experts-fusion
+  - --page-size
+  - '64'
+  - --mem-fraction-static
+  - '0.90'
+  - --chunked-prefill-size
+  - '16384'
+  - --max-running-requests
+  - '16'
+  - --cuda-graph-bs-decode
+  - '1'
+  - '2'
+  - '4'
+  - '8'
+  - '16'
+  - --disable-prefill-cuda-graph
+  - --scheduler-recv-interval
+  - '10'
+  - --speculative-algorithm
+  - DSPARK
+  - --speculative-draft-model-path
+  - /models/draft
+  - --speculative-draft-attention-backend
+  - triton
+  - --speculative-dspark-block-size
+  - '4'
+  - --speculative-num-draft-tokens
+  - '5'
+  - --reasoning-parser
+  - ling3
+  - --tool-call-parser
+  - ling3
+  - --dist-timeout
+  - '3600'
+  - --watchdog-timeout
+  - '3600'
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    PYTHONPATH: /opt/gpuworks/ling33-flash-ppu-810e
+    GPUWORKS_LING33_PPU_ADAPTER: '1'
+    GPUWORKS_LING33_PPU_BF16_DENSE: '1'
+    GPUWORKS_LING33_PPU_MOE_MODE: int8
+    SGLANG_SAIL_DEEPGEMM_MOE_TP_FUSED: '0'
+    SGLANG_JIT_DEEPGEMM_FAST_WARMUP: '1'
+    SGLANG_DSA_FLASHMLA_BACKEND_DECODE_COMPUTE_FP8: '0'
+    SGLANG_CUDA_GRAPH_PADDING_MODE: nearest
+    SGLANG_OPT_FUSED_KDA_VERIFY: '1'
+    SGLANG_CACHE_DIR: /root/.cache/sglang/srt
+    TRITON_CACHE_DIR: /root/.cache/sglang/triton
+    PPU_RTCCACHE_DIR: /root/.cache/ppu_rtccache
+    GLOO_SOCKET_IFNAME: lo
+    NCCL_IB_DISABLE: '1'
+    NCCL_P2P_LEVEL: SYS
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  pre_start_script: |
+    set -e
+    python3 /opt/gpuworks/ling33-flash-ppu-810e/apply_patch.py
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: fp8
+      sources:
+      - modelscope:
+          repo_id: inclusionAI/Ling-3.3-flash
+          revision: aa96a22799a0aec50dfd8355295d55ee8b419463
+      - huggingface:
+          repo_id: inclusionAI/Ling-3.3-flash
+          revision: dc830a57e4d00d675978946b7a48f33115a6af6c
+    weight_bytes: 566710255784
+    mount_path: /models/target
+  - name: draft
+    role: speculative_draft
+    model_id: inclusionai/ling-3.3-flash-dspark
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: gpuworks/Ling-3.3-flash-dspark
+          revision: d5142ee10d8d93f743da5f22b183c4e1b5191d91
+      - huggingface:
+          repo_id: inclusionAI/Ling-3.3-flash-dspark
+          revision: 75169994ab632375fed7c84011b090390ab04abc
+    weight_bytes: 12857471025
+    mount_path: /models/draft
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8 or gpu.nnodes != 1:
+              return reject("this recipe requires exactly 8 PPU-ZW810E cards on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
+          return accept(gpu_memory_mib_per_device=86016,
+                        variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+
+# Four T-Head PPU-ZW810E (half-node TP4+EP4, 384 GiB total HBM) running the
+# 560B target in W4A8 MoE + BF16 dense (73.95 GiB/card) + DSpark draft
+# (3.00 GiB/card) with a 360,832-token native BF16 KV pool. Measured on 4x
+# PPU-ZW810E (temp=0): 102.6 tok/s math, 88.7 tok/s JSON, 74.3 tok/s code,
+# 72.2 tok/s chat (120.1 steady peak), 233.6 tok/s at C=4, 300.3 tok/s at C=8
+# (428.2 steady at C=6), 5/5 NIAH 4K-128K (128K cold 5,865 tok/s, warm 112,351
+# tok/s), reasoning/tool/vision 3/3. Ideal for half-node or dual-replica serving.
+- name: w4a8-sglang-ppu-810e-tp4-dspark
+  display_name_zh_cn: PPU 810E · W4A8 · 4 卡 · 半机 DSpark + 360K 原生 BF16 KV
+  display_name_en: PPU 810E · W4A8 · 4 GPUs · Half-Node DSpark + 360K BF16 KV
+  scenario: balanced
+  engine: sglang
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r2@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: inclusionAI/Ling-3.3-flash
+        revision: aa96a22799a0aec50dfd8355295d55ee8b419463
+    - huggingface:
+        repo_id: inclusionAI/Ling-3.3-flash
+        revision: dc830a57e4d00d675978946b7a48f33115a6af6c
+  weight_bytes: 566710255784
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  dirs:
+  - name: jit-cache
+    mount_path: /root/.cache/sglang
+    limit_bytes: 21474836480
+  - name: ppu-rtccache
+    mount_path: /root/.cache/ppu_rtccache
+    limit_bytes: 10737418240
+  assets:
+  - file: assets/ling33-flash-ppu-810e.tar.gz
+    sha256: 880649bcac3da01e7751501310428b7dd43d924ef0d173d53a4edd75ebe39785
+    size_bytes: 76990
+    unpack_to: /opt/gpuworks/ling33-flash-ppu-810e
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --ep-size
+  - '${TP_SIZE}'
+  - --dtype
+  - bfloat16
+  - --kv-cache-dtype
+  - bfloat16
+  - --attention-backend
+  - dsa
+  - --moe-runner-backend
+  - deep_gemm
+  - --disable-shared-experts-fusion
+  - --page-size
+  - '64'
+  - --mem-fraction-static
+  - '0.91'
+  - --chunked-prefill-size
+  - '16384'
+  - --max-running-requests
+  - '6'
+  - --cuda-graph-bs-decode
+  - '1'
+  - '2'
+  - '4'
+  - '6'
+  - --disable-prefill-cuda-graph
+  - --scheduler-recv-interval
+  - '10'
+  - --speculative-algorithm
+  - DSPARK
+  - --speculative-draft-model-path
+  - /models/draft
+  - --speculative-draft-attention-backend
+  - triton
+  - --speculative-dspark-block-size
+  - '4'
+  - --speculative-num-draft-tokens
+  - '5'
+  - --reasoning-parser
+  - ling3
+  - --tool-call-parser
+  - ling3
+  - --dist-timeout
+  - '3600'
+  - --watchdog-timeout
+  - '3600'
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    PYTHONPATH: /opt/gpuworks/ling33-flash-ppu-810e
+    GPUWORKS_LING33_PPU_ADAPTER: '1'
+    GPUWORKS_LING33_PPU_BF16_DENSE: '1'
+    GPUWORKS_LING33_PPU_MOE_MODE: w4a8
+    SGLANG_SAIL_DEEPGEMM_MOE_TP_FUSED: '0'
+    SGLANG_JIT_DEEPGEMM_FAST_WARMUP: '1'
+    SGLANG_DSA_FLASHMLA_BACKEND_DECODE_COMPUTE_FP8: '0'
+    SGLANG_CUDA_GRAPH_PADDING_MODE: nearest
+    SGLANG_OPT_FUSED_KDA_VERIFY: '1'
+    SGLANG_CACHE_DIR: /root/.cache/sglang/srt
+    TRITON_CACHE_DIR: /root/.cache/sglang/triton
+    PPU_RTCCACHE_DIR: /root/.cache/ppu_rtccache
+    GLOO_SOCKET_IFNAME: lo
+    NCCL_IB_DISABLE: '1'
+    NCCL_P2P_LEVEL: SYS
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+  pre_start_script: |
+    set -e
+    python3 /opt/gpuworks/ling33-flash-ppu-810e/apply_patch.py
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: fp8
+      sources:
+      - modelscope:
+          repo_id: inclusionAI/Ling-3.3-flash
+          revision: aa96a22799a0aec50dfd8355295d55ee8b419463
+      - huggingface:
+          repo_id: inclusionAI/Ling-3.3-flash
+          revision: dc830a57e4d00d675978946b7a48f33115a6af6c
+    weight_bytes: 566710255784
+    mount_path: /models/target
+  - name: draft
+    role: speculative_draft
+    model_id: inclusionai/ling-3.3-flash-dspark
+    weights:
+      quantization: bf16
+      sources:
+      - modelscope:
+          repo_id: gpuworks/Ling-3.3-flash-dspark
+          revision: d5142ee10d8d93f743da5f22b183c4e1b5191d91
+      - huggingface:
+          repo_id: inclusionAI/Ling-3.3-flash-dspark
+          revision: 75169994ab632375fed7c84011b090390ab04abc
+    weight_bytes: 12857471025
+    mount_path: /models/draft
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 4 or gpu.nnodes != 1:
+              return reject("this recipe requires exactly 4 PPU-ZW810E cards on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("each card requires 96 GiB HBM (PPU-ZW810E)")
+          return accept(gpu_memory_mib_per_device=87040,
+                        variables={"TP_SIZE": 4, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream

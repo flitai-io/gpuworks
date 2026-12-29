@@ -92,6 +92,17 @@ func (s NodeSSHSecrets) Empty() bool {
 
 // SetNodeSSHCredential replaces a node's write-only SSH authentication record.
 func (s *Store) SetNodeSSHCredential(uuid, host string, port int, user string, secrets NodeSSHSecrets) (*NodeSSHCredential, error) {
+	return s.setNodeSSHCredential(context.Background(), nil, uuid, host, port, user, secrets)
+}
+
+// SetNodeSSHCredentialAudited replaces a node's write-only SSH authentication
+// record and appends its audit event (never the secrets) in the same
+// transaction.
+func (s *Store) SetNodeSSHCredentialAudited(ctx context.Context, by Audit, uuid, host string, port int, user string, secrets NodeSSHSecrets) (*NodeSSHCredential, error) {
+	return s.setNodeSSHCredential(ctx, &by, uuid, host, port, user, secrets)
+}
+
+func (s *Store) setNodeSSHCredential(ctx context.Context, audit *Audit, uuid, host string, port int, user string, secrets NodeSSHSecrets) (*NodeSSHCredential, error) {
 	host = strings.TrimSpace(host)
 	user = strings.TrimSpace(user)
 	if strings.Contains(host, ":") {
@@ -106,10 +117,6 @@ func (s *Store) SetNodeSSHCredential(uuid, host string, port int, user string, s
 	if s.secretbox == nil {
 		return nil, errors.New("ssh credential encryption is not configured")
 	}
-	node, err := s.NodeByUUID(uuid)
-	if err != nil {
-		return nil, err
-	}
 	raw, err := json.Marshal(secrets)
 	if err != nil {
 		return nil, err
@@ -118,26 +125,51 @@ func (s *Store) SetNodeSSHCredential(uuid, host string, port int, user string, s
 	if err != nil {
 		return nil, fmt.Errorf("encrypt ssh credential: %w", err)
 	}
-	row := NodeSSHCredential{NodeID: node.ID, Host: host, Port: port, User: user, CredsCipher: ciphertext}
-	var existing NodeSSHCredential
-	err = s.db.Where("node_id = ?", node.ID).First(&existing).Error
-	switch {
-	case err == nil:
-		if err := s.db.Model(&existing).Updates(map[string]any{
-			"host": host, "port": port, "user": user, "creds_cipher": ciphertext,
-		}).Error; err != nil {
-			return nil, err
+	var row NodeSSHCredential
+	write := func(tx *gorm.DB, rec *auditTx) error {
+		var node Node
+		if err := tx.Where("uuid = ?", uuid).First(&node).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
 		}
-		row.CreatedAt = existing.CreatedAt
-		row.UpdatedAt = time.Now().UTC()
-	case errors.Is(err, gorm.ErrRecordNotFound):
-		if err := s.db.Create(&row).Error; err != nil {
-			return nil, err
+		row = NodeSSHCredential{NodeID: node.ID, Host: host, Port: port, User: user, CredsCipher: ciphertext}
+		var existing NodeSSHCredential
+		err := tx.Where("node_id = ?", node.ID).First(&existing).Error
+		switch {
+		case err == nil:
+			if err := tx.Model(&existing).Updates(map[string]any{
+				"host": host, "port": port, "user": user, "creds_cipher": ciphertext,
+			}).Error; err != nil {
+				return err
+			}
+			row.CreatedAt = existing.CreatedAt
+			row.UpdatedAt = time.Now().UTC()
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			if err := tx.Create(&row).Error; err != nil {
+				return err
+			}
+		default:
+			return err
 		}
-	default:
+		if rec != nil {
+			rec.afterCommit(func() { s.publishNode(uuid, "ssh_credential:updated") })
+			return rec.ok(NodeAuditObject(&node))
+		}
+		return nil
+	}
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+		if err == nil {
+			s.publishNode(uuid, "ssh_credential:updated")
+		}
+	}
+	if err != nil {
 		return nil, err
 	}
-	s.publishNode(uuid, "ssh_credential:updated")
 	return &row, nil
 }
 
@@ -189,16 +221,42 @@ func (s *Store) GetNodeSSHCredential(uuid string) (*NodeSSHCredential, NodeSSHSe
 }
 
 func (s *Store) DeleteNodeSSHCredential(uuid string) error {
-	node, err := s.NodeByUUID(uuid)
-	if err != nil {
+	return s.deleteNodeSSHCredential(context.Background(), nil, uuid)
+}
+
+// DeleteNodeSSHCredentialAudited removes a node's saved SSH credential and
+// records the audit event in the same transaction.
+func (s *Store) DeleteNodeSSHCredentialAudited(ctx context.Context, by Audit, uuid string) error {
+	return s.deleteNodeSSHCredential(ctx, &by, uuid)
+}
+
+func (s *Store) deleteNodeSSHCredential(ctx context.Context, audit *Audit, uuid string) error {
+	write := func(tx *gorm.DB, rec *auditTx) error {
+		var node Node
+		if err := tx.Where("uuid = ?", uuid).First(&node).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		res := tx.Where("node_id = ?", node.ID).Delete(&NodeSSHCredential{})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrNotFound
+		}
+		if rec != nil {
+			rec.afterCommit(func() { s.publishNode(uuid, "ssh_credential:deleted") })
+			return rec.ok(NodeAuditObject(&node))
+		}
+		return nil
+	}
+	if audit != nil {
+		return s.auditedTx(ctx, *audit, txOn(s.db), write)
+	}
+	if err := s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) }); err != nil {
 		return err
-	}
-	res := s.db.Where("node_id = ?", node.ID).Delete(&NodeSSHCredential{})
-	if res.Error != nil {
-		return res.Error
-	}
-	if res.RowsAffected == 0 {
-		return ErrNotFound
 	}
 	s.publishNode(uuid, "ssh_credential:deleted")
 	return nil

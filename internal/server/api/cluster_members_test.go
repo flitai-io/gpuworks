@@ -61,6 +61,7 @@ var membershipRigs atomic.Int64
 
 type membershipRig struct {
 	h       http.Handler
+	st      *store.Store
 	session string
 	member  string
 	fake    *fakeMembership
@@ -75,6 +76,11 @@ func newMembershipRig(t *testing.T, membership ClusterMembership) membershipRig 
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
+	return newMembershipRigOn(t, st, membership)
+}
+
+func newMembershipRigOn(t *testing.T, st *store.Store, membership ClusterMembership, with ...func(*ClusterEnrollmentDeps)) membershipRig {
+	t.Helper()
 	now := time.Now()
 	clusterID := strings.Repeat("c", 32)
 	ca, caKey, err := clusteridentity.NewAuthority(clusterID, now)
@@ -104,12 +110,16 @@ func newMembershipRig(t *testing.T, membership ClusterMembership) membershipRig 
 	if err != nil {
 		t.Fatal(err)
 	}
-	h, err := ClusterEnrollmentRouter(t.Context(), ClusterEnrollmentDeps{Store: st, Signer: signer, Issuer: authority, PublicURL: "https://127.0.0.1:9910", Membership: membership})
+	deps := ClusterEnrollmentDeps{Store: st, Signer: signer, Issuer: authority, PublicURL: "https://127.0.0.1:9910", Membership: membership}
+	for _, f := range with {
+		f(&deps)
+	}
+	h, err := ClusterEnrollmentRouter(t.Context(), deps)
 	if err != nil {
 		t.Fatal(err)
 	}
 	fake, _ := membership.(*fakeMembership)
-	return membershipRig{h: h, session: session, member: member, fake: fake}
+	return membershipRig{h: h, st: st, session: session, member: member, fake: fake}
 }
 
 func (r membershipRig) do(t *testing.T, method, path, bearer, body string) *httptest.ResponseRecorder {

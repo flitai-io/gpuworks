@@ -45,6 +45,7 @@ func (s *Service) Run(ctx context.Context) {
 		return
 	}
 	maintain(true)
+	s.sampleAuditLosses(s.now())
 	for {
 		select {
 		case <-ctx.Done():
@@ -66,6 +67,7 @@ func (s *Service) Run(ctx context.Context) {
 				s.FinalFlush()
 				return
 			}
+			s.sampleAuditLosses(at)
 			if s.meteringSamples.Load() > 0 {
 				continue
 			}
@@ -98,6 +100,11 @@ func (s *Service) Run(ctx context.Context) {
 func (s *Service) FinalFlush() {
 	ctx, cancel := context.WithTimeout(context.Background(), opsStatsFlushTime)
 	defer cancel()
+	if s.spool != nil && s.spool.HasPendingRecovery() && !s.tokens.isFinalGivenUp() {
+		if err := s.RecoverUsageSpool(ctx); err != nil {
+			s.log.Warn("final token usage crash recovery failed", "err", err)
+		}
+	}
 	if err := s.FlushReplicatedStats(ctx, true, false); err != nil {
 		s.log.Warn("final replicated statistics flush failed", "err", err)
 	}
@@ -223,6 +230,9 @@ func (s *Service) Close() {
 	if s.tokens != nil {
 		s.FinalFlush()
 	}
+	if s.spool != nil {
+		s.spool.Close()
+	}
 	if err := s.stats.Close(); err != nil {
 		if s.log != nil {
 			s.log.Warn("stats.db close failed", "err", err)
@@ -232,8 +242,18 @@ func (s *Service) Close() {
 
 // Test and diagnostic hooks used by integration tests in package app.
 
-func (s *Service) SetClock(now func() time.Time)        { s.now = now }
-func (s *Service) SetLogger(log *slog.Logger)           { s.log = log }
+func (s *Service) SetClock(now func() time.Time) {
+	s.now = now
+	if s.spool != nil {
+		s.spool.setClock(now)
+	}
+}
+func (s *Service) SetLogger(log *slog.Logger) {
+	s.log = log
+	if s.spool != nil {
+		s.spool.setLogger(log)
+	}
+}
 func (s *Service) SetLiveSinceMS(ms int64)              { s.liveSinceMS = ms }
 func (s *Service) SetGPUSampleInterval(d time.Duration) { s.gpuSampleInterval = d }
 func (s *Service) SetSnapshotGPUTime(fn func(context.Context) (GPUTimeSnapshot, error)) {

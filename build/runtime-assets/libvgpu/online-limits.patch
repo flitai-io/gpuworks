@@ -1,0 +1,11 @@
+--- a/src/multiprocess/multiprocess_memory_limit.c
++++ b/src/multiprocess/multiprocess_memory_limit.c
+@@ -1310,2 +1310,8 @@
+             if (local_limits[i] != region->limit[i]) {
++                const char *online = getenv("GPUWORKS_DGPU_LIVE_LIMITS");
++                if (online && strcmp(online, "1") == 0 && local_limits[i] && region->limit[i]) {
++                    LOG_INFO("Online memory limit for device %d: using shared limit %lu bytes"
++                             " instead of startup limit %lu bytes", i, region->limit[i], local_limits[i]);
++                    continue;
++                }
+                 LOG_ERROR("Limit inconsistency detected for %dth device"

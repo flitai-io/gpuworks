@@ -59,7 +59,7 @@ func TestBusyOnAnArrivalOrderReplicaCountsLowerClasses(t *testing.T) {
 // on the rows read for the request alike.
 func TestBusyRejectFalseNeverRefusesWhicheverReplicasAreLeft(t *testing.T) {
 	rig := newBusyRig(t)
-	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("busy", 0)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "busy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -87,7 +87,7 @@ func TestBusyRejectFalseNeverRefusesWhicheverReplicasAreLeft(t *testing.T) {
 // change has passed it.
 func TestFullReplicaOrderedToSleepIsAsleepNotBusy(t *testing.T) {
 	rig := newBusyRig(t)
-	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey("busy", 0)
+	key, err := rig.st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "busy", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

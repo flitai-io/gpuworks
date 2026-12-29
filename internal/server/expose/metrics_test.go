@@ -3,10 +3,14 @@ package expose
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"reflect"
 	"testing"
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/expose/cloudflared"
 )
 
 // The wire shape below is cloudflared's own /config endpoint. The version field
@@ -131,6 +135,31 @@ func TestFetchMetricsConfig(t *testing.T) {
 	defer bad.Close()
 	if _, err := fetchMetricsConfig(context.Background(), bad.Client(), bad.Listener.Addr().String()); err == nil {
 		t.Fatal("want an error for an endpoint that is not the configuration endpoint")
+	}
+}
+
+func TestFetchMetricsConfigTimesOutOnStalledBodyWithDefaultClient(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Length", "1024")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write([]byte(`{"version":`))
+		_ = http.NewResponseController(w).Flush()
+		<-r.Context().Done()
+	}))
+	defer srv.Close()
+
+	prev := metricsConfigTimeout
+	metricsConfigTimeout = 150 * time.Millisecond
+	t.Cleanup(func() { metricsConfigTimeout = prev })
+
+	started := time.Now()
+	_, err := fetchMetricsConfig(t.Context(), cloudflared.DefaultClient(), srv.Listener.Addr().String())
+	elapsed := time.Since(started)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("fetchMetricsConfig stalled body err = %v, want context.DeadlineExceeded", err)
+	}
+	if elapsed > time.Second {
+		t.Fatalf("fetchMetricsConfig stalled body took %v, expected abort at metricsConfigTimeout (~150ms)", elapsed)
 	}
 }
 

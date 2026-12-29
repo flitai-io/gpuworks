@@ -73,3 +73,60 @@ func TestConnectionDiagnosticsRejectsInputsBusyAndCancelled(t *testing.T) {
 		t.Fatalf("concurrency slot not released: %v", err)
 	}
 }
+
+type stubVFPoolRPCHandlers struct {
+	countingRPCHandlers
+	result any
+	err    error
+}
+
+func (h *stubVFPoolRPCHandlers) OnRPC(ctx context.Context, method string, params json.RawMessage) (any, error) {
+	h.methods = append(h.methods, method)
+	return h.result, h.err
+}
+
+func TestVFPoolRPCTriggersImmediateStatusRefresh(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		result      any
+		err         error
+		wantRefresh bool
+	}{
+		{name: "verified", result: proto.VFPoolResult{Verified: true}, wantRefresh: true},
+		{name: "unverified", err: &proto.RPCError{Code: proto.ErrorVFPoolUnverified, Message: "unverified"}, wantRefresh: true},
+		{name: "busy", err: &proto.RPCError{Code: proto.ErrorVFPoolBusy, Message: "busy"}, wantRefresh: false},
+		{name: "invalid", err: &proto.RPCError{Code: proto.ErrorVFPoolInvalid, Message: "invalid"}, wantRefresh: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			handlers := &stubVFPoolRPCHandlers{result: tc.result, err: tc.err}
+			c := New(Credentials{ServerURL: "https://node.example", NodeToken: "secret"}, nil, handlers, gpu.NoAccelerator{}, slog.New(slog.NewTextHandler(io.Discard, nil)))
+			ctrl := &nopRWC{}
+			c.ctrl = ctrl
+			// Hold statusRunning so requestStatus records statusTrailing without
+			// spawning an async goroutine that races the assertion.
+			c.statusMu.Lock()
+			c.statusRunning = true
+			c.statusMu.Unlock()
+
+			c.handleRPC(context.Background(), proto.Envelope{
+				T:  proto.TRPCReq,
+				ID: 7,
+				D:  json.RawMessage(`{"method":"node.vf_pool","params":{"uuid":"pf","pcie_bdf":"0000:03:00.0","from_count":0,"count":4}}`),
+			})
+
+			c.statusMu.Lock()
+			refreshed := c.statusTrailing
+			c.statusMu.Unlock()
+			if refreshed != tc.wantRefresh {
+				t.Fatalf("status refresh triggered = %v, want %v", refreshed, tc.wantRefresh)
+			}
+			var env proto.Envelope
+			if err := json.Unmarshal(ctrl.BytesCopy(), &env); err != nil {
+				t.Fatalf("decode response: %v", err)
+			}
+			if env.T != proto.TRPCResp || env.ID != 7 {
+				t.Fatalf("unexpected rpc response envelope: %+v", env)
+			}
+		})
+	}
+}

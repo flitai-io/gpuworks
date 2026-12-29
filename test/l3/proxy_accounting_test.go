@@ -111,7 +111,7 @@ func TestProxyAccountingClassifiesStatusesAndSleepRejections(t *testing.T) {
 	})
 	depKey := strconv.FormatUint(uint64(depID), 10)
 
-	apiKey, err := fixture.env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("l3-proxy-accounting", 0)
+	apiKey, err := fixture.env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "l3-proxy-accounting", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -94,6 +94,24 @@ func TestUBMatrixMissingPins(t *testing.T) {
 	}
 }
 
+func TestPlanCardTestZeroProbesNeverReturnsTooLong(t *testing.T) {
+	// 60 nodes of 8 rails with no addresses produce 240 rounds (720s > 600s)
+	// but 0 probes. The zero-probe precondition must win over the duration cap.
+	nodes := make([][]netplan.Rail, 60)
+	for i := range nodes {
+		for c := 0; c < 8; c++ {
+			nodes[i] = append(nodes[i], netplan.Rail{Name: fmt.Sprintf("npu%d", c)})
+		}
+	}
+	plan, err := PlanCardTest(TestCardMatrix, TestPatternMesh, "", nodes)
+	if err != nil {
+		t.Fatalf("PlanCardTest(zero probes) error = %v, want nil (plan=%+v)", err, plan)
+	}
+	if plan.Probes != 0 {
+		t.Fatalf("plan.Probes = %d, want 0", plan.Probes)
+	}
+}
+
 func TestOrderRingBreaksDisplayNameTiesByUUID(t *testing.T) {
 	nodes := map[string]store.Node{
 		"a": {UUID: "a", Name: "second"},

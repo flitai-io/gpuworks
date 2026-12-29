@@ -45,7 +45,7 @@ func (f *fakeAccessAddressServer) CheckAccessAddress(_ context.Context, rawURL s
 	return out
 }
 
-func (f *fakeAccessAddressServer) SaveAccessAddress(_ context.Context, rawURL, actor string) (dto.AccessAddressSaveResponse, bool, error) {
+func (f *fakeAccessAddressServer) SaveAccessAddress(_ context.Context, _ store.Audit, rawURL, actor string) (dto.AccessAddressSaveResponse, bool, error) {
 	f.lastActor = actor
 	out := f.saveResp
 	if out.URL == "" {
@@ -54,7 +54,7 @@ func (f *fakeAccessAddressServer) SaveAccessAddress(_ context.Context, rawURL, a
 	return out, f.savePass, nil
 }
 
-func (f *fakeAccessAddressServer) ClearAccessAddress(_ context.Context, actor string) error {
+func (f *fakeAccessAddressServer) ClearAccessAddress(_ context.Context, _ store.Audit, actor string) error {
 	f.lastActor = actor
 	f.cleared = true
 	return nil

@@ -20,6 +20,7 @@ const (
 	DGPULibraryTarget        = "/gpuworks/libvgpu.so"
 	DGPUCacheTarget          = "/gpuworks/cache"
 	DGPUEnvMemoryCache       = "CUDA_DEVICE_MEMORY_SHARED_CACHE"
+	DGPUEnvLiveLimits        = "GPUWORKS_DGPU_LIVE_LIMITS"
 	DGPUEnvMemoryLimitPrefix = "CUDA_DEVICE_MEMORY_LIMIT_"
 	DGPUEnvSMLimit           = "CUDA_DEVICE_SM_LIMIT"
 	DGPUEnvMemoryLimit       = "CUDA_DEVICE_MEMORY_LIMIT"
@@ -138,11 +139,12 @@ func DGPUComputeLimited(smLimitPct int) bool { return smLimitPct > 0 && smLimitP
 // calls from, so a real libcuda there skips every limit. Memory is always
 // the platform's; compute only when it is limited. Checked against the
 // HAMi-core source the embedded library is built from (5496322): it reads
-// no other key that sets or lifts a limit. The agent drops these keys and
+// no other key that sets or lifts a limit. The live-limit log marker is also
+// reserved for the agent. The agent drops these keys and
 // the server warns that they are ignored, from this one list.
 func DGPULimitEnvKey(key string, computeLimited bool) bool {
 	switch {
-	case key == DGPUEnvMemoryCache, key == DGPUEnvMemoryLimit, key == DGPUEnvRedirect,
+	case key == DGPUEnvMemoryCache, key == DGPUEnvMemoryLimit, key == DGPUEnvRedirect, key == DGPUEnvLiveLimits,
 		strings.HasPrefix(key, DGPUEnvMemoryLimitPrefix):
 		return true
 	case key == DGPUEnvSMLimit, strings.HasPrefix(key, DGPUEnvSMLimit+"_"),

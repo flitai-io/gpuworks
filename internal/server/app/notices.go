@@ -227,6 +227,6 @@ func (n *noticeService) List(tenant store.TenantID, userID uint) (dto.NoticeList
 	return out, nil
 }
 
-func (n *noticeService) MarkRead(tenant store.TenantID, userID uint, ids []string) error {
-	return n.store.InTenant(tenant).MarkNoticesRead(userID, ids, n.now())
+func (n *noticeService) MarkRead(a store.Audit, tenant store.TenantID, userID uint, ids []string) error {
+	return n.store.InTenant(tenant).MarkNoticesRead(a, userID, ids, n.now())
 }

@@ -12,8 +12,8 @@ import { I18nextProvider, initReactI18next } from "react-i18next";
 // work onto a card the platform judged unusable is confirmed first.
 
 const closeChannels = trackMessageChannels();
-const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "File", "Blob", "HTMLBodyElement"] as const) {
+const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/", pretendToBeVisual: true });
+for (const name of ["window", "requestAnimationFrame", "cancelAnimationFrame", "NodeFilter", "Document", "Event", "MouseEvent", "HTMLButtonElement", "document", "navigator", "HTMLElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "File", "Blob", "HTMLBodyElement"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -30,6 +30,7 @@ const { cleanup, render, screen, waitFor } = await import("@testing-library/reac
 const userEvent = (await import("@testing-library/user-event")).default;
 const { api } = await import("../src/api.ts");
 const { APIError } = await import("../src/apiError.ts");
+const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
 const { CardSchedulingControl, CardSchedulingTag } = await import("../src/pages/nodes/CardScheduling.tsx");
 
 const apiAny = api as unknown as Record<string, unknown>;
@@ -40,7 +41,7 @@ after(() => { closeChannels(); dom.window.close(); });
 const node = { uuid: "n-1", name: "gpu-1", gpus: [] } as never;
 const card = (extra: object) => ({ index: 0, uuid: "GPU-a", pcie_bdf: "0000:3f:00.0", name: "H20", schedulable: true, ...extra }) as never;
 const show = (gpu: never, onUpdated: (n: unknown) => void = () => {}) =>
-  render(<I18nextProvider i18n={i18n}><CardSchedulingControl node={node} gpu={gpu} onUpdated={onUpdated} /></I18nextProvider>);
+  render(<I18nextProvider i18n={i18n}><FeedbackHost /><CardSchedulingControl node={node} gpu={gpu} onUpdated={onUpdated} /></I18nextProvider>);
 
 test("the tag shows only an operator's decision", () => {
   render(<I18nextProvider i18n={i18n}>
@@ -50,7 +51,7 @@ test("the tag shows only an operator's decision", () => {
   </I18nextProvider>);
   assert.ok(screen.getByText(cs.stoppedTag));
   assert.ok(screen.getByText(cs.allowedTag));
-  assert.equal(screen.getAllByText(/./, { selector: ".ant-tag" }).length, 2);
+  assert.equal(screen.getAllByText(/./, { selector: "[data-slot=badge-label]" }).length, 2);
 });
 
 test("a schedulable card offers to stop it, and stopping sends its address and updates the node", async () => {

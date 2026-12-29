@@ -30,7 +30,7 @@ func TestMaterialWantedRowidReuseOnBatchResultSegments(t *testing.T) {
 			Status: store.BatchInProgress, Total: 2,
 			CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour),
 		}
-		if err := f.st.InTenant(store.DefaultTenantID).CreateBatch(b, nil); err != nil {
+		if err := f.st.InTenant(store.DefaultTenantID).CreateBatch(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), b, nil); err != nil {
 			t.Fatal(err)
 		}
 		return b

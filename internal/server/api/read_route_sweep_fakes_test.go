@@ -4,6 +4,7 @@ import (
 	"context"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"path/filepath"
 	"sort"
@@ -60,7 +61,7 @@ func (s *sweepReached) unreached() []string {
 func wireRecordingDeps(t *testing.T, d *Deps, st *store.Store) *sweepReached {
 	t.Helper()
 	reached := &sweepReached{n: map[string]int{}}
-	for _, field := range []string{"AI", "AgentUpgrades.Errors", "Diagnostics", "LogsContext", "LogsHistogram", "LogsSearch", "MetricsQuery", "Monitor", "Notices", "RecentRejects", "UsageReport"} {
+	for _, field := range []string{"AI", "AgentUpgrades.Errors", "Diagnostics", "LogsContext", "LogsHistogram", "LogsSearch", "MetricsQuery", "Monitor", "NodeStreams", "Notices", "RecentRejects", "UsageReport"} {
 		reached.n[field] = 0
 	}
 	// The assistant is the token rig's fake (ai_test.go): no endpoint is
@@ -74,6 +75,12 @@ func wireRecordingDeps(t *testing.T, d *Deps, st *store.Store) *sweepReached {
 		Diagnostics: diagnostics.NewManager(t.TempDir(), debuglog.New(slog.NewTextHandler(io.Discard, nil)), offlineNodes{}, testScope{st}, slog.New(slog.DiscardHandler)),
 		reached:     reached,
 	}
+	d.NodeStreams = &logtailStreams{open: func(string, string) (net.Conn, error) {
+		reached.reach("NodeStreams")
+		server, node := net.Pipe()
+		go func() { _, _ = io.WriteString(node, "ready\n"); _ = node.Close() }()
+		return server, nil
+	}}
 	d.LogsSearch = func(context.Context, LogsFilter) (LogsPage, error) {
 		reached.reach("LogsSearch")
 		return LogsPage{Items: []LogEntry{}}, nil
@@ -212,12 +219,12 @@ func (s sweepAccessAddressServer) UpdateListen(u dto.ServerListenUpdate, local s
 }
 func (s sweepAccessAddressServer) Restart() error                { return s.base().Restart() }
 func (s sweepAccessAddressServer) UpdateChannel() (string, bool) { return s.base().UpdateChannel() }
-func (s sweepAccessAddressServer) SetUpdateChannel(ch string) error {
-	return s.base().SetUpdateChannel(ch)
+func (s sweepAccessAddressServer) SetUpdateChannel(ctx context.Context, by store.Audit, ch string) error {
+	return s.base().SetUpdateChannel(ctx, by, ch)
 }
 func (s sweepAccessAddressServer) AutoCheckUpdates() (bool, bool) { return s.base().AutoCheckUpdates() }
-func (s sweepAccessAddressServer) SetAutoCheckUpdates(on bool) error {
-	return s.base().SetAutoCheckUpdates(on)
+func (s sweepAccessAddressServer) SetAutoCheckUpdates(ctx context.Context, by store.Audit, on bool) error {
+	return s.base().SetAutoCheckUpdates(ctx, by, on)
 }
 func (s sweepAccessAddressServer) InstallID() string          { return s.base().InstallID() }
 func (s sweepAccessAddressServer) SelfUpgradeBlocker() string { return s.base().SelfUpgradeBlocker() }
@@ -243,11 +250,13 @@ func (sweepAccessAddressServer) CheckAccessAddress(_ context.Context, rawURL str
 	return dto.AccessAddressCheck{OK: true, URL: rawURL, CheckedAt: time.Now().UTC(), Items: []dto.AccessAddressCheckItem{{ID: "format", Status: "pass"}}}
 }
 
-func (sweepAccessAddressServer) SaveAccessAddress(context.Context, string, string) (dto.AccessAddressSaveResponse, bool, error) {
+func (sweepAccessAddressServer) SaveAccessAddress(context.Context, store.Audit, string, string) (dto.AccessAddressSaveResponse, bool, error) {
 	return dto.AccessAddressSaveResponse{}, false, nil
 }
 
-func (sweepAccessAddressServer) ClearAccessAddress(context.Context, string) error { return nil }
+func (sweepAccessAddressServer) ClearAccessAddress(context.Context, store.Audit, string) error {
+	return nil
+}
 
 func (sweepAccessAddressServer) RetryAccessAddressReverted(context.Context, dto.AccessAddressRetryRequest, string) (dto.AccessAddressRetryResponse, error) {
 	return dto.AccessAddressRetryResponse{Items: []dto.AccessAddressRetryItem{}}, nil

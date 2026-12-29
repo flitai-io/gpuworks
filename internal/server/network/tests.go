@@ -119,6 +119,9 @@ func PlanCardTest(kind, pattern, protocol string, nodes [][]netplan.Rail) (CardT
 		Nodes: len(nodes), Pairs: estimate.Pairs, Rounds: estimate.Rounds, Probes: estimate.Probes,
 		Seconds: estimate.Rounds * int(nettest.CardProbeTimeout/time.Second), MaxSeconds: CardTestMaxSeconds,
 	}
+	if plan.Probes == 0 {
+		return plan, nil
+	}
 	if plan.Seconds > plan.MaxSeconds {
 		return plan, &CardTestTooLongError{Plan: plan}
 	}

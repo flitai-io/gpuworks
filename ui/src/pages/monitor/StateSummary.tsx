@@ -29,7 +29,7 @@ export default function StateSummary({ counts, selected, narrowed = false, onSel
       { value: ALL, label: t("stateSummary.all", { count: total }) },
       ...shown.map((item) => ({
         value: item.state as string,
-        label: <Badge variant="plain" status={STATE_BADGE[item.state] ?? "neutral"}>{t("stateSummary.count", { state: t(`states.${item.state}`, { defaultValue: item.state }), count: item.count })}</Badge>,
+        label: <Badge variant="plain" {...(STATE_BADGE[item.state] ?? { status: "neutral" })}>{t("stateSummary.count", { state: t(`states.${item.state}`, { defaultValue: item.state }), count: item.count })}</Badge>,
       })),
     ]} />;
 }

@@ -39,4 +39,52 @@ if ! check_max ee_ui_internal_imports "$count"; then
   printf '%s\n' "$imports" >&2
   exit 1
 fi
+if ! check_max ui_raw_color "$(node scripts/ui_style_audit.mjs colors)"; then
+  node scripts/ui_style_audit.mjs colors --list >&2
+  echo "A colour was written as a value: use a token (var(--fg-muted), bg-surface-raised) so that a theme change reaches it" >&2
+  exit 1
+fi
+if ! check_max ui_raw_radius "$(node scripts/ui_style_audit.mjs radii)"; then
+  node scripts/ui_style_audit.mjs radii --list >&2
+  echo "A corner radius was written as a value: use a token (var(--radius-md), rounded-lg)" >&2
+  exit 1
+fi
+if ! check_max ui_old_tables "$(node scripts/ui_style_audit.mjs oldtables)"; then
+  node scripts/ui_style_audit.mjs oldtables --list >&2
+  echo "A table was drawn by hand: use ResourceTable (docs/dev/ui.md)" >&2
+  exit 1
+fi
+if ! check_max ui_antd_sites "$(node scripts/ui_antd_inventory.mjs --count sites)"; then
+  echo "    antd is forbidden; per file: node scripts/ui_antd_inventory.mjs --check" >&2
+  exit 1
+fi
+if ! check_max ui_antd_css_rules "$(node scripts/ui_antd_inventory.mjs --count antRules)"; then
+  echo "    .ant-* rules are forbidden; per file: node scripts/ui_antd_inventory.mjs --check" >&2
+  exit 1
+fi
 node scripts/ui_antd_inventory.mjs --check
+node scripts/ui_style_audit.mjs tables
+node scripts/ui_style_audit.mjs managed
+node scripts/ui_style_audit.mjs vars
+
+# /settings#<tab> tabs live in location.hash; React Router's useSearchParams
+# drops the hash when updating query parameters. Keep settings pages off it.
+settings_search_params=""
+if [ -f ui/src/pages/SettingsPage.tsx ]; then
+  settings_search_params=$(grep -nH 'useSearchParams' ui/src/pages/SettingsPage.tsx 2>/dev/null || true)
+fi
+if [ -d ui/src/pages/settings ]; then
+  settings_dir_hits=$(find ui/src/pages/settings -type f \( -name '*.ts' -o -name '*.tsx' \) ! -name '*.test.ts' ! -name '*.test.tsx' -exec grep -nH 'useSearchParams' {} + 2>/dev/null || true)
+  if [ -n "$settings_dir_hits" ]; then
+    settings_search_params=$(printf '%s\n%s\n' "$settings_search_params" "$settings_dir_hits")
+  fi
+fi
+settings_search_params=$(printf '%s\n' "$settings_search_params" | grep . | grep -vE '^[^:]+:[0-9]+:[[:space:]]*(//|\*|/\*|\{/\*)' || true)
+if [ -n "$settings_search_params" ]; then
+  echo "FAIL: useSearchParams is forbidden in ui/src/pages/SettingsPage.tsx and ui/src/pages/settings/ (it clears /settings#<tab> hash); preserve location.hash via useNavigate/URLSearchParams" >&2
+  printf '%s\n' "$settings_search_params" | sed 's/^/  /' >&2
+  exit 1
+fi
+if [ -f ui/src/pages/SettingsPage.tsx ] || [ -d ui/src/pages/settings ]; then
+  echo "✓ settings pages preserve /settings#<tab> hash (no useSearchParams)"
+fi

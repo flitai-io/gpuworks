@@ -125,7 +125,7 @@ func TestAnAffectedImageCannotInheritAStandingL2Order(t *testing.T) {
 	})
 	next := *dep
 	next.Image = bad
-	_, err := f.st.EditDeployment(dep, nil, store.DeploymentEdit{Next: &next, Apply: store.EditApplyNone})
+	_, err := f.st.EditDeployment(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep, nil, store.DeploymentEdit{Next: &next, Apply: store.EditApplyNone})
 	var refused *messages.ProductError
 	if !errors.As(err, &refused) || refused.Code() != messages.ErrorSleepL2ImageUnsupported {
 		t.Fatalf("edit retaining L2: %v", err)

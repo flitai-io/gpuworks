@@ -23,8 +23,6 @@ test("an ordinary replica that gave up is named with its failure, and Retry targ
   fireEvent.click(within(alert).getByRole("button", { name: locale.detail.retry.action }));
   await within(alert).findByText(i18n.t("detail.retry.failed", { detail: i18n.t("common:apiError.UNIT_NOT_FAILED") }));
   fail = false;
-  // antd leaves the loading icon's leave animation in the button's name under
-  // JSDOM, so find the second click's button by its text.
   fireEvent.click(within(alert).getByText(locale.detail.retry.action).closest("button")!);
   await waitFor(() => assert.equal(calls.length, 2));
   assert.deepEqual(calls[1], { id: 1, unit: { role: "", index: 1 } });

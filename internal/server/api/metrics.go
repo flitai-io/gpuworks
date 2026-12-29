@@ -26,16 +26,34 @@ func (a *apiHandlers) metricsQuery(w http.ResponseWriter, r *http.Request) {
 		writeProductError(w, http.StatusBadRequest, ErrorMetricRequired, "metric required", nil)
 		return
 	}
-	rng := parseDur(q.Get("range"), 6*time.Hour)
-	step := parseDur(q.Get("step"), time.Minute)
+	rng, ok := parseOptionalPositiveDuration(q.Get("range"), 6*time.Hour)
+	if !ok {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "range must be a positive duration", map[string]any{"field": "range", "detail": "range must be a positive duration"})
+		return
+	}
+	step, ok := parseOptionalPositiveDuration(q.Get("step"), time.Minute)
+	if !ok {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "step must be a positive duration", map[string]any{"field": "step", "detail": "step must be a positive duration"})
+		return
+	}
 	end := time.Now().UTC()
-	if v, err := strconv.ParseInt(q.Get("end"), 10, 64); err == nil && v > 0 {
+	if rawEnd := q.Get("end"); rawEnd != "" {
+		v, ok := parseOptionalPositiveInt64(rawEnd)
+		if !ok {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "end must be a positive Unix millisecond timestamp", map[string]any{"field": "end", "detail": "end must be a positive Unix millisecond timestamp"})
+			return
+		}
 		end = time.UnixMilli(v).UTC()
 	}
 	// A missing start looks back one `range` from the resolved end, so an
 	// end-only request is a historical window, not a now-anchored one.
 	start := end.Add(-rng)
-	if v, err := strconv.ParseInt(q.Get("start"), 10, 64); err == nil && v > 0 {
+	if rawStart := q.Get("start"); rawStart != "" {
+		v, ok := parseOptionalPositiveInt64(rawStart)
+		if !ok {
+			writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "start must be a positive Unix millisecond timestamp", map[string]any{"field": "start", "detail": "start must be a positive Unix millisecond timestamp"})
+			return
+		}
 		start = time.UnixMilli(v).UTC()
 	}
 	if q.Get("start") != "" || q.Get("end") != "" {
@@ -180,14 +198,40 @@ func (a *apiHandlers) seriesNodeNames(uuids []string) map[string]store.NodeName 
 	return out
 }
 
-func parseDur(s string, def time.Duration) time.Duration {
+func parseOptionalPositiveDuration(s string, def time.Duration) (time.Duration, bool) {
 	if s == "" {
-		return def
+		return def, true
 	}
-	if d, err := time.ParseDuration(s); err == nil {
-		return d
+	d, err := time.ParseDuration(s)
+	if err != nil || d <= 0 {
+		return 0, false
 	}
-	return def
+	return d, true
+}
+
+func parseOptionalQueryBool(w http.ResponseWriter, r *http.Request, name string) (bool, bool) {
+	raw := r.URL.Query().Get(name)
+	if raw == "" {
+		return false, true
+	}
+	v, err := strconv.ParseBool(raw)
+	if err != nil {
+		detail := name + " must be true or false"
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, detail, map[string]any{"field": name, "detail": detail})
+		return false, false
+	}
+	return v, true
+}
+
+func parseOptionalPositiveInt(raw string) (int, bool) {
+	if raw == "" {
+		return 0, true
+	}
+	n, err := strconv.Atoi(raw)
+	if err != nil || n <= 0 {
+		return 0, false
+	}
+	return n, true
 }
 
 // similarMetrics reports whether metric is a catalogued series and, when it

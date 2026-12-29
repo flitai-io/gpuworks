@@ -1,14 +1,15 @@
 --- a/csrc/attention/quant_lightning_indexer_v2/op_kernel/arch22/quant_lightning_indexer_v2_common_arch22.h
 +++ b/csrc/attention/quant_lightning_indexer_v2/op_kernel/arch22/quant_lightning_indexer_v2_common_arch22.h
-@@ -114,6 +114,7 @@
+@@ -114,6 +114,8 @@
      // v4: 本任务是否候选驱动任务（ProcessVec0 据此决定是否等待 W 槽回收令牌 WFREE）
      bool candTask = false;
      uint32_t saveWorkSpaceIdx = 0;
 +    uint16_t activeSubMask = 0xFFFF;
++    uint8_t bitmapSlot = 0;
  };
  
  struct ConstInfo {
-@@ -132,6 +133,10 @@
+@@ -132,6 +134,10 @@
      static constexpr uint32_t BUFFER_SIZE_BYTE_32K = 32768;
      // 无效索引
      static constexpr int INVALID_IDX = -1;
@@ -77,14 +78,22 @@
      runInfo.isNeedLD = tempLoopInfo.isNeedLD;
      // B5/v4: 候选任务的全量扫输出写回被抑制（结果由 RunCandTask 的分数消费产生）
      runInfo.suppressOut = tempLoopInfo.candDriven;
-@@ -971,7 +990,13 @@
+@@ -964,14 +983,21 @@
+ 
+     uint32_t gloop = 0;
++    uint32_t gS1BitmapSeq = 0;
+     for (uint32_t bN2LoopIdx = constInfo.bN2Start; bN2LoopIdx < constInfo.bN2End; bN2LoopIdx++) {
+         CalcGS1LoopParams(bN2LoopIdx);
+         if (tempLoopInfo.curActSeqLenIsZero) {
+             DealActSeqLenIsZero(tempLoopInfo.bIdx, tempLoopInfo.n2Idx, 0U);
+ 
              if ASCEND_IS_AIV {
                  if (bN2LoopIdx + 1 == constInfo.bN2End && gloop > 0) {
                      CrossCoreWaitFlag(constInfo.syncC1V1);
 -                    vectorService.ProcessVec1(runInfo[1 - gloop % LI_QUANT_PRELOAD_TASK_CACHE_SIZE]);
 +                    auto &drainInfo = runInfo[1 - gloop % LI_QUANT_PRELOAD_TASK_CACHE_SIZE];
 +                    if (constInfo.candidateMode == CANDIDATE_MODE_CONSUMER && !hasCandidateBlockLength_ && drainInfo.isFirstS2InnerLoop) {
-+                        uint32_t lastBitmapSlot = drainInfo.loop % WS_DOUBLE;
++                        uint32_t lastBitmapSlot = drainInfo.bitmapSlot;
 +                        vectorService.MergePartnerMode2Bitmap(lastBitmapSlot);
 +                        drainInfo.activeSubMask = vectorService.GetMode2SubMask(lastBitmapSlot, drainInfo.s2Idx);
 +                    }
@@ -92,13 +101,13 @@
                      CrossCoreSetFlag<QLIV2Common::ConstInfo::FIA_SYNC_MODE2, PIPE_MTE3>(
                          constInfo.syncV1C1); // 反向同步 1
                  }
-@@ -1062,9 +1087,23 @@
+@@ -1062,11 +1088,28 @@
              bool isEnd = (bN2LoopIdx + 1 == constInfo.bN2End) && (gS1LoopIdx + 1 == tempLoopInfo.gS1LoopEnd);
              uint32_t extraLoop = isEnd ? LI_QUANT_PRELOAD_TASK_CACHE_SIZE - 1 : 0; // 只preload一轮
  
 -            for (uint32_t s2LoopIdx = constInfo.s2Start; s2LoopIdx < (tempLoopInfo.s2LoopEnd + extraLoop);
 +            uint32_t s2StartCur = constInfo.s2Start;
-+            uint32_t curBitmapSlot = gloop % WS_DOUBLE;
++            uint32_t curBitmapSlot = gS1BitmapSeq & 1U;
 +            for (uint32_t s2LoopIdx = s2StartCur; s2LoopIdx < (tempLoopInfo.s2LoopEnd + extraLoop);
                   s2LoopIdx++) {
 -                ProcessBaseBlock(gloop, s2LoopIdx, runInfo);
@@ -117,8 +126,13 @@
 +                ProcessBaseBlock(gloop, s2LoopIdx, curBitmapSlot, runInfo);
                  ++gloop;
              }
++            if (tempLoopInfo.s2LoopEnd > s2StartCur) {
++                ++gS1BitmapSeq;
++            }
              constInfo.s2Start = 0;
-@@ -1102,7 +1141,8 @@
+         }
+         if (tempLoopInfo.needDealActS1LessThanS1) {
+@@ -1102,7 +1145,8 @@
  
  template <typename QLIV2T>
  __aicore__ inline void QLIV2Preload<QLIV2T>::ProcessBaseBlock(
@@ -128,7 +142,9 @@
  {
      int32_t curTaskId = loop % LI_QUANT_PRELOAD_TASK_CACHE_SIZE;
      QLIV2Common::RunInfo &curRunInfo = runInfo[curTaskId];
-@@ -1114,6 +1154,12 @@
+@@ -1113,7 +1157,14 @@
+     if (curRunInfo.isValid) {
++        curRunInfo.bitmapSlot = static_cast<uint8_t>(bitmapSlot);
          if ASCEND_IS_AIC {
              if (curRunInfo.isFirstS2InnerLoop) {
                  CrossCoreWaitFlag(constInfo.syncV0C1);
@@ -141,7 +157,7 @@
              }
              CrossCoreWaitFlag(constInfo.syncV1C1); // 反向同步 1
              matmulService.ComputeMm1(curRunInfo);
-@@ -1125,7 +1171,7 @@
+@@ -1125,7 +1176,7 @@
          } else {
              if (curRunInfo.isFirstS2InnerLoop) {
                  CrossCoreWaitFlag(constInfo.syncC1V0); // 反向同步 0
@@ -150,12 +166,12 @@
                  CrossCoreSetFlag<QLIV2Common::ConstInfo::FIA_SYNC_MODE2, PIPE_MTE3>(constInfo.syncV0C1);
              }
          }
-@@ -1134,11 +1180,24 @@
+@@ -1134,11 +1185,24 @@
      if (lastRunInfo.isValid) {
          if ASCEND_IS_AIV {
              CrossCoreWaitFlag(constInfo.syncC1V1);
 +            if (constInfo.candidateMode == CANDIDATE_MODE_CONSUMER && !hasCandidateBlockLength_ && lastRunInfo.isFirstS2InnerLoop) {
-+                uint32_t lastBitmapSlot = lastRunInfo.loop % WS_DOUBLE;
++                uint32_t lastBitmapSlot = lastRunInfo.bitmapSlot;
 +                vectorService.MergePartnerMode2Bitmap(lastBitmapSlot);
 +                lastRunInfo.activeSubMask = vectorService.GetMode2SubMask(lastBitmapSlot, lastRunInfo.s2Idx);
 +            }
@@ -333,7 +349,7 @@
          mmInfo.s2L0RealSize = lastMmInfo.s2L0RealSize;
      }
  }
-@@ -381,11 +460,51 @@
+@@ -381,11 +460,53 @@
          WeightDmaCopy(runInfo.actMBaseSize, runInfo);
      }
      int64_t loopIdx = 0;
@@ -364,14 +380,16 @@
 +        }
 +        if (blkCnt == 0) {
 +            if (runInfo.isFirstS2InnerLoop) {
++                SetFlag<HardEvent::MTE2_MTE1>(MTE2_MTE1_EVENT);
++                WaitFlag<HardEvent::MTE2_MTE1>(MTE2_MTE1_EVENT);
 +                WaitFlag<HardEvent::M_MTE1>(PIN_MTE1_EVENT);
 +                LoadAllWeightRowsToL0a();
 +                for (int64_t qi = 0; qi < s1L0LoopCnt; qi++) {
 +                    LoadQueryToL0a(s1gL1Offset[qi], runInfo.actMBaseSize, s1gL0RealSize[qi], Q_SLOT_BASE + qi);
 +                }
 +                curBlks_ = nullptr;
-+    curBlkCnt_ = 0;
-+    SetFlag<HardEvent::M_MTE1>(PIN_MTE1_EVENT);
++                curBlkCnt_ = 0;
++                SetFlag<HardEvent::M_MTE1>(PIN_MTE1_EVENT);
 +            }
 +            if (runInfo.isLastS2InnerLoop) {
 +                SetFlag<HardEvent::MTE1_MTE2>(QW_MTE1_MTE2_EVENT + (qwL1Mte2BufIdx_ & (DOUBLE_BUF_NUM - 1)));
@@ -386,7 +404,7 @@
      MmInfo mmInfo[2];
      CalcMmInfo(mmInfo[loopIdx & 1], loopIdx, s1L0LoopCnt, mmInfo[(loopIdx + 1) & 1], runInfo);
  
-@@ -464,6 +583,23 @@
+@@ -464,6 +585,23 @@
                               static_cast<uint64_t>(constInfo_.keyStride0) :
                               static_cast<uint64_t>(constInfo_.kCacheBlockSize) * constInfo_.kHeadNum *
                                   constInfo_.headDim;

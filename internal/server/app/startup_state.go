@@ -1,13 +1,13 @@
 package app
 
 import (
-	"context"
 	"log/slog"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
 
 // applyAssemblyState runs startup state preparation during assembleBusiness.
@@ -70,19 +70,7 @@ func applyStartupState(cfg Config, st *store.Store, catalogPackages *packages.St
 	// node's download addresses come from, so node downloads stay hermetic
 	// without a second, implicit endpoint setting.
 	if endpoint := strings.TrimSpace(cfg.ModelEndpoint); endpoint != "" {
-		return ensureModelEndpointRules(st, endpoint)
+		return st.EnsureModelEndpointRules(endpoint, modelrepo.BaseURL(modelrepo.SourceHF, ""), modelrepo.BaseURL(modelrepo.SourceMS, ""))
 	}
 	return nil
-}
-
-// pruneCatalogPackages removes the package directories no deployment or
-// instance snapshot references any more.
-func pruneCatalogPackages(st *store.Store, catalogPackages *packages.Store, log *slog.Logger) {
-	if referenced, referenceErr := st.CatalogPackageReferencesForGC(context.Background()); referenceErr != nil {
-		log.Warn("list referenced inference catalog packages during startup", "error", referenceErr)
-	} else if removed, pruneErr := catalogPackages.Prune(referenced); pruneErr != nil {
-		log.Warn("prune inference catalog packages during startup", "error", pruneErr)
-	} else if len(removed) > 0 {
-		log.Info("pruned unreferenced inference catalog packages during startup", "count", len(removed))
-	}
 }

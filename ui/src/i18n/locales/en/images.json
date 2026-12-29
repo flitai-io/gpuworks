@@ -18,7 +18,6 @@
   "page": {
     "linkedSeriesMissing": "The image this link points to is no longer in the catalog.",
     "title": "Images",
-    "description": "Manage GPUWorks runtime images by series, version, and node distribution",
     "breadcrumb": {
       "platform": "AI Computing Platform",
       "resources": "Resources",
@@ -33,7 +32,7 @@
     },
     "catalog": {
       "update": "Check for updates",
-      "hint": "System images are maintained by GPUWorks. Check for updates from the GPUWorks manifest site, or upload a manifest JSON file when this server is offline.",
+      "hint": "GPUWorks maintains the system images; check online for updates", "hintHelp": "Updates come from the GPUWorks manifest site. When this server is offline, upload a manifest JSON file.",
       "updateFailed": "Catalog update failed",
       "upload": "Upload manifest",
       "version": "Catalog {{version}} imported",
@@ -107,6 +106,7 @@
   },
   "seriesTable": {
     "searchPlaceholder": "Search series, vendor, engine, or framework",
+    "noMatch": "No image series matches the search",
     "enabledLabel": "Enable image series {{name}}",
     "column": {
       "series": "Series",

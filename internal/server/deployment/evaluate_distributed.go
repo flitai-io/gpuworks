@@ -12,7 +12,12 @@ import (
 // prepareDistributed settles a multi-node draft: its inline preflight, its
 // nodes in rank order and the parallelism that takes effect.
 func (r *evaluateState) prepareDistributed() bool {
-	if r.req.NNodes <= 0 {
+	if r.req.NNodes < 0 {
+		r.errs.add("nnodes", productError(messages.ErrorFieldInvalid, "nnodes must be non-negative", map[string]any{"field": "nnodes", "detail": "nnodes must be non-negative"}))
+		r.writeFieldErrors()
+		return false
+	}
+	if r.req.NNodes == 0 {
 		r.req.NNodes = 1
 	}
 	// A multi-node draft gets the structural preflight inline, computed before

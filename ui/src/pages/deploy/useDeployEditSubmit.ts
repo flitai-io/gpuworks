@@ -1,6 +1,6 @@
+import { message } from "../../ui-kit/feedback";
+import { type DeployFormInstance } from "../../ui-kit/form/DeployForm";
 import { useState } from "react";
-import { message } from "antd";
-import type { FormInstance } from "antd";
 import { useTranslation } from "react-i18next";
 import {
   api,
@@ -38,7 +38,7 @@ export default function useDeployEditSubmit({
   reload,
   onSaved,
 }: {
-  form: FormInstance;
+  form: DeployFormInstance;
   deploymentID: number;
   draft: DeploymentDraft;
   // The body of the edit the form holds now (null while the draft is not settled).
@@ -91,6 +91,7 @@ export default function useDeployEditSubmit({
       await api.editDeployment(deploymentID, {
         deployment: review.body,
         base_revision: draft.revision,
+        expected_generated_task_args: review.plan?.generated_task_args,
         ...(choice.apply ? { apply: choice.apply } : {}),
         ...(choice.start ? { start: true } : {}),
         ...(choice.wake ? { wake: true } : {}),

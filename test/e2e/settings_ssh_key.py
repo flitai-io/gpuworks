@@ -60,7 +60,7 @@ def generate_key(directory: Path, comment: str):
 def settings_section(page, title):
     """The settings card titled title: its section, found by its heading."""
     return page.locator("section.settings-section").filter(
-        has=page.get_by_role("heading", name=title, exact=True))
+        has=page.get_by_role("heading", name=title, exact=True, include_hidden=True))
 
 
 def exercise_import_dialog(page, card, ssh, ui, mutations, report):
@@ -79,7 +79,7 @@ def exercise_import_dialog(page, card, ssh, ui, mutations, report):
         return dialog
 
     dialog = open_import()
-    assert_dialog_shell(page, dialog, dialog.get_by_text(ssh["importHelp"], exact=True),
+    assert_dialog_shell(page, dialog, dialog.get_by_text(ssh["importHint"], exact=True),
                         button(dialog, ssh["import"]))
     dialog = assert_nested_dismissals(
         dialog, card, open_import,
@@ -236,9 +236,9 @@ def test_platform_ssh_key(page, context, server, artifacts, report, locale,
 
         page.route("**" + KEY_PATH, hold_put)
         button(modal, ssh["import"]).click()
-        inflight = modal.locator(".ant-modal-footer button.ant-btn-primary")
-        expect(inflight).to_have_class(re.compile(r"\bant-btn-loading\b"))
-        inflight.click()
+        inflight = modal.locator('button[aria-busy="true"]')
+        expect(inflight).to_have_attribute("aria-busy", "true")
+        inflight.click(force=True)
         modal.get_by_label(ssh["privateKey"], exact=True).press("Enter")
         check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
         body = held[0].request.post_data_json

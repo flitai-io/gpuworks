@@ -59,6 +59,7 @@ func main() {
 ```go
 type Module interface{ Name() string }                     // [a-z][a-z0-9_]{1,31}
 type Migrator interface{ Migrations() store.MigrationSet } // optional
+type AuditStoreUser interface{ UsesAuditStore() }          // optional
 type Initializer interface{ Init(ctx context.Context, h *app.Host) error }
 type Service interface {
 	Run(ctx context.Context) error
@@ -70,6 +71,8 @@ type LeaderHandover interface {
 ```
 
 模块名是它唯一的标识：`server.yaml` 里 `extensions.<名>` 一节、迁移命名空间、日志的 `module` 标签都用它。名字非法、重复，或迁移集的命名空间不是模块名，server 在打开数据库之前就拒绝启动。
+
+实现 `AuditStoreUser` 的模块使整个构建保留审计事件（[ADR 0104](../adr/0104-audit-events.md)）：`app.AuditEnabled` 为真时，打开数据库会应用可选的核心迁移 `audit_events` 并写核心标记 `audit`。此后没有这种模块的构建以 `AUDIT_REQUIRED` 拒绝这个库。副本库还不支持，这样的构建会拒绝打开它。今天有表、标记与主库里的存储（[审计事件的存储与哈希链](../reference/audit-events.md)）；核心的成功写入里写审计事件的目前只有请求优先级类的改动与 `PUT /api/v1/settings/{key}`。模块的非 GET 路由由核心记录：被拒绝与失败的各一条；回答 2xx 而处理函数没有调用 `Host.MarkAuditUnchanged(ctx)` 的，补一条 `ok`。在路由上设 `api.RouteSpec.AuditExempt` 就不补 `ok`，只有两个取值：`ReadOnlyComputePost`（只计算，不写库，不访问节点与外部）与 `AuditedSessionChunk`（已有审计的上传会话的一个分片）；GET 路由设它，或取别的值，挂载时 panic。`AccessPublic` 路由的 `ok` 以模块的名义记，有上限；它们的拒绝不记。
 
 `Init` 在 `app.New` 里、API 依赖构建完之后、路由构建之前按模块顺序执行，只执行一次。模块只能经 `Host` 接触 server：
 
@@ -96,18 +99,27 @@ type LeaderHandover interface {
 | `CardFleet(ctx)` | 全部卡的保持事实（`store.CardHoldFacts`），按节点 id、再按卡的身份排序，读池上一次查询 |
 | `NodeIdentity(ctx, ids, salt)` | 指定节点的加盐硬件身份（`store.NodeIdentity`），原始序列号不出核心，见[节点身份与节点清单](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | 按加入顺序分页的节点清单（`store.NodeInventoryPage`）：名称、加入时间、自己的卡（序号、型号、有无序列号） |
+| `MarkAuditUnchanged(ctx)` | 处理函数说明这次写请求没有改动任何东西，核心就不为它补审计事件；没有启用审计时什么都不做 |
+| `ModuleAudit(ctx, action)` | 为 `Tables().WriteAudited` 构造带操作者与动作（`<模块>.<动词>`）的 `store.ModuleAudit`，见[审计事件的写入](#审计事件的写入) |
+| `AppendAudit(ctx, event)` | 在主库事务之外追加一条模块自己的 `store.ModuleEvent`（一次尝试，至多 2 秒），见[审计事件的写入](#审计事件的写入) |
+| `AuditEvents(ctx, filter, cursor, limit)` | 调用方所在租户的一页审计事件（`dto.AuditEvent`），新的在前，见[审计事件的读取](#审计事件的读取) |
+| `QueryAuditEventsPlatform(ctx, filter, cursor, limit)` | 平台管理员读全部租户或指定租户的一页审计事件（`dto.PlatformAuditEvent`），另带租户与代理地址 |
+| `AuditStorage()` | 这台 server 是否保留审计事件（`Kept`），以及存储支持哪些能力（`auditaccess.StorageInfo`） |
+| `AuditVocabulary()` | 核心审计事件可能出现的动作（各带对象种类）、对象种类、结果与操作者种类（`dto.AuditVocabulary`），供筛选与文案使用 |
 | `NodeNamesByID(ctx, ids)` | 指定节点的显示名，以 id 为键（`map[uint]string`），读池上一次查询 |
 | `Tenants(ctx, cursor, limit)` / `TenantBySlug(ctx, slug)` | 按创建顺序分页的租户（`store.TenantDirectoryPage`），与按 slug 找一个租户（`store.TenantSummary`），见[租户](#租户) |
 | `ClusterObservation(ctx, timeout)` | 本 server 所在控制面集群的一次观测（`app.ClusterObservation`）：成员、角色、谁在回应、能否再失去一个成员，以及每个成员自己的数据库节点回答的 Raft 进度（`RaftProgress`，问不到时为空，`RaftProgressUnknown` 给出原因代码 `ClusterProgressReason`；各成员同时问，一个不回答的成员让观察多等至多一个时限）；与 `cluster-status` 报告同源。单机或不含集群运行时的构建回答 `Clustered: false`。只读，可在 `Init` 之后、服务请求时调用；每个探测以 `timeout` 为限，除 Raft 进度（各成员同时问，单个至多 5 秒）外依次进行 |
 | `HostIdentity(salt)` | 管理 server 所在机器的加盐身份（`hostidentity.Salted`），见[管理 server 的主机身份](#管理-server-的主机身份) |
 | `DeclareIdentitySources(names...)` | 认领身份源的来源名（`user_identities.source`，`[a-z][a-z0-9_]{1,31}`），一个名字只属于一个模块，已被别的模块认领时返回 `IDENTITY_SOURCE_CONFLICT`，见[身份连接器](#身份连接器) |
-| `OfferSignIn(entry)` | 在登录页放一个登录入口（`app.SignInEntry{Source, Label, Icon, Start}`；`Icon` 是预留字段，控制台目前不显示）：来源须是本模块认领的，`Start` 须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查） |
-| `Accounts()` | 本模块身份源的账号操作（`*accounts.Accounts`，包 `internal/server/accounts`），见[身份连接器](#身份连接器)；任何时候都可调用 |
-| `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `Accounts().SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝，见[身份连接器](#身份连接器) |
-| `FinishSignIn(w, r, source, outcome)` | 以模块让核心算出的结果（`accounts.SignInOutcome`）结束连接器回调：`Accounts().Outcome(…)` 按 `auth.external.provision` 处理没有链接的身份，`Accounts().OutcomeWithoutProvisioning(…)` 从不建账号；之后与 `CompleteSignIn` 一样把浏览器送去兑换票据或带着拒绝送到登录页。连接器在此刻不应建号时（例如它的功能只读）选后者，由连接器按读到的可用性选择，核心不替它判断（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）。结果只能由 `accounts` 包造出，模块造不出票据，也造不出拒绝；结果不属于本模块认领的这个来源时（另一个来源的结果、零值结果、模块没有认领的来源），记一条错误日志，显示为不带参数的 `SERVICE_UNAVAILABLE` |
+| `OfferSignIn(entry)` | 在登录页放一个登录入口（`app.SignInEntry{Source, Label, Icon, Start}`；`Icon` 是预留字段，控制台目前不显示）：来源须是本模块认领的，`Start` 须是本模块一条标为 `SignIn` 的 `AccessPublic` GET 路由（路由构建时检查）；默认出现在每个租户的登录页上 |
+| `SetSignInTenants(source, slugs...)` | 让来源的入口只出现在这些租户（按 slug，`default` 是 `/login`）的登录页上；不给 slug 时一页也不出现。来源须是本模块认领的，否则 `IDENTITY_SOURCE_CONFLICT`。任何时候都可调用，替换上一次的结果；每个集群成员各记各的，所以在每个成员上都要调用（例如在 `Init` 里）。见[登录到一个租户](#登录到一个租户) |
+| `Accounts()` | 本模块身份源的账号操作（`*accounts.Accounts`，包 `internal/server/accounts`），在默认租户里作用；`Accounts().In(tenant)` 在另一个租户里作用。见[身份连接器](#身份连接器)；任何时候都可调用 |
+| `AccountsFor(ctx)` | 本次 HTTP 请求里的 `Accounts()` 视图（内部以 `api.RequestOrigin(ctx)` 调用 `Accounts().ForRequest(o)`）：带请求的 `request_id`、`client_addr`、`peer_addr` 与审计记号，操作记录事件后不再补记路由级 `ok`；无请求时等同 `Accounts()`，与 `.In(tenant)` 顺序无关 |
+| `CompleteSignIn(w, r, source, subject, profile, handle)` | 连接器回调的结尾：核心按 `AccountsFor(r.Context()).SignIn` 找到或建立账号，把浏览器送去兑换票据，被拒时送到登录页并带上拒绝；只登录到默认租户，见[身份连接器](#身份连接器) |
+| `FinishSignIn(w, r, source, outcome)` | 以模块让核心算出的结果（`accounts.SignInOutcome`）结束连接器回调：`Accounts().Outcome(…)` 按 `auth.external.provision` 处理没有链接的身份，`Accounts().OutcomeWithoutProvisioning(…)` 从不建账号，两者都登录到所用 `Accounts` 的租户；之后与 `CompleteSignIn` 一样把浏览器送去兑换票据或带着拒绝送到登录页。连接器在此刻不应建号时（例如它的功能只读）选后者，由连接器按读到的可用性选择，核心不替它判断（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）。结果只能由 `accounts` 包造出，模块造不出票据，也造不出拒绝；结果不属于本模块认领的这个来源时（另一个来源的结果、零值结果、模块没有认领的来源），记一条错误日志，显示为不带参数的 `SERVICE_UNAVAILABLE` |
 | `RefuseSignIn(w, r, source, cause)` | 身份源拒绝或结果校验不过时回调的结尾：浏览器带着 `IDENTITY_SIGN_IN_FAILED` 到登录页，`cause` 记日志 |
 
-`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`Tenants`、`TenantBySlug`、`HostIdentity` 与 `Accounts` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
+`Host` 不交出 `*store.Store`，也不交出数据库句柄。`Init` 返回之后再注册会被拒绝（`ReapplySchedulingHolds`、`ReapplySchedulingHoldsFor`、`NodeFleet`、`NodeFleetWork`、`CardFleet`、`NodeIdentity`、`NodeInventory` 、`NodeNamesByID`、`MarkAuditUnchanged`、`ModuleAudit`、`AppendAudit`、`AuditEvents`、`QueryAuditEventsPlatform`、`AuditStorage`、`AuditVocabulary`、`Tenants`、`TenantBySlug`、`HostIdentity`、`SetSignInTenants`、`Accounts` 与 `AccountsFor` 不是注册，任何时候都可调用；`PushState` 与 `WithdrawState` 在所有 `Init` 之后才可调用，之前返回 `app.ErrStateNotOpen`）：有返回值的方法返回 `app.ErrHostClosed`，其他方法 panic。`Init` 出错时 `New` 失败并关闭数据库，同一数据目录可以立即再次启动。
 
 扩展路由挂在 `/api/v1/x/<名>/` 下：`api.RouteSpec.Pattern` 相对 `/api/v1`，是 `/x/<名>` 或以 `/x/<名>/` 开头，且是规整的路径（没有 `.`、`..`、`//` 与结尾的 `/`）；越出自己的命名空间、路径不规整，或同一方法下两个模式只差参数名（`{id}` 与 `{name}`），都在路由构建时 panic。核心不在 `/api/v1/x/` 下注册任何路由，所以模块名可以与核心路径段同名（如 `nodes`），也不会与核心将来新增的路径冲突。
 
@@ -136,7 +148,27 @@ type LeaderHandover interface {
 | `RevokeSessions(source, subject)` | 结束链接账号的全部管理会话，返回结束了几个；平台令牌与 API key 不受影响 |
 | `List(source, cursor, limit)` | 按链接顺序分页读本来源的账号（`accounts.Account{Subject, UserID, Username, DisplayName, Protected, Disabled}`），`limit` 为 1 到 500，超出返回 `ACCOUNTS_PAGE_LIMIT_INVALID`（`params.limit`、`params.max`）；`next` 为 0 时没有下一页 |
 
-`profile`（`accounts.Profile`）只有用户名、显示名与邮箱，不带角色：外部身份永远不能让谁成为管理员。显示名是这个人的称呼，存在账号上（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）：去掉首尾空白后最多 128 个字符、不含控制字符，不唯一，核心从不按它找账号；空表示没有。邮箱只校验，不存。管理员（角色为 `admin`，本地管理员也在其中）不受连接器管辖：对他们的 `Disable`、`Enable`、`RevokeSessions` 与会改用户名的 `Upsert` 一律返回 `IDENTITY_PROTECTED_USER`，这项检查在写入的同一事务里读角色；`Upsert` 不改管理员的显示名，保留现存的值且不报错，`SignIn` 照常（管理员显式链接过外部身份后可以用它登录）。用户名被占用返回 `IDENTITY_USERNAME_TAKEN`（`params.username`），核心不自动改名，由连接器换一个再试。每次写成功（`SignIn` 建账号、`Upsert` 建账号、改名或改显示名、`Disable`、`Enable`、`RevokeSessions`），server 记一条 `account changed` 日志：`action`（`create`、`rename`、`display_name`、`disable`、`enable`、`revoke_sessions` 等）、`actor_module`（模块名）、`source`、`target_user_id`，不记 subject，也不记显示名的值。这些方法读写数据库，不能在钩子里调用。
+`profile`（`accounts.Profile`）只有用户名、显示名与邮箱，不带角色：外部身份永远不能让谁成为管理员。显示名是这个人的称呼，存在账号上（[ADR 0135](../adr/0135-account-display-name-and-sign-in-without-provisioning.md)）：去掉首尾空白后最多 128 个字符、不含控制字符，不唯一，核心从不按它找账号；空表示没有。邮箱只校验，不存。管理员（角色为 `admin`，本地管理员也在其中）不受连接器管辖：对他们的 `Disable`、`Enable`、`RevokeSessions` 与会改用户名的 `Upsert` 一律返回 `IDENTITY_PROTECTED_USER`，这项检查在写入的同一事务里读角色；`Upsert` 不改管理员的显示名，保留现存的值且不报错，`SignIn` 照常（管理员显式链接过外部身份后可以用它登录）。用户名被占用返回 `IDENTITY_USERNAME_TAKEN`（`params.username`），核心不自动改名，由连接器换一个再试。每次写成功（`SignIn` 建账号、`Upsert` 建账号、改名或改显示名、`Disable`、`Enable`、`RevokeSessions`），server 记一条 `account changed` 日志：`action`（`create`、`rename`、`display_name`、`disable`、`enable`、`revoke_sessions` 等）、`actor_module`（模块名）、`source`、`target_user_id`、`tenant_id`，不记 subject，也不记显示名的值。这些方法读写数据库，不能在钩子里调用。
+
+### 登录到一个租户
+
+一个人在每个租户里各有一个账号，同一个 `(source, subject)` 在两个租户里可以是两个账号（[ADR 0136](../adr/0136-tenant-accounts-sign-in-and-compatibility.md) 决策 4、6）。`Accounts()` 与 `CompleteSignIn` 只作用于默认租户；`Accounts().In(tenant)` 是同一组操作在另一个租户里的样子，参数是租户 id。一个属于某个租户的来源这样做：
+
+```go
+t, err := h.TenantBySlug(ctx, "branch")
+if err != nil {
+	h.RefuseSignIn(w, r, "acme", err)
+	return
+}
+acc := h.Accounts().In(uint(t.ID))
+h.FinishSignIn(w, r, "acme", acc.Outcome("acme", subject, profile, handle))
+```
+
+- 登录与目录同步用同一个租户的 `Accounts`，否则同步停用不了登录建出的账号。租户的 id 与 slug 不变，可以缓存；是否停用不能缓存。
+- 会话在票据的租户里，不论登录从哪一页开始。登录从非默认租户的登录页开始时，起始路由的查询参数里多一个 `tenant`（那一页的 slug）。它只是提示：核心核对过有这个租户，但谁都能写这个 URL，不能拿它当作身份或准入的依据。来源只属于一个租户的连接器不需要它。
+- 被拒的登录回到开始的那个登录页。不经登录页的链接（例如办公平台的应用首页）打开 `/api/v1/auth/sign-in/start?source=acme` 就能登录；要让拒绝也回到某个租户的登录页，在链接里加上 `&tenant=<slug>`。
+- 建账号（登录时建号与 `Upsert`）时租户不存在返回 `TENANT_NOT_FOUND`，已停用返回 `TENANT_DISABLED`，在写入的同一事务里检查，什么也不写。停用的租户里已有账号的登录以 `TENANT_DISABLED` 拒绝；`List`、`Disable` 等照常可用，同步仍能停用离开的人。
+- 用 `SetSignInTenants("acme", "branch")` 让按钮只出现在那个租户的登录页上。它不是准入：谁能登录到哪个租户，由连接器选的 `In(tenant)` 决定。租户还没有建时也可以先调用。
 
 插件包的连接器（`write:accounts` 权限、`host.accounts` 宿主接口与清单的 `sign_in`）与密码式连接器（LDAP）还没有实现。
 
@@ -221,6 +253,57 @@ type LeaderHandover interface {
 - `TenantBySlug(ctx, slug)` 按 slug 返回一个租户；没有这个 slug 时返回 `store.ErrTenantNotFound`，读失败时返回那个错误，两者可以用 `errors.Is` 区分。
 - 两者都是读池上一次带索引的查询（主键范围与 slug 的唯一索引），不要在钩子里调用。
 - 租户停用或启用之后，提交之后在总线主题 `store.TenantStateTopic` 上发一个事件，以租户 id 为键；用 `store.TenantStateChangeOf(ev)` 读出 `{Tenant, State}`（`TenantStateEnabled`、`TenantStateDisabled`），不要解析键与原因。状态没有变化的重复请求不发。和所有总线主题一样，跟不上的订阅者只收到每个租户最新的一个事件，所以把事件当作提示，重读租户。停用租户的拒绝（登录、凭据、新的工作、放置）都在核心里，模块不必、也不能替它判断（[ADR 0100](../adr/0100-account-and-tenant-states.md) 决策 5）。
+- 租户拥有的行（部署、实例、批处理、基准测试、API key）的总线事件带上该行的租户 id（`bus.Event.Tenant`）；为 0 表示发布者没有说明，不能当成默认租户的。原始总线不按租户过滤，订阅方自己按它过滤。模块为携带租户数据的主题发事件时用 `Bus().PublishTenantChange`：控制台的事件流只把这样的事件的 key 发给该租户的账号；用 `PublishChange` 发的，默认租户的每个账号都收到 key。
+
+## 审计事件的读取
+
+核心保存审计事件，但没有展示它们的路由或页面，由模块自己的路由读取并展示：
+
+```go
+events, next, err := host.AuditEvents(r.Context(), auditaccess.TenantFilter{Result: "refused"}, cursor, 50)
+if err != nil {
+	api.WriteReadError(w, status, err)
+	return
+}
+```
+
+- **范围**：两个读取都以正在服务的请求的调用方为界，要传请求的 `ctx`。`AuditEvents` 只读调用方所在的租户，平台管理员也一样；`QueryAuditEventsPlatform` 只给平台管理员，筛选条件里的 `TenantID` 为 0 时读全部租户，此时不能按动作或对象筛选。
+- **权限**：调用方要有 `audit.read`（租户管理员与平台管理员有，成员没有），只读的平台 API 令牌也够用。检查在宿主接口里，模块的路由声明什么权限都绕不过它。
+- **内容**：租户的事件里有平台管理员在这个租户里做的动作，带其用户名、来源地址与凭据引用；代理地址 `peer_addr` 与租户 id 只在平台的读取里。
+- **分页**：`limit` 为 0 时每页 50 条，至多 200 条。`next` 为空表示没有下一页；游标是加密的，只能用于同一种读取、同一租户与同样的筛选条件。
+
+| 情况 | 错误 |
+|---|---|
+| `ctx` 里没有调用方，例如模块自己的 goroutine | `HOST_READ_CALLER_REQUIRED` |
+| 调用方没有 `audit.read`，或不是平台管理员却读平台 | `ACTION_NOT_ALLOWED` |
+| 这台 server 不保留审计事件（先检查上面两项） | `AUDIT_NOT_ENABLED` |
+| 筛选条件、条数或游标不能用 | `FIELD_INVALID` |
+| 存储失败，或读取超过 5 秒 | 可重试的拒绝 `SERVICE_UNAVAILABLE` |
+
+`status` 是模块按错误码为前几种错误选的 HTTP 状态。最后一种要用 `api.WriteReadError` 回答，客户端才会收到带 `Retry-After` 的 503。`api.WriteError` 会把它改成 500 `CLUSTER_WRITE_OUTCOME_UNKNOWN`，因为核心不知道处理函数是否写过东西。只在处理函数只读时使用 `WriteReadError`；请求若已发出写入，它的回答与 `WriteError` 相同。
+
+`AuditStorage` 与 `AuditVocabulary` 不含事件，不需要调用方，任何时候都可调用。词汇只列核心的事件，模块自己的动作与对象种类由模块补充；每个值的中英文文案在控制台的命名空间 `auditEvents` 里：`action.<动作>`、`objectKind.<种类>`、`result.<结果>`、`actorKind.<种类>`。
+
+除按 `(at, id)` 倒序分页的常规读取外，宿主接口还向编译模块开放：
+
+- **跨租户升序读取**：`Host.AuditEventsAcrossTenants(ctx, afterID, limit)` 按 `id` 升序返回带链列（`id`、`hash_version`、`prev_hash`、`hash`、`anchor_hash`）的 `auditlog.ChainRow`（每页至多 200 条），供后台归档、签名或外送按游标追尾；缺少 `Chain` 能力时返回 `AUDIT_STORAGE_UNSUPPORTED`。
+- **流式导出**：`Host.ExportAuditEvents(ctx, filter, format, w)` 支持 `ndjson` 与 `csv`，走读连接池分批写出并校验 `audit.read`。租户管理员导出仅含本租户且剥离链列与 `peer_addr`；平台管理员无额外筛选的 NDJSON 导出按连续 `id` 范围写出并附带最终汇总行（`count`、`from_id`、`to_id`、`first_id`、`last_id`、`last_hash`），可由外部校验器独立校验；遇并发修剪越过当前位置时直接中断不写汇总行。导出结束记一条 `audit.read` 事件并置位请求记号。
+- **在线分段校验**：`Host.VerifyAuditChain(ctx, cursor, limit)` 校验平台管理员与 `audit.verify`，单次最多校验 100,000 行，走读连接池，返回断点和游标供分段续跑，并记一条 `audit.verify`（有断点时为 `failed` + `AUDIT_CHAIN_BROKEN`）同时置位请求记号避免路由中间件重复补记 `ok`。
+- **保留期与容量状态**：`Host.AuditRetention(ctx)`（平台管理员 + `audit.read`）返回保留天数、O(1) 估算行数/上限/字节数、最旧行时刻与告警（`AUDIT_SIZE_NEAR_LIMIT`、`AUDIT_TRIMMED_EARLY`、`AUDIT_TRIM_PAUSED`）；`Host.SetAuditRetention(ctx, days)`（平台管理员 + `audit.retention_set`）在 30–1825 天内同事务更新独立键 `audit_retention_days` 并写 `audit.retention_set`（值未变时不写事件）。
+- **离线维护与集群备份只读校验**：`cli.Env.ReadMaintenanceStore` 只读打开当前数据目录（SQLite 停机或运行中均可，单机副本库经 `app.ServingBackend` 与 `server.lock` 仅停机可用）；`cli.Env.ReadClusterBackupStore(ctx, archivePath)` 先校验归档与清单摘要，再把数据库镜像解到私有临时目录只读打开并在关闭时清理。两者均核对 `audit` 标记（过新报 `PLUGIN_STATE_TOO_NEW`，未启用报 `AUDIT_REQUIRED`，无标记报 `AUDIT_NOT_ENABLED`），复用 `(*store.Store).VerifyAuditChain`。单机 SQLite 与副本库（`dqlite`）均已支持审计存储。
+
+## 审计事件的写入
+
+编译模块经两种方式记录自己的审计事件（[ADR 0104](../adr/0104-audit-events.md) 决策 5）：
+
+- **写自己表时同事务记录**：调用 `Tables().WriteAudited(ctx, host.ModuleAudit(ctx, action), fn)`，`fn(tx)` 返回要记录的 `[]store.ModuleObject`。主库存储下事件与模块写库在同一事务里一起提交或回滚；独立存储下在提交后尝试追加一次（至多 2 秒），失败只计数不回滚。返回空切片视为未改动（不写事件并压制路由级 `ok`）。
+- **主库事务之外追加**：调用 `host.AppendAudit(ctx, store.ModuleEvent{Action, Object, Result, Code})`。一次尝试，至多 2 秒；校验通过后返回错误表示事件丢失并已计数，模块不得因此撤销已完成的工作。
+
+规则与限制：
+
+- **模块不自报操作者**：在已登录请求中，核心自动填调用方为操作者并将 `on_behalf_of` 设为模块名（已有 `assistant` 或 `mcp` 代理时保留代理）；在公开路由或模块后台协程中，操作者为模块本身（`actor_kind = extension`）。两种写入都会拉起请求记号（含公开路由），压制核心补记的路由级 `ok`；`AppendAudit` 写入 `refused`/`failed` 时同时置位 `notOK`。公开路由上模块自己写的事件不受核心的公开路由限速。
+- **前缀与租户校验**：动作必须以 `<模块>.` 开头（`AUDIT_ACTION_NOT_OWNED`），非空对象种类必须为 `<模块>.<lower_snake>`（`AUDIT_OBJECT_KIND_NOT_OWNED`），`ModuleObject.TenantID` 非 0 时该租户必须存在（`TENANT_NOT_FOUND`；为 0 时记在调用方租户或默认租户）。编译模块受信任，可指定任意已存在的租户并自行负责权限判断。审计关闭时三项校验同样生效：`WriteAudited` 校验不过仍拒绝或回滚，通过则照常写表、不写事件；`AppendAudit` 通过后返回 `nil`。
+- **绝不存秘密**：核心会清洗并截断文本，但无法识别秘密；不得将密码、令牌或外部 subject 放进 `Object.ID` 或 `Object.Name`。
 
 ## 表与迁移
 
@@ -263,7 +346,7 @@ type LeaderHandover interface {
 
 开源代码只说可用性：功能来源对每个功能键给出完整、只读、锁定或隐藏，可附限额、链接与带码的说明。
 
-- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能，租户范围的路由在访问级别之后加 `[scope=tenant]`，登录路由在行末加 `[sign-in]`。
+- 扩展路由（`api.RouteSpec`）要么指明 `Feature`，要么标记 `Community`，二者必居其一；路由清单（`api.RouteInventory`）打印每条扩展路由的访问级别、动作与功能，租户范围的路由在访问级别之后加 `[scope=tenant]`，设了 `AuditExempt` 的路由加 `[audit-exempt=..]`，登录路由在行末加 `[sign-in]`。
 - 完整：放行。只读：放行读，以及标记 `WriteWhenReadOnly` 的写（只做删除或放宽的写）；其他写返回 403 `FEATURE_READ_ONLY`。锁定：403 `FEATURE_UNAVAILABLE`。隐藏，或声明为隐藏呈现的功能被锁定：404。功能来源给了自己的说明时，返回它的码。
 - 没有模块提供功能来源时，所有声明过的功能都是锁定（`FEATURE_PROVIDER_ABSENT`）。
 - 社区路径从不查询功能门；正在运行的负载从不因可用性变化而中断。核心代码不以字面量点名功能键：交给功能门的键形字面量、`featuregate.Key("…")` 转换、赋给 `featuregate.Key` 常量的字面量、功能声明的 `Key: "…"`（`featuregate.Feature{Key: …}`）与路由的 `Feature: "…"`，在非测试代码里由架构预算 `feature_key_literals_in_core`（上限 0）守护。
@@ -276,7 +359,7 @@ type LeaderHandover interface {
 - 只读：读请求和数据面（`/v1/*` 与控制台调试台的 `/api/v1/playground/v1/*`）照常，改动返回 403 `PLATFORM_READ_ONLY`。锁定：读请求和恢复面照常，改动和数据面返回 403 `PLATFORM_LOCKED`；数据面的拒绝用网关的错误形状（`{"error":{"message","type","code"}}`），码相同。只缩减占用的写入两种限制下都放行，维护写入只读时放行（见下）。来源给了自己的说明时，返回它的码。来源答“隐藏”按锁定处理。
 - 恢复面在任何限制下都放行：登录与会话、健康检查、控制台清单与品牌、已接入机器的连接与健康检查脚本（从未接入过的节点首次连接是增长，由 hub 在握手里拒绝，见下面的增长受限）、Kubernetes 与 Slurm 的接入接口（已接入集群里重建的节点凭它取回原来的身份；新节点是一次节点插入，由设限模块的插入守卫拒绝）、已安装插件包的管理（停用、重启、回滚、卸载；安装和升级插件包会带进新代码，按改动拒绝）、server 自身的升级、诊断包，以及注册该来源的模块自己的路由（这样它的页面才能解除限制）。
 - 限制在任何处理函数之前生效，按路由的模式分类而不是按路径猜。`/api/v1` 下的请求先鉴权再拒绝：未登录的调用方得到的是不受限时的 401，看不出有哪些路由、server 是否受限；数据面和发放接入材料的地址用的是守卫无法核对的凭据，对任何人都拒绝。扩展里不需要登录的路由（编译模块的 `AccessPublic`、插件包的 `public`）同样按方法分类：读照常，改动在只读和锁定时都拒绝，而且直接回 403 与限制的码，不先要求认证（公开路由本来就对所有人公开）；只有编译模块声明了 `SignIn` 的路由和登录一样在任何限制下放行，不论方法。插件包还不能声明登录路由，它要升清单 schema，随 ADR 0085 第 3 步实施（[ADR 0088](../adr/0088-extension-public-routes-under-a-platform-limit.md)）。`/api/v1` 下的路由默认按方法分为读和改动；不存任何业务状态、也不改动节点的 POST（助手问答、模型与部署的预览、未保存的云凭据与助手模型的测试、压测目标探测、待接入机器的 SSH 预检查、通知已读，共十一条）是读，逐个点名；会让节点开监听或挂载的检查（部署前的网络预检、存储探测）按改动拒绝；发放接入材料或打开交互会话的 GET 归为改动，在任何限制下都被拒绝；不改动任何东西、但要到 server 之外取数的 GET（节点文件与镜像列表、实例日志流、存储与批处理文件下载、云账号的实例与集群列表、镜像仓库标签）是读，照常放行，并在 `platform_limit.go` 里逐个点名；`/api/v1` 之外的新路由必须在 `internal/server/api/platform_limit.go` 里点名，否则在任何限制下都被拒绝。受限时放行的每一条路由都列在 `platform_limit_routes_test.go` 里：`/api/v1` 下新增的 GET 默认是读，测试会因为它不在清单里而失败，加入清单之前要确认它不改动、不启动任何东西，也不发放接入材料。
-- 只缩减占用的写入在任何限制下放行（[ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md)），让运维能降低占用、腾出并更换硬件。这是 `internal/server/api/platform_limit_reducing.go` 里逐条点名的封闭清单：停止部署（`POST /api/v1/deployments/{id}/stop`）、删除部署（`DELETE /api/v1/deployments/{id}`）、单机部署减少副本（`PUT /api/v1/deployments/{id}/replicas`）、删除节点（`DELETE /api/v1/nodes/{uuid}`）、节点停止调度或驱逐（`PUT /api/v1/nodes/{uuid}/scheduling` 的 `cordoned`、`draining`）、卡停止调度（`PUT /api/v1/nodes/{uuid}/gpus/scheduling` 的 `stopped`）。效果取决于请求体的三条，守卫先鉴权（未登录回 401，请求体不读），再在处理函数之前读请求体（至多 256 KiB），按处理函数的规则严格解码（重复的键与尾随的第二个 JSON 值也拒绝），读不出、解码不了、带了判断函数没点名的字段或不是缩减（包括空请求体）就按改动拒绝；副本数只说明它是一个数，是否少于现在想要的由处理函数与存着的值比较，写入是比较并设置。多机部署的缩放与强制驱逐不在清单上。驱逐不增加期望副本数，但替代副本会先在别的节点上起来，被驱逐的才退出，所以按卡计量的设限方会看到短暂高于限制的占用，容量要留出这一段。同一资源上增加或扩大的写入（创建、启动、扩容、添加节点、恢复节点或卡的调度）仍按改动拒绝。放行后照常走鉴权与权限。设限的扩展可以依赖契约测试 `internal/testenv/extmodule/contract_reducing_test.go:TestReducingWritesAreServedUnderAnyPlatformLimit`。
+- 只缩减占用的写入在任何限制下放行（[ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md)），让运维能降低占用、腾出并更换硬件。这是 `internal/server/api/platform_limit_reducing.go` 里逐条点名的封闭清单：停止部署（`POST /api/v1/deployments/{id}/stop`）、删除部署（`DELETE /api/v1/deployments/{id}`）、停止算力容器（`POST /api/v1/compute-containers/{id}/stop`）、删除算力容器（`DELETE /api/v1/compute-containers/{id}`）、单机部署减少副本（`PUT /api/v1/deployments/{id}/replicas`）、删除节点（`DELETE /api/v1/nodes/{uuid}`）、节点停止调度或驱逐（`PUT /api/v1/nodes/{uuid}/scheduling` 的 `cordoned`、`draining`）、卡停止调度（`PUT /api/v1/nodes/{uuid}/gpus/scheduling` 的 `stopped`）。效果取决于请求体的三条，守卫先鉴权（未登录回 401，请求体不读），再在处理函数之前读请求体（至多 256 KiB），按处理函数的规则严格解码（重复的键与尾随的第二个 JSON 值也拒绝），读不出、解码不了、带了判断函数没点名的字段或不是缩减（包括空请求体）就按改动拒绝；副本数只说明它是一个数，是否少于现在想要的由处理函数与存着的值比较，写入是比较并设置。多机部署的缩放与强制驱逐不在清单上。驱逐不增加期望副本数，但替代副本会先在别的节点上起来，被驱逐的才退出，所以按卡计量的设限方会看到短暂高于限制的占用，容量要留出这一段。同一资源上增加或扩大的写入（创建、启动、扩容、添加节点、恢复节点或卡的调度）仍按改动拒绝。放行后照常走鉴权与权限。设限的扩展可以依赖契约测试 `internal/testenv/extmodule/contract_reducing_test.go:TestReducingWritesAreServedUnderAnyPlatformLimit`。
 - 维护写入只读时放行、锁定时拒绝（[ADR 0091](../adr/0091-reducing-writes-under-a-platform-limit.md) 2026-12-04 修订）：它们只配置已有的东西，或让已经在册的副本回到它原来的卡上，不新增节点、部署、副本或卡（设置可能解除限制之前已有部署的阻塞，见该修订决策 3）。这是 `internal/server/api/platform_limit_upkeep.go` 里逐条点名的封闭清单：唤醒部署或副本、`wake-on-request`、撤回等卡的唤醒，所有设置写入（`PUT /api/v1/settings/{key}`、安全开关、品牌、数据保留、遥测导出及其测试、MCP 开关、存储设置、拉取的站点规则与代理及站点规则的测试），以及 API key 的创建、删除、范围与优先级。休眠的副本一直是活跃实例，副本数、单元与它的卡都不变，唤醒只在原来的卡上放得下时才放行，拿回的是同卡上被其他部署占用的显存，不是新的卡或节点。请求体不由守卫判断；放行后照常走鉴权、权限与处理函数的校验。设限的扩展可以依赖契约测试 `internal/testenv/extmodule/contract_upkeep_test.go:TestUpkeepWritesAreServedWhileReadOnly`。
 - 增长受限（`api.PlatformLimit.Growth`，只在 `Access` 为完整时起作用，[ADR 0131](../adr/0131-growth-refused-platform-limit.md)）：整台 server 只拒绝增长写入，返回 403 与 `Growth` 的码和参数，其他请求照常，扩展自己的路由与数据面也照常。增长写入是 `internal/server/api/platform_limit_growth.go` 里逐条点名的封闭清单：新建、克隆、启动、重启部署与副本、重试失败的单元、驱逐节点，添加节点与接入 Kubernetes、Slurm 集群和云主机（含改配），以及发放接入材料的 GET；恢复节点或卡的调度按 ADR 0091 的判断函数只放行缩减，Slurm 集群的 apply 只放行 `dry_run: true`。副本数、编辑与 PD 角色三条由处理函数与存着的部署比较：副本数只放行缩减；编辑带 `start`、生效的 `apply` 不是 `none`、副本数或每副本的卡数（TP×PP×DP，未给 TP 时按调度能定的最少卡数，固定了卡号时取二者中大的）变大、换了节点（单机的节点或多机各单元的节点）时拒绝；PD 某个角色的单元数或单元的卡数变多时拒绝。唤醒、休眠、缩减写入、只写配置的部署写入与定时计划的增删改都不是增长。节点首次接入也是增长：限制之前登记、拿到令牌但从未接入过的节点（`store.Node.HasJoined` 为假），agent 的首次连接在握手里被拒，不论 agent 拨 server 还是 server 拨 agent，`reject` 的 `reason` 为 `growth_refused`、`code` 为限制的码，节点的「最近拒绝」记下这个原因；接入过的节点照常重连，只读和锁定下同样如此（拒绝的码是那一档的）。路由守卫看不到是哪个节点，所以这条不在路由上判断，由 app 在模块设限时把 `PlatformLimit.Refusal()` 接给 hub（`hub.SetJoinRefusal`）。每条写入路由的判定钉在 `platform_limit_growth_routes_test.go` 里，新的写入路由先判定再合入。定时计划的动作到点时也看同一个限制：整台 server 受限（只读、锁定或增长受限）时，会增加副本的「副本数」动作跳过，锁定时「唤醒」动作跳过，跳过记一条 `SCHEDULE_ACTION_SKIPPED` 部署事件（`reason_code` 是限制的码），下一次到点再判断；缩容与休眠照常。控制器自己的放置（等卡的副本、失联换节点、节点替换、放宽 requirements 后补位）不经请求，由设限一方的调度保持者挡住。设限的扩展可以依赖契约测试 `internal/testenv/extmodule/contract_growth_test.go:TestGrowthWritesAreRefusedWhileGrowthIsRefused`。
 - 来源在每个请求上被调用，遵守纯函数规则：一次原子读，不做 I/O，不加锁，不分配。
@@ -418,7 +501,7 @@ ADR 0071 决定官方与第三方扩展以签名插件包（`.gwpkg`）安装，
 
 ### 尚未实现
 
-- 本指南尚未列出的其他宿主接口；插件路由的按动作授权与持久化审计记录（今天审计只写结构化日志）。
+- 本指南尚未列出的其他宿主接口；插件路由的按动作授权；插件包自己追加审计事件。
 - 目录里的内置包。
 - 高可用下只在 leader 上运行插件。
 - 清单词汇里除 `table.<种类>`、`host.node_identity`、`host.nodes`、`host.host_identity`、`host.clock`、`host.state_read`、`host.derive_key`、`host.setup`（[主机配置](#主机配置)）与 `routes` 以外的能力都还不提供：其余读取面（`host.*`）、`host.notify`、`metrics.expose`、设置（`host.config`）、WebSocket 路由（`routes.websocket`），以及部件能力 `node.app`（`node:workloads`、`node:jobs` 也依赖它）与 `ui.bundle`。`requires` 它们的包以 `PLUGIN_INCOMPATIBLE` 拒绝，只在 `uses` 里的照常安装但得不到服务（[权限](../reference/plugin-protocol.md#权限)）。
@@ -526,7 +609,7 @@ server 的 cgroup 算作已委派，要求 cgroup v2、`cgroup.subtree_control` 
 5. **助手与 MCP**：只能读声明了 `ai_readable` 的 GET 路由，其余回 404；助手的路由列表里只列出这些路由。
 6. **动作**：先按路由的范围（清单 schema 2 的 `scope`，未声明为平台）问角色上限：平台范围的路由对默认租户之外的账号回 403 `ACTION_NOT_ALLOWED{action, extension}`，租户范围的路由对每个租户的账号按级别放行（[ADR 0101](../adr/0101-action-authorization.md) 决策 7）。再按[动作收紧](#动作收紧)查调用方能不能做这条路由的动作（包的命名空间），不能时同样回 403 `ACTION_NOT_ALLOWED{action, extension}`。`role` 路由还要求调用方持有被授予这个动作的角色，或是平台管理员；还没有包授予角色，所以只有平台管理员通过，其余调用方同样回 403 `ACTION_NOT_ALLOWED{action, extension}`（[ADR 0081](../adr/0081-role-gated-plugin-routes.md) 决策 1，ADR 0101 决策 7）。这些检查都在功能门之后，所以隐藏功能的路由先回 404，不暴露功能的存在；被拒绝时插件不被调用。`public` 路由没有调用方，不查。
 7. **请求体上限**：`Content-Length` 超过 `max_body` 时在调用插件之前回 413 `REQUEST_TOO_LARGE{max_bytes}`；没有长度的请求体读到超过上限时中止转发，同样回 413。
-8. **审计**：非 GET 请求结束后（包括被请求体上限拒绝的）写一条 `audit=true` 的结构化日志：包、版本、动作、方法、路由、调用方种类与用户、状态码、请求 id、耗时。
+8. **审计**：非 GET 请求结束后（包括被请求体上限拒绝的）写一条 `audit=true` 的结构化日志：包、版本、动作、方法、路由、调用方种类与用户、状态码、请求 id、耗时。保留审计事件的构建另按[审计事件的规则](../reference/audit-events.md#扩展的路由)记下这次请求。
 9. **截止时间**：普通路由整个请求以 `timeout_s` 为限；`stream` 路由的 `timeout_s` 只限制等待响应头的时间，之后插件每次写出都重新计时，1 分钟没有写出就断开连接。`on_demand` 插件的冷启动算在 `timeout_s` 里。
 10. **去掉入站头**：客户端发来的 `Gwx-*`、`X-Gpuworks-*`、`Authorization`、逐跳头（含 `Connection` 列出的头）、它自称的地址（`Forwarded`、`X-Forwarded-*`、`X-Real-Ip`）和 `Cookie` 都不转发；`cookies: true` 的路由只转发不是核心名字（会话 cookie 与一切 `gpuworks` 开头的名字）、也不以 `__Host-` 开头的 cookie。合法的 `traceparent` 原样转发，否则生成一个新的。
 11. **签名转发**：插件宿主用接住这次调用的进程的主体密钥签上 `Gwx-Principal`、`Gwx-Principal-Mac` 与 `Gwx-Feature-Access`（主体带 `route_action` 与 `route`，有效期为 `timeout_s` 加 5 秒；过长或不可打印的请求 id 截到 128 字节或换成新的），转发到插件的 `/r<路由路径>`；`admin` 与 `admin_session` 路由按管理员调用计（可用保留名额），`stream` 路由用流式名额池。

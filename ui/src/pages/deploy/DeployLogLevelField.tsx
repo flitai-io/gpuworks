@@ -1,4 +1,5 @@
-import { Form, Select } from "antd";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { useDeployFormInstance, useDeployWatch, DeployField } from "../../ui-kit/form/DeployForm";
 import { useTranslation } from "react-i18next";
 import type { EngineParamSpec } from "../../api";
 import { localizedText } from "../../i18n/localizedText";
@@ -13,27 +14,27 @@ export default function DeployLogLevelField({
   disabled?: boolean;
 }) {
   const { t, i18n } = useTranslation("deploy");
-  const form = Form.useFormInstance();
-  const value = Form.useWatch(spec.key, { form, preserve: true });
+  const form = useDeployFormInstance();
+  const value = useDeployWatch(spec.key, { form, preserve: true });
   const language = i18n.resolvedLanguage || i18n.language;
   const label = localizedText(spec.label, language);
   // Undefined is an untouched field. An explicit empty string means the user
   // chose no logging override, and survives re-renders and quick/expert swaps.
   const control = (
-    <Select
+    <OptionSelect
       aria-label={label}
       disabled={disabled}
-      size={compact ? "small" : undefined}
+      size={compact ? "sm" : undefined}
       style={{ minWidth: 120 }}
-      value={value ?? spec.default ?? ""}
+      value={String(value ?? spec.default ?? "") || "__unset"}
       options={[
-        { value: "", label: t("workbench.unset") },
+        { value: "__unset", label: t("workbench.unset") },
         ...(spec.options || []).map((option) => ({
           value: option.value,
           label: localizedText(option.label, language),
         })),
       ]}
-      onChange={(next) => form.setFieldValue(spec.key, next)}
+      onChange={(next) => form.setFieldValue(spec.key, next === "__unset" ? "" : next)}
     />
   );
   const help =
@@ -49,8 +50,8 @@ export default function DeployLogLevelField({
       <small>{help}</small>
     </div>
   ) : (
-    <Form.Item label={label} extra={help}>
+    <DeployField label={label} extra={help}>
       {control}
-    </Form.Item>
+    </DeployField>
   );
 }

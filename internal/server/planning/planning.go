@@ -207,19 +207,32 @@ func (o *Output) ManualStartupWarning() *messages.Warning {
 	return nil
 }
 
-// Preserve each rank's warning when evaluation and creation deduplicate them.
+// ForeignOccupancyStartupWarning identifies the whole-card foreign-occupancy
+// startup risk warning emitted on an operator-enabled held card.
+func (o *Output) ForeignOccupancyStartupWarning() *messages.Warning {
+	for i := range o.Warnings {
+		if o.Warnings[i].Code == messages.WarningPlanningForeignOccupancyStartup {
+			return &o.Warnings[i]
+		}
+	}
+	return nil
+}
+
+// Preserve each rank's startup warnings when evaluation and creation
+// deduplicate them.
 func (o *Output) identifyStartupRank(req *LaunchRequest) {
 	if req.PD == nil && req.Topology.NNodes <= 1 {
 		return
 	}
-	warning := o.ManualStartupWarning()
-	if warning == nil {
-		return
-	}
-	warning.Params["rank"] = req.Topology.NodeRank
-	warning.Params["node"] = req.Node.DisplayName()
-	if req.PD != nil {
-		warning.Params["role"] = req.PD.Role
+	for _, warning := range []*messages.Warning{o.ManualStartupWarning(), o.ForeignOccupancyStartupWarning()} {
+		if warning == nil {
+			continue
+		}
+		warning.Params["rank"] = req.Topology.NodeRank
+		warning.Params["node"] = req.Node.DisplayName()
+		if req.PD != nil {
+			warning.Params["role"] = req.PD.Role
+		}
 	}
 }
 
@@ -411,6 +424,7 @@ func (in Input) Evaluate(st EvaluateReader) Output {
 	out.GPUCandidates = scheduler.GPUCandidates(req, candidates)
 	out.Result = scheduler.Schedule(req, snap)
 	out.Warnings = append(out.Warnings, crossCPUWarnings(snap.Topology, in.Parallel, out.Result)...)
+	out.Warnings = append(out.Warnings, foreignWholeCardStartupWarnings(snap, req, out.Result)...)
 	explainDiskRefusal(st, in, req, snap, &out.Result)
 	explainManagedDirRefusal(in, managedDirs, &out.Result)
 	if candidateError != nil && !out.Result.OK {

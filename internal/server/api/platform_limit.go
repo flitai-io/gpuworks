@@ -173,13 +173,14 @@ var platformRefusedRecovery = map[string]bool{
 // platformChangingReads are GET routes that hand out what brings a new
 // machine in, or open an interactive session: refused like a change.
 var platformChangingReads = map[string]bool{
-	"GET /install.sh":                           true,
-	"GET /kube/manifest.yaml":                   true,
-	"GET /slurm/setup.sh":                       true,
-	"GET /api/v1/kube/clusters/{uuid}/manifest": true,
-	"GET /api/v1/slurm/clusters/{uuid}/setup":   true,
-	"GET /api/v1/slurm/clusters/{uuid}/script":  true,
-	"GET /api/v1/nodes/{uuid}/terminal":         true,
+	"GET /install.sh":                              true,
+	"GET /kube/manifest.yaml":                      true,
+	"GET /slurm/setup.sh":                          true,
+	"GET /api/v1/kube/clusters/{uuid}/manifest":    true,
+	"GET /api/v1/slurm/clusters/{uuid}/setup":      true,
+	"GET /api/v1/slurm/clusters/{uuid}/script":     true,
+	"GET /api/v1/nodes/{uuid}/terminal":            true,
+	"GET /api/v1/compute-containers/{id}/terminal": true,
 }
 
 // platformReachingReads are GET routes that change nothing here but reach
@@ -188,6 +189,10 @@ var platformChangingReads = map[string]bool{
 // every other; they are named so that serving them is a decision, and so
 // that one which starts to change something is moved, not overlooked.
 var platformReachingReads = map[string]bool{
+	// Read public material from the configured Hub. The cluster may refresh
+	// verifier state, but these calls cannot acquire or install a template.
+	"GET /api/v1/community/plans":           true,
+	"GET /api/v1/community/plans/{plan_id}": true,
 	// A joined machine answers: its files, its images, an instance's log.
 	"GET /api/v1/nodes/{uuid}/fs":                    true,
 	"GET /api/v1/images/nodes/{uuid}/runtime-images": true,

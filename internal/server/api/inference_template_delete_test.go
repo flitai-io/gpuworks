@@ -72,7 +72,7 @@ func TestInferenceTemplateDeleteWholeTemplate(t *testing.T) {
 		t.Fatalf("missing deployment reference: %s", body)
 	}
 	checkBothSpecs(custom)
-	if err := st.SetDeploymentState(pin.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), pin.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 
@@ -161,8 +161,24 @@ func TestInferenceTemplateDeleteUserSpecScenarios(t *testing.T) {
 	if survivor, err := st.InferenceModelByModelID("acme/useronly"); err != nil || len(survivor.Specs) != 1 || survivor.Specs[0].ID != model.Specs[0].ID {
 		t.Fatalf("blocked delete must preserve the parent and final spec: %+v, %v", survivor, err)
 	}
-	if err := st.SetDeploymentState(legacy.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), legacy.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
+	}
+	// A stale plan-only confirmation must never turn into a whole-template delete.
+	for _, tc := range []struct {
+		query string
+		want  int
+	}{
+		{"keep_template=true", http.StatusConflict},
+		{"keep_template=unknown", http.StatusBadRequest},
+		{"keep_template=true&keep_template=false", http.StatusBadRequest},
+	} {
+		req := httptest.NewRequest(http.MethodDelete, "/api/v1/inference-templates/spec?model_id=acme%2Fuseronly&spec=solo&"+tc.query, nil)
+		rec := httptest.NewRecorder()
+		h.deleteInferenceTemplateSpec(rec, req)
+		if rec.Code != tc.want || (tc.want == http.StatusConflict && !strings.Contains(rec.Body.String(), `"code":"STATE_CHANGED"`)) {
+			t.Fatalf("%s: status=%d body=%s", tc.query, rec.Code, rec.Body.String())
+		}
 	}
 	// deleting the last user spec drops the whole user model
 	if rec := call("acme/useronly", "solo"); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"model_deleted":true`) {
@@ -220,7 +236,7 @@ func TestInferenceTemplateDeleteUserSpecRefusesWhileReferenced(t *testing.T) {
 		t.Fatalf("in-use status=%d body=%s", rec.Code, rec.Body.String())
 	}
 	// a deleting deployment no longer pins
-	if err := st.SetDeploymentState(pinner.ID, store.DeployDeleting); err != nil {
+	if err := st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), pinner.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	rec = httptest.NewRecorder()

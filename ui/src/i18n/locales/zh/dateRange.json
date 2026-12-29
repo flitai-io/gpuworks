@@ -1,0 +1,13 @@
+{
+  "choose": "选择起止时间",
+  "start": "开始时间",
+  "end": "结束时间",
+  "apply": "应用",
+  "cancel": "取消",
+  "clear": "清除",
+  "invalidValue": "请输入有效的时间。",
+  "endNotAfterStart": "结束时间必须晚于开始时间。",
+  "tooEarly": "不能早于 {{time}}。",
+  "tooLong": "最多选择 {{days}} 个自然日。",
+  "tooLate": "不能晚于 {{time}}。"
+}

@@ -1,7 +1,16 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Checkbox, Descriptions, Drawer, Form, Input, Modal, Radio, Space, Typography, message } from "antd";
 import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
+import { Button } from "../../components/ui/button";
+import { Checkbox } from "../../components/ui/checkbox";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
+import { Input } from "../../components/ui/input";
+import { RadioGroup, RadioItem } from "../../components/ui/radio-group";
+import { DisabledScope } from "../../ui-kit/DisabledScope";
+import { Facts, type Fact } from "../../ui-kit/Facts";
+import { Notice } from "../../ui-kit/Notice";
+import { SideDrawer } from "../../ui-kit/SideDrawer";
+import { message } from "../../ui-kit/feedback";
 import { api } from "../../api";
 import type { Storage, StorageModelFile, StorageRequest } from "../../storageTypes";
 import { storageErrorText } from "../../storageDisplay";
@@ -25,6 +34,7 @@ export default function StorageCacheEditor({ session, files, onClose, onSaved }:
   onSaved: () => void;
 }) {
   const { t } = useTranslation("storage");
+  const { t: tCommon } = useTranslation("common");
   const { storage, rows, kind } = session;
   const node = kind === "node" ? rows[0] : undefined;
   const defaults = kind === "defaults";
@@ -36,12 +46,6 @@ export default function StorageCacheEditor({ session, files, onClose, onSaved }:
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const alive = useRef(true);
-  // The parent mounts this editor conditionally, so returning from onClose unmounts the whole
-  // subtree at once. The Drawer and Modal then never run their close transition, and antd has no
-  // chance to hand focus back to the control that opened the editor - it lands on the body
-  // instead. Closing is a two-step: flip open to false, then let the transition finish.
-  const [closing, setClosing] = useState(false);
-  const requestClose = () => setClosing(true);
   useEffect(() => { alive.current = true; return () => { alive.current = false; }; }, []);
   const changedPath = defaults ? path.trim() !== (storage.cache_path ?? "") : pathMode !== "keep";
   const impact = cachePolicyImpact(storage, rows, limit, defaults ? limit !== initialLimit : changeLimit, defaults,
@@ -82,35 +86,103 @@ export default function StorageCacheEditor({ session, files, onClose, onSaved }:
     } finally { if (alive.current) setBusy(false); }
   };
   const title = defaults ? t("cacheManage.defaults") : kind === "bulk" ? t("cacheManage.batchTitle", { count: rows.length }) : t("cacheManage.nodeTitle", { node: node!.node_name });
-  const footer = <Space><Button onClick={requestClose}>{t("actions.cancel")}</Button><Button type="primary" loading={busy} disabled={busy || !hasChanges} onClick={() => void save()}>{t("cacheManage.save")}</Button></Space>;
-  const content = <Space direction="vertical" size={16} style={{ width: "100%" }}>
-    {kind === "bulk" && <><Alert type="info" showIcon message={t("cacheManage.fixedSelection", { count: rows.length })} /><details><summary>{t("cacheManage.selectedNodes")}</summary><Typography.Paragraph>{rows.map((row) => row.node_name).join(", ")}</Typography.Paragraph></details></>}
-    {node && !node.active && <Alert type="info" showIcon message={t("cacheManage.inactiveHelp")} />}
-    <Form layout="vertical" disabled={busy} style={{ width: "100%" }}>
-      <Form.Item label={t(defaults ? "cacheManage.defaultPath" : "form.cachePath")}>
-        {!defaults && <Radio.Group aria-label={t("cacheManage.pathMode")} value={pathMode} onChange={(e) => setPathMode(e.target.value)} options={[{ value: "keep", label: t("cacheManage.keep") }, { value: "inherit", label: t("cacheManage.followPath") }, { value: "custom", label: t("cacheManage.customPath") }]} />}
-        <Input aria-label={t("cacheManage.pathValue")} value={path} disabled={busy || (!defaults && pathMode !== "custom")} onChange={(e) => setPath(e.target.value)} style={{ marginTop: 8 }} />
-        {!defaults && <Typography.Text type="secondary">{t("cacheManage.defaultPathValue", { path: storage.cache_path ?? "—" })}</Typography.Text>}
-      </Form.Item>
-      {kind === "bulk" && <Checkbox checked={changeLimit} onChange={(e) => setChangeLimit(e.target.checked)}>{t("cacheManage.changeLimit")}</Checkbox>}
-      {(kind !== "bulk" || changeLimit) && <StorageCachePolicyFields value={limit} onChange={setLimit} allowInherit={!defaults} defaultBytes={storage.cache_max_bytes ?? 0} label={t(defaults ? "cacheManage.defaultLimit" : "cacheManage.limit")} />}
-    </Form>
-    <Alert type="info" showIcon message={t("cacheManage.budgetHelp")} />
-    <Descriptions bordered size="small" column={2}>
-      <Descriptions.Item label={t("cacheManage.used")}>{usageValue("used_bytes")}</Descriptions.Item>
-      <Descriptions.Item label={t("cacheManage.protected")}>{usageValue("protected_bytes")}</Descriptions.Item>
-      <Descriptions.Item label={t("cacheManage.reclaimable")}>{usageValue("reclaimable_bytes")}</Descriptions.Item>
-      {node && <Descriptions.Item label={t("cacheManage.diskFree")}>{cacheDiskKnown(storage, node) && !changedPath ? formatBytes(node.cache_available_bytes ?? 0) : t("cacheManage.unverified")}</Descriptions.Item>}
-    </Descriptions>
-    <Alert type={impact.over || impact.blocked ? "warning" : "info"} showIcon message={t("cacheManage.impact", impact)} description={<><div>{t("cacheManage.protectedHelp")}</div>{impact.unknown > 0 && <div>{t("cacheManage.unknownImpact", { count: impact.unknown })}</div>}{defaults && <div>{t("cacheManage.defaultImpact", { count: rows.filter((row) => row.active).length - impact.count })}</div>}</>} />
-    {changedPath && <Alert type="warning" showIcon message={t("cacheManage.pathChangeHelp")} />}
-    {node && <div><Typography.Text strong>{t("cacheManage.cachedModels")}</Typography.Text>{files === null ? <Typography.Paragraph type="secondary">{t("cacheManage.filesUnknown")}</Typography.Paragraph> : <ul>{files.filter((file) => file.cache && file.node_uuid === node.node_uuid).map((file) => <li key={file.id}><Typography.Text>{file.model_name || file.source_id}</Typography.Text>{file.deployment_ids.map((id) => <Link key={id} to={`/deployments?deployment=${id}`} style={{ marginLeft: 8 }}>{t("cacheManage.deployment", { id })}</Link>)}</li>)}</ul>}</div>}
-    {error && <Alert type="error" role="alert" showIcon message={error} />}
-  </Space>;
-  // afterOpenChange also fires for the opening transition, so the parent is only told to drop
-  // this editor once a close is actually in progress.
-  const closed = (shown: boolean) => { if (!shown && closing && alive.current) onClose(); };
-  return kind === "node"
-    ? <Drawer open={!closing} title={title} width={560} onClose={requestClose} afterOpenChange={closed} footer={footer}>{content}</Drawer>
-    : <Modal open={!closing} title={title} width={680} onCancel={requestClose} afterOpenChange={closed} footer={footer}>{content}</Modal>;
+  const requestClose = () => { if (!busy) onClose(); };
+  const footer = (
+    <div className="flex items-center justify-end gap-2">
+      <Button type="button" variant="ghost" disabled={busy} onClick={requestClose}>{t("actions.cancel")}</Button>
+      <Button type="button" variant="primary" loading={busy} disabled={busy || !hasChanges} onClick={() => void save()}>{t("cacheManage.save")}</Button>
+    </div>
+  );
+  const pathModeOptions = [
+    { value: "keep", label: t("cacheManage.keep") },
+    { value: "inherit", label: t("cacheManage.followPath") },
+    { value: "custom", label: t("cacheManage.customPath") },
+  ] as const;
+  const usageFacts: Fact[] = [
+    { key: "used", label: t("cacheManage.used"), value: usageValue("used_bytes") },
+    { key: "protected", label: t("cacheManage.protected"), value: usageValue("protected_bytes") },
+    { key: "reclaimable", label: t("cacheManage.reclaimable"), value: usageValue("reclaimable_bytes") },
+    ...(node ? [{ key: "diskFree", label: t("cacheManage.diskFree"), value: cacheDiskKnown(storage, node) && !changedPath ? formatBytes(node.cache_available_bytes ?? 0) : t("cacheManage.unverified") }] : []),
+  ];
+  const content = (
+    <div className="flex w-full flex-col gap-4">
+      {kind === "bulk" && (
+        <>
+          <Notice tone="info" title={t("cacheManage.fixedSelection", { count: rows.length })} />
+          <details>
+            <summary className="cursor-pointer text-body text-fg-default">{t("cacheManage.selectedNodes")}</summary>
+            <p className="mt-1 text-body text-fg-muted">{rows.map((row) => row.node_name).join(", ")}</p>
+          </details>
+        </>
+      )}
+      {node && !node.active && <Notice tone="info" title={t("cacheManage.inactiveHelp")} />}
+      <DisabledScope disabled={busy}>
+        <div className="flex w-full flex-col gap-4">
+          <div className="flex flex-col gap-2">
+            <span className="text-body font-medium text-fg-default">{t(defaults ? "cacheManage.defaultPath" : "form.cachePath")}</span>
+            {!defaults && (
+              <RadioGroup aria-label={t("cacheManage.pathMode")} disabled={busy} value={pathMode} onValueChange={(next) => setPathMode(next as "keep" | "inherit" | "custom")} className="flex w-auto flex-row flex-wrap gap-1">
+                {pathModeOptions.map((option, index) => <RadioItem key={option.value} index={index} value={option.value} label={option.label} />)}
+              </RadioGroup>
+            )}
+            <Input aria-label={t("cacheManage.pathValue")} value={path} disabled={busy || (!defaults && pathMode !== "custom")} onChange={(e) => setPath(e.target.value)} />
+            {!defaults && <span className="text-label text-fg-muted">{t("cacheManage.defaultPathValue", { path: storage.cache_path ?? "—" })}</span>}
+          </div>
+          {kind === "bulk" && (
+            <label className="inline-flex items-center gap-2 text-body text-fg-default">
+              <Checkbox checked={changeLimit} disabled={busy} onCheckedChange={(checked) => setChangeLimit(checked)} />
+              <span>{t("cacheManage.changeLimit")}</span>
+            </label>
+          )}
+          {(kind !== "bulk" || changeLimit) && (
+            <StorageCachePolicyFields value={limit} onChange={setLimit} allowInherit={!defaults} defaultBytes={storage.cache_max_bytes ?? 0} label={t(defaults ? "cacheManage.defaultLimit" : "cacheManage.limit")} />
+          )}
+        </div>
+      </DisabledScope>
+      <Notice tone="info" title={t("cacheManage.budgetHelp")} />
+      <Facts columns={2} items={usageFacts} />
+      <Notice tone={impact.over || impact.blocked ? "warning" : "info"} title={t("cacheManage.impact", impact)}>
+        <div className="flex flex-col gap-1">
+          <div>{t("cacheManage.protectedHelp")}</div>
+          {impact.unknown > 0 && <div>{t("cacheManage.unknownImpact", { count: impact.unknown })}</div>}
+          {defaults && <div>{t("cacheManage.defaultImpact", { count: rows.filter((row) => row.active).length - impact.count })}</div>}
+        </div>
+      </Notice>
+      {changedPath && <Notice tone="warning" title={t("cacheManage.pathChangeHelp")} />}
+      {node && (
+        <div>
+          <strong className="font-semibold text-fg-default">{t("cacheManage.cachedModels")}</strong>
+          {files === null ? (
+            <p className="mt-1 text-body text-fg-muted">{t("cacheManage.filesUnknown")}</p>
+          ) : (
+            <ul className="mt-1 list-disc pl-5">
+              {files.filter((file) => file.cache && file.node_uuid === node.node_uuid).map((file) => (
+                <li key={file.id}>
+                  <span>{file.model_name || file.source_id}</span>
+                  {file.deployment_ids.map((id) => <Link key={id} to={`/deployments?deployment=${id}`} className="ml-2">{t("cacheManage.deployment", { id })}</Link>)}
+                </li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {error && <Notice tone="danger" role="alert" title={error} />}
+    </div>
+  );
+  if (kind === "node") {
+    return (
+      <SideDrawer open title={title} width={560} busy={busy} onClose={requestClose} footer={footer}>
+        {content}
+      </SideDrawer>
+    );
+  }
+  return (
+    <Dialog open onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
+      <DialogContent nestedBackdrop closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(680px, calc(100vw - 32px))" }} className="flex max-w-none flex-col gap-4">
+        <DialogHeader className="shrink-0"><DialogTitle>{title}</DialogTitle></DialogHeader>
+        <div className="-mx-1 min-h-0 flex-1 overflow-y-auto px-1 pb-1">{content}</div>
+        <DialogFooter className="shrink-0">{footer}</DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
 }

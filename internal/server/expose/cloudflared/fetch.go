@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -11,6 +12,10 @@ import (
 	"strings"
 	"time"
 )
+
+// defaultIdleTimeout aborts a single download attempt when no body bytes arrive
+// for this duration so Download can promptly resume with a Range retry.
+var defaultIdleTimeout = 30 * time.Second
 
 // DownloadRequest describes one verified download.
 type DownloadRequest struct {
@@ -29,13 +34,17 @@ type DownloadRequest struct {
 	// RetryDelay scales the pause between attempts (default two seconds per
 	// attempt number); tests shorten it.
 	RetryDelay time.Duration
-	Progress   func(done, total int64)
+	// IdleTimeout aborts an attempt if no body bytes arrive for this duration
+	// (default 30s) so the retry loop resumes with Range instead of hanging.
+	IdleTimeout time.Duration
+	Progress    func(done, total int64)
 }
 
 // DefaultClient is the HTTP client for package and metadata downloads: no
 // overall timeout (the link can be slow), but bounded connection setup and
 // response headers, and a direct fallback when the environment's proxy
-// configuration cannot reach pkg.cloudflare.com.
+// configuration cannot reach pkg.cloudflare.com. Mid-transfer stalls are
+// bounded per attempt by Download's idle reader.
 func DefaultClient() *http.Client {
 	proxied := http.DefaultTransport.(*http.Transport).Clone()
 	proxied.ResponseHeaderTimeout = 60 * time.Second
@@ -44,7 +53,6 @@ func DefaultClient() *http.Client {
 	direct.Proxy = nil
 	return &http.Client{
 		Transport: &fallbackTransport{proxied: proxied, direct: direct},
-		Timeout:   30 * time.Minute,
 	}
 }
 
@@ -133,7 +141,10 @@ func downloadOnce(ctx context.Context, client *http.Client, req DownloadRequest,
 	}
 	defer f.Close()
 
-	httpReq, err := http.NewRequestWithContext(ctx, http.MethodGet, req.URL, nil)
+	attemptCtx, attemptCancel := context.WithCancelCause(ctx)
+	defer attemptCancel(nil)
+
+	httpReq, err := http.NewRequestWithContext(attemptCtx, http.MethodGet, req.URL, nil)
 	if err != nil {
 		return err
 	}
@@ -174,13 +185,54 @@ func downloadOnce(ctx context.Context, client *http.Client, req DownloadRequest,
 	if req.Progress != nil {
 		writer = &progressWriter{w: f, done: have, total: total, report: req.Progress}
 	}
-	if _, err := io.Copy(writer, resp.Body); err != nil {
+	idle := req.IdleTimeout
+	if idle <= 0 {
+		idle = defaultIdleTimeout
+	}
+	body := io.Reader(resp.Body)
+	if idle > 0 {
+		ir := newIdleReader(resp.Body, idle, attemptCancel)
+		defer ir.stop()
+		body = ir
+	}
+	if _, err := io.Copy(writer, body); err != nil {
+		if ctx.Err() == nil && errors.Is(context.Cause(attemptCtx), context.DeadlineExceeded) {
+			return fmt.Errorf("download stalled after %s without data: %w", idle, context.DeadlineExceeded)
+		}
 		return err
 	}
 	if req.Progress != nil && total > 0 {
 		req.Progress(total, total)
 	}
 	return f.Sync()
+}
+
+type idleReader struct {
+	body  io.Reader
+	idle  time.Duration
+	timer *time.Timer
+}
+
+func newIdleReader(body io.Reader, idle time.Duration, cancel context.CancelCauseFunc) *idleReader {
+	r := &idleReader{body: body, idle: idle}
+	if idle > 0 {
+		r.timer = time.AfterFunc(idle, func() { cancel(context.DeadlineExceeded) })
+	}
+	return r
+}
+
+func (r *idleReader) Read(p []byte) (int, error) {
+	n, err := r.body.Read(p)
+	if n > 0 && r.timer != nil {
+		r.timer.Reset(r.idle)
+	}
+	return n, err
+}
+
+func (r *idleReader) stop() {
+	if r.timer != nil {
+		r.timer.Stop()
+	}
 }
 
 type progressWriter struct {

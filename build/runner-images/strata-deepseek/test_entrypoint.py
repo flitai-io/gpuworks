@@ -1,5 +1,4 @@
 """Offline startup contracts; no GPU, network, or model-size fixtures."""
-import hashlib
 import importlib.util
 import io
 import json
@@ -32,36 +31,9 @@ class Startup(unittest.TestCase):
             folder.mkdir()
             (folder / item['filename']).write_bytes(b'GGUFtest')
             item['size'] = 8
-            item['sha256'] = hashlib.sha256(b'GGUFtest').hexdigest()
             if item['role'] != 'shard1':
                 env[entry.MOUNTS[item['role']]] = str(folder)
         return manifest, env
-
-    def test_default_bundled_metadata_needs_no_external_metadata_mount(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            manifest, env = self.fixture(root)
-            item = next(item for item in manifest['files'] if item['role'] == 'engram_meta')
-            adapter = root / 'adapter'
-            bundled = adapter / item['bundled_path']
-            bundled.parent.mkdir(parents=True)
-            (root / 'engram_meta' / item['filename']).rename(bundled)
-            env.pop(entry.MOUNTS['engram_meta'])
-            with mock.patch.object(entry, 'HERE', adapter):
-                files = entry.locate_files(root / 'shard1', manifest, env)
-                self.assertEqual(files['engram_meta'], bundled)
-                bundled.write_bytes(b'GGUFbad!')
-                with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
-                    entry.locate_files(root / 'shard1', manifest, env)
-
-    def test_explicit_metadata_override_is_also_pinned(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            manifest, env = self.fixture(root)
-            item = next(item for item in manifest['files'] if item['role'] == 'engram_meta')
-            (root / 'engram_meta' / item['filename']).write_bytes(b'GGUFbad!')
-            with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
-                entry.locate_files(root / 'shard1', manifest, env)
 
     def test_missing_auxiliary_fails_before_writable_state(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -105,7 +77,10 @@ class Startup(unittest.TestCase):
             files = entry.locate_files(root / 'shard1', manifest, env)
             self.assertEqual(files['shard1'], shard)
             command = entry.pack_command(files, root / 'model', root / 'pack')
-            self.assertEqual(command[command.index('--shards') + 1], first['filename'])
+            names = [item['filename'] for item in manifest['files'] if item['role'].startswith('shard')]
+            at = command.index('--shards') + 1
+            self.assertEqual(command[at:at + 6], [*names, '--engram'])
+            self.assertEqual(len(names), 5)
 
     def test_api_key_is_one_literal_value(self):
         args = entry.arguments(['--model', '/model', '--api-key-env', 'TEST_BACKEND_KEY'])
@@ -121,25 +96,23 @@ class Startup(unittest.TestCase):
                 entry.main(['--model', '/missing', '--api-key-env', 'TEST_BACKEND_KEY'])
             locate.assert_not_called()
 
-    def test_shared_repository_mounts_ignore_other_files_and_find_nested_metadata(self):
+    def test_shared_repository_mounts_ignore_other_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             manifest, _ = self.fixture(root)
             ista, unsloth = root / 'ista', root / 'unsloth'
             ista.mkdir()
-            (unsloth / 'UD-Q8_K_XL').mkdir(parents=True)
+            unsloth.mkdir()
             env = {}
             for item in manifest['files']:
                 role = item['role']
-                folder = unsloth if role in ('dspark', 'engram_meta') else ista
-                target = folder / ('UD-Q8_K_XL' if role == 'engram_meta' else '') / item['filename']
-                (root / role / item['filename']).rename(target)
+                folder = unsloth if role == 'dspark' else ista
+                (root / role / item['filename']).rename(folder / item['filename'])
                 if role != 'shard1':
                     env[entry.MOUNTS[role]] = str(folder)
             (ista / 'unrelated.gguf').write_bytes(b'ignore this')
             files = entry.locate_files(ista, manifest, env)
             self.assertEqual(len(files), 7)
-            self.assertEqual(files['engram_meta'].parent.name, 'UD-Q8_K_XL')
 
     def test_text_start_prepares_only_small_state_and_preserves_assigned_gpus(self):
         with tempfile.TemporaryDirectory(prefix='deepseek spaces ') as directory:

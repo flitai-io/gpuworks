@@ -6,6 +6,7 @@ import (
 	"context"
 	"maps"
 	"sync"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/materials/materialmodel"
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
@@ -54,6 +55,8 @@ type materialWantedSnapshot struct {
 	batchWM            materialmodel.MaterialBatchWatermark
 	batchSegments      map[batchSegmentKey]materialmodel.MaterialBatchResultSegmentRow
 	batchSegmentWM     materialmodel.MaterialBatchWatermark
+	originals          []string
+	originalFaults     []MaterialRowFault
 	resolvedPrefixes   map[string]string
 	unresolvedPrefixes map[string]struct{}
 	knownKeys          map[string]bool
@@ -369,7 +372,8 @@ func deriveFullMaterialSnapshot(ctx context.Context, tx IncrementalWantedSource)
 		snap.batchSegments[batchSegmentKey{batchID: row.BatchID, seq: row.Seq}] = row
 	}
 
-	return snap, nil
+	snap.originals, snap.originalFaults, err = catalogOriginalDigests(ctx, tx)
+	return snap, err
 }
 
 func deriveIncrementalMaterialSnapshot(ctx context.Context, tx IncrementalWantedSource, snap materialWantedSnapshot) (materialWantedSnapshot, error) {
@@ -498,7 +502,8 @@ func deriveIncrementalMaterialSnapshot(ctx context.Context, tx IncrementalWanted
 		snap.batchSegmentWM = nextSegWM
 	}
 
-	return snap, nil
+	snap.originals, snap.originalFaults, err = catalogOriginalDigests(ctx, tx)
+	return snap, err
 }
 
 // syncTableIncremental reads rows added or updated since *wm, merges them into
@@ -549,6 +554,7 @@ func (c *Completion) deriveWanted(ctx context.Context, st materialmodel.Repo, re
 		read = st.WithMaterialReadTx
 	}
 	leaderID, leaderLost := c.wantedCache.observeLeader(ctx, st)
+	readAt := time.Now()
 	var wanted Wanted
 	err := read(ctx, func(tx materialmodel.ReadTx) error {
 		var err error
@@ -559,6 +565,7 @@ func (c *Completion) deriveWanted(ctx context.Context, st materialmodel.Repo, re
 		c.wantedCache.invalidate()
 		return Wanted{}, err
 	}
+	wanted.readAt = readAt
 	c.remember(wanted)
 	return wanted, nil
 }

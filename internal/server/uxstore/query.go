@@ -124,8 +124,8 @@ func scanRequest(rows *sql.Rows, seq *int64) (uxrecord.Request, error) {
 // resultSQL is uxrecord.ResultOf as WHERE terms over a req_ table aliased r,
 // one per result; TestResultFilterMatchesGoRule holds them to it.
 var resultSQL = map[uxrecord.Result]string{
-	uxrecord.ResultError:        "(r.outcome = 2 OR r.status < 200 OR r.status >= 300)",
-	uxrecord.ResultClientClosed: "(r.outcome = 1 AND r.status BETWEEN 200 AND 299)",
+	uxrecord.ResultError:        "(r.outcome = 2 OR ((r.status < 200 OR r.status >= 300) AND NOT (r.outcome = 1 AND r.status = 0)))",
+	uxrecord.ResultClientClosed: "(r.outcome = 1 AND (r.status = 0 OR r.status BETWEEN 200 AND 299))",
 	uxrecord.ResultInterrupted:  "(r.outcome = 3 AND r.status BETWEEN 200 AND 299)",
 	uxrecord.ResultLength:       "(r.outcome = 0 AND r.status BETWEEN 200 AND 299 AND r.finish_reason = 'length')",
 	uxrecord.ResultCompleted:    "(r.outcome = 0 AND r.status BETWEEN 200 AND 299 AND r.finish_reason != 'length')",

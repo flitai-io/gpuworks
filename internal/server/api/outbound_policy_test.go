@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"net/http"
 	"strings"
@@ -9,6 +10,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 type editableOutboundSettings struct {
@@ -21,7 +23,7 @@ type editableOutboundSettings struct {
 func (s *editableOutboundSettings) OutboundPolicy() (dto.ServerOutboundPolicy, error) {
 	return s.value, s.err
 }
-func (s *editableOutboundSettings) UpdateOutboundPolicy(u dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
+func (s *editableOutboundSettings) UpdateOutboundPolicy(_ context.Context, _ store.Audit, u dto.ServerOutboundPolicyUpdate) (dto.ServerOutboundPolicy, error) {
 	s.writes++
 	if s.err != nil {
 		return dto.ServerOutboundPolicy{}, s.err
@@ -60,11 +62,15 @@ func TestOutboundPolicyRoutesAndPayload(t *testing.T) {
 	if rec.Code != 200 || strings.TrimSpace(rec.Body.String()) != `{"restrict_private_hosts":false,"allow_private_hosts":[],"editable":true,"revision":"initial"}` {
 		t.Fatalf("GET %d %s", rec.Code, rec.Body)
 	}
-	for _, body := range []string{`{}`, `null`, `{"restrict_private_hosts":false,"allow_private_hosts":null,"revision":"r"}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":""}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r"} {}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r","padding":"` + strings.Repeat("x", 65536) + `"}`} {
+	for _, body := range []string{`{}`, `{"restrict_private_hosts":false,"allow_private_hosts":null,"revision":"r"}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":""}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r"} {}`, `{"restrict_private_hosts":false,"allow_private_hosts":[],"revision":"r","padding":"` + strings.Repeat("x", 65536) + `"}`} {
 		rec = serverSettingsCall(router, "PUT", path, admin, body)
 		if rec.Code != 400 || !strings.Contains(rec.Body.String(), "SERVER_OUTBOUND_POLICY_INVALID") {
 			t.Fatalf("invalid body status=%d %s", rec.Code, rec.Body)
 		}
+	}
+	rec = serverSettingsCall(router, "PUT", path, admin, `null`)
+	if rec.Code != 400 || !strings.Contains(rec.Body.String(), `"code":"REQUEST_FIELD_TYPE"`) || !strings.Contains(rec.Body.String(), `"field":"body"`) {
+		t.Fatalf("null body status=%d %s", rec.Code, rec.Body)
 	}
 	// A key the request does not declare is named by its path (request body
 	// convention), as on every management write.

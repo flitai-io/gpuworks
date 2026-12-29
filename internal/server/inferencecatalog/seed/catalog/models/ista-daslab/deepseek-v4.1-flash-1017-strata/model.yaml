@@ -3,7 +3,9 @@
 # acquiring this recipe never downloads the other quantizations.
 # Strata v0.2.13, native engine 0.1.59. Revision d2f096475817d4666c364c820b0ca830f751cfc5 supplies the
 # DeepSeek pack recipe and the separate strata-dsv41 engine. Its entrypoint
-# packs indexes while six external inputs and its built-in metadata stay read-only.
+# packs indexes while the seven inputs stay read-only. ISTA-DASLab rewrote the
+# repository on 2026-12-27: only llama.cpp's six-shard layout is left (shard 1
+# is metadata, the Engram file is shard 6). ModelScope holds the same files.
 model_id: ista-daslab/deepseek-v4.1-flash-1017-strata
 source: upstream
 display_title: DeepSeek-V4.1-Flash-1017 (Strata)
@@ -12,31 +14,39 @@ architecture: DeepseekV41ForCausalLM
 input_modalities: [text]
 context_length: 1048576
 release_date: '2026-10-17'
+unsupported:
+- gpus:
+    vendor: nvidia
+    cc: '8.0'
+  reason: the Strata DeepSeek engine has no kernels for A100 (sm_80)
 # No KV estimate: the engine's cache allocation has not been measured here.
 specs:
 - name: iq2-xxs-strata-nvidia
-  display_name_zh_cn: RTX 8000 / RTX 3080 · ISTA-DAS 2.00 bpw · Strata
-  display_name_en: RTX 8000 / RTX 3080 · ISTA-DAS 2.00 bpw · Strata
+  display_name_zh_cn: Turing 至 Ada（A100 除外）· ISTA-DAS 2.00 bpw · Strata
+  display_name_en: Turing to Ada, except A100 · ISTA-DAS 2.00 bpw · Strata
   scenario: balanced
   engine: callable
   start_timeout_sec: 7200
-  image: gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5@sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9
+  image: gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r6@sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715
   # Pulled in this order (ADR 0038): Quay first, then Docker Hub.
   image_sources:
-  - quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5@sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9
+  - quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r6@sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715
   weights: &primary_weights
     quantization: gsq-rco iq2_xxs
     sources:
     - huggingface:
         repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
-        revision: cb02422c900df489cea5833e8a92171224059b3c
-        subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00004.gguf
-  # Primary artifact only. Storage planning adds the five auxiliary components.
-  weight_bytes: 39075714624
+        revision: 5e042f7dedce05f1e0acc940ada7a72e4d100ea9
+        subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00006.gguf
+    - modelscope:
+        repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
+        revision: bbc71dd470aee2e7aebcbb855d24326af3fff55a
+        subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00006.gguf
+  # Primary artifact only. Storage planning adds the six auxiliary components.
+  weight_bytes: 5780704
   gpus:
     vendor: nvidia
-    cc: '7.5..8.6'
-    name: (^|[^A-Za-z0-9])RTX[ _-]?(?:8000|3080)$
+    cc: '7.5..8.9'
   entrypoint:
   - /opt/gpuworks/strata-deepseek/entrypoint.py
   args:
@@ -54,13 +64,14 @@ specs:
     STRATA_DSV41_SHARD2_DIR: /models/deepseek-shard2
     STRATA_DSV41_SHARD3_DIR: /models/deepseek-shard3
     STRATA_DSV41_SHARD4_DIR: /models/deepseek-shard4
+    STRATA_DSV41_SHARD5_DIR: /models/deepseek-shard5
     STRATA_DSV41_ENGRAM_DIR: /models/deepseek-engram
     STRATA_DSV41_DSPARK_DIR: /models/deepseek-dspark
   components:
   - name: target
     role: primary
     weights: *primary_weights
-    weight_bytes: 39075714624
+    weight_bytes: 5780704
     mount_path: /model
   - name: shard2
     role: auxiliary
@@ -69,9 +80,13 @@ specs:
       sources:
       - huggingface:
           repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
-          revision: cb02422c900df489cea5833e8a92171224059b3c
-          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00002-of-00004.gguf
-    weight_bytes: 39388449504
+          revision: 5e042f7dedce05f1e0acc940ada7a72e4d100ea9
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00002-of-00006.gguf
+      - modelscope:
+          repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
+          revision: bbc71dd470aee2e7aebcbb855d24326af3fff55a
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00002-of-00006.gguf
+    weight_bytes: 39535781184
     mount_path: /models/deepseek-shard2
   - name: shard3
     role: auxiliary
@@ -80,9 +95,13 @@ specs:
       sources:
       - huggingface:
           repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
-          revision: cb02422c900df489cea5833e8a92171224059b3c
-          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00003-of-00004.gguf
-    weight_bytes: 39246891616
+          revision: 5e042f7dedce05f1e0acc940ada7a72e4d100ea9
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00003-of-00006.gguf
+      - modelscope:
+          repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
+          revision: bbc71dd470aee2e7aebcbb855d24326af3fff55a
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00003-of-00006.gguf
+    weight_bytes: 39736712000
     mount_path: /models/deepseek-shard3
   - name: shard4
     role: auxiliary
@@ -91,10 +110,29 @@ specs:
       sources:
       - huggingface:
           repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
-          revision: cb02422c900df489cea5833e8a92171224059b3c
-          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00004-of-00004.gguf
-    weight_bytes: 20527837312
+          revision: 5e042f7dedce05f1e0acc940ada7a72e4d100ea9
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00004-of-00006.gguf
+      - modelscope:
+          repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
+          revision: bbc71dd470aee2e7aebcbb855d24326af3fff55a
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00004-of-00006.gguf
+    weight_bytes: 39036908384
     mount_path: /models/deepseek-shard4
+  - name: shard5
+    role: auxiliary
+    weights:
+      quantization: gsq-rco iq2_xxs
+      sources:
+      - huggingface:
+          repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
+          revision: 5e042f7dedce05f1e0acc940ada7a72e4d100ea9
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00005-of-00006.gguf
+      - modelscope:
+          repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
+          revision: bbc71dd470aee2e7aebcbb855d24326af3fff55a
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00005-of-00006.gguf
+    weight_bytes: 19923784832
+    mount_path: /models/deepseek-shard5
   - name: engram
     role: auxiliary
     weights:
@@ -102,7 +140,11 @@ specs:
       sources:
       - huggingface:
           repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
-          revision: cb02422c900df489cea5833e8a92171224059b3c
+          revision: 5e042f7dedce05f1e0acc940ada7a72e4d100ea9
+          subfolder: DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf
+      - modelscope:
+          repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
+          revision: bbc71dd470aee2e7aebcbb855d24326af3fff55a
           subfolder: DeepSeek-V4.1-Flash-Engram-IQ4_NL.gguf
     weight_bytes: 110595290816
     mount_path: /models/deepseek-engram

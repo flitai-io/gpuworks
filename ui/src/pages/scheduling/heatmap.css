@@ -29,6 +29,7 @@
 .hm-filters .hm-filter-fields { flex: 1 1 540px; }
 .hm-filter-fields > .hm-search-input { flex: 1 1 180px; min-width: 0; max-width: 240px; }
 .hm-filter-fields > .hm-filter-select { flex: 1 1 112px; min-width: 0; max-width: 156px; }
+.hm-filter-fields > .hm-filter-models { flex-basis: 200px; max-width: 280px; }
 .hm-view-options { max-width: 100%; }
 .hm-view-options .hm-filter-select { max-width: 100%; }
 @media (max-width: 600px) {

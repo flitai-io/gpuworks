@@ -85,7 +85,7 @@ func (c *createState) admitWeights() error {
 	// What the request names is what the deployment keeps: 0 leaves where a
 	// node saves a model it must fetch to the default order.
 	c.saveTo = c.s.previewSaveToStorageID(c.req.ModelSource, c.model, c.node)
-	c.components, err = c.s.templateComponents(c.selection.Components)
+	c.components, err = c.s.templateComponentsWithPending(c.selection.Components, c.selection.pendingComponentModels)
 	if err != nil {
 		return internal(err)
 	}
@@ -126,6 +126,9 @@ func (c *createState) resolveImage() error {
 		return invalid(productError(code, "no runtime image is available for the target node", params))
 	}
 	c.req.Image = imageResolution.Image
+	if err := planning.CheckSleepRunner(c.req.Sleepable, c.eng.Name(), c.req.Image); err != nil {
+		return invalid(err)
+	}
 	c.reqs = planning.WithNodeVendor(c.reqs, c.node)
 	warnings, err := c.checkCreateCanEverFit()
 	if err != nil {

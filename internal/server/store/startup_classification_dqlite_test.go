@@ -60,7 +60,7 @@ func newClassificationFixture(t *testing.T) classificationFixture {
 }
 
 func (f classificationFixture) observe(ctx context.Context, db *gorm.DB) (bool, error) {
-	return observeEstablishedRuntimeSnapshot(ctx, db, f.expected, f.key, f.address, f.raftDir)
+	return observeEstablishedRuntimeSnapshot(ctx, db, f.expected, f.key, f.address, f.raftDir, false)
 }
 
 // holdWriter takes the database's one writer on the local scheduling pool,
@@ -334,7 +334,7 @@ func TestNativeStartupClassificationFailedSnapshotReadIsFatal(t *testing.T) {
 // unobserved; it is read again and found pending, not incompatible.
 func TestNativeStartupClassificationRetriesATransientPendingRead(t *testing.T) {
 	f := newClassificationFixture(t)
-	head := migrations[len(migrations)-1]
+	head := plainMigrations[len(plainMigrations)-1]
 	if err := f.st.db.Exec(`DELETE FROM schema_migrations WHERE version = ?`, head.Version).Error; err != nil {
 		t.Fatal(err)
 	}

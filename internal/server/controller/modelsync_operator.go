@@ -3,12 +3,27 @@ package controller
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
+
+func modelNotFoundErr(modelID uint, err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return messages.WrapProductError(messages.ErrorNotFound, fmt.Sprintf("model %d not found", modelID), map[string]any{"model_id": modelID}, err)
+	}
+	return err
+}
+
+func nodeNotFoundErr(uuid string, err error) error {
+	if errors.Is(err, store.ErrNotFound) {
+		return messages.WrapProductError(messages.ErrorNotFound, "node "+uuid+" not found", map[string]any{"node": uuid}, err)
+	}
+	return err
+}
 
 // The operator's entry points to a peer model sync: start or retry one
 // (syncModelToNode) and cancel one (cancelModelSync). Both work on the run
@@ -17,11 +32,19 @@ import (
 func (c *Controller) syncModelToNode(ctx context.Context, st *store.Store, modelID uint, nodeUUID, sourceUUID string, rateLimitKiB int) (*store.ModelFile, error) {
 	model, err := st.GetModel(modelID)
 	if err != nil {
-		return nil, err
+		return nil, modelNotFoundErr(modelID, err)
 	}
 	node, err := st.NodeByUUID(nodeUUID)
 	if err != nil {
-		return nil, err
+		return nil, nodeNotFoundErr(nodeUUID, err)
+	}
+	sourceUUID = strings.TrimSpace(sourceUUID)
+	var source *store.Node
+	if sourceUUID != "" {
+		source, err = st.NodeByUUID(sourceUUID)
+		if err != nil {
+			return nil, nodeNotFoundErr(sourceUUID, err)
+		}
 	}
 	if !c.hub.Online(node.UUID) {
 		return nil, errors.New("target node is offline")
@@ -45,18 +68,21 @@ func (c *Controller) syncModelToNode(ctx context.Context, st *store.Store, model
 	}
 	// A retry keeps the source recorded on the failed task. Initial syncs still
 	// require an explicit source and are rejected below when no such task exists.
-	if strings.TrimSpace(sourceUUID) == "" && err == nil && mf.TransferSourceNodeID != 0 && (mf.State == proto.MFFailed || mf.State == proto.MFDownloadRequired) {
-		source, sourceErr := st.NodeByID(mf.TransferSourceNodeID)
+	if source == nil && err == nil && mf.TransferSourceNodeID != 0 && (mf.State == proto.MFFailed || mf.State == proto.MFDownloadRequired) {
+		var sourceErr error
+		source, sourceErr = st.NodeByID(mf.TransferSourceNodeID)
 		if sourceErr != nil {
 			return nil, errors.New("failed model sync has no usable source node")
 		}
-		sourceUUID = source.UUID
 		if rateLimitKiB < 0 {
 			rateLimitKiB = mf.LastRateLimit
 		}
 	}
-	if strings.TrimSpace(sourceUUID) == "" {
+	if source == nil {
 		return nil, errors.New("source node is required for peer model sync")
+	}
+	if source.ID == node.ID {
+		return nil, errors.New("source and target nodes must be different")
 	}
 	path := relModelPath(model)
 	// A sync the models page starts without a row lands in the default local
@@ -75,13 +101,6 @@ func (c *Controller) syncModelToNode(ctx context.Context, st *store.Store, model
 		return nil, err
 	}
 	ref = refOf(mf)
-	source, sourceErr := st.NodeByUUID(sourceUUID)
-	if sourceErr != nil {
-		return nil, errors.New("selected source node does not exist")
-	}
-	if source.ID == node.ID {
-		return nil, errors.New("source and target nodes must be different")
-	}
 	if err := st.SetModelSyncSource(ref, source.ID); err != nil {
 		return nil, err
 	}
@@ -110,9 +129,12 @@ func peerSyncTargetPath(existing, fallback string) string {
 
 // cancelModelSync stops both the local coordinator and the target listener.
 func (c *Controller) cancelModelSync(ctx context.Context, st *store.Store, modelID uint, nodeUUID string) (*store.ModelFile, error) {
+	if _, err := st.GetModel(modelID); err != nil {
+		return nil, modelNotFoundErr(modelID, err)
+	}
 	node, err := st.NodeByUUID(nodeUUID)
 	if err != nil {
-		return nil, err
+		return nil, nodeNotFoundErr(nodeUUID, err)
 	}
 	c.syncs.mu.Lock()
 	mf, err := st.SyncingModelFile(modelID, node.ID)

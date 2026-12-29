@@ -95,6 +95,7 @@ func parseWorkloadInspection(data []byte) (runtime.WorkloadInspection, error) {
 		} `json:"HostConfig"`
 		Mounts []struct {
 			Type        string `json:"Type"`
+			Name        string `json:"Name"`
 			Source      string `json:"Source"`
 			Destination string `json:"Destination"`
 			RW          bool   `json:"RW"`
@@ -109,7 +110,7 @@ func parseWorkloadInspection(data []byte) (runtime.WorkloadInspection, error) {
 	result := runtime.WorkloadInspection{
 		ImageLookupRef: recordedImageTarget(raw.Image, raw.Config.Labels[imageTargetLabel]),
 
-		ContainerID: raw.ID, Entrypoint: nonNilStrings(raw.Config.Entrypoint),
+		ContainerID: raw.ID, Labels: raw.Config.Labels, Entrypoint: nonNilStrings(raw.Config.Entrypoint),
 		Cmd: nonNilStrings(raw.Config.Cmd), Path: raw.Path, Args: nonNilStrings(raw.Args),
 		Env: parseEnv(raw.Config.Env), Mounts: make([]runtime.InspectedMount, 0, len(raw.Mounts)),
 		Devices:     make([]string, 0, len(raw.HostConfig.Devices)+len(raw.HostConfig.DeviceRequests)),
@@ -117,7 +118,7 @@ func parseWorkloadInspection(data []byte) (runtime.WorkloadInspection, error) {
 	}
 	for _, mount := range raw.Mounts {
 		result.Mounts = append(result.Mounts, runtime.InspectedMount{
-			Type: mount.Type, Source: mount.Source, Destination: mount.Destination, ReadOnly: !mount.RW,
+			Type: mount.Type, Name: mount.Name, Source: mount.Source, Destination: mount.Destination, ReadOnly: !mount.RW,
 		})
 	}
 	for _, device := range raw.HostConfig.Devices {

@@ -25,7 +25,7 @@ import (
 // app implements it over internal/server/batch; the OpenAI-compatible /v1
 // routes are served by that package directly, under the gateway.
 type BatchService interface {
-	List(c BatchCaller, states []string, page, pageSize int) (dto.BatchPage, error)
+	List(c BatchCaller, states []string, search string, page, pageSize int) (dto.BatchPage, error)
 	Get(c BatchCaller, id string) (dto.Batch, error)
 	Cancel(c BatchCaller, id string) (dto.Batch, error)
 	// CreateFromUpload reads a multipart form with a "file" (the JSONL input)
@@ -49,6 +49,7 @@ type BatchCaller struct {
 	// ChoosesPriorityClass: the caller may name a request priority class
 	// for a batch it uploads (priority_classes.assign).
 	ChoosesPriorityClass bool
+	Audit                store.Audit
 }
 
 // BatchDownload is a batch file ready to be sent.
@@ -75,7 +76,7 @@ var batchStates = []string{"validating", "in_progress", "finalizing", "completed
 
 func (a *apiHandlers) batchCaller(r *http.Request) BatchCaller {
 	claims, _ := a.claimsFromRequest(r)
-	return BatchCaller{Tenant: requestTenant(r), UserID: claims.UserID, All: claims.May(auth.ActionBatchesReadAll), ChoosesPriorityClass: claims.May(auth.ActionPriorityClassesAssign)}
+	return BatchCaller{Tenant: requestTenant(r), UserID: claims.UserID, All: claims.May(auth.ActionBatchesReadAll), ChoosesPriorityClass: claims.May(auth.ActionPriorityClassesAssign), Audit: a.audit(r)}
 }
 
 func (a *apiHandlers) writeBatchError(w http.ResponseWriter, err error) {
@@ -112,7 +113,8 @@ func batchRefusal(err error) (status int, answer error) {
 	return 0, nil
 }
 
-// listBatches serves GET /api/v1/batches?page=&page_size=&state=, newest first.
+// listBatches serves GET /api/v1/batches?page=&page_size=&state=&q=, newest first;
+// q finds a part of a batch's id or model.
 func (a *apiHandlers) listBatches(w http.ResponseWriter, r *http.Request) {
 	if a.d.Batches == nil {
 		writeErr(w, http.StatusNotFound, errBatchesUnavailable)
@@ -123,17 +125,13 @@ func (a *apiHandlers) listBatches(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if q.search != "" {
-		writeErr(w, http.StatusBadRequest, listFilterError("q", q.search))
-		return
-	}
 	var states []string
 	for _, s := range batchStates {
 		if q.states[s] {
 			states = append(states, s)
 		}
 	}
-	page, err := a.d.Batches.List(a.batchCaller(r), states, q.page, q.pageSize)
+	page, err := a.d.Batches.List(a.batchCaller(r), states, q.search, q.page, q.pageSize)
 	if err != nil {
 		a.writeBatchError(w, err)
 		return

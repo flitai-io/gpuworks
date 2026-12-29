@@ -1,7 +1,8 @@
+import { keepChoiceOnEscape } from "../../ui-kit/comboboxKeys";
 import { useMemo, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useNetworkTargetSearch } from "./useNetworkTargetSearch";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem } from "../../components/ui/combobox";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
@@ -31,7 +32,7 @@ function labelPairs(labels: Record<string, string> | undefined): string[] {
  * label, select nodes and set several roles on all of them at once. Only the
  * roles changed are sent; each node keeps its other settings.
  */
-export default function ManagementNodesTable({ nodes, onChanged }: { nodes: NetworkNode[]; onChanged: () => void }) {
+export default function ManagementNodesTable({ nodes, stale, onChanged }: { nodes: NetworkNode[]; stale: boolean; onChanged: () => void }) {
   const { t } = useTranslation("networks");
   const { t: tCommon } = useTranslation("common");
   // Until the identity is known, or if the lookup fails, the table is read-only.
@@ -79,6 +80,7 @@ export default function ManagementNodesTable({ nodes, onChanged }: { nodes: Netw
     title: <Tooltip content={t(`management.roleTip.${role}`)}><span className="header-help" tabIndex={0}>{t(`role.${role}`)}</span></Tooltip>,
     key: role,
     render: (_: unknown, n: NetworkNode) => {
+      if (stale) return "—";
       const allowed = !(n.roles_off ?? []).includes(role);
       const key = `${n.node_uuid}/${role}`;
       return (
@@ -108,9 +110,9 @@ export default function ManagementNodesTable({ nodes, onChanged }: { nodes: Netw
   // A node's labels sit one step down: the row keeps the node, its address
   // and the role switches, which is what fits the 720px detail drawer.
   const labelsOf = (n: NetworkNode) => (
-    <dl className="network-node-details text-body" data-selectable={isAdmin}>
-      <div className="min-w-0">
-        <dt className="text-fg-muted">{t("management.labels")}</dt>
+    <dl className="detail-extra">
+      <div style={{ gridColumn: "1 / -1" }}>
+        <dt>{t("management.labels")}</dt>
         <dd>{labelPairs(n.labels).join(", ") || "—"}</dd>
       </div>
     </dl>
@@ -126,7 +128,7 @@ export default function ManagementNodesTable({ nodes, onChanged }: { nodes: Netw
       <div className="flex flex-wrap items-center gap-2">
         <div className="min-w-0 w-60">
           <Combobox multiple items={labelOptions.map(option => option.value)} value={labelFilter} onValueChange={setLabelFilter}>
-            <ComboboxInput showClear clearAriaLabel={tCommon("resourceTable.clearFilters")} triggerAriaLabel={t("management.labelFilter")} placeholder={t("management.labelFilter")} aria-label={t("management.labelFilter")} />
+            <ComboboxInput onKeyDown={keepChoiceOnEscape} showClear clearAriaLabel={tCommon("resourceTable.clearFilters")} triggerAriaLabel={t("management.labelFilter")} placeholder={t("management.labelFilter")} aria-label={t("management.labelFilter")} />
             <ComboboxContent><ComboboxList>{(pair: string) => <ComboboxItem key={pair} value={pair}>{pair}</ComboboxItem>}</ComboboxList></ComboboxContent>
           </Combobox>
         </div>
@@ -147,18 +149,19 @@ export default function ManagementNodesTable({ nodes, onChanged }: { nodes: Netw
                 onChange={(v) => setBulk((b) => ({ ...b, [role]: v as BulkChoice }))} disabled={busy !== null} className="w-28" />
             </div>
           ))}
-          <ConfirmPopover title={t("management.bulk.confirm", { count: selected.length })}
+          {/* Unmount the confirmation too if a background read fails while it is open. */}
+          {!stale && <ConfirmPopover title={t("management.bulk.confirm", { count: selected.length })}
             onConfirm={async () => {
               if (await apply(selected, allow, deny, "bulk")) {
                 setSelected([]);
                 setBulk({ serving: "keep", storage_sync: "keep", compute: "keep" });
               }
             }} confirmText={t("management.bulk.apply")} cancelText={t("actions.cancel")}
-            trigger={<Button size="sm" loading={busy === "bulk"} disabled={busy !== null || selected.length === 0 || (allow.length === 0 && deny.length === 0)}>{t("management.bulk.apply")}</Button>} />
+            trigger={<Button size="sm" loading={busy === "bulk"} disabled={busy !== null || selected.length === 0 || (allow.length === 0 && deny.length === 0)}>{t("management.bulk.apply")}</Button>} />}
         </div>
       )}
       <ResourceTable<NetworkNode> tableId="network-management-nodes" rowKey="node_uuid"
-        columns={columns} data={visible} toolbar={search.searchBox} pageResetKey={JSON.stringify([search.query, labelFilter])}
+        columns={columns} data={visible} search={{ ...search.search, emptyDescription: t("management.noMatch") }} pageResetKey={JSON.stringify([search.query, labelFilter])}
         loading={search.loading} error={search.error} onRefresh={search.onRefresh}
         rowSelection={isAdmin ? { selectedRowKeys: selected, onChange: (keys) => setSelected(keys.map(String)), preserveSelectedRowKeys: true, getCheckboxProps: () => ({ disabled: busy !== null }) } : undefined}
         emptyDescription={nodes.length === 0 ? t("detail.noNodes") : t("management.noMatch")}

@@ -276,7 +276,11 @@ func rate(v float64) *float64 {
 }
 
 func recordDTO(r uxrecord.Request, names map[uint]string) dto.MonitorRequest {
-	status := r.Status
+	var status *int
+	if r.Status > 0 {
+		s := r.Status
+		status = &s
+	}
 	out := dto.MonitorRequest{
 		ID: r.ID, TraceID: r.Trace.Trace.String(), DeploymentID: r.DeploymentID, ReceivedMS: r.ReceivedMS, Phase: "done", InstanceUUID: r.InstanceUUID,
 		APIKeyID: r.APIKeyID, APIKeyName: names[r.APIKeyID], PriorityClass: r.PriorityClass, UserID: r.UserID, Source: r.Source.String(),
@@ -284,7 +288,7 @@ func recordDTO(r uxrecord.Request, names map[uint]string) dto.MonitorRequest {
 		DispatchMS: ms(r.DispatchMS), FirstByteMS: ms(r.FirstByteMS), FirstThinkMS: ms(r.FirstThinkMS),
 		FirstAnswerMS: ms(r.FirstAnswerMS), LastChunkMS: ms(r.LastChunkMS), EndMS: ms(r.EndMS),
 		Events: r.Events, ThinkEvents: r.ThinkEvents, MaxGapMS: ms(r.MaxGapMS),
-		Status: &status, Outcome: r.Outcome.String(), FinishReason: r.FinishReason, Result: string(uxrecord.ResultOf(r)),
+		Status: status, Outcome: r.Outcome.String(), FinishReason: r.FinishReason, Result: string(uxrecord.ResultOf(r)),
 		EngineQueueMS: ms(r.EngineQueueMS), EnginePrefillMS: ms(r.EnginePrefillMS), EngineDecodeMS: ms(r.EngineDecodeMS),
 		Weight: max(r.Weight, 1), Segments: segmentsDTO(uxrecord.SegmentsOf(r), r.Stream && r.FirstTokenMS() >= 0), PD: pdDTOOf(r.PD),
 		TTFTMS: ttftMS(r.Stream, r.FirstThinkMS, r.FirstAnswerMS),

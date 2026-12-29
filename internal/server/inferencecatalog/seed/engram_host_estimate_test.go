@@ -47,12 +47,13 @@ func TestEngramHostTiersFitTheirCards(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			out := planning.Input{
+			in := planning.Input{
 				Model: &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},
 				Node:  node, Engine: spec.Engine, Quick: launch.Quick, PlacementResolver: spec.Placement.Resolver,
 				RuntimeWeightBytes: spec.RuntimeWeightBytes,
 				EngramInHostMemory: deploy.EngramTablesStatedInHostMemory(spec.Engine, spec.Args, nil),
-			}.Evaluate(st)
+			}
+			out := in.Evaluate(st)
 			if !out.Result.OK {
 				t.Fatalf("refused on %d x %s: %+v", tc.count, tc.card, out.Result.Explain.Rejected)
 			}
@@ -60,6 +61,13 @@ func TestEngramHostTiersFitTheirCards(t *testing.T) {
 			got := float64(b.WeightBytes/int64(tc.count)+b.WeightPaddingBytesPerGPU-b.CPUOffloadBytesPerGPU) / gib
 			if got < tc.perGPUGiB-0.1 || got > tc.perGPUGiB+0.1 {
 				t.Errorf("weights %.1f GiB per GPU, want %.1f", got, tc.perGPUGiB)
+			}
+			if b.CPUOffloadBytesPerGPU == 0 {
+				t.Fatal("expected the planner to account for host-resident Engram tables")
+			}
+			in.EngramInHostMemory = deploy.EngramTablesStatedInHostMemory(spec.Engine, spec.Args, []string{"--engram-config", `{"cpu_offload":false}`})
+			if disabled := in.Evaluate(st).Breakdown; disabled.CPUOffloadBytesPerGPU != 0 || disabled.WeightBytes != spec.WeightBytes {
+				t.Fatalf("disabled offload must budget the full weights: weight=%d offload=%d", disabled.WeightBytes, disabled.CPUOffloadBytesPerGPU)
 			}
 			if need := out.Result.Plan.PerGPUBytes; need != b.PerGPUBytes {
 				t.Errorf("admission charged %d, the breakdown shows %d", need, b.PerGPUBytes)

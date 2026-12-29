@@ -103,7 +103,7 @@ func TestARequestWakesOnlyThePlatformsSleepers(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if woken, refused, err := planning.OrderWake(st, dep, match, []store.Instance{*mustInstance(t, st, "auto-1")}, false, false, store.WakeRecord{Code: store.EventWakeOrdered}); err != nil || len(woken) != 1 || len(refused) != 0 {
+	if woken, refused, err := planning.OrderWake(st, store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.AuditObject{}, dep, match, []store.Instance{*mustInstance(t, st, "auto-1")}, false, false, store.WakeRecord{Code: store.EventWakeOrdered}); err != nil || len(woken) != 1 || len(refused) != 0 {
 		t.Fatalf("the operator's wake of auto-1 = %v refused %v err=%v", woken, refused, err)
 	}
 	if got, want := holdsOf(t, st, "auto-1", "auto-2", "auto-3"), "[auto-1:false/0 auto-2:false/0 auto-3:true/2]"; got != want {

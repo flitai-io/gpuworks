@@ -93,6 +93,14 @@ func (i *Installer) restoreBackupWithOptions(path string, preserveUntrustedBinar
 	if journal != nil && !inv.replica {
 		return &ForeignRestoreError{Path: restoreJournalPath(i.layout.DataDir)}
 	}
+	if inv.sqlite || inv.replica {
+		// Write and fsync the audit restore marker BEFORE touching any
+		// database file so an interrupted or completed restore always leaves
+		// a marker for the next audited write open (ADR 0104 decision 9).
+		if err := i.writeAuditRestoreMarker(policy); err != nil {
+			return err
+		}
+	}
 	if inv.replica {
 		release, err := i.holdReplica()
 		if err != nil {
@@ -542,4 +550,46 @@ func (i *Installer) discardDatabaseLog() error {
 		}
 	}
 	return nil
+}
+
+const auditRestoreMarkerName = ".audit-restore-pending"
+
+// writeAuditRestoreMarker writes and fsyncs .audit-restore-pending in DataDir
+// (replacing any prior marker) so an audit-enabled build appends audit.restore
+// when it next opens the restored database for writing (ADR 0104 decision 9).
+func (i *Installer) writeAuditRestoreMarker(policy securefile.Policy) error {
+	if err := mkdirAll(i.layout.DataDir, dirMode); err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(i.layout.DataDir, auditRestoreMarkerName+".part*")
+	if err != nil {
+		return err
+	}
+	tmpName := tmp.Name()
+	fail := func(err error) error {
+		tmp.Close()
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if _, err := tmp.Write([]byte("{\"version\":1}\n")); err != nil {
+		return fail(err)
+	}
+	if err := ownLikeParent(tmp, false); err != nil {
+		return fail(err)
+	}
+	if err := policy.Apply(tmp); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Sync(); err != nil {
+		return fail(err)
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	if err := os.Rename(tmpName, filepath.Join(i.layout.DataDir, auditRestoreMarkerName)); err != nil {
+		_ = os.Remove(tmpName)
+		return err
+	}
+	return syncDir(i.layout.DataDir)
 }

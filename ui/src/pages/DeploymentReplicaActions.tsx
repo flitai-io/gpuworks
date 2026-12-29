@@ -1,5 +1,7 @@
 import { useState } from "react";
-import { Modal, Popconfirm, Space, Typography, message } from "antd";
+import { message } from "../ui-kit/feedback";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
+import { ConfirmPopover } from "../ui-kit/ConfirmPopover";
 import { Alert, Checkbox, InputNumber } from "../pages/DeploymentControls";
 import { Button } from "../components/ui/button";
 import { useTranslation } from "react-i18next";
@@ -48,9 +50,9 @@ export function ReplicaActions({ dep, inst, label, onChanged }: { dep: Deploymen
       <Button variant="tertiary" size="sm" onClick={() => setRestartOpen(true)}>{t("replica.restart")}</Button>
       <ReplicaSleepAction inst={inst} wakeOnRequest={dep.sleep_wakes_on_request} onChanged={onChanged} />
       {removable && (
-        <Popconfirm title={t("replica.removeNamed", { label })} onConfirm={() => void remove()} okText={t("replica.remove")} cancelText={t("detail.cancel")}>
-          <Button variant="destructive" size="sm" loading={removal.busy}>{t("replica.remove")}</Button>
-        </Popconfirm>
+        <ConfirmPopover title={t("replica.removeNamed", { label })} onConfirm={remove} confirmText={t("replica.remove")} cancelText={t("detail.cancel")}
+          trigger={<Button variant="destructive" size="sm" loading={removal.busy}>{t("replica.remove")}</Button>}
+        />
       )}
       {/* Draining is the default: the instance finishes the requests it
           holds while its replacement starts. */}
@@ -66,7 +68,7 @@ export function ReplicaActions({ dep, inst, label, onChanged }: { dep: Deploymen
           onChanged();
         }}
       >
-        <Typography.Paragraph>{t("replica.restartDescription")}</Typography.Paragraph>
+        <p>{t("replica.restartDescription")}</p>
         <Checkbox checked={drain} onChange={(e) => setDrain(e.target.checked)}>{t("replica.drain")}</Checkbox>
       </ConfirmOrderModal>
     </div>
@@ -137,19 +139,19 @@ export function ReplicasEditor({ dep, onChanged }: { dep: Deployment; onChanged:
   const ranks = dep.nnodes ?? 1;
   const startingReplicas = new Set((dep.instances ?? []).filter(inst => inst.replica && ["pulling", "starting", "optimizing"].includes(inst.state))
     .map(inst => `${inst.replica!.role ?? ""}:${inst.replica!.index}`)).size;
-  const readyLabel = dep.ready_replicas != null && <Typography.Text>{t("detailLayout.ready", { ready: dep.ready_replicas, total: replicaCount(dep) })}{startingReplicas > 0 && ` · ${t("detailLayout.starting", { count: startingReplicas })}`}</Typography.Text>;
+  const readyLabel = dep.ready_replicas != null && <span>{t("detailLayout.ready", { ready: dep.ready_replicas, total: replicaCount(dep) })}{startingReplicas > 0 && ` · ${t("detailLayout.starting", { count: startingReplicas })}`}</span>;
   const desiredLabel = dep.ready_replicas == null && <span>{t("detail.desiredReplicas", { desired: dep.replicas })}</span>;
-  if (dep.pd || dep.desired_state === "deleting") return <Space size={8}>{readyLabel}{desiredLabel}</Space>;
+  if (dep.pd || dep.desired_state === "deleting") return <div className="inline-flex items-center gap-2">{readyLabel}{desiredLabel}</div>;
   if (ranks > 1) {
     return (
-      <Space size={8} wrap>
+      <div className="inline-flex items-center gap-2 flex-wrap">
         {readyLabel}
         {desiredLabel}
         <Button variant="tertiary" size="sm" onClick={() => setListOpen(true)}>{t("replica.editUnits")}</Button>
         {listOpen && (dep.placement_mode === "auto"
           ? <AutoReplicasDialog dep={dep} ranks={ranks} onClose={() => setListOpen(false)} onChanged={onChanged} />
           : <MultiNodeReplicasDialog dep={dep} ranks={ranks} onClose={() => setListOpen(false)} onChanged={onChanged} />)}
-      </Space>
+      </div>
     );
   }
   const added = value != null && value > dep.replicas ? value - dep.replicas : 0;
@@ -176,7 +178,7 @@ export function ReplicasEditor({ dep, onChanged }: { dep: Deployment; onChanged:
   // A node that is offline or cordoned is listed but cannot take a replica.
   const unpickable = (node: Node) => node.state !== "online" || (node.scheduling ?? "schedulable") !== "schedulable";
   return (
-    <Space size={8} wrap>
+    <div className="inline-flex items-center gap-2 flex-wrap">
       {readyLabel}
       <span>{t("detail.desiredCount")}</span>
       <InputNumber disabled={busy} precision={0} id="deployment-replicas" size="small" style={{ width: 64 }} min={1} max={dep.max_replicas} value={value} onChange={setDraft} aria-label={t("detail.replicas")} />
@@ -193,12 +195,12 @@ export function ReplicasEditor({ dep, onChanged }: { dep: Deployment; onChanged:
           onChange={(next) => setFirstNodes(Array.isArray(next) ? next : [])}
         />
       )}
-      <Space size={4}>
+      <div className="inline-flex items-center gap-1">
         <Button variant="tertiary" size="sm" loading={busy} disabled={value == null || value < 1 || value > (dep.max_replicas ?? Infinity) || value === dep.replicas} onClick={() => void apply()}>{t("replica.apply")}</Button>
         {value !== dep.replicas && <Button variant="tertiary" size="sm" disabled={busy} onClick={() => { setDraft(undefined); setFirstNodes([]); }}>{t("detail.cancel")}</Button>}
-      </Space>
-      {added > 0 && <Typography.Text type="secondary" style={{ fontSize: "var(--font-size-label)" }}>{t("replica.placeOn.hint")}</Typography.Text>}
-    </Space>
+      </div>
+      {added > 0 && <span className="text-fg-muted" style={{ fontSize: "var(--font-size-label)" }}>{t("replica.placeOn.hint")}</span>}
+    </div>
   );
 }
 
@@ -252,6 +254,7 @@ function MultiNodeReplicasDialog({ dep, ranks, onClose, onChanged }: { dep: Depl
     setUnits((current) => current.map((row, index) => (index === unit ? row.map((value, at) => (at === rank ? node : value)) : row)));
   const complete = units.length > 0 && units.every((row) => row.length === ranks && row.every(Boolean));
   const save = async () => {
+    if (busy) return;
     setError(null);
     const refused = await run(() =>
       api.scaleReplicas(dep.id, { units: units.map(([leader, ...followers]) => ({ node_uuid: leader, followers: followers.map((node) => ({ node_uuid: node })) })) }),
@@ -265,48 +268,51 @@ function MultiNodeReplicasDialog({ dep, ranks, onClose, onChanged }: { dep: Depl
     onChanged();
   };
   return (
-    <Modal
-      title={t("replica.unitsTitle")}
-      open
-      onCancel={() => !busy && onClose()}
-      onOk={() => void save()}
-      okText={t("replica.save")}
-      cancelText={t("detail.cancel")}
-      okButtonProps={{ loading: busy, disabled: !complete }}
-      cancelButtonProps={{ disabled: busy }}
-    >
-      <Typography.Paragraph type="secondary">{t("replica.unitsHint", { nnodes: ranks })}</Typography.Paragraph>
-      <Space direction="vertical" style={{ width: "100%" }}>
-        {units.map((row, unit) => (
-          <Space key={unit} wrap align="center">
-            <Typography.Text strong>{t("replica.unitLabel", { index: unit + 1 })}</Typography.Text>
-            {Array.from({ length: ranks }, (_, rank) => (
-              <NodePicker
-                key={rank}
-                style={{ minWidth: 150 }}
-                placeholder={rank === 0 ? t("replica.leaderNode") : t("replica.followerNode", { rank })}
-                aria-label={rank === 0 ? t("replica.leaderNodeOf", { index: unit + 1 }) : t("replica.followerNodeOf", { index: unit + 1, rank })}
-                value={row[rank] || undefined}
-                optionDisabled={unpickable}
-                onChange={(node) => setRank(unit, rank, node as string)}
-              />
+    <Dialog open disablePointerDismissal={busy} onOpenChange={(open, event) => {
+      if (!open && busy) event.cancel();
+      else if (!open) onClose();
+    }}>
+      <DialogContent nestedBackdrop className="flex flex-col" closeButtonDisabled={busy} closeButtonLabel={t("common:actions.close")}>
+        <DialogHeader><DialogTitle>{t("replica.unitsTitle")}</DialogTitle></DialogHeader>
+        <div className="min-h-0 overflow-y-auto">
+          <p className="text-fg-muted">{t("replica.unitsHint", { nnodes: ranks })}</p>
+          <div className="inline-flex flex-col gap-2" style={{ width: "100%" }}>
+            {units.map((row, unit) => (
+              <div className="inline-flex items-center gap-2 flex-wrap" key={unit}>
+                <span className="font-semibold">{t("replica.unitLabel", { index: unit + 1 })}</span>
+                {Array.from({ length: ranks }, (_, rank) => (
+                  <NodePicker
+                    key={rank}
+                    style={{ minWidth: 150 }}
+                    placeholder={rank === 0 ? t("replica.leaderNode") : t("replica.followerNode", { rank })}
+                    aria-label={rank === 0 ? t("replica.leaderNodeOf", { index: unit + 1 }) : t("replica.followerNodeOf", { index: unit + 1, rank })}
+                    value={row[rank] || undefined}
+                    optionDisabled={unpickable}
+                    onChange={(node) => setRank(unit, rank, node as string)}
+                  />
+                ))}
+                <Button variant="tertiary" size="sm" disabled={units.length <= 1} onClick={() => setUnits((current) => current.filter((_, index) => index !== unit))}>
+                  {t("replica.removeUnit", { index: unit + 1 })}
+                </Button>
+              </div>
             ))}
-            <Button variant="tertiary" size="sm" disabled={units.length <= 1} onClick={() => setUnits((current) => current.filter((_, index) => index !== unit))}>
-              {t("replica.removeUnit", { index: unit + 1 })}
-            </Button>
-          </Space>
-        ))}
-        <Space wrap>
-          <Button variant="tertiary" size="sm" disabled={dep.max_replicas !== undefined && units.length >= dep.max_replicas} onClick={() => setUnits((current) => [...current, Array.from({ length: ranks }, () => "")])}>
-            {t("replica.addUnit")}
-          </Button>
-          <Button variant="tertiary" size="sm" loading={suggesting} disabled={dep.max_replicas !== undefined && units.length >= dep.max_replicas} onClick={() => void suggest()}>
-            {t("replica.suggestUnit")}
-          </Button>
-        </Space>
-        {suggested && <Alert type={suggested.type} showIcon message={suggested.text} />}
-      </Space>
-      {error && <Alert style={{ marginTop: 12 }} type="error" showIcon message={error} />}
-    </Modal>
+            <div className="inline-flex items-center gap-2 flex-wrap">
+              <Button variant="tertiary" size="sm" disabled={dep.max_replicas !== undefined && units.length >= dep.max_replicas} onClick={() => setUnits((current) => [...current, Array.from({ length: ranks }, () => "")])}>
+                {t("replica.addUnit")}
+              </Button>
+              <Button variant="tertiary" size="sm" loading={suggesting} disabled={dep.max_replicas !== undefined && units.length >= dep.max_replicas} onClick={() => void suggest()}>
+                {t("replica.suggestUnit")}
+              </Button>
+            </div>
+            {suggested && <Alert type={suggested.type} showIcon message={suggested.text} />}
+          </div>
+          {error && <Alert style={{ marginTop: 12 }} type="error" showIcon message={error} />}
+        </div>
+        <DialogFooter>
+          <Button variant="tertiary" disabled={busy} onClick={onClose}>{t("detail.cancel")}</Button>
+          <Button variant="primary" loading={busy} disabled={!complete} onClick={() => void save()}>{t("replica.save")}</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

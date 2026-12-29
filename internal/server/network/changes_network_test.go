@@ -1,8 +1,10 @@
 package network
 
 import (
+	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/netplan"
@@ -259,5 +261,30 @@ func TestDetach(t *testing.T) {
 	managementOnly := New(st, ManagementOnly{})
 	if err := managementOnly.Detach(eth.ID, att.ID); !errors.Is(err, ErrDedicatedUnavailable) {
 		t.Fatalf("detach err = %+v, want ErrDedicatedUnavailable", err)
+	}
+}
+
+func TestNetworkRejectsReservedManagementName(t *testing.T) {
+	st := newStore(t)
+	svc := New(st, StoreCatalog{Store: st})
+	audit := store.SystemAudit(store.AuditSourceSeed, "tests.network")
+	existing, err := svc.CreateNetwork(NetworkSpec{Name: "compute-a", Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostEthernet})
+	if err != nil {
+		t.Fatalf("create: %+v", err)
+	}
+	for _, reserved := range []string{netplan.ManagementName, strings.ToUpper(netplan.ManagementName), "Management"} {
+		spec := NetworkSpec{Name: reserved, Roles: []string{netplan.RoleCompute}, Type: netplan.TypeHostEthernet}
+		if _, err := svc.CreateNetwork(spec); !errors.Is(err, store.ErrNetworkNameTaken) {
+			t.Fatalf("CreateNetwork(%q) = %v, want ErrNetworkNameTaken", reserved, err)
+		}
+		if _, err := svc.CreateNetworkAudited(context.Background(), audit, spec); !errors.Is(err, store.ErrNetworkNameTaken) {
+			t.Fatalf("CreateNetworkAudited(%q) = %v, want ErrNetworkNameTaken", reserved, err)
+		}
+		if _, err := svc.UpdateNetwork(existing.ID, spec); !errors.Is(err, store.ErrNetworkNameTaken) {
+			t.Fatalf("UpdateNetwork(%q) = %v, want ErrNetworkNameTaken", reserved, err)
+		}
+		if _, err := svc.UpdateNetworkAudited(context.Background(), audit, existing.ID, spec); !errors.Is(err, store.ErrNetworkNameTaken) {
+			t.Fatalf("UpdateNetworkAudited(%q) = %v, want ErrNetworkNameTaken", reserved, err)
+		}
 	}
 }

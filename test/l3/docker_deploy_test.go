@@ -67,7 +67,7 @@ func TestDockerDriverDeploymentMountHealthProxyAndCleanup(t *testing.T) {
 	t.Cleanup(func() {
 		_ = exec.Command("docker", "rm", "-f", containerID).Run()
 	})
-	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey("l3", 0)
+	key, err := env.Store().InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "l3", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

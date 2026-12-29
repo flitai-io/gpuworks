@@ -64,8 +64,9 @@ func TestAgentUpgradeAPIAdapterPreservesScopeAuditAndWire(t *testing.T) {
 	if err != nil || len(preview.NodeUUIDs) != 2 || preview.Counts["eligible"] != 2 {
 		t.Fatalf("preview=%+v err=%v", preview, err)
 	}
+	audit := store.SystemAudit(store.AuditSourceSeed, "tests.upgrade")
 	request := dto.AgentUpgradeCreateRequest{NodeUUIDs: preview.NodeUUIDs, ExpectedTargetVersion: preview.TargetVersion, ExpectedManifestFingerprint: preview.ManifestFingerprint, IdempotencyKey: "app-adapter"}
-	run, err := adapter.Create(ctx, request, "creator")
+	run, err := adapter.Create(ctx, audit, request, "creator")
 	if err != nil || run.RequestedBy != "creator" || run.Counts.Queued != 2 {
 		t.Fatalf("created=%+v err=%v", run, err)
 	}
@@ -90,7 +91,7 @@ func TestAgentUpgradeAPIAdapterPreservesScopeAuditAndWire(t *testing.T) {
 			t.Fatalf("private field in wire: %s", body)
 		}
 	}
-	stopped, err := adapter.Stop(ctx, run.ID, "stopper")
+	stopped, err := adapter.Stop(ctx, audit, run.ID, "stopper")
 	if err != nil || stopped.StopRequestedBy != "stopper" || stopped.Counts.Cancelled != 2 {
 		t.Fatalf("stop=%+v err=%v", stopped, err)
 	}
@@ -98,14 +99,14 @@ func TestAgentUpgradeAPIAdapterPreservesScopeAuditAndWire(t *testing.T) {
 	if err != nil || len(continued.NodeUUIDs) != 2 {
 		t.Fatalf("continue=%+v err=%v", continued, err)
 	}
-	single, err := adapter.UpgradeNode(ctx, "one", "single-actor")
+	single, err := adapter.UpgradeNode(ctx, audit, "one", "single-actor")
 	if err != nil || single.RequestedBy != "single-actor" || single.Counts.Total != 1 {
 		t.Fatalf("single=%+v err=%v", single, err)
 	}
 	if _, err := adapter.BeginServerUpgrade(); err == nil {
 		t.Fatal("active single upgrade must hold server gate")
 	}
-	if err := adapter.Release(ctx, single.ID, "one", "operator", "checked"); err == nil {
+	if err := adapter.Release(ctx, audit, single.ID, "one", "operator", "checked"); err == nil {
 		t.Fatal("queued intent cannot be released as an uncertain attempt")
 	}
 	if _, err := adapter.Items(ctx, 999999, 1, 20, ""); !errors.Is(err, store.ErrNotFound) {

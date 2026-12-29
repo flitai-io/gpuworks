@@ -6,7 +6,7 @@ architecture. Each agent binary carries only the build for its own `GOOS` and
 
 | File | Architecture | sha256 |
 |---|---|---|
-| `internal/assets/bin/libvgpu.so` | linux/amd64 (x86-64 ELF) | `9a2f12fab82031d46e1ac063cc2a68708f0e2f41f7231693ad547d4888dfa4b8` |
+| `internal/assets/bin/libvgpu.so` | linux/amd64 (x86-64 ELF) | `f9deed220ccb089ba8bd30cc867ecfe79fba149fd621daa0d4cc1579f3837371` |
 | `internal/assets/bin/libvgpu-arm64.so` | linux/arm64 (AArch64 ELF) | `2460a8ff841d22e95e25fa08ec1ea0b275512f400fa6135efe38b018da8b6236` |
 
 Both are checked by `make check-libvgpu`, which runs
@@ -16,9 +16,38 @@ required dynamic dependencies, and the sha256 in
 
 ## amd64
 
-The existing asset, unchanged by the arm64 addition: HAMi-core commit
-`5496322`, built on Rocky 8.4 against the GLIBC_2.17 symbol baseline. The
-commit is the version string the binary itself reports.
+The amd64 library is built from [HAMi-core 5496322](https://github.com/Project-HAMi/HAMi-core/commit/5496322f2fb3e71bf1eca014fba3c9bc59ab8ffd)
+with [online-limits.patch](online-limits.patch) (GWKS-1006). The agent sets
+`GPUWORKS_DGPU_LIVE_LIMITS=1` on amd64 NVIDIA slices. A process starting
+after a live resize can see a nonzero shared limit different from its nonzero
+startup value. In that case only, the library logs the two values at INFO.
+The shared cache format, allocation checks and SM-limit errors are unchanged.
+Recreate existing containers to pick up both the new library and the marker.
+
+Rebuild in an empty directory with GCC 8.5.0, CMake 3.31.8 and CUDA 13.0
+on x86-64. Set `patch_file` to the absolute path of the patch above.
+The tarball has no Git metadata. Pin the revision string and skip configuring
+the upstream test executables that require nvcc.
+
+```sh
+set -eu
+rev=5496322f2fb3e71bf1eca014fba3c9bc59ab8ffd
+curl -fLsS "https://codeload.github.com/Project-HAMi/HAMi-core/tar.gz/$rev" -o hami.tgz
+echo '243c9360260cb5f6ef0eb850604cd4626f985b9f0da1e1ec832186fb271dba72  hami.tgz' | sha256sum -c -
+mkdir source
+tar xzf hami.tgz --strip-components=1 -C source
+(cd source && git apply "$patch_file")
+sed -i -e 's/^get_git_hash(GIT_HASH)$/set(GIT_HASH 5496322)/' \
+  -e '/^add_subdirectory(test)$/d' source/CMakeLists.txt
+export LC_ALL=C CI_COMMIT_REF_NAME=gpuworks SOURCE_DATE_EPOCH=1704067200
+export LIBRARY_PATH=/usr/local/cuda/targets/x86_64-linux/lib/stubs
+cmake -S source -B build -DCMAKE_DISABLE_FIND_PACKAGE_Git=ON \
+  -DDLSYM_HOOK_ENABLE=1 -DMULTIPROCESS_LIMIT_ENABLE=1 \
+  -DHOOK_MEMINFO_ENABLE=1 -DHOOK_NVML_ENABLE=1 -DTEST_DEVICE_ID=0 \
+  -DCMAKE_BUILD_TYPE=Debug -DCMAKE_C_FLAGS="-ffile-prefix-map=$PWD=/usr/src/hami-core"
+cmake --build build --target vgpu -j2
+sha256sum build/libvgpu.so
+```
 
 ## arm64
 

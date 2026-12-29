@@ -1,7 +1,8 @@
-import { Button, Dropdown, Space, Tooltip } from "antd";
+import { Button } from "../../components/ui/button";
+import RowActions from "../platforms/RowActions";
 import { Badge } from "../../components/ui/badge";
-import { Tooltip as ZeronTooltip } from "../../components/ui/tooltip";
-import { CodeOutlined, DeleteOutlined, MoreOutlined } from "@ant-design/icons";
+import { Tooltip } from "../../components/ui/tooltip";
+import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import type { TFunction } from "i18next";
 import type { GPU, Node, NodeSourceOption } from "../../api";
 import { NODE_SOURCE_MANUAL } from "../../nodeSources";
@@ -69,7 +70,7 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
       serverSort: true,
       render: (_: unknown, n: Node) => (
         <>
-          <Button type="link" onClick={() => onOpen(n)}>{n.name || n.hostname || n.uuid.slice(0, 12)}</Button>
+          <Button variant="link" className="no-underline hover:underline" onClick={() => onOpen(n)}>{n.name || n.hostname || n.uuid.slice(0, 12)}</Button>
           <span className="resource-table-sub">{n.hostname || t("waitingFirstConnection")}</span>
           {showCheckReason && n.agent_eligibility && <span className="resource-table-sub">{t(`batchUpgrade.reason.${n.agent_eligibility}`)}</span>}
         </>
@@ -87,10 +88,10 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
       // "is this node reachable". The node's own page carries it, beside
       // the cards it is about.
       render: (_: unknown, node: Node) => (
-        <Space size={4}>
+        <div className="flex items-center gap-1">
           <NodeConnectionBadge node={node} />
           <NodeSchedulingTag node={node} />
-        </Space>
+        </div>
       ),
     },
     {
@@ -120,7 +121,7 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
             {inBatch ? (
               <Badge size="sm" status="info">{t("fleet.inBatch")}</Badge>
             ) : !offline && (upgradeErrors?.[n.uuid] ? (
-              <ZeronTooltip content={upgradeErrors[n.uuid]}><Badge size="sm" status="danger" tabIndex={0}>{t("upgrade.failed")}</Badge></ZeronTooltip>
+              <Tooltip content={upgradeErrors[n.uuid]}><Badge size="sm" status="danger" tabIndex={0}>{t("upgrade.failed")}</Badge></Tooltip>
             ) : n.agent_eligibility === "eligible" && <Badge size="sm" status="warning">{t(`fleet.status.${n.agent_version_change ?? "align"}`)}</Badge>)}
           </div>
         );
@@ -171,45 +172,18 @@ export function nodeColumns({ t, states, showCheckReason, sources, sourceOptions
     {
       key: "action",
       role: "actions",
-      width: 110,
+      width: 132,
       render: (_: unknown, n: Node) => (
-        <Space size={2}>
-          <Tooltip title={t(n.state === "online" ? "terminal.openHost" : "terminal.offline")}>
-            <Button
-              type="text"
-              size="small"
-              icon={<CodeOutlined />}
-              disabled={n.state !== "online"}
-              aria-label={t("action.terminal")}
-              // Opened in its own tab: a session lives up to the idle timeout, so
-              // it must survive navigation here, and operators read the terminal
-              // beside the GPU and log pages while troubleshooting.
-              onClick={() => window.open(`/nodes/${encodeURIComponent(n.uuid)}/terminal`, "_blank", "noopener")}
-            />
-          </Tooltip>
-          <Dropdown
-            trigger={["click"]}
-            menu={{
-              items: [
-                { key: "details", label: t("action.details") },
-                { key: "labels", label: t("labels.edit") },
-                { key: "scheduling", label: t("scheduling.menu") },
-                { type: "divider" },
-                { key: "delete", icon: <DeleteOutlined />, danger: true, label: t("action.delete") },
-              ],
-              onClick: ({ key }) => {
-                if (key === "details") onOpen(n);
-                if (key === "labels") onEditLabels(n);
-                if (key === "scheduling") onScheduling(n);
-                if (key === "delete") onDelete(n);
-              },
-            }}
-          >
-            <Tooltip title={t("action.more")}>
-              <Button type="text" size="small" icon={<MoreOutlined />} aria-label={t("action.more")} />
-            </Tooltip>
-          </Dropdown>
-        </Space>
+        <RowActions label={n.name || n.hostname || n.uuid} actions={[
+          // A host session must survive navigation away from the list.
+          { key: "terminal", icon: ConsoleIcon.terminal, label: t("action.terminal"), common: true,
+            disabled: n.state !== "online", hint: t(n.state === "online" ? "terminal.openHost" : "terminal.offline"),
+            onSelect: () => window.open(`/nodes/${encodeURIComponent(n.uuid)}/terminal`, "_blank", "noopener") },
+          { key: "details", icon: ConsoleIcon.manifest, label: t("action.details"), common: true, onSelect: () => onOpen(n) },
+          { key: "labels", icon: ConsoleIcon.edit, label: t("labels.edit"), onSelect: () => onEditLabels(n) },
+          { key: "scheduling", icon: ConsoleIcon.scheduling, label: t("scheduling.menu"), onSelect: () => onScheduling(n) },
+          { key: "delete", icon: ConsoleIcon.delete, label: t("action.delete"), danger: true, onSelect: () => onDelete(n) },
+        ]} />
       ),
     },
   ];

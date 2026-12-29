@@ -382,3 +382,22 @@ func TestPlanSizesACardTestForItsProtocol(t *testing.T) {
 		}
 	}
 }
+
+// Even when a large node count would exceed the round limit on paper, zero
+// probeable card pairs must report NETWORK_TEST_NO_PROBES rather than too-long.
+func TestPlanRefusesZeroProbeCardTestBeforeTooLong(t *testing.T) {
+	f := newTestsFake(60).withCards(t, 8)
+	for i := range f.state.Nodes {
+		f.state.Nodes[i].NetworkInventory = ""
+	}
+	tests := NewTests(f, f)
+	req := TestRequest{NetworkID: cardNetwork, Kind: TestCardMatrix, Pattern: TestPatternMesh, Scope: TestScopeAll}
+	_, planErr := tests.Plan(req)
+	_, startErr := tests.Start(req)
+	for _, refusal := range []error{planErr, startErr} {
+		assertRefused(t, refusal, KindInvalid, messages.ErrorNetworkTestNoProbes, "no card pairs can be probed between the selected nodes", nil)
+	}
+	if f.recorded != nil {
+		t.Fatalf("empty plan recorded: %+v", f.recorded)
+	}
+}

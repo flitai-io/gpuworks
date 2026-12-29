@@ -107,5 +107,5 @@ test("a run's data-quality warnings share one warning block, one item each", asy
   const warmup = screen.getByText(i18n.t("evaluations:benchmarkWarning.BENCHMARK_WARMUP_UNSUPPORTED"));
   assert.equal(conflict.tagName, "LI");
   assert.equal(conflict.closest("ul"), warmup.closest("ul"), "both warnings sit in one list");
-  assert.equal(document.querySelectorAll(".ant-alert-warning").length, 1);
+  assert.equal(document.querySelectorAll("[data-slot='alert'][data-status='warning']").length, 1);
 });

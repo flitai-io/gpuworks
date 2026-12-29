@@ -35,9 +35,20 @@ func (st networkState) managementNetworkDTO() dto.Network {
 			resolvedNodes[node.ID] = true
 		}
 	}
+	carried := map[string]bool{}
 	for _, r := range st.Resolved {
-		if r.IsManagement() && len(r.Warnings) > 0 {
+		if !r.IsManagement() {
+			continue
+		}
+		carried[r.Role] = true
+		if len(r.Warnings) > 0 {
 			warned[r.NodeID] = true
+		}
+	}
+	out.CarriedRoles = []string{}
+	for _, role := range n.Roles {
+		if carried[role] {
+			out.CarriedRoles = append(out.CarriedRoles, role)
 		}
 	}
 	out.ResolvedNodeCount, out.WarningNodeCount = len(resolvedNodes), len(warned)
@@ -124,7 +135,7 @@ func (a *apiHandlers) patchManagementRoles(w http.ResponseWriter, r *http.Reques
 		writeProductError(w, http.StatusBadRequest, ErrorManagementRolesNodesRequired, "select at least one node", nil)
 		return
 	}
-	updated, err := a.networks().UpdateManagementRoles(req.NodeUUIDs, req.Allow, req.Deny)
+	updated, err := a.networks().UpdateManagementRoles(r.Context(), a.audit(r), req.NodeUUIDs, req.Allow, req.Deny)
 	var missing *store.ManagementRolesNotFoundError
 	switch {
 	case err == nil:
@@ -149,7 +160,7 @@ func (a *apiHandlers) putNodeManagementRoles(w http.ResponseWriter, r *http.Requ
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if err := a.networks().SetManagementRolesOff(uuid, req.RolesOff); err != nil {
+	if err := a.networks().SetManagementRolesOff(r.Context(), a.audit(r), uuid, req.RolesOff); err != nil {
 		switch {
 		case errors.Is(err, netplan.ErrUnknownRole):
 			writeProductError(w, http.StatusBadRequest, ErrorNetworkRoleInvalid, "unknown network role", nil)

@@ -60,9 +60,9 @@ func (c *createState) checkRequest() error {
 	// distributed parallelism calculation, and check host access (ADR 0129).
 	overrides, err := RequestContainerOverrides(c.req.ContainerOverrides)
 	if err != nil {
-		return invalid(err)
+		return invalid(DockerArgErrorFor(c.caller.Tenant, err))
 	}
-	if err := c.s.CheckContainerHostAccess(overrides, nil); err != nil {
+	if err := c.s.CheckContainerHostAccess(c.caller.Tenant, overrides, nil); err != nil {
 		return err
 	}
 	c.pdReq, err = c.s.preparePDDeployRequest(c.req, "")
@@ -87,7 +87,7 @@ func (c *createState) resolveTemplate() error {
 		return err
 	}
 	c.profileNode, _ = c.s.d.Store.NodeWithGPUs(templateTargetNodeUUID(c.req.NodeUUID, c.req.NodeUUIDs))
-	c.selection, err = c.s.applyTemplateDefaults(c.req, nodeTemplateHardware(c.profileNode))
+	c.selection, err = c.s.applyTemplateDefaults(c.req, nodeTemplateHardware(c.profileNode, c.req))
 	if err == nil {
 		err = checkPDSpec(c.selection, c.req.Placement)
 	}

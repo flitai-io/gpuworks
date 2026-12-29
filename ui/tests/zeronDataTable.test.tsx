@@ -521,7 +521,13 @@ test("pinned columns stick to their edge and cast a shadow once content scrolls 
 test("selected rows tint their pinned cells", async () => {
   render(<Harness columns={[selectColumn, ...defaultColumns]} options={{ initialState: { columnPinning: { left: ["name"] }, rowSelection: { n1: true } } }} />);
   const pinned = Array.from(bodyRows()[0].querySelectorAll<HTMLElement>("td")).find((cell) => cell.style.position === "sticky")!;
-  assert.match(pinned.style.backgroundImage, /var\(--selection\)/);
+  // The row's state sets the tint and the cell's background draws it; jsdom has no Tailwind,
+  // so component-gallery compares the colours of the real page.
+  assert.equal(bodyRows()[0].getAttribute("data-state"), "selected");
+  assert.notEqual(bodyRows()[1].getAttribute("data-state"), "selected");
+  assert.ok(bodyRows()[0].classList.contains("group/row"));
+  assert.ok(pinned.classList.contains("group-data-[state=selected]/row:[--pinned-selection:linear-gradient(var(--selection),var(--selection))]"));
+  assert.ok(pinned.classList.contains("[background-image:var(--pinned-selection,none),var(--pinned-hover,none)]"));
 });
 
 test("a sticky header bounds the scroll area, and an explicit maximum height wins", () => {

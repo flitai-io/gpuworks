@@ -17,6 +17,12 @@ func LoadPackage(fsys fs.FS) (Package, error) {
 	return pkg, err
 }
 
+// ReadPackageManifestTolerant parses a package's manifest.yaml tolerating
+// fields added by newer server builds.
+func ReadPackageManifestTolerant(data []byte) (PackageManifest, error) {
+	return parsePackageManifest(data, false)
+}
+
 // packageModel is a model of a package being loaded and the file it came
 // from.
 type packageModel struct {

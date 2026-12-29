@@ -3,9 +3,9 @@ package api
 import (
 	"fmt"
 	"net/http"
-	"strings"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/accounts"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -48,10 +48,21 @@ func (a *apiHandlers) publicLimit(key string, perMinute, burst int, h http.Handl
 	})
 }
 
-// checkSignIns refuses a sign-in entry whose start is not one of its module's
-// AccessPublic GET routes marked SignIn: the start is where a browser signs in
-// from, so it must be served under a platform limit like the rest of the
-// sign-in. Router runs it once the extensions are mounted.
+// hasSignInRoute reports whether module mounted an AccessPublic GET route
+// marked SignIn at pattern.
+func (a *apiHandlers) hasSignInRoute(module, pattern string) bool {
+	if !extensionNamePattern.MatchString(module) || !accounts.ValidSignInStartPattern(module, pattern, true) {
+		return false
+	}
+	spec, ok := a.publicRoutes[http.MethodGet+" /api/v1"+pattern]
+	return ok && spec.SignIn
+}
+
+// checkSignIns refuses a sign-in entry whose start (or StartPattern when set)
+// is not one of its module's AccessPublic GET routes marked SignIn: the start
+// is where a browser signs in from, so it must be served under a platform
+// limit like the rest of the sign-in. Router runs it once the extensions are
+// mounted.
 func (a *apiHandlers) checkSignIns() {
 	seen := map[string]bool{}
 	for _, o := range a.d.Extensions.SignIns {
@@ -59,15 +70,22 @@ func (a *apiHandlers) checkSignIns() {
 			panic(fmt.Sprintf("api: identity source %s offers a sign-in twice", o.Source))
 		}
 		seen[o.Source] = true
-		spec, ok := a.publicRoutes[http.MethodGet+" /api/v1"+o.Start]
-		if !ok || !strings.HasPrefix(o.Start, "/x/"+o.Module+"/") && o.Start != "/x/"+o.Module {
-			panic(fmt.Sprintf("api: extension %s: the sign-in entry of %s starts at %s, which is not one of its AccessPublic GET routes", o.Module, o.Source, o.Start))
+		pattern := o.StartPattern
+		if pattern == "" {
+			pattern = o.Start
+		}
+		spec, ok := a.publicRoutes[http.MethodGet+" /api/v1"+pattern]
+		if !ok || !extensionNamePattern.MatchString(o.Module) || !accounts.ValidSignInStartPattern(o.Module, pattern, true) {
+			panic(fmt.Sprintf("api: extension %s: the sign-in entry of %s starts at %s, which is not one of its AccessPublic GET routes", o.Module, o.Source, pattern))
 		}
 		if !spec.SignIn {
-			panic(fmt.Sprintf("api: extension %s: the sign-in entry of %s starts at %s, which is not marked SignIn", o.Module, o.Source, o.Start))
+			panic(fmt.Sprintf("api: extension %s: the sign-in entry of %s starts at %s, which is not marked SignIn", o.Module, o.Source, pattern))
+		}
+		if !accounts.SignInStartMatchesPattern(o.Module, o.Start, o.StartPattern) {
+			panic(fmt.Sprintf("api: extension %s: the sign-in entry of %s starts at %s, which is not a valid concrete path for %s", o.Module, o.Source, o.Start, pattern))
 		}
 	}
-	if len(a.d.Extensions.SignIns) > 0 && a.d.Extensions.Accounts == nil {
+	if (len(a.d.Extensions.SignIns) > 0 || a.d.Extensions.SignInsFunc != nil) && a.d.Extensions.Accounts == nil {
 		panic("api: sign-in entries without an account redeemer")
 	}
 }

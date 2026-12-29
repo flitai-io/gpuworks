@@ -42,28 +42,27 @@ async function openParameters() {
   await screen.findByText(locale.playground.parameters.extra);
 }
 
-async function chooseModel(label: string) {
-  const selector = screen.getByRole("combobox", { name: pane.model }).closest(".ant-select")!;
-  fireEvent.mouseDown(selector.querySelector(".ant-select-selector")!);
-  await waitFor(() => assert.ok(document.querySelector(`.ant-select-dropdown [title="${label}"]`)));
-  fireEvent.click(document.querySelector(`.ant-select-dropdown [title="${label}"]`)!);
+async function chooseModel(user: Awaited<ReturnType<typeof renderChat>>, label: string) {
+  await user.click(screen.getByRole("combobox", { name: pane.model }));
+  await user.click(await screen.findByRole("option", { name: label }));
+  await waitFor(() => assert.equal(screen.getByRole("combobox", { name: pane.model }).getAttribute("aria-expanded"), "false"));
 }
 
 test("the switch follows the selected model and writes that model's chat-template field", async () => {
   serveStreams([]);
-  await renderChat(chatCatalog({ models: [supported, unsupported] }), { path: "/playground/chat?model=deepseek-v4" });
+  const user = await renderChat(chatCatalog({ models: [supported, unsupported] }), { path: "/playground/chat?model=deepseek-v4" });
   await openParameters();
 
   const supportedButton = screen.getByRole("button", { name: "Disable Thinking" }) as HTMLButtonElement;
   assert.equal(supportedButton.disabled, false);
   fireEvent.click(supportedButton);
-  const textarea = document.getElementById("playground-extra-parameters") as HTMLTextAreaElement;
+  const textarea = screen.getByRole("textbox", { name: locale.playground.parameters.extra }) as HTMLTextAreaElement;
   assert.deepEqual(JSON.parse(textarea.value), { chat_template_kwargs: { thinking: false } });
 
   // The same page, another model: the server declared no family for it, so the
   // button is disabled and explains what to add by hand instead of claiming
   // thinking cannot be stopped.
-  await chooseModel("qwen2");
+  await chooseModel(user, "qwen2");
   const unsupportedButton = await waitFor(() => {
     const button = screen.getByRole("button", { name: /Disable Thinking/ }) as HTMLButtonElement;
     assert.equal(button.disabled, true);
@@ -73,6 +72,6 @@ test("the switch follows the selected model and writes that model's chat-templat
   assert.doesNotMatch(unsupportedButton.getAttribute("aria-label") || "", /cannot stop|will not stop|would not stop/i);
 
   // Switching back restores the model that can honor it, with its own patch.
-  await chooseModel("deepseek-v4");
+  await chooseModel(user, "deepseek-v4");
   await waitFor(() => assert.equal((screen.getByRole("button", { name: "Disable Thinking" }) as HTMLButtonElement).disabled, false));
 });

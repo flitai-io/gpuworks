@@ -35,26 +35,24 @@ type User struct {
 	UpdatedAt time.Time   `json:"updated_at"`
 }
 
-// DisplayNameRequest is PUT /api/v1/users/{id}/display-name and PUT
-// /api/v1/auth/display-name (ADR 0135 decision 3): display_name is
-// required; surrounding white space is trimmed and "" clears it.
+// DisplayNameRequest is PUT /api/v1/users/{id}/display-name (ADR 0135
+// decision 3): display_name is required; surrounding white space is trimmed
+// and "" clears it.
 type DisplayNameRequest struct {
 	DisplayName *string `json:"display_name"`
 }
 
-// Me is GET /api/v1/auth/me and the answer of PUT /api/v1/auth/display-name:
-// the caller's own account. LocalAdmin is the effective floor of ADR 0071
-// decision 11, for display only. CanSetDisplayName says whether the caller
-// may set its own display name now: a login session of an account linked to
-// no external identity (ADR 0135 decision 3).
+// Me is GET /api/v1/auth/me: the caller's own account. LocalAdmin is the
+// effective floor of ADR 0071 decision 11, for display only.
 type Me struct {
-	ID                uint           `json:"id"`
-	Username          string         `json:"username"`
-	DisplayName       string         `json:"display_name"`
-	Role              string         `json:"role"`
-	LocalAdmin        bool           `json:"local_admin"`
-	CanSetDisplayName bool           `json:"can_set_display_name"`
-	PasswordPolicy    PasswordPolicy `json:"password_policy"`
+	TemplateMarketLocal  bool           `json:"template_market_local,omitempty"`
+	TemplateMarketOnline bool           `json:"template_market_online,omitempty"`
+	ID                   uint           `json:"id"`
+	Username             string         `json:"username"`
+	DisplayName          string         `json:"display_name"`
+	Role                 string         `json:"role"`
+	LocalAdmin           bool           `json:"local_admin"`
+	PasswordPolicy       PasswordPolicy `json:"password_policy"`
 	// MFAMethods are the methods of the caller's second factors (ADR 0143);
 	// empty for none, and for a platform token.
 	MFAMethods []string `json:"mfa_methods"`
@@ -165,20 +163,28 @@ type SignInOptions struct {
 	LocalPassword string `json:"local_password"`
 	// PasswordForm is how the sign-in page shows the password form: "shown",
 	// or "folded" behind a local administrator's link when only local
-	// administrators use a password and an identity source is offered.
+	// administrators use a password and an identity source is offered, or
+	// "hidden" on the page of a tenant besides the default when only local
+	// administrators use a password: they are the default tenant's.
 	PasswordForm string `json:"password_form"`
-	// Entries are the identity sources a user can sign in through now, in
-	// the order the extensions offered them; empty for none.
+	// Entries are the identity sources a user can sign in through now on
+	// this page, in the order the extensions offered them; empty for none.
 	Entries []SignInEntry `json:"entries"`
 	// Refusal is the refusal of this browser's last sign-in through an
 	// identity source, for the sign-in page to show, from its one-time
 	// cookie (ADR 0085 decision 6); absent when there is none.
 	Refusal *ProductMessage `json:"refusal,omitempty"`
+	// ReturnPath is the sign-in page of the tenant that refused sign-in began
+	// on, when an identity source's callback left the browser on /login: the
+	// page goes there, and that page shows the refusal. Absent otherwise
+	// (ADR 0136 decision 4).
+	ReturnPath string `json:"return_path,omitempty"`
 	// Notice says why the page offers most people no way in, when only
 	// local administrators use a password and no identity source can sign
 	// anyone in: IDENTITY_SOURCES_UNAVAILABLE when sources are
-	// offered but withdrawn for now, IDENTITY_SOURCES_NOT_CONFIGURED when
-	// none is offered at all; absent otherwise.
+	// offered on this page but withdrawn for now,
+	// IDENTITY_SOURCES_NOT_CONFIGURED when none is offered on it; absent
+	// otherwise.
 	Notice *ProductMessage `json:"notice,omitempty"`
 	// Tenant is the tenant the page signs in to, when it names one by slug
 	// (?tenant=, the page /t/<slug>/login); absent on the default tenant's
@@ -194,7 +200,8 @@ type SignInTenant struct {
 }
 
 // SignInEntry is one "sign in with ..." button: URL is the core's
-// /api/v1/auth/sign-in/start for the source.
+// /api/v1/auth/sign-in/start for the source, naming the page's tenant when it
+// is not the default one.
 type SignInEntry struct {
 	Source string `json:"source"`
 	Label  string `json:"label"`

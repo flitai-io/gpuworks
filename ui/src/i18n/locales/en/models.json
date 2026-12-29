@@ -70,7 +70,6 @@
   },
   "page": {
     "title": "Model Repository",
-    "description": "Browse, filter, and manage models used by inference services",
     "platformBreadcrumb": "AI Computing Platform"
   },
   "type": {
@@ -131,9 +130,7 @@
   "filter": {
     "typeAria": "Filter by model type",
     "operationAria": "Filter by capability",
-    "aria": "Filter models",
     "searchPlaceholder": "Search by name or Source ID",
-    "searchAria": "Search models",
     "sourceAria": "Filter by source",
     "allSources": "All sources"
   },
@@ -214,6 +211,7 @@
       "multiple_model_entries": "More than one model was recognized; select one model's directory",
       "declared_file_missing": "A file the model's own files list is missing",
       "contract_file_missing": "A file GPUWorks' rules expect was not found",
+      "agent_upgrade_recommended": "Upgrade the node agent to check the files declared by the model, then retry",
       "incomplete_entry": "The model's files are incomplete",
       "unfinished_download": "The directory holds an unfinished download; if it is a leftover, delete the .part file and retry",
       "empty_model_directory": "The directory holds no model files",
@@ -351,6 +349,7 @@
     "hoursMinutes": "about {{hours}} h {{minutes}} min left"
   },
   "files": {
+    "noIdentifier": "The file ID is missing",
     "completed": "Completed",
     "fromNode": "from {{node}}",
     "fromHost": "from {{host}}",

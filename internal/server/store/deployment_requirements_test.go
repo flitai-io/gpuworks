@@ -13,7 +13,7 @@ import (
 // back normalized, and the deployment defaults to the spread strategy.
 func TestCreateDeploymentWithRequirements(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "a"}, nodelabel.Requirements{
+	dep, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "a"}, nodelabel.Requirements{
 		nodelabel.KeyVendor: {"nvidia"},
 		nodelabel.KeyNode:   {"n-2", "n-1", "n-2"},
 		"pool":              {"inference"},
@@ -41,7 +41,7 @@ func TestCreateDeploymentWithRequirements(t *testing.T) {
 		t.Fatalf("requirements = %v, want %v", got, want)
 	}
 
-	binpack, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "b", PlacementStrategy: PlacementBinpack}, nil)
+	binpack, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "b", PlacementStrategy: PlacementBinpack}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -57,7 +57,7 @@ func TestCreateDeploymentWithRequirements(t *testing.T) {
 // deployment left behind without the requirements it was created with.
 func TestCreateDeploymentWithInvalidRequirementsWritesNothing(t *testing.T) {
 	st := newTestStore(t)
-	_, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "a"}, nodelabel.Requirements{
+	_, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "a"}, nodelabel.Requirements{
 		nodelabel.Prefix + "gpu_model": {"A100"},
 	})
 	if err == nil || !strings.Contains(err.Error(), "not a system label") {
@@ -75,7 +75,7 @@ func TestDeploymentsRequiringAndDelete(t *testing.T) {
 	st := newTestStore(t)
 	create := func(name string, reqs nodelabel.Requirements) uint {
 		t.Helper()
-		dep, err := st.CreateDeploymentWithRequirements(&Deployment{Name: name}, reqs)
+		dep, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: name}, reqs)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -117,17 +117,17 @@ func TestDeploymentsRequiringAndDelete(t *testing.T) {
 // nothing.
 func TestSetDeploymentRequirements(t *testing.T) {
 	st := newTestStore(t)
-	dep, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "a"}, nodelabel.Requirements{
+	dep, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "a"}, nodelabel.Requirements{
 		nodelabel.KeyVendor: {"nvidia"}, nodelabel.KeyNode: {"n-1"},
 	})
 	if err != nil {
 		t.Fatal(err)
 	}
-	other, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "b"}, nodelabel.Requirements{"pool": {"x"}})
+	other, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "b"}, nodelabel.Requirements{"pool": {"x"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentRequirements(dep.ID, nodelabel.Requirements{nodelabel.KeyVendor: {"nvidia"}, "pool": {"b", "a", "b"}}, PlacementBinpack); err != nil {
+	if err := st.SetDeploymentRequirements(testAudit(), dep.ID, nodelabel.Requirements{nodelabel.KeyVendor: {"nvidia"}, "pool": {"b", "a", "b"}}, PlacementBinpack); err != nil {
 		t.Fatal(err)
 	}
 	got, _ := st.DeploymentRequirements(dep.ID)
@@ -141,10 +141,10 @@ func TestSetDeploymentRequirements(t *testing.T) {
 		t.Fatalf("another deployment's requirements changed: %v", got)
 	}
 
-	if err := st.SetDeploymentRequirements(dep.ID, nodelabel.Requirements{"gpuworks.ai/gpu_model": {"H100"}}, PlacementSpread); err == nil {
+	if err := st.SetDeploymentRequirements(testAudit(), dep.ID, nodelabel.Requirements{"gpuworks.ai/gpu_model": {"H100"}}, PlacementSpread); err == nil {
 		t.Fatal("a misspelt system key was stored")
 	}
-	if err := st.SetDeploymentRequirements(9999, nodelabel.Requirements{"pool": {"a"}}, PlacementSpread); !errors.Is(err, ErrNotFound) {
+	if err := st.SetDeploymentRequirements(testAudit(), 9999, nodelabel.Requirements{"pool": {"a"}}, PlacementSpread); !errors.Is(err, ErrNotFound) {
 		t.Fatalf("unknown deployment = %v, want ErrNotFound", err)
 	}
 	if ids, _ := st.DeploymentsRequiring("pool", "a"); !reflect.DeepEqual(ids, []uint{dep.ID}) {
@@ -152,7 +152,7 @@ func TestSetDeploymentRequirements(t *testing.T) {
 	}
 	// An empty set is a deployment that may run anywhere; the default
 	// strategy fills an unstated one.
-	if err := st.SetDeploymentRequirements(dep.ID, nil, ""); err != nil {
+	if err := st.SetDeploymentRequirements(testAudit(), dep.ID, nil, ""); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := st.DeploymentRequirements(dep.ID); len(got) != 0 {
@@ -168,14 +168,14 @@ func TestSetDeploymentRequirements(t *testing.T) {
 // requirements included; rows that already share a name stay as they are.
 func TestCreateDeploymentRefusesAServedNameInUse(t *testing.T) {
 	st := newTestStore(t)
-	active, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "active", ServedName: "qwen3-0.6b"}, nil)
+	active, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "active", ServedName: "qwen3-0.6b"}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "stopped", ServedName: "stopped-name", State: DeployStopped}, nil); err != nil {
+	if _, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "stopped", ServedName: "stopped-name", State: DeployStopped}, nil); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "deleting", ServedName: "deleting-name", State: DeployDeleting}, nil); err != nil {
+	if _, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "deleting", ServedName: "deleting-name", State: DeployDeleting}, nil); err != nil {
 		t.Fatal(err)
 	}
 	before, err := st.ListDeployments()
@@ -184,7 +184,7 @@ func TestCreateDeploymentRefusesAServedNameInUse(t *testing.T) {
 	}
 
 	for _, tc := range []struct{ served, holder string }{{"qwen3-0.6b", "active"}, {"stopped-name", "stopped"}} {
-		_, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "again", ServedName: tc.served}, nodelabel.Requirements{"pool": {"inference"}})
+		_, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "again", ServedName: tc.served}, nodelabel.Requirements{"pool": {"inference"}})
 		var inUse *ServedNameInUseError
 		if !errors.As(err, &inUse) || inUse.ServedName != tc.served || inUse.HolderName != tc.holder || inUse.HolderID == 0 {
 			t.Fatalf("create under %q: err = %v, want held by %s", tc.served, err, tc.holder)
@@ -205,7 +205,7 @@ func TestCreateDeploymentRefusesAServedNameInUse(t *testing.T) {
 	// A deployment being deleted gives its name up, and a name nobody holds
 	// is free; an empty served name is not a name to hold.
 	for _, served := range []string{"deleting-name", "fresh-name", "", ""} {
-		if _, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "new", ServedName: served}, nil); err != nil {
+		if _, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "new", ServedName: served}, nil); err != nil {
 			t.Fatalf("create under %q: %v", served, err)
 		}
 	}
@@ -219,7 +219,7 @@ func TestCreateDeploymentRefusesAServedNameInUse(t *testing.T) {
 		t.Fatalf("legacy shared rows = %d, %v", len(shared), err)
 	}
 	var inUse *ServedNameInUseError
-	if _, err := st.CreateDeploymentWithRequirements(&Deployment{Name: "third", ServedName: active.ServedName}, nil); !errors.As(err, &inUse) || inUse.HolderID != active.ID {
+	if _, err := st.CreateDeploymentWithRequirements(testAudit(), &Deployment{Name: "third", ServedName: active.ServedName}, nil); !errors.As(err, &inUse) || inUse.HolderID != active.ID {
 		t.Fatalf("create beside legacy sharers: err = %v, want held by the oldest (%d)", err, active.ID)
 	}
 }

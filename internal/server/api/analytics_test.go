@@ -31,7 +31,7 @@ type fakeAnalytics struct {
 
 func (f *fakeAnalytics) Retention() dto.DataRetentionView { return f.view }
 
-func (f *fakeAnalytics) SetRetention(r dto.DataRetention) (dto.DataRetentionView, error) {
+func (f *fakeAnalytics) SetRetention(_ context.Context, _ store.Audit, r dto.DataRetention) (dto.DataRetentionView, error) {
 	f.set = append(f.set, r)
 	if f.setErr != nil {
 		return dto.DataRetentionView{}, f.setErr

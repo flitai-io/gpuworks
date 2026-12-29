@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"time"
@@ -53,39 +54,70 @@ func (s CardScheduling) Valid() bool {
 // (ErrCardHeld, wrapping the hold's product error); a held card may still be
 // stopped.
 func (s *Store) SetCardScheduling(nodeUUID, ident string, to CardScheduling) (*GPU, error) {
+	return s.setCardScheduling(context.Background(), nil, nodeUUID, ident, to)
+}
+
+// SetCardSchedulingAudited records an operator's card scheduling decision and
+// its audit event in the same transaction.
+func (s *Store) SetCardSchedulingAudited(ctx context.Context, by Audit, nodeUUID, ident string, to CardScheduling) (*GPU, error) {
+	return s.setCardScheduling(ctx, &by, nodeUUID, ident, to)
+}
+
+func (s *Store) setCardScheduling(ctx context.Context, audit *Audit, nodeUUID, ident string, to CardScheduling) (*GPU, error) {
 	if !to.Valid() {
 		return nil, ErrInvalidCardScheduling
 	}
-	node, err := s.NodeByUUID(nodeUUID)
+	var card GPU
+	write := func(tx *gorm.DB, rec *auditTx) error {
+		var node Node
+		if err := tx.Where("uuid = ?", nodeUUID).First(&node).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		if err := tx.Where("node_id = ? AND ident = ?", node.ID, ident).First(&card).Error; err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return ErrNotFound
+			}
+			return err
+		}
+		updates := map[string]any{"scheduling_stopped": to == CardSchedulingStopped, "scheduling_allowed_at": nil}
+		if to == CardSchedulingSchedulable {
+			if !accelerator.CardUsable(card.Ownership) {
+				return ErrCardNotOwned
+			}
+			if mismatch := node.CardRuntimeRefusal(card); mismatch != nil {
+				return fmt.Errorf("%w: %w", ErrCardRuntimeRefused, cardRuntimeRefusalError(mismatch))
+			}
+			if src, hold := s.admission.cardHoldOf(cardHoldFacts(nodeHoldFacts(&node), &card)); src != SchedulingBySelf {
+				return fmt.Errorf("%w: %w", ErrCardHeld, hold.ProductError())
+			}
+			updates["scheduling_allowed_at"] = time.Now().UTC()
+		}
+		if err := tx.Model(&GPU{}).Where("id = ?", card.ID).Updates(updates).Error; err != nil {
+			return err
+		}
+		if rec != nil {
+			rec.afterCommit(func() { s.publishNode(nodeUUID, NodeChangeScheduling) })
+			return rec.ok(NodeAuditObject(&node))
+		}
+		return nil
+	}
+	var err error
+	if audit != nil {
+		err = s.auditedTx(ctx, *audit, txOn(s.db), write)
+	} else {
+		err = s.db.Transaction(func(tx *gorm.DB) error { return write(tx, nil) })
+		if err == nil {
+			// Placing work reads the cards through the node: every deployment
+			// waiting for room is reconciled, as when a node is uncordoned.
+			s.publishNode(nodeUUID, NodeChangeScheduling)
+		}
+	}
 	if err != nil {
 		return nil, err
 	}
-	var card GPU
-	if err := s.db.Where("node_id = ? AND ident = ?", node.ID, ident).First(&card).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			return nil, ErrNotFound
-		}
-		return nil, err
-	}
-	updates := map[string]any{"scheduling_stopped": to == CardSchedulingStopped, "scheduling_allowed_at": nil}
-	if to == CardSchedulingSchedulable {
-		if !accelerator.CardUsable(card.Ownership) {
-			return nil, ErrCardNotOwned
-		}
-		if mismatch := node.CardRuntimeRefusal(card); mismatch != nil {
-			return nil, fmt.Errorf("%w: %w", ErrCardRuntimeRefused, cardRuntimeRefusalError(mismatch))
-		}
-		if src, hold := s.admission.cardHoldOf(cardHoldFacts(nodeHoldFacts(node), &card)); src != SchedulingBySelf {
-			return nil, fmt.Errorf("%w: %w", ErrCardHeld, hold.ProductError())
-		}
-		updates["scheduling_allowed_at"] = time.Now().UTC()
-	}
-	if err := s.db.Model(&GPU{}).Where("id = ?", card.ID).Updates(updates).Error; err != nil {
-		return nil, err
-	}
-	// Placing work reads the cards through the node: every deployment
-	// waiting for room is reconciled, as when a node is uncordoned.
-	s.publishNode(nodeUUID, NodeChangeScheduling)
 	if err := s.db.First(&card, card.ID).Error; err != nil {
 		return nil, err
 	}

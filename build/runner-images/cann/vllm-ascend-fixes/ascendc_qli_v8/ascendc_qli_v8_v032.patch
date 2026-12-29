@@ -1,14 +1,15 @@
 --- a/csrc/attention/quant_lightning_indexer_v2/op_kernel/arch22/quant_lightning_indexer_v2_common_arch22.h
 +++ b/csrc/attention/quant_lightning_indexer_v2/op_kernel/arch22/quant_lightning_indexer_v2_common_arch22.h
-@@ -69,6 +69,7 @@
+@@ -69,6 +69,8 @@
      bool isValid = false;
      bool isNeedLD = false;
      uint32_t saveWorkSpaceIdx = 0;
 +    uint16_t activeSubMask = 0xFFFF;
++    uint8_t bitmapSlot = 0;
  };
  
  struct ConstInfo {
-@@ -87,6 +88,10 @@
+@@ -87,6 +89,10 @@
      static constexpr uint32_t BUFFER_SIZE_BYTE_32K = 32768;
      // 无效索引
      static constexpr int INVALID_IDX = -1;
@@ -84,14 +85,22 @@
      runInfo.isNeedLD = tempLoopInfo.isNeedLD;
      if (runInfo.isNeedLD && s2LoopIdx + 1 == tempLoopInfo.s2LoopEnd) {
          runInfo.saveWorkSpaceIdx = ldInfo.saveWorkSpaceIdx;
-@@ -741,7 +764,13 @@
+@@ -734,14 +757,21 @@
+ 
+     uint32_t gloop = 0;
++    uint32_t gS1BitmapSeq = 0;
+     for (uint32_t bN2LoopIdx = constInfo.bN2Start; bN2LoopIdx < constInfo.bN2End; bN2LoopIdx++) {
+         CalcGS1LoopParams(bN2LoopIdx);
+         if (tempLoopInfo.curActSeqLenIsZero) {
+             DealActSeqLenIsZero(tempLoopInfo.bIdx, tempLoopInfo.n2Idx, 0U);
+ 
              if ASCEND_IS_AIV {
                  if (bN2LoopIdx + 1 == constInfo.bN2End && gloop > 0) {
                      CrossCoreWaitFlag(constInfo.syncC1V1);
 -                    vectorService.ProcessVec1(runInfo[1 - gloop % LI_QUANT_PRELOAD_TASK_CACHE_SIZE]);
 +                    auto &drainInfo = runInfo[1 - gloop % LI_QUANT_PRELOAD_TASK_CACHE_SIZE];
 +                    if (constInfo.candidateMode == CANDIDATE_MODE_CONSUMER && drainInfo.isFirstS2InnerLoop) {
-+                        uint32_t lastBitmapSlot = drainInfo.loop % WS_DOUBLE;
++                        uint32_t lastBitmapSlot = drainInfo.bitmapSlot;
 +                        vectorService.MergePartnerMode2Bitmap(lastBitmapSlot);
 +                        drainInfo.activeSubMask = vectorService.GetMode2SubMask(lastBitmapSlot, drainInfo.s2Idx);
 +                    }
@@ -99,13 +108,13 @@
                      CrossCoreSetFlag<QLIV2Common::ConstInfo::FIA_SYNC_MODE2, PIPE_MTE3>(
                          constInfo.syncV1C1); // 反向同步 1
                  }
-@@ -753,9 +782,23 @@
+@@ -753,11 +783,28 @@
              bool isEnd = (bN2LoopIdx + 1 == constInfo.bN2End) && (gS1LoopIdx + 1 == tempLoopInfo.gS1LoopEnd);
              uint32_t extraLoop = isEnd ? LI_QUANT_PRELOAD_TASK_CACHE_SIZE - 1 : 0; // 只preload一轮
  
 -            for (uint32_t s2LoopIdx = constInfo.s2Start; s2LoopIdx < (tempLoopInfo.s2LoopEnd + extraLoop);
 +            uint32_t s2StartCur = constInfo.s2Start;
-+            uint32_t curBitmapSlot = gloop % WS_DOUBLE;
++            uint32_t curBitmapSlot = gS1BitmapSeq & 1U;
 +            for (uint32_t s2LoopIdx = s2StartCur; s2LoopIdx < (tempLoopInfo.s2LoopEnd + extraLoop);
                   s2LoopIdx++) {
 -                ProcessBaseBlock(gloop, s2LoopIdx, runInfo);
@@ -124,8 +133,13 @@
 +                ProcessBaseBlock(gloop, s2LoopIdx, curBitmapSlot, runInfo);
                  ++gloop;
              }
++            if (tempLoopInfo.s2LoopEnd > s2StartCur) {
++                ++gS1BitmapSeq;
++            }
              constInfo.s2Start = 0;
-@@ -779,7 +822,8 @@
+         }
+         if (tempLoopInfo.needDealActS1LessThanS1) {
+@@ -779,7 +826,8 @@
  
  template <typename QLIV2T>
  __aicore__ inline void QLIV2Preload<QLIV2T>::ProcessBaseBlock(
@@ -135,7 +149,9 @@
  {
      int32_t curTaskId = loop % LI_QUANT_PRELOAD_TASK_CACHE_SIZE;
      QLIV2Common::RunInfo &curRunInfo = runInfo[curTaskId];
-@@ -791,6 +835,12 @@
+@@ -790,7 +838,14 @@
+     if (curRunInfo.isValid) {
++        curRunInfo.bitmapSlot = static_cast<uint8_t>(bitmapSlot);
          if ASCEND_IS_AIC {
              if (curRunInfo.isFirstS2InnerLoop) {
                  CrossCoreWaitFlag(constInfo.syncV0C1);
@@ -148,7 +164,7 @@
              }
              CrossCoreWaitFlag(constInfo.syncV1C1); // 反向同步 1
              matmulService.ComputeMm1(curRunInfo);
-@@ -802,7 +852,7 @@
+@@ -802,7 +857,7 @@
          } else {
              if (curRunInfo.isFirstS2InnerLoop) {
                  CrossCoreWaitFlag(constInfo.syncC1V0); // 反向同步 0
@@ -157,12 +173,12 @@
                  CrossCoreSetFlag<QLIV2Common::ConstInfo::FIA_SYNC_MODE2, PIPE_MTE3>(constInfo.syncV0C1);
              }
          }
-@@ -811,11 +861,24 @@
+@@ -811,11 +866,24 @@
      if (lastRunInfo.isValid) {
          if ASCEND_IS_AIV {
              CrossCoreWaitFlag(constInfo.syncC1V1);
 +            if (constInfo.candidateMode == CANDIDATE_MODE_CONSUMER && lastRunInfo.isFirstS2InnerLoop) {
-+                uint32_t lastBitmapSlot = lastRunInfo.loop % WS_DOUBLE;
++                uint32_t lastBitmapSlot = lastRunInfo.bitmapSlot;
 +                vectorService.MergePartnerMode2Bitmap(lastBitmapSlot);
 +                lastRunInfo.activeSubMask = vectorService.GetMode2SubMask(lastBitmapSlot, lastRunInfo.s2Idx);
 +            }
@@ -200,7 +216,7 @@
  };
  
  template <typename QLIV2T>
-@@ -46,59 +45,80 @@
+@@ -46,59 +45,83 @@
      __aicore__ inline void AllocEventID();
      __aicore__ inline void FreeEventID();
      __aicore__ inline void ComputeMm1(const QLIV2Common::RunInfo &runInfo);
@@ -228,12 +244,15 @@
 +    static constexpr uint32_t KEY_MTE2_MTE1_EVENT = EVENT_ID0;      // 0, 1
 +    static constexpr uint32_t QW_MTE2_MTE1_EVENT = EVENT_ID3;       // 3
 +
-+    static constexpr uint32_t L0A_PIN_M_MTE1_EVENT = EVENT_ID0;     // 0
++    // Avoid M_MTE1 EVENT_ID0..2: TPipe::Init() pre-sets them on arch22; colliding causes
++    // double-credited WaitFlag<M_MTE1> and 0x4000000800 L0A read/write conflict across gS1 loops.
++    static constexpr uint32_t L0A_PIN_M_MTE1_EVENT = EVENT_ID7;     // 7
 +    static constexpr uint32_t L0BK_M_MTE1_EVENT = EVENT_ID3;        // 3, 4
 +    static constexpr uint32_t L0BS_M_MTE1_EVENT = EVENT_ID5;        // 5, 6
 +
 +    static constexpr uint32_t L0BK_MTE1_M_EVENT = EVENT_ID2;        // 2, 3
 +    static constexpr uint32_t L0BS_MTE1_M_EVENT = EVENT_ID4;        // 4, 5
++    static constexpr uint32_t L0A_PIN_MTE1_M_EVENT = EVENT_ID6;     // 6
 +
 +    static constexpr uint32_t L0CQK_M_FIX_EVENT = EVENT_ID0;        // 0, 1
 +    static constexpr uint32_t L0CWS_M_FIX_EVENT = EVENT_ID2;        // 2, 3
@@ -320,7 +339,7 @@
      static constexpr LI_LAYOUT Q_LAYOUT_T = QLIV2T::layout;
      static constexpr LI_LAYOUT K_LAYOUT_T = QLIV2T::keyLayout;
      GlobalTensor<int32_t> blkTableGm_;
-@@ -106,6 +126,7 @@
+@@ -106,6 +129,7 @@
      GlobalTensor<Q_T> queryGm_;
      GlobalTensor<half> weightGm_;
      GlobalTensor<float> mm1ResGm_;
@@ -328,7 +347,7 @@
  
      TBuf<TPosition::A1> bufQL1_;
      LocalTensor<Q_T> queryL1_;
-@@ -124,11 +145,17 @@
+@@ -124,11 +148,17 @@
      TBuf<TPosition::CO1> bufL0C_;
      LocalTensor<int32_t> cL0_;
  
@@ -349,7 +368,7 @@
  
      ConstInfo constInfo_;
  };
-@@ -137,19 +164,76 @@
+@@ -137,19 +167,76 @@
  __aicore__ inline void QLIV2Matmul<QLIV2T>::InitParams(const ConstInfo &constInfo)
  {
      constInfo_ = constInfo;
@@ -430,7 +449,7 @@
      sL1_ = bufSL1_.Get<half>();
  
      pipe->InitBuffer(bufL0A_, 64 * 1024);
-@@ -176,150 +260,475 @@
+@@ -176,150 +263,477 @@
  }
  
  template <typename QLIV2T>
@@ -515,6 +534,8 @@
 -    SetFlag<HardEvent::FIX_M>(FIX_M_EVENT + l0cBufIdx_ % DOUBLE_BUF_NUM);
 -    l0cBufIdx_++;
 +    SetFlag<HardEvent::MTE1_MTE2>(QW_MTE1_MTE2_EVENT + qwSlot);
++    SetFlag<HardEvent::MTE1_M>(L0A_PIN_MTE1_M_EVENT);
++    WaitFlag<HardEvent::MTE1_M>(L0A_PIN_MTE1_M_EVENT);
 +    qwL1Mte2BufIdx_++;
  }
  
@@ -1001,7 +1022,7 @@
                                     blkStride +
                                 s2BlkOffset * constInfo_.headDim;
          uint64_t s2Mte2Size = s2L1RealSize - s2L1Offset;
-@@ -327,43 +736,39 @@
+@@ -327,43 +741,39 @@
                                                                                s2Mte2Size;
          Nd2NzParams nd2nzPara;
          nd2nzPara.ndNum = 1;
@@ -1054,7 +1075,7 @@
  template <typename QLIV2T>
  __aicore__ inline void QLIV2Matmul<QLIV2T>::WeightDmaCopy(uint64_t s1gL1RealSize, const QLIV2Common::RunInfo &runInfo)
  {
-@@ -372,230 +777,47 @@
+@@ -372,230 +782,47 @@
      copyInParams.blockLen = s1gL1RealSize;
      copyInParams.srcStride = 0;
      copyInParams.dstStride = 0;
@@ -1302,7 +1323,7 @@
  }
  
  template <typename QLIV2T>
-@@ -603,18 +825,22 @@
+@@ -603,18 +830,22 @@
  {
      WaitFlag<HardEvent::MTE1_MTE2>(KEY_MTE1_MTE2_EVENT + 0);
      WaitFlag<HardEvent::MTE1_MTE2>(KEY_MTE1_MTE2_EVENT + 1);

@@ -131,7 +131,7 @@ func (c *Converger) Forget(nodeUUID string) {
 }
 
 // ForgetNodes removes all in-memory state for deleted node IDs (for
-// forgetDeletedNodes in package app).
+// package nodeforget).
 func (c *Converger) ForgetNodes(ids []uint) {
 	c.mu.Lock()
 	defer c.mu.Unlock()

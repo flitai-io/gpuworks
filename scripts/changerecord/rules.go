@@ -37,13 +37,40 @@ func parseRules(text string) ([]rule, error) {
 }
 
 func matchGlob(glob, name string) bool {
+	glob = path.Clean(glob)
 	name = path.Clean(name)
-	if strings.HasSuffix(glob, "/**") {
-		prefix := strings.TrimSuffix(glob, "/**")
-		return name == prefix || strings.HasPrefix(name, prefix+"/")
+	return matchSegments(strings.Split(glob, "/"), strings.Split(name, "/"))
+}
+
+// matchSegments matches path segments using path.Match per segment, where a
+// "**" segment matches zero or more segments in O(len(globSegs)*len(nameSegs)).
+func matchSegments(globSegs, nameSegs []string) bool {
+	dp := make([]bool, len(nameSegs)+1)
+	dp[0] = true
+	for _, g := range globSegs {
+		next := make([]bool, len(nameSegs)+1)
+		if g == "**" {
+			matched := false
+			for j := 0; j <= len(nameSegs); j++ {
+				if dp[j] {
+					matched = true
+				}
+				next[j] = matched
+			}
+		} else {
+			for j := 1; j <= len(nameSegs); j++ {
+				if !dp[j-1] {
+					continue
+				}
+				ok, err := path.Match(g, nameSegs[j-1])
+				if err == nil && ok {
+					next[j] = true
+				}
+			}
+		}
+		dp = next
 	}
-	ok, err := path.Match(glob, name)
-	return err == nil && ok
+	return dp[len(nameSegs)]
 }
 
 func isTestPath(name string) bool {

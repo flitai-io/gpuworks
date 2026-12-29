@@ -13,7 +13,7 @@ test("the overlay SDK exports exactly the pinned runtime names", () => {
     "APIError", "Accordion", "AccordionContent", "AccordionItem", "AccordionTrigger", "Badge", "Button", "ConfirmPopover", "ConsoleIcon",
     "Container", "ContainerBody", "ContainerHeader", "CopyButton",
     "Dialog", "DialogClose", "DialogContent", "DialogDescription", "DialogFooter", "DialogHeader", "DialogTitle", "DialogTrigger",
-    "EmptyState", "Field", "FieldDescription", "FieldError", "FieldLabel", "FileUpload", "Fragment", "HelpTip", "Input", "Link", "LockedFeature",
+    "EmptyState", "Field", "FieldDescription", "FieldError", "FieldLabel", "FileUpload", "Fragment", "FramedTable", "HelpTip", "Input", "Link", "LockedFeature",
     "Alert", "AlertAction", "AlertDescription", "AlertIcon", "AlertTitle",
     "Card", "CardAction", "CardContent", "CardDescription", "CardFooter", "CardHeader", "CardTitle", "Checkbox",
     "Combobox", "ComboboxContent", "ComboboxEmpty", "ComboboxInput", "ComboboxItem", "ComboboxList", "ComboboxTrigger",

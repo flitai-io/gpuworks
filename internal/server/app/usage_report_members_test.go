@@ -12,6 +12,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/obsfan"
+	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/usagereport"
 	"gpuworks.ai/gpuworks/internal/server/uxrecord"
 	"gpuworks.ai/gpuworks/internal/server/uxstore"
@@ -223,10 +224,11 @@ func TestUsageReportADeferredDayGivesWayToTheNextOne(t *testing.T) {
 	}
 	toggle := func() {
 		t.Helper()
-		if err := rig.usage.SetEnabled(false); err != nil {
+		testAudit := store.SystemAudit(store.AuditSourceSeed, "tests.prepare")
+		if err := rig.usage.SetEnabled(context.Background(), testAudit, false); err != nil {
 			t.Fatal(err)
 		}
-		if err := rig.usage.SetEnabled(true); err != nil {
+		if err := rig.usage.SetEnabled(context.Background(), testAudit, true); err != nil {
 			t.Fatal(err)
 		}
 	}

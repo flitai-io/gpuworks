@@ -59,7 +59,9 @@ var (
 // APIKeyIdentity is the resolved caller identity and deployment scope of an API key.
 type APIKeyIdentity struct {
 	KeyID       uint
+	Prefix      string
 	UserID      uint
+	Username    string
 	Role        string
 	TenantID    uint
 	Restricted  bool

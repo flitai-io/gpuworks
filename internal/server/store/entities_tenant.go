@@ -27,7 +27,9 @@ const DefaultTenantSlug = "default"
 // inserts below look a table up here.
 var tenantOwnedTables = []string{"users", "user_identities", "deployments", "deleted_deployments", "instances", "api_keys", "batches", "batch_files", "benchmark_runs", "usage_hourly", "usage_daily",
 	"management_sessions", "platform_tokens", "sign_in_tickets", "mfa_factors", "mfa_totp_factors", "mfa_challenges", "card_time_hourly", "card_time_daily",
-	"quality_hourly", "quality_daily", "sched_deployment_hourly", "sched_deployment_daily"}
+	"quality_hourly", "quality_daily", "sched_deployment_hourly", "sched_deployment_daily",
+	"private_origins", "deployment_origins", "community_operations", "audit_events",
+	"compute_containers", "compute_container_volumes", "compute_container_images", "user_ssh_keys"}
 
 // tenantChildTable is a tenant child table (ADR 0099 decision 2): its rows
 // store no tenant_id and belong to the tenant of the parent rows their
@@ -72,6 +74,13 @@ var tenantChildTables = []tenantChildTable{
 	{table: "batch_result_segments", keys: []tenantParentKey{{column: "batch_id", parents: []string{"batches"}, text: true}}},
 	{table: "benchmark_points", keys: []tenantParentKey{{column: "run_id", parents: []string{"benchmark_runs"}}}},
 	{table: "notice_reads", keys: []tenantParentKey{{column: "user_id", parents: []string{"users"}}}},
+	{table: "compute_container_args", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
+	{table: "compute_container_envs", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
+	{table: "compute_container_mounts", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
+	{table: "compute_container_ports", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
+	{table: "compute_container_bound_cards", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
+	{table: "card_claims", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
+	{table: "user_compute_container_quotas", keys: []tenantParentKey{{column: "user_id", parents: []string{"users"}}}},
 }
 
 // writesTenant refuses a raw insert into a tenant-owned table that does not

@@ -69,7 +69,7 @@ def exercise_editor_dismissals(page, dialog, reopen, close_selector, cancel_labe
                 const active = document.activeElement;
                 if (!active) return null;
                 return {tag: active.tagName, text: (active.textContent || '').trim().slice(0, 40),
-                        inDrawer: !!active.closest('.ant-drawer')};
+                        inDrawer: !!active.closest('[role="dialog"]')};
             }""")
             focus_report.append({'action': action_name, 'focus': focus_after})
             # The storage detail is itself a drawer and stays open.
@@ -114,7 +114,7 @@ def _separated(first, second):
 
 def exercise_node_editor_keyboard(page, dialog, cm, cp, cancel_label, snapshot, evidence):
     """Tab, Enter, the invalid-directory alert, and the 1440x900 footer."""
-    close = dialog.locator(".ant-drawer-close")
+    close = dialog.locator("button[aria-label=Close]")
     keep = dialog.get_by_role("radio", name=cm["keep"], exact=True)
     unlimited = dialog.get_by_role("radio", name=cp["unlimited"], exact=True)
     cancel = button(dialog, cancel_label)
@@ -224,7 +224,7 @@ def exercise_defaults_inflight(page, dialog, cm, api_path, body, evidence):
     page.route('**' + api_path, hold_patch)
     try:
         button(dialog, cm['save']).click()
-        inflight = dialog.locator('.ant-modal-footer button.ant-btn-primary')
+        inflight = dialog.locator('button[aria-busy=true]')
         expect(inflight).to_be_disabled()
         inflight.click(force=True)
         page.keyboard.press('Enter')
@@ -313,21 +313,22 @@ def exercise_cache_limit_defaults(page, dialog, limit_input, unit_name, persiste
     expect(limit_input).to_have_attribute('step', '1')
     expect(limit_input).to_have_attribute('aria-valuemin', '0')
     check(limit_input.get_attribute('aria-valuemax') is None, 'the cache limit control has a maximum')
-    check(dialog.locator('.ant-input-number-suffix').count() == 0, 'the cache limit has a suffix')
-    check(dialog.locator('.ant-slider').count() == 0, 'the cache limit rendered a slider')
-    selected = dialog.locator('.ant-select-selection-item')
+    check(dialog.locator('[id$=-unit]').count() == 0, 'the cache limit has a suffix')
+    check(dialog.get_by_role('slider').count() == 0, 'the cache limit rendered a slider')
+    selected = dialog.locator('[data-slot=select-value]')
     expect(selected).to_have_count(1)
     expect(selected).to_have_attribute('title', 'GiB')
     check(dialog.locator(f'[aria-label="{unit_name}"]').count() >= 1,
           'the unit control has no capacity label')
-    selector = dialog.locator('.ant-select-selector')
+    selector = dialog.get_by_role('combobox')
     selector.click()
-    options = page.locator('.ant-select-dropdown:visible .ant-select-item-option')
+    options = page.locator('[role=option]:visible')
     expect(options).to_have_count(2)
     expect(options.nth(0)).to_have_attribute('title', 'GiB')
     expect(options.nth(1)).to_have_attribute('title', 'TiB')
     selector.click()
-    expect(page.locator('.ant-select-dropdown:visible')).to_have_count(0)
+    expect(page.get_by_role('listbox')).to_have_count(0)
+    expect(selector).to_be_focused()
     expect(dialog).to_be_visible()
     expect(selected).to_have_attribute('title', 'GiB')
     check(persisted() == 0, 'reading the default limit changed the stored bytes')
@@ -405,16 +406,16 @@ def exercise_cache_limit_steps(page, dialog, limit_input, unit_name, persisted, 
     expect(decrease).to_have_count(1)
 
     def click_step(target):
-        dialog.locator('.ant-input-number').first.hover()
+        dialog.get_by_role('spinbutton').first.hover()
         target.click(force=True)
 
     click_step(increase)
     expect(limit_input).to_have_value('3')
     click_step(decrease)
     expect(limit_input).to_have_value('2')
-    check(dialog.locator('.ant-slider').count() == 0, 'the cache limit rendered a slider')
+    check(dialog.get_by_role('slider').count() == 0, 'the cache limit rendered a slider')
     check(dialog.get_by_role('spinbutton').count() == 1, 'the cache limit has a second spinbutton')
-    selector = dialog.locator('.ant-select-selector')
+    selector = dialog.get_by_role('combobox')
     expect(selector).to_have_count(1)
     # Keep the existing exact conversion alongside a sub-TiB precision check.
     limit_input.fill('1024')

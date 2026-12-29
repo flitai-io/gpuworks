@@ -10,9 +10,11 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -32,9 +34,7 @@ func TestNativeSameSizeMtimeDigestMismatchCountsAsMaterialUnstable(t *testing.T)
 	// Leave member 0 alone in its configuration before its first publication
 	// so every full pass scans and copies its own trust roots directly.
 	for _, i := range []int{2, 1} {
-		if err := f.databases[0].Remove(ctx, f.databases[i].ID); err != nil {
-			t.Fatalf("removing member %d: %v", i, err)
-		}
+		removeMemberThroughLeaderChange(t, ctx, f.databases[0], f.databases[i].ID)
 	}
 	sourceID, sourceKey, expected, grant, err := materialSenderMembers(ctx, f.stores[0], f.bundles[0])
 	if err != nil {
@@ -284,5 +284,35 @@ func TestNativeLocalCopySuccessClearsUnstableEvenWhenPeerFails(t *testing.T) {
 	}
 	if obs := a.memberMaterialsObservation(time.Now().UTC()); obs != nil {
 		t.Fatalf("after clean local copy with peer failure: observation=%+v, want nil", obs)
+	}
+}
+
+// removeMemberThroughLeaderChange removes member id. A leader that loses its
+// leadership meanwhile leaves the outcome unknown, so the member list decides
+// whether to ask again. All attempts for one member share a minute, so an error
+// that does not go away fails here instead of using up the test's own deadline.
+func removeMemberThroughLeaderChange(t *testing.T, ctx context.Context, db *cluster.Database, id uint64) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(ctx, time.Minute)
+	defer cancel()
+	var lastErr error
+	for {
+		err := db.Remove(ctx, id)
+		if err == nil {
+			return
+		}
+		// Keep the error from before the deadline: it says why removal failed.
+		if lastErr == nil || ctx.Err() == nil {
+			lastErr = err
+		}
+		members, listErr := db.Members(ctx)
+		if listErr == nil && !slices.ContainsFunc(members, func(m cluster.Member) bool { return m.ID == id }) {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			t.Fatalf("removing member %d: %v (members %v, %v)", id, lastErr, members, listErr)
+		case <-time.After(250 * time.Millisecond):
+		}
 	}
 }

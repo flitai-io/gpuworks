@@ -61,7 +61,7 @@ func TestNativeReadRoutesBypassHeldWriterAndWritesFailFastWithDatabaseBusy(t *te
 	}
 	// Deliberately leave this platform token unprimed so its first use triggers
 	// the best-effort last_used_at write while the writer is held.
-	platformToken, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(adminUser.ID, "busy-test", store.PlatformTokenWrite, nil)
+	platformToken, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), adminUser.ID, "busy-test", store.PlatformTokenWrite, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -286,7 +286,7 @@ func TestNativeBenchmarkAndPlatformTokenRoutesRespectReadPoolAndAdmissionWait(t 
 	if err := st.DB().Where("username = ?", "admin").First(&adminUser).Error; err != nil {
 		t.Fatal(err)
 	}
-	_, tokRow, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(adminUser.ID, "gwks-904-del", store.PlatformTokenRead, nil)
+	_, tokRow, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), adminUser.ID, "gwks-904-del", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -314,7 +314,7 @@ func TestNativeBenchmarkAndPlatformTokenRoutesRespectReadPoolAndAdmissionWait(t 
 	}); err != nil {
 		t.Fatal(err)
 	}
-	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+	run, err := st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 		CreatedBy: adminUser.ID, Name: "existing-run", TargetKind: "instance",
 		DeploymentID: dep.ID, InstanceUUID: "gwks-904-inst", Model: dep.ServedName,
 		LoadOrigin: "server", Mode: "grid", State: "done",
@@ -455,7 +455,7 @@ func TestNativeMCPToolsListDecouplesLastUsedAndBoundsSettingCheck(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	var adminUser store.User
@@ -465,7 +465,7 @@ func TestNativeMCPToolsListDecouplesLastUsedAndBoundsSettingCheck(t *testing.T) 
 	if err := st.SetSetting(store.SettingMCPEnabled, "true"); err != nil {
 		t.Fatal(err)
 	}
-	unprimedToken, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(adminUser.ID, "mcp-read", store.PlatformTokenRead, nil)
+	unprimedToken, _, err := st.InTenant(store.DefaultTenantID).CreatePlatformToken(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), adminUser.ID, "mcp-read", store.PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

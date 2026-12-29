@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"time"
 
 	"gorm.io/gorm"
@@ -61,7 +62,7 @@ func (s *Store) announceTransition(rows []Instance, to, message string) {
 	}
 	for i := range rows {
 		s.AddInstanceEventCode(&rows[i], "state", instanceEventStateChanged, map[string]any{"state": to, "detail": message})
-		s.Bus.PublishChange("instance", rows[i].UUID, to)
+		s.publishOwned(rows[i].TenantID, "instance", rows[i].UUID, to)
 	}
 }
 
@@ -86,9 +87,51 @@ func (s *Store) TransitionInstances(depID uint, uuids []string, from []string, t
 // of its instances to to (draining or removing). The controller then starts
 // its replacement, which a disabled tenant could not place, so the restart
 // would only take a running replica away: a disabled tenant's is refused with
-// ErrTenantDisabled and writes nothing (ADR 0100 decision 5).
-func (s *Store) RestartReplica(depID uint, uuids []string, to string) error {
-	return s.replaceReplica(depID, uuids, to, replicaRestartMessage)
+// ErrTenantDisabled and writes nothing (ADR 0100 decision 5). target is the
+// instance named by the route (used for the audit object; falls back to the
+// first transitioned row when nil).
+func (s *Store) RestartReplica(a Audit, depID uint, uuids []string, to string, target *Instance) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		if err := deploymentTenantRefusalTx(tx, depID); err != nil {
+			return err
+		}
+		rows, err := transitionInstances(tx, depID, uuids, ReplicaFillingStates(), to, replicaRestartMessage)
+		if err != nil {
+			return err
+		}
+		objInst := target
+		if objInst == nil && len(rows) > 0 {
+			objInst = &rows[0]
+		}
+		rec.afterCommit(func() { s.announceTransition(rows, to, replicaRestartMessage) })
+		if objInst == nil {
+			rec.unchanged()
+			return nil
+		}
+		return rec.ok(InstanceAuditObject(objInst))
+	})
+}
+
+// RetryDeploymentUnit retires a unit's failed attempts to InstRemoving in one
+// audited transaction so the controller rebuilds the unit with a fresh retry
+// budget.
+func (s *Store) RetryDeploymentUnit(a Audit, dep *Deployment, uuids []string) error {
+	if len(uuids) == 0 {
+		a.Mark.NoteUnchanged()
+		return nil
+	}
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		var rows []Instance
+		if err := tenantInstances(markTenant(tx, dep.TenantID), dep.TenantID).Where("deployment_id = ? AND uuid IN ?", dep.ID, uuids).Find(&rows).Error; err != nil {
+			return err
+		}
+		if err := tenantInstances(markTenant(tx, dep.TenantID), dep.TenantID).Where("deployment_id = ? AND uuid IN ?", dep.ID, uuids).
+			Updates(map[string]any{"state": proto.InstRemoving, "message": "retry requested", "runtime_failure": ""}).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() { s.announceTransition(rows, proto.InstRemoving, "retry requested") })
+		return rec.ok(DeploymentAuditObject(dep))
+	})
 }
 
 // replicaRestartMessage is the message of a replica an operator restarted.
@@ -130,28 +173,40 @@ func (s *Store) replaceReplica(depID uint, uuids []string, to, message string) e
 // unchanged state otherwise (deleting). The condition is part of the write,
 // so a deletion that lands first is never undone. A deployment of a
 // disabled tenant is not started (ErrTenantDisabled, ADR 0100 decision 5).
-func (s *Store) StartDeployment(id uint) (DeploymentState, error) {
-	var started int64
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+func (s *Store) StartDeployment(a Audit, id uint) (DeploymentState, error) {
+	var state DeploymentState
+	err := s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		if err := deploymentTenantRefusalTx(tx, id); err != nil {
 			return err
 		}
-		result := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND desired_state = ?", id, string(DeployStopped)).Update("desired_state", string(DeployActive))
-		started = result.RowsAffected
-		return result.Error
+		obj, objErr := deploymentAuditObjectTx(tx, id)
+		tenant, result := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND desired_state = ?", id, string(DeployStopped)), map[string]any{"desired_state": string(DeployActive)})
+		if result.Error != nil {
+			return result.Error
+		}
+		if result.RowsAffected > 0 {
+			state = DeployActive
+			if objErr != nil {
+				return objErr
+			}
+			rec.afterCommit(func() { s.publishDeployment(tenant, id, "state:"+string(DeployActive)) })
+			return rec.ok(obj)
+		}
+		var dep Deployment
+		if err := acrossTenants(tx).db.Select("desired_state").First(&dep, id).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return ErrNotFound
+			}
+			return err
+		}
+		state = dep.State
+		rec.unchanged()
+		return nil
 	})
 	if err != nil {
 		return "", err
 	}
-	if started > 0 {
-		s.Bus.PublishChange("deployment", uintKey(id), "state:"+string(DeployActive))
-		return DeployActive, nil
-	}
-	dep, err := s.GetDeployment(id)
-	if err != nil {
-		return "", err
-	}
-	return dep.State, nil
+	return state, nil
 }
 
 // deploymentRestartMessage is what an instance a deployment restart retires
@@ -163,43 +218,54 @@ const deploymentRestartMessage = "deployment restart"
 // restart is the operator trying again), and ends a rolling restart in
 // progress, in one transaction. It returns how many instances it retired;
 // ErrStateChanged when the deployment is no longer active.
-func (s *Store) RestartDeploymentNow(id uint) (int, error) {
-	var rows []Instance
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var err error
-		rows, err = restartDeploymentNowTx(tx, id)
-		return err
+func (s *Store) RestartDeploymentNow(a Audit, id uint) (int, error) {
+	var retired int
+	err := s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		obj, objErr := deploymentAuditObjectTx(tx, id)
+		tenant, rows, err := restartDeploymentNowTx(tx, id)
+		if err != nil {
+			return err
+		}
+		retired = len(rows)
+		if objErr != nil {
+			return objErr
+		}
+		rec.afterCommit(func() {
+			s.announceTransition(rows, proto.InstRemoving, deploymentRestartMessage)
+			s.publishDeployment(tenant, id, "restart")
+		})
+		return rec.ok(obj)
 	})
 	if err != nil {
 		return 0, err
 	}
-	s.announceTransition(rows, proto.InstRemoving, deploymentRestartMessage)
-	s.Bus.PublishChange("deployment", uintKey(id), "restart")
-	return len(rows), nil
+	return retired, nil
 }
 
 // restartDeploymentNowTx is RestartDeploymentNow inside tx, for the writes
-// that restart a deployment as part of a larger change (an edit).
-func restartDeploymentNowTx(tx *gorm.DB, id uint) ([]Instance, error) {
+// that restart a deployment as part of a larger change (an edit). It also
+// answers the deployment's tenant.
+func restartDeploymentNowTx(tx *gorm.DB, id uint) (TenantID, []Instance, error) {
 	// A restart launches the replicas again: new work, which a disabled
 	// tenant does not start (ADR 0100 decision 5). Its replacements would
 	// wait, so the restart would only take its running replicas away.
 	if err := deploymentTenantRefusalTx(tx, id); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
-	result := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND desired_state = ?", id, string(DeployActive)).Update("restart_requested_at", nil)
+	tenant, result := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND desired_state = ?", id, string(DeployActive)), map[string]any{"restart_requested_at": nil})
 	if result.Error != nil {
-		return nil, result.Error
+		return 0, nil, result.Error
 	}
 	if result.RowsAffected == 0 {
-		return nil, ErrStateChanged
+		return 0, nil, ErrStateChanged
 	}
 	var uuids []string
 	if err := acrossTenants(tx).db.Model(&Instance{}).Where("deployment_id = ? AND state NOT IN ?", id, []string{proto.InstStopped, proto.InstRemoving, proto.InstPendingRemoval}).Pluck("uuid", &uuids).Error; err != nil {
-		return nil, err
+		return 0, nil, err
 	}
 	from := append(ReplicaFillingStates(), proto.InstFailed, proto.InstDraining)
-	return transitionInstances(tx, id, uuids, from, proto.InstRemoving, deploymentRestartMessage)
+	rows, err := transitionInstances(tx, id, uuids, from, proto.InstRemoving, deploymentRestartMessage)
+	return tenant, rows, err
 }
 
 // RequestRollingRestart records a rolling restart of an active deployment
@@ -208,36 +274,41 @@ func restartDeploymentNowTx(tx *gorm.DB, id uint) ([]Instance, error) {
 // newer request replaces an older one: the replicas already replaced since
 // the older one are replaced again. ErrStateChanged when the deployment is no
 // longer active.
-func (s *Store) RequestRollingRestart(id uint, at time.Time) error {
-	var rows []Instance
-	err := s.db.Transaction(func(tx *gorm.DB) error {
-		var err error
-		rows, err = requestRollingRestartTx(tx, id, at)
-		return err
+func (s *Store) RequestRollingRestart(a Audit, id uint, at time.Time) error {
+	return s.auditedTx(context.Background(), a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		obj, objErr := deploymentAuditObjectTx(tx, id)
+		tenant, rows, err := requestRollingRestartTx(tx, id, at)
+		if err != nil {
+			return err
+		}
+		if objErr != nil {
+			return objErr
+		}
+		rec.afterCommit(func() {
+			s.announceTransition(rows, proto.InstRemoving, deploymentRestartMessage)
+			s.publishDeployment(tenant, id, "restart")
+		})
+		return rec.ok(obj)
 	})
-	if err != nil {
-		return err
-	}
-	s.announceTransition(rows, proto.InstRemoving, deploymentRestartMessage)
-	s.Bus.PublishChange("deployment", uintKey(id), "restart")
-	return nil
 }
 
-// requestRollingRestartTx is RequestRollingRestart inside tx.
-func requestRollingRestartTx(tx *gorm.DB, id uint, at time.Time) ([]Instance, error) {
+// requestRollingRestartTx is RequestRollingRestart inside tx; it also answers
+// the deployment's tenant.
+func requestRollingRestartTx(tx *gorm.DB, id uint, at time.Time) (TenantID, []Instance, error) {
 	if err := deploymentTenantRefusalTx(tx, id); err != nil {
-		return nil, err
+		return 0, nil, err
 	}
-	result := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND desired_state = ?", id, string(DeployActive)).Update("restart_requested_at", at)
+	tenant, result := updateReturningTenant[Deployment](acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND desired_state = ?", id, string(DeployActive)), map[string]any{"restart_requested_at": at})
 	if result.Error != nil {
-		return nil, result.Error
+		return 0, nil, result.Error
 	}
 	if result.RowsAffected == 0 {
-		return nil, ErrStateChanged
+		return 0, nil, ErrStateChanged
 	}
 	var failed []string
 	if err := acrossTenants(tx).db.Model(&Instance{}).Where("deployment_id = ? AND state = ?", id, proto.InstFailed).Pluck("uuid", &failed).Error; err != nil {
-		return nil, err
+		return 0, nil, err
 	}
-	return transitionInstances(tx, id, failed, []string{proto.InstFailed}, proto.InstRemoving, deploymentRestartMessage)
+	rows, err := transitionInstances(tx, id, failed, []string{proto.InstFailed}, proto.InstRemoving, deploymentRestartMessage)
+	return tenant, rows, err
 }

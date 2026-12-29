@@ -21,7 +21,7 @@ func TestDraftKeepsUserSpeculativeConfigThroughEditAndClone(t *testing.T) {
 		"name": "custom-mtp", "model_id": model, "node_uuid": "engine-args-node",
 		"engine": "vllm", "image": "vllm/vllm-openai:latest", "extra_args": args,
 	})
-	if err := h.d.Store.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := h.d.Store.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	draft, raw := getDraft(t, h, dep.ID)

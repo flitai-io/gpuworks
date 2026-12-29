@@ -1,7 +1,10 @@
 import type { ReactNode } from "react";
-import { Alert, Button, Empty, Skeleton, Spin } from "antd";
 import { useTranslation } from "react-i18next";
 import { apiErrorText } from "../../apiError";
+import EmptyState from "../../components/EmptyState";
+import { Button } from "../../components/ui/button";
+import { Notice } from "../../ui-kit/Notice";
+import { LoadingRows, Veil } from "./Loading";
 import type { AnalyticsData } from "./useAnalyticsData";
 
 interface Props<T> {
@@ -22,22 +25,22 @@ export default function QueryState<T>({ query, isEmpty, errorExtra, children }: 
   const { data, error, loading, retry } = query;
   if (error) {
     return (
-      <Alert
-        type="error"
-        showIcon
-        message={t("state.loadFailed")}
-        description={<>{apiErrorText(tCommon, error)}{errorExtra?.(error)}</>}
-        action={<Button size="small" onClick={retry}>{tCommon("actions.retry")}</Button>}
-      />
+      <Notice
+        tone="danger"
+        role="alert"
+        title={t("state.loadFailed")}
+        action={<Button variant="tertiary" size="sm" onClick={retry}>{tCommon("actions.retry")}</Button>}
+      >
+        {apiErrorText(tCommon, error)}{errorExtra?.(error)}
+      </Notice>
     );
   }
-  if (!data) return loading ? <Skeleton active paragraph={{ rows: 8 }} /> : null;
-  if (isEmpty(data)) {
-    return (
-      <Spin spinning={loading}>
-        <Empty description={<><div>{t("state.empty")}</div><div style={{ fontSize: 12 }}>{t("state.emptyHint")}</div></>} />
-      </Spin>
-    );
-  }
-  return <Spin spinning={loading}>{children(data)}</Spin>;
+  if (!data) return loading ? <LoadingRows /> : null;
+  return (
+    <Veil loading={loading}>
+      {isEmpty(data)
+        ? <EmptyState description={<><div>{t("state.empty")}</div><div className="text-label">{t("state.emptyHint")}</div></>} />
+        : children(data)}
+    </Veil>
+  );
 }

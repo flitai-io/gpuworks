@@ -1,4 +1,5 @@
 import { createI18n, dom } from "./helpers/dom.ts";
+import { APIError } from "../src/apiError.ts";
 import assert from "node:assert/strict";
 import { after, afterEach, test } from "node:test";
 import React from "react";
@@ -77,12 +78,10 @@ async function showTimeline(points: BenchmarkPoint[], warnings: string[]) {
   api.benchmarkCurve = async () => ({ points: [] }) as never;
   const reads: number[] = [];
   api.benchmarkPointTimeline = async (_id, seq) => { reads.push(seq); return { status: "incomplete", records: [] }; };
-  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={["/evaluations/9"]}>
-    <Routes><Route path="/evaluations/:id" element={<EvaluationDetailPage />} /></Routes>
-  </MemoryRouter></I18nextProvider>);
+  renderDetail("9");
   await screen.findByRole("heading", { name: "Moved run" });
   const title = await screen.findByText(i18n.t("evaluations:timeline.incomplete"));
-  return { notice: title.closest(".ant-alert") as HTMLElement, reads };
+  return { notice: title.closest("[role='alert']") as HTMLElement, reads };
 }
 
 test("the page passes the point's attempted requests and the run's missing-parts warning", async () => {
@@ -103,4 +102,43 @@ test("without version 1 evidence the attempted count is unknown, and without the
   assert.ok(notice.textContent?.includes(i18n.t("evaluations:timeline.incompleteUnknown")));
   assert.equal(notice.textContent?.includes(i18n.t("evaluations:timeline.incompletePartsMissing")), false);
   assert.equal(notice.textContent?.includes(i18n.t("evaluations:timeline.shownOf", { shown: 0, attempted: 0 })), false);
+});
+
+function renderDetail(id: string) {
+  render(<I18nextProvider i18n={i18n}><MemoryRouter initialEntries={[`/evaluations/${id}`]}>
+    <Routes><Route path="/evaluations/:id" element={<EvaluationDetailPage />} /></Routes>
+  </MemoryRouter></I18nextProvider>);
+}
+
+for (const status of [404, 500]) {
+  test(`run error ${status} distinguishes missing runs from recoverable failures`, async () => {
+    api.benchmark = async () => { throw new APIError(status === 404 ? "NOT_FOUND" : "INTERNAL", undefined, status === 404 ? "not found" : "server failed", status); };
+    api.benchmarkMeta = async () => ({}) as never;
+    api.benchmarkCurve = async () => ({ points: [] }) as never;
+    renderDetail("999999");
+    await screen.findByText(i18n.t(status === 404 ? "evaluations:detail.missing" : "evaluations:detail.loadFailed"));
+    assert.ok(screen.getByText(i18n.t("evaluations:common.back")));
+    assert.equal(screen.queryByText("not found"), null);
+    assert.equal(Boolean(screen.queryByText(i18n.t("evaluations:agentic.export.html"))), status !== 404);
+  });
+}
+
+test("an invalid evaluation link must not request a report for NaN", async () => {
+  let reads = 0;
+  api.benchmark = async () => { reads++; throw new Error("unexpected run request"); };
+  api.benchmarkCurve = async () => { reads++; throw new Error("unexpected curve request"); };
+  renderDetail("bad-id");
+  assert.ok(screen.getByText(i18n.t("evaluations:detail.missing")));
+  assert.equal(screen.queryByText(i18n.t("evaluations:agentic.export.html")), null);
+  assert.equal(reads, 0);
+});
+
+test("a metadata 404 leaves the existing run's offline report available", async () => {
+  api.benchmark = async () => ({ id: 9, state: "completed", points: [] }) as never;
+  api.benchmarkMeta = async () => { throw new APIError("NOT_FOUND", undefined, "metadata unavailable", 404); };
+  api.benchmarkCurve = async () => ({ points: [] }) as never;
+  renderDetail("9");
+  await screen.findByText(i18n.t("evaluations:detail.loadFailed"));
+  assert.ok(screen.getByText(i18n.t("evaluations:agentic.export.html")));
+  assert.equal(screen.queryByText(i18n.t("evaluations:detail.missing")), null);
 });

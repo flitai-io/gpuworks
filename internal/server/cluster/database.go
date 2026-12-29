@@ -161,17 +161,17 @@ func (d *Database) Leader(ctx context.Context) (Member, error) { return d.leader
 // I/O. A database without a node of its own always knows one.
 func (d *Database) NodeLeader() NodeLeader {
 	if d == nil {
-		return NodeLeader{Known: true}
+		return NodeLeader{Known: true, CaughtUp: true}
 	}
 	return d.leadership.state()
 }
 
 // WatchNodeLeader returns the current NodeLeader snapshot and a channel that
 // closes on the next leadership Epoch advance. A database without a node of
-// its own returns (NodeLeader{Known: true}, nil).
+// its own returns (NodeLeader{Known: true, CaughtUp: true}, nil).
 func (d *Database) WatchNodeLeader() (NodeLeader, <-chan struct{}) {
 	if d == nil {
-		return NodeLeader{Known: true}, nil
+		return NodeLeader{Known: true, CaughtUp: true}, nil
 	}
 	return d.leadership.stateAndWatch()
 }

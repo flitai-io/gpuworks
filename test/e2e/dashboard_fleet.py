@@ -157,7 +157,7 @@ def test_dashboard_fleet(page, context, server, artifacts, report, locale):
     states = nodes_card.locator(".dashboard-states-line .dashboard-overview-status")
     expect(states).to_have_count(3)
     expect(states.filter(has_text=connected)).to_have_count(1)
-    expect(page.locator(".ant-tag")).to_have_count(0)
+    expect(nodes_card.locator("[data-slot=badge]")).to_have_count(0)
     # The management service reads out as Zeron's Badge (DashboardPage.tsx:256):
     # data-status carries the verdict and a dot marker accompanies the normal word.
     posture = page.locator('.dashboard-header-service [data-slot="badge"]')

@@ -83,7 +83,7 @@ func TestAIAskHTTPSeedsTheCurrentAuthenticatedConnectionState(t *testing.T) {
 	f.ai.online = func(string) bool { return live }
 	llm := &scriptedLLM{turns: []string{finalTurn, finalTurn}}
 	f.configureLLM(t, llm)
-	if _, _, _, err := f.st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := f.st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("ai-live-state-signer", time.Hour)

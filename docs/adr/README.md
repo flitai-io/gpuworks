@@ -708,7 +708,7 @@ Agent 升级改为有上限的并发：全平台占用（在途 + 保留期内�
 
 ## ADR 0091
 
-整台服务端受限（只读或锁定）时，只缩减占用的写入照常放行：一张逐条点名的封闭清单（停止部署、删除部署、单机部署减少副本、删除节点、节点停止调度或驱逐、卡停止调度），不按方法推断；取决于请求体的路由由守卫按处理函数的解码方式读请求体（至多 256 KiB），读不出、解码不了或不是缩减就按改动拒绝；副本数由处理函数与存着的值比较，写入本来是比较并设置；多机部署的缩放与强制驱逐不在清单上；创建、启动、扩容、接入与恢复调度仍拒绝；契约测试 `TestReducingWritesAreServedUnderAnyPlatformLimit`
+整台服务端受限（只读或锁定）时，只缩减占用的写入照常放行：一张逐条点名的封闭清单（停止部署、删除部署、停止与删除算力容器、单机部署减少副本、删除节点、节点停止调度或驱逐、卡停止调度），不按方法推断；取决于请求体的路由由守卫按处理函数的解码方式读请求体（至多 256 KiB），读不出、解码不了或不是缩减就按改动拒绝；副本数由处理函数与存着的值比较，写入本来是比较并设置；多机部署的缩放与强制驱逐不在清单上；创建、启动、扩容、接入与恢复调度仍拒绝；契约测试 `TestReducingWritesAreServedUnderAnyPlatformLimit`
 
 [决策原文](0091-reducing-writes-under-a-platform-limit.md) · 2026-12-01
 
@@ -812,11 +812,11 @@ vLLM 原生 KV 卸载能做到哪一步由镜像版本声明，不由厂商定�
 
 ## ADR 0104
 
-审计事件在核心管理写入的同一事务里追加（操作者、租户、动作、对象、结果、码、request_id），每条写入路由有契约测试；拒绝与写入之外的效果尽力记录；推理请求不审计；默认保留 180 天，另有大小上限（取值由测量定），接近时告警，到达后带锚点从最旧的一行删起，历史因此可能短于所设天数，更久的历史归档到库外；事件连成整台安装的一条哈希链，可校验、可导出（ADR 0071 决策 19）；租户内分页读、平台管理员跨租户读，扩展只能记自己的动作
+审计事件在核心管理写入的同一事务里追加（操作者、租户、动作、对象、结果、码、request_id），每条写入路由有契约测试；拒绝与写入之外的效果尽力记录；推理请求不审计；默认保留 180 天，另有大小上限（取值由测量定），接近时告警，到达后带锚点从最旧的一行删起，历史因此可能短于所设天数，更久的历史归档到库外；事件连成整台安装的一条哈希链，可校验、可导出（ADR 0071 决策 19）；租户内分页读、平台管理员跨租户读，扩展只能记自己的动作；审计存储在代码层可更换，今天只有主库一种实现
 
 [决策原文](0104-audit-events.md) · 2026-12-02
 
-**状态** 提议中（2026-12-20 修订：改为由编译模块 `app.AuditStoreUser` 按需启用的 T1 核心审计底座，社区零值构建默认惰性、无开关与产品面；2026-12-22 按评审与产品负责人的决定订正）
+**状态** 已接受（2026-12-23），未实施（2026-12-20 修订：改为由编译模块 `app.AuditStoreUser` 按需启用的 T1 核心审计底座，社区零值构建默认惰性、无开关与产品面；2026-12-22 按评审与产品负责人的决定订正；2026-12-23 修订：存储可更换、事件的租户、登录拒绝）
 
 ## ADR 0105
 
@@ -1004,7 +1004,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0129
 
-部署自己写的容器参数默认不能取得宿主访问：按作者判断，只判断部署自己的 `container_overrides.docker_args` 与 `extra_mounts[].host_path`，模板层（`templates.manage`，平台管理员）与平台加的参数只警告；`docker_args` 拒绝的是参照 Pod Security Baseline 的封闭集合（`--privileged`、`--pid`、`--ipc`/`--uts`/`--userns`/`--cgroupns` 取宿主或其他容器、默认集合之外的 `--cap-add`、`no-new-privileges` 之外的 `--security-opt`、`--device`、`--device-cgroup-rule`、安全集合之外的 `--sysctl`、`--volumes-from`、`--cgroup-parent`、`--cidfile`、`--label-file`），挂载拒绝 `/etc`、`/proc`、`/run`、`/var/lib`、`/opt/gpuworks` 等受保护目录及其上级（按字面判断）；安全设置新增 `container_host_access`（默认关闭，平台管理员可开，管所有调用方）；码 `DOCKER_ARG_HOST_ACCESS_REFUSED`、`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` 与对应警告，取代 `DOCKER_ARG_PRIVILEGED`、`DOCKER_ARG_SHARED_PID`；已有部署照常运行，编辑可沿用存量项，克隆按新部署判断（GWKS-578）；2026-12-08 修订（GWKS-846）：请求 CDI 设备的注解（`cdi.k8s.io` 前缀，含 nerdctl 的 label）按决策 2 拒绝，其他注解只警告；部署环境变量分档，选卡变量由 agent 覆盖并警告「会被忽略」，NVIDIA 设备开关并入 `container_host_access`，昇腾 `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS` 拒绝、`ASCEND_RUNTIME_MOUNTS`、`ASCEND_ALLOW_LINK` 警告；2026-12-15 修订（GWKS-965）：昇腾 `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS` 在启动配置未写时不再写空值，模板或部署写的空值在组装启动配置时丢弃，镜像自带值保留
+部署自己写的容器参数默认不能取得宿主访问：按作者判断，只判断部署自己的 `container_overrides.docker_args` 与 `extra_mounts[].host_path`，模板层（`templates.manage`，平台管理员）与平台加的参数只警告；`docker_args` 拒绝的是参照 Pod Security Baseline 的封闭集合（`--privileged`、`--pid`、`--ipc`/`--uts`/`--userns`/`--cgroupns` 取宿主或其他容器、默认集合之外的 `--cap-add`、`no-new-privileges` 之外的 `--security-opt`、`--device`、`--device-cgroup-rule`、安全集合之外的 `--sysctl`、`--volumes-from`、`--cgroup-parent`、`--cidfile`、`--label-file`），挂载拒绝 `/etc`、`/proc`、`/run`、`/var/lib`、`/opt/gpuworks` 等受保护目录及其上级（按字面判断）；安全设置新增 `container_host_access`（默认关闭，平台管理员可开，管所有调用方）；码 `DOCKER_ARG_HOST_ACCESS_REFUSED`、`MOUNT_HOST_PATH_HOST_ACCESS_REFUSED` 与对应警告，取代 `DOCKER_ARG_PRIVILEGED`、`DOCKER_ARG_SHARED_PID`；已有部署照常运行，编辑可沿用存量项，克隆按新部署判断（GWKS-578）；2026-12-08 修订（GWKS-846）：请求 CDI 设备的注解（`cdi.k8s.io` 前缀，含 nerdctl 的 label）按决策 2 拒绝，其他注解只警告；部署环境变量分档，选卡变量由 agent 覆盖并警告「会被忽略」，NVIDIA 设备开关并入 `container_host_access`，昇腾 `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS` 拒绝、`ASCEND_RUNTIME_MOUNTS`、`ASCEND_ALLOW_LINK` 警告；2026-12-15 修订（GWKS-965）：昇腾 `ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS` 在启动配置未写时不再写空值，模板或部署写的空值在组装启动配置时丢弃，镜像自带值保留；2026-12-23 修订：默认租户之外的部署不能使用宿主路径、命名卷与任何宿主访问项，开关不放行，编辑不沿用（`*_TENANT_REFUSED` 四个码）；同日：docker 参数按启动时实际执行的参数判断，`--use-api-socket` 加入拒绝集合；2026-12-24 修订：默认租户也拒绝既不是选项、也不是选项的值的 docker 参数（`DOCKER_ARG_NOT_AN_OPTION`），以及写在一层最后、缺了值的取值选项（`DOCKER_ARG_VALUE_MISSING`）
 
 [决策原文](0129-container-host-access-refused-by-default.md) · 2026-12-07
 
@@ -1028,7 +1028,7 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0132
 
-模型目录登记由 server 按 agent `model.inspect_dir` 报告的事实判定；`force` 按拒绝清单放行（只拒空目录与未完成的下载），拒绝时以 `forceable` 告诉控制台能否强制；越过的发现不落库，只随响应返回并记 server 日志；删除登记或导入的目录前经能检查的 agent 重新检查，不再是一个完整模型时只删记录、保留文件，老 agent 要求升级、不删；不保留 `model.register_path`
+模型目录登记以可识别的入口和模型声明的文件为准。未知组件类名和推测的文件要求不阻止登记。强制登记仍拒绝空目录、未完成下载和已确认的非独立组件。删除前重新严格检查，无法确认完整性时保留文件
 
 [决策原文](0132-model-directory-admission-decided-by-server.md) · 2026-12-07
 
@@ -1052,15 +1052,15 @@ server 的 systemd 单元改用 `KillMode=mixed`：`systemctl stop` 只给 serve
 
 ## ADR 0135
 
-账号有可选的显示名 `users.display_name`：不唯一、不参与任何身份判断，管理员、身份连接器（`accounts.Profile.DisplayName`，建号与 `Upsert` 时写，管理员受保护）与未链接外部身份的本人可写，`dto.User` 与 `/auth/me` 带它；连接器可以以 `Accounts().OutcomeWithoutProvisioning` 加 `Host.FinishSignIn` 只为已链接的身份完成登录，没有链接时以 `IDENTITY_NOT_PROVISIONED` 拒绝、不建账号，供可用性只读时使用
+账号有可选的显示名 `users.display_name`：不唯一、不参与任何身份判断，管理员与身份连接器（`accounts.Profile.DisplayName`，建号与 `Upsert` 时写，管理员受保护）可写，不提供顶栏本人自助编辑入口（2026-12-27 修订，GWKS-1272），`dto.User` 与 `/auth/me` 带它；连接器可以以 `Accounts().OutcomeWithoutProvisioning` 加 `Host.FinishSignIn` 只为已链接的身份完成登录，没有链接时以 `IDENTITY_NOT_PROVISIONED` 拒绝、不建账号，供可用性只读时使用
 
 [决策原文](0135-account-display-name-and-sign-in-without-provisioning.md) · 2026-12-07
 
-**状态** 提议中
+**状态** 已接受（2026-12-27 修订，GWKS-1272）
 
 ## ADR 0136
 
-非默认租户的账号由核心路由管理（建号、设角色、重置密码），平台管理员在 `/users…` 上用 `?tenant_id=` 作用于各租户；登录页按路径 slug 确定租户，落点由连接器工单的租户决定；租户只停用不删除，slug 不可改；`host.accounts` 只增不改；扩展路由在声明范围之前一律是平台范围；0094 决策 7.4 的三条检查：维护命令查标记、独立库按 `tenancy` 版本比较（`DATA_FILE_AHEAD_OF_DATABASE`）、换二进制用 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝 v26.12.0 之前；修订 0094 决策 8、9 的三处；模块经 `Host` 只读租户；平台管理员经 `tenants.manage` 建租户与改名，能建几个由 `tenant_capacity@1`（只由编译模块推送）决定，没有一方设定时只允许默认租户（409 `TENANT_CAPACITY_NOT_SET`），控制台的租户菜单与账号菜单里的租户按清单的 `tenants_available` 与 `tenant_shown` 显示（2026-12-13）
+非默认租户的账号由核心路由管理（建号、设角色、重置密码），平台管理员在 `/users…` 上用 `?tenant_id=` 作用于各租户；登录页按路径 slug 确定租户，落点由连接器工单的租户决定；租户只停用不删除，slug 不可改；`host.accounts` 只增不改；扩展路由在声明范围之前一律是平台范围；0094 决策 7.4 的三条检查：维护命令查标记、独立库按 `tenancy` 版本比较（`DATA_FILE_AHEAD_OF_DATABASE`）、换二进制用 `SERVER_RELEASE_TOO_OLD_FOR_DATA` 拒绝 v26.12.0 之前；修订 0094 决策 8、9 的三处；模块经 `Host` 只读租户；平台管理员经 `tenants.manage` 建租户与改名，能建几个由 `tenant_capacity@1`（只由编译模块推送）决定，没有一方设定时只允许默认租户（409 `TENANT_CAPACITY_NOT_SET`），控制台的租户菜单与账号菜单里的租户按清单的 `tenants_available` 与 `tenant_shown` 显示（2026-12-13）；默认租户之外的账号只从服务端发起评测（403 `BENCHMARK_NODE_ORIGIN_NOT_ALLOWED`，2026-12-23）
 
 [决策原文](0136-tenant-accounts-sign-in-and-compatibility.md) · 2026-12-08
 
@@ -1185,6 +1185,14 @@ callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`
 [决策原文](0158-frontend-ui-component-kit-isolation.md) · 2026-12-21
 
 **状态** 已接受
+
+## ADR 0173
+
+算力容器是平台原生功能；SSH 经统一网关；容器端口从网络命名空间内连接
+
+[决策原文](0173-native-compute-containers.md) · 2026-12-26
+
+**状态** 已接受，实施中
 
 ## 编号沿革
 

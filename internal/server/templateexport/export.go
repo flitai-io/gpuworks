@@ -44,9 +44,9 @@ type Input struct {
 	// IncludeEnv names the user env keys the caller asked to keep.
 	IncludeEnv []string
 	// RedactSecrets is set for a caller who may not edit the deployment, so
-	// may not read its launch secrets: every environment value and every
-	// secret in the spec is redacted, and a spec that held one is not
-	// saveable. A secret in the command is redacted for everyone.
+	// may not read its launch environment values: non-catalog environment
+	// values are hidden in addition to the secret redaction that always runs
+	// on exported templates.
 	RedactSecrets bool
 	// Template is the catalog model and spec the deployment was created
 	// from, nil for a deployment made without a template.
@@ -192,6 +192,19 @@ func Build(in Input) (Export, error) {
 
 // A draft holds the exact YAML body to publish. Verification contributes
 // comments and evidence only; it cannot change the spec that was tested.
+// SaveDigest binds a successful probe to the exact bytes the client saves,
+// including the pinned assets in a packaged export.
+func (out Export) SaveDigest() string {
+	if !out.Saveable {
+		return ""
+	}
+	raw := out.Package
+	if len(raw) == 0 {
+		raw = []byte(out.YAML)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(raw))
+}
+
 type draft struct {
 	input    Input
 	model    inferencecatalog.InferenceModel
@@ -294,7 +307,7 @@ func prepare(in Input) (draft, error) {
 	withheld := withholdEnv(&model.Specs[0], in.UserEnv, excluded)
 	envHidden := in.RedactSecrets && hideEnvValues(&model.Specs[0], in)
 	redacted := redactCommand(&model.Specs[0], in.RedactSecrets) || len(withheld) > 0 || envHidden
-	if in.RedactSecrets && redactLaunch(&model.Specs[0]) {
+	if redactLaunch(&model.Specs[0]) {
 		redacted = true
 	}
 

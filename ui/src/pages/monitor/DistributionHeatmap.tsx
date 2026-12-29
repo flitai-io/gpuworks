@@ -1,5 +1,4 @@
 import { useMemo, useState, type KeyboardEvent } from "react";
-import { Typography } from "antd";
 import type { MonitorGridCell } from "../../monitorRequestsApi";
 import { colors } from "../../theme/tokens";
 import { gridView, shareOf } from "./requestShape";
@@ -42,9 +41,9 @@ export default function DistributionHeatmap(props: Props) {
 
   if (view.total === 0) {
     return (
-      <Typography.Text type="secondary" style={{ height, display: "flex", alignItems: "center", justifyContent: "center", textAlign: "center" }}>
+      <span className="flex items-center justify-center text-center text-fg-subtle" style={{ height }}>
         {props.empty}
-      </Typography.Text>
+      </span>
     );
   }
 
@@ -133,9 +132,9 @@ export default function DistributionHeatmap(props: Props) {
           ↑ {props.yTitle} · → {props.xTitle}
         </span>
       </div>
-      <Typography.Text style={{ fontSize: 12, minHeight: 18 }} type={active ? undefined : "secondary"} aria-live="polite">
+      <span className={`min-h-[18px] text-label ${active ? "text-fg-muted" : "text-fg-subtle"}`} aria-live="polite">
         {readout}
-      </Typography.Text>
+      </span>
     </div>
   );
 }

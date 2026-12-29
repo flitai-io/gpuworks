@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -50,10 +51,22 @@ func (s *Store) PlatformSSHKey() (PlatformSSHKey, string, error) {
 // SetPlatformSSHKey replaces the platform key. The caller has validated the
 // key and derived publicKey and fingerprint from it.
 func (s *Store) SetPlatformSSHKey(privatePEM, publicKey, fingerprint string) (PlatformSSHKey, error) {
+	return s.setPlatformSSHKey(context.Background(), nil, privatePEM, publicKey, fingerprint)
+}
+
+// SetPlatformSSHKeyAudited replaces the platform key in an audited transaction,
+// recording only its public fingerprint (never the private key) and marking a
+// unchanged when the same key is already stored.
+func (s *Store) SetPlatformSSHKeyAudited(ctx context.Context, a Audit, privatePEM, publicKey, fingerprint string) (PlatformSSHKey, error) {
+	return s.setPlatformSSHKey(ctx, &a, privatePEM, publicKey, fingerprint)
+}
+
+func (s *Store) setPlatformSSHKey(ctx context.Context, a *Audit, privatePEM, publicKey, fingerprint string) (PlatformSSHKey, error) {
 	if s.secretbox == nil {
 		return PlatformSSHKey{}, errors.New("ssh credential encryption is not configured")
 	}
-	if strings.TrimSpace(privatePEM) == "" || strings.TrimSpace(publicKey) == "" || strings.TrimSpace(fingerprint) == "" {
+	pub, fp := strings.TrimSpace(publicKey), strings.TrimSpace(fingerprint)
+	if strings.TrimSpace(privatePEM) == "" || pub == "" || fp == "" {
 		return PlatformSSHKey{}, errors.New("platform ssh key, public key and fingerprint are required")
 	}
 	ciphertext, err := s.secretbox.Encrypt([]byte(privatePEM))
@@ -62,11 +75,35 @@ func (s *Store) SetPlatformSSHKey(privatePEM, publicKey, fingerprint string) (Pl
 	}
 	row := PlatformSSHKey{
 		ID: platformSSHKeyID, PrivateKeyCipher: ciphertext,
-		PublicKey: strings.TrimSpace(publicKey), Fingerprint: strings.TrimSpace(fingerprint),
+		PublicKey: pub, Fingerprint: fp,
 		CreatedAt: time.Now().UTC(),
 	}
-	if err := s.db.Save(&row).Error; err != nil {
+	if a == nil {
+		if err := s.db.Save(&row).Error; err != nil {
+			return PlatformSSHKey{}, err
+		}
+		return row, nil
+	}
+	var saved PlatformSSHKey
+	err = s.auditedTx(ctx, *a, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		var existing PlatformSSHKey
+		if err := tx.Where("id = ?", platformSSHKeyID).First(&existing).Error; err == nil {
+			if existing.Fingerprint == fp && existing.PublicKey == pub {
+				saved = existing
+				rec.unchanged()
+				return nil
+			}
+		} else if !errors.Is(err, gorm.ErrRecordNotFound) {
+			return err
+		}
+		if err := tx.Save(&row).Error; err != nil {
+			return err
+		}
+		saved = row
+		return rec.ok(PlatformSSHKeyAuditObject(row))
+	})
+	if err != nil {
 		return PlatformSSHKey{}, err
 	}
-	return row, nil
+	return saved, nil
 }

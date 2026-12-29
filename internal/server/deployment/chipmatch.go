@@ -3,8 +3,10 @@ package deployment
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -12,10 +14,11 @@ import (
 )
 
 type templateHardware struct {
-	NodeID    uint
-	GPU       chipmatch.GPU
-	HBMBytes  int64
-	CardCount int
+	NodeID       uint
+	GPU          chipmatch.GPU
+	HBMBytes     int64
+	CardCount    int
+	Alternatives []chipmatch.GPU
 }
 
 // templateHardwareMismatch means the catalog was readable but offers no
@@ -24,17 +27,31 @@ type templateHardwareMismatch string
 
 func (err templateHardwareMismatch) Error() string { return string(err) }
 
-func nodeTemplateHardware(node *store.Node) templateHardware {
+func nodeTemplateHardware(node *store.Node, req *dto.DeployRequest) templateHardware {
 	if node == nil {
 		return templateHardware{}
 	}
 	owned := node.OwnedGPUs()
+	// A named profile must match the evaluated cards echoed by automatic
+	// create as well as manual pins. StoredPlacement still drops auto picks.
+	// OwnedGPUs returns a private slice; keep the node inventory intact.
+	if pins := req.Placement.Pinned(); len(pins) > 0 && req.Placement.PD == nil && (!IsAutomaticPlacement(req) || req.TemplateSpecName != "") {
+		owned = slices.DeleteFunc(owned, func(gpu store.GPU) bool { return !slices.Contains(pins, gpu.Index) })
+	}
 	if len(owned) == 0 {
 		return templateHardware{}
 	}
 	first := owned[0]
 	hardware := templateHardware{NodeID: node.ID, GPU: chipmatch.ReportedGPU(first.Name, first.Vendor, first.ArchID, first.ComputeCapability), HBMBytes: first.MemoryTotal}
 	for _, gpu := range owned {
+		// With an explicitly named spec and no pin, matching can use any
+		// eligible chip. Placement still validates each allocated device.
+		if req.TemplateSpecName != "" && len(req.Placement.Pinned()) == 0 && node.CardTakesWork(gpu) {
+			chip := chipmatch.ReportedGPU(gpu.Name, gpu.Vendor, gpu.ArchID, gpu.ComputeCapability)
+			if chip != hardware.GPU && !slices.Contains(hardware.Alternatives, chip) {
+				hardware.Alternatives = append(hardware.Alternatives, chip)
+			}
+		}
 		if !node.CardTakesWork(gpu) || !strings.EqualFold(gpu.Name, first.Name) {
 			continue
 		}
@@ -44,6 +61,17 @@ func nodeTemplateHardware(node *store.Node) templateHardware {
 		}
 	}
 	return hardware
+}
+
+func (hardware templateHardware) selectSpec(model store.InferenceModel, req *dto.DeployRequest, verifiedID uint) (*store.InferenceSpecRow, chipmatch.Selection, error) {
+	spec, match, err := selectAuthorizedSpec(model, req.TemplateSpecSource, req.TemplateSpecName, hardware.GPU, req.Engine, req.Scenario, verifiedID)
+	for _, chip := range hardware.Alternatives {
+		if err == nil {
+			break
+		}
+		spec, match, err = selectAuthorizedSpec(model, req.TemplateSpecSource, req.TemplateSpecName, chip, req.Engine, req.Scenario, verifiedID)
+	}
+	return spec, match, err
 }
 
 func DecodeSpecPredicate(spec store.InferenceSpecRow) (chipmatch.Predicate, error) {
@@ -63,16 +91,21 @@ func decodeUnsupported(model store.InferenceModel) ([]chipmatch.Unsupported, err
 }
 
 func selectInferenceSpec(model store.InferenceModel, requestedSource, requestedName string, gpu chipmatch.GPU, engine, scenario string) (*store.InferenceSpecRow, chipmatch.Selection, error) {
+	return selectAuthorizedSpec(model, requestedSource, requestedName, gpu, engine, scenario, 0)
+}
+
+// A managed selection is scoped to the single verified row from the local copy.
+func selectAuthorizedSpec(model store.InferenceModel, requestedSource, requestedName string, gpu chipmatch.GPU, engine, scenario string, verifiedID uint) (*store.InferenceSpecRow, chipmatch.Selection, error) {
 	unsupported, err := decodeUnsupported(model)
 	if err != nil {
 		return nil, chipmatch.Selection{}, err
 	}
-	candidates, rows, namedOnly, err := matchingSpecCandidates(model, requestedSource, requestedName, engine, scenario)
+	candidates, rows, namedOnly, err := matchingSpecCandidates(model, requestedSource, requestedName, engine, scenario, verifiedID)
 	if err != nil {
 		return nil, chipmatch.Selection{}, err
 	}
 	requestedName = strings.TrimSpace(requestedName)
-	if requestedName != "" && strings.TrimSpace(requestedSource) == "" && len(candidates) > 1 {
+	if requestedName != "" && len(candidates) > 1 {
 		return nil, chipmatch.Selection{Ambiguous: true}, fmt.Errorf("inference spec %q exists in multiple catalog sources; request template_spec_source explicitly", requestedName)
 	}
 	// An explicitly named flat spec is a complete execution contract. Preview
@@ -105,7 +138,7 @@ func selectInferenceSpec(model store.InferenceModel, requestedSource, requestedN
 // selected. It returns the selected indexes into model.Specs, the candidate
 // predicates the evaluate preview can match nodes against, and any specs
 // excluded from implicit selection because they require template_spec_name.
-func matchingSpecCandidates(model store.InferenceModel, source, name, engine, scenario string) ([]int, []chipmatch.Spec, []chipmatch.Spec, error) {
+func matchingSpecCandidates(model store.InferenceModel, source, name, engine, scenario string, verifiedID uint) ([]int, []chipmatch.Spec, []chipmatch.Spec, error) {
 	source = strings.ToLower(strings.TrimSpace(source))
 	name, engine, scenario = strings.TrimSpace(name), strings.TrimSpace(engine), strings.TrimSpace(scenario)
 	indexes := make([]int, 0, len(model.Specs))
@@ -113,6 +146,12 @@ func matchingSpecCandidates(model store.InferenceModel, source, name, engine, sc
 	var namedOnly []chipmatch.Spec
 	for index := range model.Specs {
 		spec := &model.Specs[index]
+		if verifiedID != 0 && (spec.ID != verifiedID || name == "" || source == "") {
+			continue
+		}
+		if spec.Source == store.CommunitySpecSource && verifiedID == 0 {
+			continue
+		}
 		if (source != "" && spec.Source != source) || (name != "" && spec.Name != name) ||
 			(engine != "" && !strings.EqualFold(spec.Engine, engine)) || (scenario != "" && !strings.EqualFold(spec.Scenario, scenario)) {
 			continue

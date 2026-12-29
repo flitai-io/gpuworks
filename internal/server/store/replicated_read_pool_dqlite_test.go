@@ -120,7 +120,7 @@ func TestNativeVerifyPlatformTokenContextDoesNotHangBehindHeldWriter(t *testing.
 	if err := st.DB().Create(&admin).Error; err != nil {
 		t.Fatal(err)
 	}
-	presented, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID, "unprimed", PlatformTokenRead, nil)
+	presented, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, "unprimed", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestNativeVerifyPlatformTokenContextDoesNotHangBehindHeldWriter(t *testing.
 	checkLedgerCtx, outcome := rpccontext.WithOutcome(ctx)
 	checkLedgerCtx, ledger, closeLedger := rpccontext.OpenLedger(checkLedgerCtx)
 	defer closeLedger()
-	primedToken, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(admin.ID, "ledger-clean", PlatformTokenRead, nil)
+	primedToken, _, err := st.InTenant(DefaultTenantID).CreatePlatformToken(SystemAudit(AuditSourceSeed, "tests.prepare"), admin.ID, "ledger-clean", PlatformTokenRead, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

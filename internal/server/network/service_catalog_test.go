@@ -1,6 +1,7 @@
 package network
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -98,10 +99,10 @@ func TestManagementOnlyCatalogIgnoresDeclaredNetworks(t *testing.T) {
 	}
 
 	// Management roles still work: they are node-side state, not catalog rows.
-	if err := svc.SetManagementRolesOff(n.UUID, []string{netplan.RoleServing}); err != nil {
+	if err := svc.SetManagementRolesOff(context.Background(), testRolesAudit(), n.UUID, []string{netplan.RoleServing}); err != nil {
 		t.Fatalf("set roles off: %+v", err)
 	}
-	if changed, err := svc.UpdateManagementRoles([]string{n.UUID}, nil, []string{netplan.RoleCompute}); err != nil || changed != 1 {
+	if changed, err := svc.UpdateManagementRoles(context.Background(), testRolesAudit(), []string{n.UUID}, nil, []string{netplan.RoleCompute}); err != nil || changed != 1 {
 		t.Fatalf("update roles = %d, %+v", changed, err)
 	}
 }

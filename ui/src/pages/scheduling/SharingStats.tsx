@@ -1,10 +1,14 @@
 import { useState } from "react";
-import { Alert, Button, Card, Spin } from "antd";
 import { useTranslation } from "react-i18next";
 import { usePolling } from "../../api";
 import { schedulingApi } from "../../schedulingApi";
 import { ScopeHint, SharingTable } from "./TimelineStats";
 import WindowPicker from "./WindowPicker";
+import { Button } from "../../components/ui/button";
+import { Notice } from "../../ui-kit/Notice";
+import { Spinner } from "../../ui-kit/Spinner";
+import { Veil } from "../analytics/Loading";
+import Panel from "../analytics/Panel";
 
 const SHARING_POLL_MS = 60_000;
 
@@ -25,26 +29,20 @@ export default function SharingStats() {
   let body;
   if (!data && stats.error) {
     body = (
-      <Alert type="error" showIcon message={t("sharing.loadFailed")} description={stats.error.message} action={<Button onClick={() => void stats.refetch()}>{t("page.retry")}</Button>} />
+      <Notice tone="danger" role="alert" title={t("sharing.loadFailed")} action={<Button variant="tertiary" size="md" onClick={() => void stats.refetch()}>{t("page.retry")}</Button>}>{stats.error.message}</Notice>
     );
   } else if (!data) {
-    body = <div role="status" className="scheduling-loading"><Spin /> <span>{t("sharing.loading")}</span></div>;
+    body = <div className="scheduling-loading"><Spinner label={t("sharing.loading")} /></div>;
   } else {
     body = (
-      <Spin spinning={stats.loading}>
+      <Veil loading={stats.loading}>
         {stats.error && (
-          <Alert
-            style={{ marginBottom: 12 }}
-            type="warning"
-            showIcon
-            message={t("sharing.refreshFailed", { detail: stats.error.message })}
-            action={<Button size="small" onClick={() => void stats.refetch()}>{t("page.retry")}</Button>}
-          />
+          <Notice tone="warning" role="alert" className="mb-3" title={t("sharing.refreshFailed", { detail: stats.error.message })} action={<Button variant="tertiary" size="sm" onClick={() => void stats.refetch()}>{t("page.retry")}</Button>} />
         )}
         <SharingTable rows={data.deployments} />
-      </Spin>
+      </Veil>
     );
   }
   const title = <>{t("sharing.title")}<ScopeHint scope={data?.scope} /></>;
-  return <Card className="scheduling-card scheduling-sharing-card" title={title} extra={picker} styles={{ body: data ? { padding: 0 } : undefined, header: { paddingInline: 12 } }}>{body}</Card>;
+  return <Panel className="scheduling-card scheduling-sharing-card" title={title} extra={picker} flush={Boolean(data)}>{body}</Panel>;
 }

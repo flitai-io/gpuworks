@@ -7,7 +7,9 @@ import { createI18n } from "./helpers/dom.ts";
 const { i18n, locale } = await createI18n(["models"]);
 const { cleanup, render, screen, fireEvent, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
+const { installModelsManifest } = await import("./helpers/modelsManifest.ts");
 const { RegisterModal } = await import("../src/pages/models/RegisterModelModal.tsx");
+const { chooseOption } = await import("./helpers/zeronSelect.ts");
 const originalFetch = globalThis.fetch;
 type Call = { path: string; method: string; body?: unknown };
 const json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
@@ -18,13 +20,16 @@ const preview = {
 };
 
 type FixtureOptions = {
-  role?: string;
+  configure?: boolean;
   restrict?: boolean;
   editable?: boolean;
   status?: "needs_allow" | "blocked" | "unresolved";
   concurrentChange?: boolean;
 };
+let restoreManifest = () => {};
 function fixture(options: FixtureOptions = {}) {
+  const configure = options.configure ?? true;
+  restoreManifest = installModelsManifest(configure ? ["models.create", "server.configure"] : ["models.create"]);
   const calls: Call[] = [];
   let policy = { restrict_private_hosts: options.restrict ?? true, allow_private_hosts: ["retained.corp"], editable: options.editable ?? true, revision: "r1" };
   let checks = 0;
@@ -33,8 +38,8 @@ function fixture(options: FixtureOptions = {}) {
     const path = String(input);
     const call = { path, method: init?.method ?? "GET", body: init?.body ? JSON.parse(String(init.body)) : undefined };
     calls.push(call);
-    if (path === "/api/v1/auth/me") return json(200, { id: 1, username: options.role ?? "admin", role: options.role ?? "admin" });
-    if (path.startsWith("/api/v1/server/outbound-policy") && options.role === "viewer") return json(403, { code: "PERMISSION_DENIED", error: "administrator permission required" });
+    if (path === "/api/v1/auth/me") return json(200, { id: 1, username: "admin", role: "admin" });
+    if (path.startsWith("/api/v1/server/outbound-policy") && !configure) return json(403, { code: "PERMISSION_DENIED", error: "administrator permission required" });
     if (path === "/api/v1/server/outbound-policy" && call.method === "GET") return json(200, policy);
     if (path === "/api/v1/server/outbound-policy/check" && call.method === "POST") {
       const hosts = (call.body as { hosts: string[] }).hosts;
@@ -60,14 +65,13 @@ function fixture(options: FixtureOptions = {}) {
   return calls;
 }
 
-afterEach(() => { cleanup(); globalThis.fetch = originalFetch; });
+afterEach(() => { cleanup(); restoreManifest(); globalThis.fetch = originalFetch; });
 
 test("a directory import can explicitly allow its host and keep existing policy entries before parsing", async () => {
   const calls = fixture();
   const user = userEvent.setup();
   render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: locale.models.column.source }));
-  fireEvent.click(screen.getByText(locale.models.source.url));
+  await chooseOption(screen.getByRole("combobox", { name: locale.models.column.source }), locale.models.source.url);
   fireEvent.change(await screen.findByRole("textbox", { name: locale.models.register.directoryURL }), { target: { value: "http://models.internal:8080/Qwen/" } });
   const checkbox = await screen.findByRole("checkbox", { name: /models\.internal/ });
   assert.deepEqual(calls.filter((call) => call.method === "PUT"), []);
@@ -90,8 +94,7 @@ test("a directory import can explicitly allow its host and keep existing policy 
 
 async function openDirectory(address = "http://models.internal:8080/Qwen/") {
   render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: locale.models.column.source }));
-  fireEvent.click(screen.getByText(locale.models.source.url));
+  await chooseOption(screen.getByRole("combobox", { name: locale.models.column.source }), locale.models.source.url);
   const input = await screen.findByRole("textbox", { name: locale.models.register.directoryURL });
   fireEvent.change(input, { target: { value: address } });
   return input;
@@ -148,12 +151,20 @@ test("a read-only policy shows a disabled checkbox and a settings path", async (
   assert.deepEqual(calls.filter((call) => call.method === "PUT"), []);
 });
 
-test("a viewer gets an administrator hint without reading or changing the policy", async () => {
-  const calls = fixture({ role: "viewer" });
+test("without server.configure the hint remains but the policy is neither read nor changed", async () => {
+  const calls = fixture({ configure: false });
   await openDirectory();
   await screen.findByText("An administrator can allow private source hosts.");
   assert.equal(screen.queryByRole("checkbox"), null);
   assert.deepEqual(calls.filter((call) => call.path.startsWith("/api/v1/server/outbound-policy")), []);
+});
+
+test("the first host check takes no room, so the parse button below it does not move", async () => {
+  fixture({ restrict: false });
+  await openDirectory();
+  // Announced to assistive technology only: sr-only takes the line out of the layout.
+  assert.ok((await screen.findByRole("status")).classList.contains("sr-only"));
+  await waitFor(() => assert.equal(screen.queryByRole("status") === null, true));
 });
 
 test("default open mode parses without adding a host or checking DNS permissions", async () => {
@@ -172,7 +183,7 @@ test("an open directory form can authorize after another administrator enables s
   const user = userEvent.setup();
   await openDirectory();
   await waitFor(() => assert.ok(calls.some((call) => call.path === "/api/v1/server/outbound-policy")));
-  await waitFor(() => assert.equal(screen.queryByRole("status"), null));
+  await waitFor(() => assert.equal(screen.queryByRole("status") === null, true));
   assert.equal(screen.queryByRole("checkbox"), null);
   const changed = await fetch("/api/v1/server/outbound-policy", { method: "PUT", body: JSON.stringify({
     restrict_private_hosts: true, allow_private_hosts: ["retained.corp"], revision: "r1",
@@ -206,8 +217,7 @@ test("a concurrent policy edit is not overwritten and the directory operation do
 test("an IPv4-mapped IPv6 directory uses the same canonical host as the server policy", async () => {
   const calls = fixture();
   render(<I18nextProvider i18n={i18n}><RegisterModal open onClose={() => {}} onDone={() => {}} /></I18nextProvider>);
-  fireEvent.mouseDown(screen.getByRole("combobox", { name: locale.models.column.source }));
-  fireEvent.click(screen.getByText(locale.models.source.url));
+  await chooseOption(screen.getByRole("combobox", { name: locale.models.column.source }), locale.models.source.url);
   fireEvent.change(await screen.findByRole("textbox", { name: locale.models.register.directoryURL }), { target: { value: "http://[::ffff:127.0.0.1]:8080/Qwen/" } });
   await screen.findByRole("checkbox", { name: /127\.0\.0\.1/ });
   const checks = calls.filter((call) => call.path.endsWith("/check"));

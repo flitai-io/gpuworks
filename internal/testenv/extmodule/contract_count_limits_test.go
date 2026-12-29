@@ -143,7 +143,7 @@ func TestACompiledModulesCountLimitRefusesNewWorkAndKeepsRunningWork(t *testing.
 	}
 
 	// Replicas raised where no write judges them: the launch waits.
-	if err := e.Store().ScaleDeploymentReplicas(depID, 1, 2, nil); err != nil {
+	if err := e.Store().ScaleDeploymentReplicas(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), depID, 1, 2, nil); err != nil {
 		t.Fatal(err)
 	}
 	e.Eventually(t, 20*time.Second, func() bool {

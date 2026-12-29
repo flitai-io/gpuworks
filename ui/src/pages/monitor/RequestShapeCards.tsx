@@ -1,8 +1,9 @@
 import type { ReactNode } from "react";
-import { Alert, Button, Skeleton, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { MonitorDistributions } from "../../monitorRequestsApi";
 import DistributionHeatmap from "./DistributionHeatmap";
+import LoadingLines from "./LoadingLines";
+import RetryNotice from "./RetryNotice";
 import { coverageShare, formatMS, formatTokens, tokenBucketLabel, ttftBucketLabel } from "./requestShape";
 
 // InputOutputHeatmap: how many requests had each prompt and completion size.
@@ -63,15 +64,16 @@ export function UncachedTTFTHeatmap({ dist, height }: { dist: MonitorDistributio
 // It keeps its line when empty, so every card is the same height.
 function Coverage({ dist, field }: { dist: MonitorDistributions; field: "with_usage" | "with_cache" }) {
   const { t } = useTranslation("monitoring");
+  const text = dist.coverage.total > 0
+    ? t(field === "with_usage" ? "distribution.coverageUsage" : "distribution.coverageCache", {
+        share: coverageShare(dist, field),
+        total: dist.coverage.total,
+      })
+    : "";
   return (
-    <Typography.Text type="secondary" style={{ fontSize: 12, display: "block", height: COVERAGE_HEIGHT, lineHeight: `${COVERAGE_HEIGHT}px` }} ellipsis>
-      {dist.coverage.total > 0
-        ? t(field === "with_usage" ? "distribution.coverageUsage" : "distribution.coverageCache", {
-            share: coverageShare(dist, field),
-            total: dist.coverage.total,
-          })
-        : ""}
-    </Typography.Text>
+    <span className="block truncate text-label text-fg-subtle" title={text || undefined} style={{ height: COVERAGE_HEIGHT, lineHeight: `${COVERAGE_HEIGHT}px` }}>
+      {text}
+    </span>
   );
 }
 
@@ -89,25 +91,17 @@ export function DistributionState({
   children: (dist: MonitorDistributions) => ReactNode;
 }) {
   const { t } = useTranslation("monitoring");
-  const { t: tCommon } = useTranslation("common");
   if (state.data) return <>{children(state.data)}</>;
   if (state.error) {
     return (
       <div style={{ height, display: "flex", alignItems: "center" }}>
-        <Alert
-          type="error"
-          showIcon
-          style={{ width: "100%" }}
-          message={t("distribution.loadFailed")}
-          description={state.error.message}
-          action={<Button size="small" onClick={() => state.refetch()}>{tCommon("actions.retry")}</Button>}
-        />
+        <RetryNotice className="w-full" title={t("distribution.loadFailed")} reason={state.error.message} onRetry={() => state.refetch()} />
       </div>
     );
   }
   return (
     <div style={{ height }}>
-      <Skeleton active paragraph={{ rows: 4 }} title={false} />
+      <LoadingLines rows={4} />
     </div>
   );
 }

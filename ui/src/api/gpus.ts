@@ -19,6 +19,7 @@ export interface GPU {
   memory_capacity_known?: boolean; // Present on current servers; absent on older API responses.
   power_limit_watts?: number;
   pcie_bdf?: string;
+  physical_function_bdf?: string;
   numa_node: number;
   partition_capabilities?: PartitionCapability[];
   mig_enabled?: boolean;
@@ -158,6 +159,8 @@ export interface PhysicalGPU {
   memory_capacity_known?: boolean; // Present on current servers; absent on older API responses.
   power_limit_watts?: number;
   pcie_bdf?: string;
+  physical_function_bdf?: string;
+  vf_pool?: { count: number; counts: number[]; busy?: number[] };
   numa_node: number;
   partition_capabilities?: PartitionCapability[];
   health_status?: string;

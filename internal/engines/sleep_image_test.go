@@ -27,3 +27,19 @@ func TestL2ReloadKnownBroken(t *testing.T) {
 		}
 	}
 }
+
+func TestSleepAllocatorMissingOnlyForThePublishedPPURunner(t *testing.T) {
+	const name = "gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1"
+	const r1 = "@sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f"
+	const r2 = "@sha256:75c80ecc486f43b03a7fce04fb0a22576c07036e1e3cc06be0db636d09c7e382"
+	for _, ref := range []string{name, "docker.io/" + name, "quay.io/" + name, "registry.zstack.ai/" + name, "swr.cn-southwest-2.myhuaweicloud.com/" + name, "mirror.example.org/team/repacked" + r1} {
+		if !SleepAllocatorMissing(ref) {
+			t.Errorf("missed known runner %q", ref)
+		}
+	}
+	for _, ref := range []string{"", "registry.example.org/" + name, name + "0", name + "-rebuild", name + r2, "gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r2"} {
+		if SleepAllocatorMissing(ref) {
+			t.Errorf("incorrectly rejected %q", ref)
+		}
+	}
+}

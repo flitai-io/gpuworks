@@ -65,7 +65,7 @@ func TestWriteSleepOrderAtomicity(t *testing.T) {
 
 	// Deployment-wide sleep rolls back when SLEEP_ORDERED cannot be inserted.
 	dropSleepOrdered := rejectEventCode(t, st, EventSleepOrdered)
-	err := st.WriteSleepOrder(dep, nil, 1, proto.SleepModeWait, true, EventRecord{
+	err := st.WriteSleepOrder(testAudit(), AuditObject{}, dep, nil, 1, proto.SleepModeWait, true, EventRecord{
 		Code:   EventSleepOrdered,
 		Params: map[string]any{"level": 1, "mode": proto.SleepModeWait, "scope": "deployment", "wake_on_request": false},
 	})
@@ -89,7 +89,7 @@ func TestWriteSleepOrderAtomicity(t *testing.T) {
 
 	// Once writable, both deployment sleep and SLEEP_ORDERED commit together.
 	dropSleepOrdered()
-	if err := st.WriteSleepOrder(dep, nil, 2, proto.SleepModeWait, true, EventRecord{
+	if err := st.WriteSleepOrder(testAudit(), AuditObject{}, dep, nil, 2, proto.SleepModeWait, true, EventRecord{
 		Code:   EventSleepOrdered,
 		Params: map[string]any{"level": 2, "mode": proto.SleepModeWait, "scope": "deployment", "wake_on_request": false},
 	}); err != nil {
@@ -108,7 +108,7 @@ func TestWriteSleepOrderAtomicity(t *testing.T) {
 	}
 	for _, code := range []string{EventAutoSleep, EventYieldedForWake} {
 		drop := rejectEventCode(t, st, code)
-		err := st.WriteSleepOrder(dep, []string{"dec-a"}, 1, proto.SleepModeWait, false, EventRecord{
+		err := st.WriteSleepOrder(testAudit(), AuditObject{}, dep, []string{"dec-a"}, 1, proto.SleepModeWait, false, EventRecord{
 			Kind:   EventKindAutomation,
 			Code:   code,
 			Params: map[string]any{"trigger": "preempt", "instances": []string{"dec-a"}, "level": 1},
@@ -168,7 +168,7 @@ func TestScheduleDeploymentPlacementEventsAtomicity(t *testing.T) {
 
 	// ReplicaUnits rollback when NODE_REPLACED fails.
 	dropReplaced := rejectEventCode(t, st, EventNodeReplaced)
-	patch := ReplicaUnitsPatch{Placement: `{"units":[{"node_uuid":"dec-node-2"}]}`, NodeIDs: "[2]", NodeID: node2.ID, Replicas: 1}
+	patch := ReplicaUnitsPatch{From: origPlacement, Placement: `{"units":[{"node_uuid":"dec-node-2"}]}`, NodeIDs: "[2]", NodeID: node2.ID, Replicas: 1}
 	replaceEv := EventRecord{
 		Kind:   EventKindAutomation,
 		Code:   EventNodeReplaced,
@@ -200,7 +200,7 @@ func TestScheduleDeploymentPlacementEventsAtomicity(t *testing.T) {
 		Code:   EventNodeReplaceReverted,
 		Params: map[string]any{"from": node2.UUID, "to": node.UUID, "unit": 1, "rank": 0, EventParamNodeUUIDs: []string{node2.UUID, node.UUID}},
 	}
-	if err := st.ScheduleDeploymentPlacement(context.Background(), dep.ID, `{"pd":{"mode":"vllm-nixl"}}`, "[1]", node.ID, revertEv); err == nil {
+	if err := st.ScheduleDeploymentPlacement(context.Background(), dep.ID, patch.Placement, `{"pd":{"mode":"vllm-nixl"}}`, "[1]", node.ID, revertEv); err == nil {
 		t.Fatal("ScheduleDeploymentPlacement succeeded when NODE_REPLACE_REVERTED insert failed")
 	}
 	if got, _ := st.GetDeployment(dep.ID); got.Placement != patch.Placement || got.NodeID != node2.ID {
@@ -208,7 +208,7 @@ func TestScheduleDeploymentPlacementEventsAtomicity(t *testing.T) {
 	}
 
 	dropReverted()
-	if err := st.ScheduleDeploymentPlacement(context.Background(), dep.ID, `{"pd":{"mode":"vllm-nixl"}}`, "[1]", node.ID, revertEv); err != nil {
+	if err := st.ScheduleDeploymentPlacement(context.Background(), dep.ID, patch.Placement, `{"pd":{"mode":"vllm-nixl"}}`, "[1]", node.ID, revertEv); err != nil {
 		t.Fatalf("ScheduleDeploymentPlacement: %v", err)
 	}
 	got, _ := st.GetDeployment(dep.ID)

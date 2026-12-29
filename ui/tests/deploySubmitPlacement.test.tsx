@@ -294,11 +294,9 @@ async function pickVendorAndName(
   const vendorPlaceholder = await screen.findByText(
     deployLocale.basic.targetVendorPlaceholder,
   );
-  const vendorInput = vendorPlaceholder
-    .closest(".ant-select")!
-    .querySelector("input")!;
+  const vendorInput = vendorPlaceholder.closest("[role=combobox]")!;
   await user.click(vendorInput);
-  await user.click(await screen.findByText(vendorLocale.nvidia));
+  await user.click(await screen.findByRole("option", { name: vendorLocale.nvidia }));
   await user.type(screen.getByPlaceholderText("my-qwen"), name);
 }
 
@@ -413,10 +411,10 @@ test("an evaluate response from the previous draft cannot overwrite a changed fo
   );
   const prefixCard = screen
     .getAllByLabelText("Prefix caching")
-    .find((element) => element.classList.contains("ant-select"))
+    .find((element) => element.getAttribute("role") === "combobox")
     ?.closest(".deploy-feature-card") as HTMLElement;
   assert.notEqual(
-    prefixCard.querySelector(".ant-select-selection-item")?.textContent ?? "",
+    prefixCard.querySelector("[data-slot=select-value]")?.textContent ?? "",
     "Off",
     "stale display instructions do not replace the current draft",
   );
@@ -458,10 +456,9 @@ test("switching target to AMD requests ROCm capability and clears sleep selectio
   await waitFor(() => assert.equal(card.className.includes("is-active"), true));
   await waitFor(() => assert.ok(calls.evaluate.some((v) => (v as Record<string, unknown>).sleepable === true)));
 
-  const vendorInput = document.querySelector('.ant-select-selection-item[title="NVIDIA"]')!
-    .closest(".ant-select")!.querySelector("input")!;
+  const vendorInput = screen.getByRole("combobox", { name: new RegExp(deployLocale.basic.targetVendor) });
   await user.click(vendorInput);
-  await user.click(await screen.findByText(vendorLocale.amd));
+  await user.click(await screen.findByRole("option", { name: vendorLocale.amd }));
   await waitFor(() => assert.ok(requested.includes("amd")));
   // The old NVIDIA profile must not remain actionable while the new answer is in flight.
   await waitFor(() => assert.equal(card.hasAttribute("disabled"), true));

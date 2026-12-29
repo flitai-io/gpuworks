@@ -25,7 +25,7 @@ func TestARecheckOfAPlacementWaitTriesTheWaitedNodeAlone(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentYieldPolicy(batch.ID, policy(yieldpolicy.Anytime)); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), batch.ID, policy(yieldpolicy.Anytime)); err != nil {
 		t.Fatal(err)
 	}
 	for i, node := range nodes {
@@ -34,7 +34,7 @@ func TestARecheckOfAPlacementWaitTriesTheWaitedNodeAlone(t *testing.T) {
 		}
 	}
 	online := poolDeployment(t, st, model, nodes[0].ID, 1, store.PlacementSpread, nil)
-	if err := st.SetDeploymentYieldPolicy(online.ID, policy(yieldpolicy.Idle)); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), online.ID, policy(yieldpolicy.Idle)); err != nil {
 		t.Fatal(err)
 	}
 	if online, err = st.GetDeployment(online.ID); err != nil {
@@ -81,7 +81,7 @@ func TestARecheckOfAPlacementWaitTriesTheWaitedNodeAlone(t *testing.T) {
 
 	// Batch stops sharing its cards: the waited node no longer fits even
 	// with a yield, and the search goes on to the free node.
-	if err := st.SetDeploymentYieldPolicy(batch.ID, policy(yieldpolicy.Never)); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), batch.ID, policy(yieldpolicy.Never)); err != nil {
 		t.Fatal(err)
 	}
 	node, ok := pick()

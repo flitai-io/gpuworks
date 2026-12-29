@@ -1,3 +1,4 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
 
@@ -7,7 +8,8 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { Input } from "../../components/ui/input";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { TableBody, TableCell, TableHead, TableHeader, TableRow } from "../../components/ui/table";
+import { FramedTable } from "../../ui-kit/FramedTable";
 import { useIsAdmin } from "../../components/useIsAdmin";
 import { confirm, message } from "../../ui-kit/feedback";
 import { HelpTip } from "../../ui-kit/HelpTip";
@@ -71,32 +73,36 @@ function ClassDialog({ open, editing, bounds, onClose, onSaved }: {
   };
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next) onClose(); }}>
-      <DialogContent>
+      <DialogContent closeButtonLabel={tc("actions.close")}>
         <DialogHeader>
           <DialogTitle>{editing ? t("priority.editTitle", { name: editing.name }) : t("priority.createTitle")}</DialogTitle>
         </DialogHeader>
         <div className="flex flex-col gap-3">
           <label className="flex flex-col gap-1">
-            <span>{t("priority.name")}</span>
+            <span className="text-body font-medium text-fg-default">{t("priority.name")}</span>
             <Input aria-label={t("priority.name")} value={draft.name} disabled={!!editing} placeholder="gold"
               onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
-            {!editing && <span className="text-label text-fg-muted">{t("priority.nameHelp")}</span>}
+            {!editing && <span className="text-label text-fg-muted">{t("priority.nameHint")}</span>}
           </label>
           <label className="flex flex-col gap-1">
-            <span>{t("priority.displayName")}</span>
+            <span className="text-body font-medium text-fg-default">{t("priority.displayName")}</span>
             <Input aria-label={t("priority.displayName")} value={draft.display_name}
               onChange={(e) => setDraft({ ...draft, display_name: e.target.value })} />
           </label>
-          <label className="flex flex-col gap-1">
-            <span>{t("priority.value")}</span>
-            <NumberInput aria-label={t("priority.value")} value={draft.value} min={bounds.min_value} max={bounds.max_value} precision={0}
-              disabled={editing?.builtin} onChange={(value) => setDraft({ ...draft, value })} />
+          <div className="flex flex-col gap-1">
+            <label className="flex flex-col gap-1">
+              <span className="text-body font-medium text-fg-default">{t("priority.value")}</span>
+              <NumberInput aria-label={t("priority.value")} value={draft.value} min={bounds.min_value} max={bounds.max_value} precision={0}
+                disabled={editing?.builtin} onChange={(value) => setDraft({ ...draft, value })} />
+            </label>
             <span className="text-label text-fg-muted">
-              {editing?.builtin ? t("priority.builtinValue") : t("priority.valueHelp", { min: bounds.min_value, max: bounds.max_value })}
+              {editing?.builtin ? t("priority.builtinValue") : <>
+                {t("priority.valueHint", { min: bounds.min_value, max: bounds.max_value })} <HelpTip content={t("priority.valueHelp")} />
+              </>}
             </span>
-          </label>
+          </div>
           <label className="flex flex-col gap-1">
-            <span>{t("priority.description")}</span>
+            <span className="text-body font-medium text-fg-default">{t("priority.description")}</span>
             <Input aria-label={t("priority.description")} value={draft.description}
               onChange={(e) => setDraft({ ...draft, description: e.target.value })} />
           </label>
@@ -151,7 +157,7 @@ export default function PrioritySettingsCard() {
     </span>} extra={isAdmin && <Button variant="primary" size="sm" onClick={() => setDialog({ open: true, editing: null })}>{t("priority.create")}</Button>}>
         {loadError && <Notice tone="danger" title={loadError} action={<Button size="sm" variant="secondary" onClick={load}>{tc("actions.retry")}</Button>} />}
         {!isAdmin && <p className="mb-2 text-label text-fg-muted">{t("priority.adminOnly")}</p>}
-        <Table aria-label={t("priority.title")}>
+        <FramedTable aria-label={t("priority.title")}>
           <TableHeader>
             <TableRow>
               <TableHead>{t("priority.class")}</TableHead>
@@ -175,15 +181,13 @@ export default function PrioritySettingsCard() {
                 <TableCell>{c.description || "—"}</TableCell>
                 {isAdmin && (
                   <TableCell>
-                    <span className="inline-flex flex-wrap gap-1">
-                      <Button size="sm" variant="ghost" onClick={() => setDialog({ open: true, editing: c })}>{t("priority.edit")}</Button>
+                    <span className="inline-flex items-center gap-1">
+                      <TableAction icon="edit" label={t("priority.edit")} onClick={() => setDialog({ open: true, editing: c })} />
                       {!c.default && (
-                        <Button size="sm" variant="ghost" onClick={() => act(() => api.setDefaultPriorityClass(c.name), t("priority.defaultSet", { name: classLabel(c) }))}>
-                          {t("priority.makeDefault")}
-                        </Button>
+                        <TableAction label={t("priority.makeDefault")} onClick={() => act(() => api.setDefaultPriorityClass(c.name), t("priority.defaultSet", { name: classLabel(c) }))} />
                       )}
                       {c.deletable && (
-                        <Button size="sm" variant="ghost" onClick={() => remove(c)}>{t("priority.delete")}</Button>
+                        <TableAction icon="delete" label={t("priority.delete")} onClick={() => remove(c)} />
                       )}
                     </span>
                   </TableCell>
@@ -191,7 +195,7 @@ export default function PrioritySettingsCard() {
               </TableRow>
             ))}
           </TableBody>
-        </Table>
+        </FramedTable>
       {data && (
         <ClassDialog open={dialog.open} editing={dialog.editing} bounds={data}
           onClose={() => setDialog({ open: false, editing: null })}

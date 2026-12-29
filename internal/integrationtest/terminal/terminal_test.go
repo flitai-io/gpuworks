@@ -54,8 +54,7 @@ func newHarness(t *testing.T) (*terminalHarness, *httptest.Server, string) {
 		Store: st, Bus: st.Bus, AuthSigner: signer,
 		Online:   func(string) bool { return h.online },
 		NodeCaps: func(string) []string { return h.caps },
-		Terminal: mgr,
-		OpenTerminal: func(_ string, target, ref string, rows, cols uint16, grace int) (net.Conn, error) {
+		Terminal: api.TerminalHooks{Sessions: mgr, Open: func(_ string, target, ref string, rows, cols uint16, grace int) (net.Conn, error) {
 			if target != proto.TermTargetHost || ref != "" || rows != 40 || cols != 120 || grace <= 0 {
 				return nil, context.Canceled
 			}
@@ -66,7 +65,7 @@ func newHarness(t *testing.T) (*terminalHarness, *httptest.Server, string) {
 				fakeAgent(agent)
 			}()
 			return server, nil
-		},
+		}},
 	})
 	server := httptest.NewServer(handler)
 	t.Cleanup(func() {
@@ -166,7 +165,7 @@ func TestTerminalAdmissionRejectsMissingCapability(t *testing.T) {
 	}
 	signer, _ := auth.NewTokenSigner("terminal-admission", time.Hour)
 	token := terminalSessionTestToken(t, st, signer, "admin")
-	h := api.Router(api.Deps{Store: st, Bus: st.Bus, AuthSigner: signer, Online: func(string) bool { return true }, NodeCaps: func(string) []string { return nil }, Terminal: webterm.New(st.WebTermRepo()), OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) { return nil, context.Canceled }})
+	h := api.Router(api.Deps{Store: st, Bus: st.Bus, AuthSigner: signer, Online: func(string) bool { return true }, NodeCaps: func(string) []string { return nil }, Terminal: api.TerminalHooks{Sessions: webterm.New(st.WebTermRepo()), Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) { return nil, context.Canceled }}})
 	srv := httptest.NewServer(h)
 	defer srv.Close()
 	req, _ := http.NewRequest(http.MethodGet, srv.URL+"/api/v1/nodes/"+node.UUID+"/terminal", nil)

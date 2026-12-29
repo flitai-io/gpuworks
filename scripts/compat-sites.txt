@@ -5,6 +5,9 @@
 # change that removes its code; new compatibility code adds its line in the
 # same change. make check-compat-markers checks this file.
 
+# Model inspections before agents checked component declarations.
+internal/server/api/model_dir_admission.go missingDeclarationCheck
+
 # The server reads reports of agents that predate the check statuses and
 # UPPER_SNAKE codes (ADR 0067).
 internal/proto/check.go NormalizeCode
@@ -58,7 +61,9 @@ internal/server/store/migrate_namespace.go resolveNamespaceMarkers
 internal/server/store/migrate_namespace.go rewriteRenumberedNamespaceMarkers
 
 # Pre-upgrade backups inspect database snapshots taken before migrations 312
-# (batch_files.sha256) and 326 (batch_result_segments) ran.
+# (batch_files.sha256) and 326 (batch_result_segments) ran, or before the
+# template marketplace tables existed.
+internal/server/store/community_artifacts.go Store.hasCommunityReleasesTable
 internal/server/store/material_incremental_reads.go Store.hasBatchFileSHA256Column
 internal/server/store/material_incremental_reads.go Store.hasBatchResultSegmentsTable
 
@@ -75,4 +80,5 @@ internal/server/deploy/engine_api_key.go legacyInstanceEngineAPIKey
 
 # Published image catalogs from before download measurements.
 internal/server/imagecatalog/manifest/legacy.go projectCatalog
+internal/server/imagecatalog/manifest/legacy.go shortHashSchema
 internal/server/store/images.go Store.UpsertLegacyCatalogImage

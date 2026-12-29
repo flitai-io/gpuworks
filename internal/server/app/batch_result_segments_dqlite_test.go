@@ -39,7 +39,7 @@ func TestBatchResultSegmentsInWantedSetAndSweep(t *testing.T) {
 		InputFileID: "file-000000000000000000000010", CompletionWindow: "24h",
 		Status: store.BatchInProgress, Total: 4, CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour),
 	}
-	if err := st.InTenant(store.DefaultTenantID).CreateBatch(b, nil); err != nil {
+	if err := st.InTenant(store.DefaultTenantID).CreateBatch(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), b, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.AppendBatchResultSegment(ctx, b.ID, segA, 0); err != nil {
@@ -55,7 +55,7 @@ func TestBatchResultSegmentsInWantedSetAndSweep(t *testing.T) {
 		Status: store.BatchInProgress, Total: 1,
 		CreatedAt: now, ExpiresAt: now.Add(24 * time.Hour),
 	}
-	if err := st.InTenant(store.DefaultTenantID).CreateBatch(bad, nil); err != nil {
+	if err := st.InTenant(store.DefaultTenantID).CreateBatch(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), bad, nil); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.DB().Create(&store.BatchResultSegment{BatchID: bad.ID, Seq: 0, SHA256: "not-a-digest", Bytes: 10}).Error; err != nil {

@@ -63,7 +63,7 @@ func testRollingRestartWaitingForItsOwnCard(t *testing.T, mixed bool) {
 		}
 	}
 	since := time.Now().UTC().Add(-time.Second)
-	if err := st.RequestRollingRestart(dep.ID, time.Now().UTC()); err != nil {
+	if err := st.RequestRollingRestart(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, time.Now().UTC()); err != nil {
 		t.Fatal(err)
 	}
 	refused := func(stage string) {

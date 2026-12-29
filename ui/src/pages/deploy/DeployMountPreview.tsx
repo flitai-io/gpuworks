@@ -1,4 +1,3 @@
-import { Space, Typography } from "antd";
 import { useTranslation } from "react-i18next";
 import type { RuntimeMount } from "../../api";
 import CopyButton from "../../components/CopyButton";
@@ -23,7 +22,7 @@ export default function DeployMountPreview({
   return (
     <div className="deploy-mount-preview">
       <div className="deploy-mount-preview-heading">
-        <Typography.Text strong>{t("runtimeCommand.mounts")}</Typography.Text>
+        <strong>{t("runtimeCommand.mounts")}</strong>
         {copyLabel && (
           <CopyButton
             size="small"
@@ -35,32 +34,32 @@ export default function DeployMountPreview({
       <div className="deploy-mount-list">
         {mounts.map((mount, index) => (
           <div className="deploy-mount-row" key={`${mount.target}:${index}`}>
-            <Space size={6} wrap>
-              <Typography.Text type="secondary">
+            <span className="inline-flex items-center flex-wrap gap-[6px]">
+              <span className="text-fg-muted">
                 {mount.source != null
                   ? t("runtimeCommand.source")
                   : t("runtimeCommand.volume")}
-              </Typography.Text>
-              <Typography.Text code>
+              </span>
+              <code>
                 {mount.source ?? mount.volume ?? ""}
-              </Typography.Text>
+              </code>
               <span aria-hidden="true">→</span>
-              <Typography.Text type="secondary">
+              <span className="text-fg-muted">
                 {t("runtimeCommand.target")}
-              </Typography.Text>
-              <Typography.Text code>{mount.target}</Typography.Text>
-              <Typography.Text>
+              </span>
+              <code>{mount.target}</code>
+              <span>
                 {t(
                   mount.read_only
                     ? "runtimeCommand.readOnly"
                     : "runtimeCommand.readWrite",
                 )}
-              </Typography.Text>
-              <Typography.Text type="secondary">
+              </span>
+              <span className="text-fg-muted">
                 {t("runtimeCommand.purpose")}
-              </Typography.Text>
-              <Typography.Text code>{mount.purpose ?? ""}</Typography.Text>
-            </Space>
+              </span>
+              <code>{mount.purpose ?? ""}</code>
+            </span>
           </div>
         ))}
       </div>

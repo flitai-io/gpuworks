@@ -86,7 +86,7 @@ func TestKeyInfoWireShape(t *testing.T) {
 // like a built-in one.
 func TestKeyInfoFollowsTheBinding(t *testing.T) {
 	rig := newKeyRig(t)
-	if err := rig.st.CreatePriorityClass(&store.PriorityClass{Name: "gold", Value: 30}); err != nil {
+	if err := rig.st.CreatePriorityClass(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.PriorityClass{Name: "gold", Value: 30}); err != nil {
 		t.Fatal(err)
 	}
 	for _, tc := range []struct {
@@ -124,7 +124,7 @@ func TestKeyInfoFollowsTheBinding(t *testing.T) {
 // under open access has no binding to report.
 func TestKeyInfoScopeAndAnonymousAccess(t *testing.T) {
 	rig := newKeyRig(t)
-	scoped, err := rig.st.InTenant(store.DefaultTenantID).CreateScopedAPIKey("scoped", 0, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.deployments["s"], rig.deployments["off"]}})
+	scoped, err := rig.st.InTenant(store.DefaultTenantID).CreateScopedAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "scoped", 0, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.deployments["s"], rig.deployments["off"]}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

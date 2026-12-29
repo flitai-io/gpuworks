@@ -35,9 +35,9 @@
 - 需要额外前置条件才能测的键（如 `ui_bundle_gzip_kb` 需要先构建 UI），在 `measure()` 里返回
   `EXTERNAL`，预算循环只打印并跳过，由专门脚本测量。
 
-文案长度、免责短语、`common` namespace 的 key 数、覆盖层导入和逐文件 antd 检查由 `./scripts/check_ui_architecture.sh` 执行。
+文案长度、免责短语、`common` namespace 的 key 数、覆盖层导入、写死的颜色、逐文件 antd 检查和样式检查（Zeron 托管文件、CSS 变量）由 `./scripts/check_ui_architecture.sh` 执行。
 GitLab 的 `core-ui`、GitHub 的 `ui` 和本地 `make ui` 共用这个入口。`./scripts/check_architecture.sh`
-在有 Node 时也调用它；无 Node 时打印提示，由 UI 构建执行这五项检查。前四项预算仍由架构脚本对比基线。
+在有 Node 时也调用它；无 Node 时打印提示，由 UI 构建执行这些检查。其中的预算仍由架构脚本对比基线。
 
 初值取 2026-09-09 `refactor/refactor-2` 分支上的实测结果，不是计划正文里的人工估算值。
 
@@ -123,7 +123,7 @@ grep -rnE "'vllm'|\"vllm\"|'sglang'|\"sglang\"" ui/src --include='*.ts' --includ
 
 ### ui_antd_import_files（迁移基线 349，2026-11-09）
 
-意图：antd 与 Zeron 并存期间，引用 antd 的源文件数只降不升（迁移收尾清单见 `docs/dev/ui.md`）。计数单位是**文件**，
+意图：antd 已全部移除，引用 antd 的源文件数为 0，不得再增加（`docs/dev/ui.md`）。计数单位是**文件**，
 含 re-export、动态 import 与 `antd/es/...`、`antd/locale/...` 子路径。
 
 ```sh
@@ -131,7 +131,7 @@ grep -rlE "['\"]antd(/[^'\"]*)?['\"]" ui/src --include='*.ts' --include='*.tsx' 
   | grep -v '\.test\.' | grep -c .
 ```
 
-排除：`*.test.*`；控制台覆盖层 `ui/src/extensions/<id>/`（见 ee_ui_internal_imports）。降到 0 时脚本额外提示加 `ui_raw_color` / `ui_raw_radius` 规则。
+排除：`*.test.*`；控制台覆盖层 `ui/src/extensions/<id>/`（见 ee_ui_internal_imports）。
 
 文件数只能拦"新文件引入 antd"，拦不住已有文件里继续加 antd 用法；逐文件的棘轮由下面的
 `ui/antd-inventory.json` 负责。
@@ -168,7 +168,7 @@ node scripts/ui_copy_audit.mjs long     # 或 caveat；list 逐条列出
 node scripts/ui_copy_audit.mjs helper   # 或 message、sentences、en、inlinehelp；list 逐条列出
 ```
 
-排除：无。超出的文案删减、拆成"事实 + 下一步"、移进 `HelpTip` 或文档；不靠改 key 名或拆 key 过关。
+排除：本仓库文案无排除；`ui_copy_inline_help_refs` 跳过控制台覆盖层 `ui/src/extensions/<id>/`（见 ee_ui_internal_imports）。超出的文案删减、拆成"事实 + 下一步"、移进 `HelpTip` 或文档；不靠改 key 名或拆 key 过关。
 
 ### ui_copy_clauses_strings / ui_copy_command_strings（基线 24 / 12，2026-11-21）
 
@@ -229,6 +229,82 @@ node scripts/ui_overlay_imports.mjs | grep -c .   # 脚本逐条列出 file:line
 范围），这只在覆盖层从不提交时成立，所以脚本的「console overlays」一节硬性要求 `git ls-files 'ui/src/extensions/*/*'`
 为空。
 
+### ui_raw_color（初值 356，2026-12-23）
+
+意图：界面颜色只从主题取，换主题或升级 Zeron 时一处改动就能到达每个页面。新代码用 token
+（`var(--fg-muted)`、`bg-surface-raised`），已有的写死颜色只减不增。
+
+```sh
+node scripts/ui_style_audit.mjs colors          # 总数
+node scripts/ui_style_audit.mjs colors --list   # 逐文件
+```
+
+计入：`ui/src` 下 `*.ts(x)`、`*.css` 里的 `#hex` 和带数值的 `rgb()`、`hsl()`、`oklch()` 等，注释不计。
+排除：定义颜色的地方（`app.css`、`theme/`、Zeron 托管的 `components/ui/` 与 `lib/`）、厂商标志
+`components/VendorLogo.tsx`、测试和覆盖层 `extensions/<id>/`。盲区（归 review）：`white`、`red` 等颜色名，拼接出来的值。
+
+### ui_raw_radius（初值 45，2026-12-24）
+
+意图：圆角只从主题取（`var(--radius-md)`、`rounded-lg`），已有的写死圆角只减不增。
+
+```sh
+node scripts/ui_style_audit.mjs radii          # 总数
+node scripts/ui_style_audit.mjs radii --list   # 逐文件
+```
+
+计入：`ui/src` 下 CSS 的 `border-radius`、代码里的 `borderRadius` 和 `rounded-[…]` 中写成长度的值，注释不计。
+排除：与 `ui_raw_color` 相同的文件；直角、圆形、胶囊形，以及图例和细条 1–2px 的端头，它们是形状，不是主题圆角。
+
+### ui_old_tables（初值 44，2026-12-23）
+
+意图：控制台的表格只有一种外观和一套配套（搜索、筛选、排序、列设置、翻页器），都来自 `ResourceTable`。
+页面手写的 `<table>` 只减不增。
+
+```sh
+node scripts/ui_style_audit.mjs oldtables          # 总数
+node scripts/ui_style_audit.mjs oldtables --list   # 逐文件
+```
+
+排除：Zeron 托管的 `components/ui/`、测试和覆盖层 `extensions/<id>/`。已经用 `ResourceTable` 的列表缺搜索框或翻页器、
+页面直接用 Zeron 基础 `Table`，由同一脚本的 `tables` 模式报错，没有预算。
+
+### ui_source_ant_names / e2e_ant_names（初值 11 / 544，2026-12-23；现为 0 / 0）
+
+意图：替换 antd 组件后，按 `ant-` 类名查找元素的代码不会报错，只会找不到元素：产品代码里是功能悄悄失效
+（评测报告导出、表单定位），浏览器用例里是用例失败或者不再检查原来的内容。两项都只减不增，换完时为 0；
+新用例按角色、名称或 `data-testid` 查找。
+
+计量：`ui_source_ant_names` 是 `ui/src` 的 `*.ts(x)` 中含 `ant-` 类名的非注释行，排除测试和覆盖层；
+`e2e_ant_names` 是 `test/e2e` 的 `*.py`、`*.mjs` 中的非注释行。`ui/tests` 由 `ui_test_ant_selectors` 统计。
+
+### ui_files_over_600_lines（初值 1，2026-12-23）
+
+意图：`CLAUDE.md` 规定单文件超过 600 行触发拆分，`files_over_600` 不统计前端。本项统计 `ui/src` 的 `*.ts(x)`，
+排除测试、Zeron 托管的 `components/ui/` 和覆盖层。现存 1 个：`pages/DeploymentsPage.tsx`。
+
+### ui_antd_sites / ui_antd_css_rules（初值 3789 / 171，2026-12-23；现为 0 / 0）
+
+意图：替换 antd 期间，使用总处数和覆盖 antd 的旧样式只减不增。快照检查按文件比较，刷新快照就能通过；
+总数写进预算后，刷新快照也不能让总量回升。计量口径见下文 antd 快照检查。
+
+```sh
+node scripts/ui_antd_inventory.mjs --count sites
+node scripts/ui_antd_inventory.mjs --count antRules
+```
+
+初值 3789 含 44 处带类型参数的写法（`<Table<Row>`、`<Select<string>`）。脚本以前没有统计它们，快照里相应的数字变大是补计，不是新增用法。
+
+### 样式检查（硬检查，非预算行）
+
+`check_ui_architecture.sh` 最后运行，只用 Node 内置模块，不联网：
+
+- `node scripts/ui_style_audit.mjs managed`：Zeron 托管文件的哈希与 `ui/.zeron/install-state.json` 记录的一致，手改即 FAIL。
+  `scripts/zeron-registry.sh check` 另外核对固定版本的 CLI 与源码，需要联网。
+- `node scripts/ui_style_audit.mjs vars`：没有后备值的 `var(--x)` 必须在 `ui/src` 里有定义；antd、Tailwind 与 Base UI
+  自己写的变量在脚本里逐类列出。未定义的变量不报错，只是颜色、边框或间距不生效。
+
+不存在的 Tailwind 类名（如 `text-heading-md`）由 `ui/tests/themeClassNames.test.ts` 交给 Tailwind 判断，需要 `ui/node_modules`。
+
 ### ui_untested_shared_files（基线 0，2026-11-11）
 
 意图：每个页面都会复用的 UI 构件各有自己的单元测试，改它的人改得到对应测试，新加的构件不会没有测试就进来。范围：
@@ -261,7 +337,7 @@ grep -rqE "['\"](\.\./)+<去掉 ui/ 与扩展名的路径>(\.tsx?)?['\"]|ui/<同
 
 - 范围：`ui/src` 下 `*.ts(x)`、`*.js(x)`、`*.css`；排除 Zeron 托管代码 `src/components/ui/`、`src/lib/`、
   `src/hooks/use-*`，以及 `*.test.*` 与 `src/i18n/`。
-- 使用点 sites = JSX `<Name` / `<Name.Sub` + 静态调用 `name.fn(`（`message.success(`、`Modal.confirm(`、
+- 使用点 sites = JSX `<Name` / `<Name.Sub` / `<Name<类型>` + 静态调用 `name.fn(`（`message.success(`、`Modal.confirm(`、
   `Form.useForm(`），按 import 的本地别名匹配；`const { Text } = Typography` 解构出的名字记到 `Typography`。
 - 只识别行首注释（`//`、`/* */`、`{/* */}`），行尾注释里的 `<Name` 会被计入；作为值传递
   （`component={Table}`）、仅用于类型位置的名字不计 sites，但计入 imports/types，新增照样被拦。
@@ -527,12 +603,14 @@ ownership_tenant=$(sed -n 's/^ownership_tenant="\(.*\)"$/\1/p' scripts/check_arc
 go run ./scripts/structcount -dir internal/server/store \
   -type "$ownership_tenant,APIKeyDeployment" \
   -measure uniquekeys \
-  -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID
+  -exempt APIKey.Prefix,PlatformToken.Hash,ManagementSession.TokenHash,SignInTicket.TokenHash,Instance.UUID,Batch.ID,BatchFile.ID,CommunityOperation.TicketHash
 ```
 
 2026-12-04：ADR 0099 第 3 步起，类型清单随各组加上存 `tenant_id` 的租户数据表（ADR 0099 决策 3）：预算的名字不变，它现在覆盖账号实体与所有存列的租户数据表。第一组加上 `Deployment`、`DeletedDeployment`、`Instance`；`Instance.UUID` 是随机生成的实例 id（controller 建实例时生成），按 `Type.Field` 豁免。部署的服务名不是唯一键，代码里的唯一检查 `servedNameFree` 只看本租户的部署（评审看）。 基准测试一组（2026-12-07）加上 `BenchmarkRun`：它唯一的唯一键是整数主键，没有文本唯一键。
 
 2026-12-07：用量一组加上 `UsageHourly`、`UsageDaily`。它们的唯一键只有主键，全是整数列（`tenant_id` 在其中），不数，不要豁免。
+
+2026-12-22 按 ADR 0094 决策 9.2 登记 `CommunityOperation.TicketHash`。导入预览和部署评估均由服务端的 `Previews.issue` 签发带随机数的单次票据。仅豁免已核验票据的摘要，跨租户唯一约束防止同一票据重复消费，业务幂等键仍按租户和账号隔离。若改为用户指定的标识或取消全局消费约束，须同步移除此项。由 `TestCommunityOperationTicketAndBusinessKey` 验证两种约束，预算仍为 0。
 
 2026-12-07：批处理一组补上 `Batch`、`BatchFile`。它们的文本主键 `Batch.ID`、`BatchFile.ID` 是 server 生成的 id（批处理的随机 id、结果文件由批处理 id 派生的 id），不是账号选的名字，按 `Type.Field` 豁免；元数据 `BatchMetadata` 是子表，不存租户，不在清单里。
 
@@ -638,9 +716,9 @@ grep -rnE 'tenantscope\.New(Deployments|Keys)\(' internal cmd pkg --include='*.g
 ### store_default_tenant_uses（初值 22，2026-12-01）
 
 意图：在第 3 步让调用方带上租户之前，store 里不新增「因为输入不带租户而在默认租户里做」的地方（ADR 0094 决策 4）。
-计数的是 `tenant_store.go` 之外对 `defaultTenant()` 的调用，22 处分两类（按文件与函数）：
+计数的是 `tenant_store.go` 之外对 `defaultTenant()` 的调用，16 处分两类（按文件与函数）：
 
-- `Store` 上保持旧签名、转给默认租户的方法，18 处：`auth.go` 的 `AuthenticateUser`、`SetUserPassword`、`RecoverUserPassword`；`external_accounts.go` 的 `AccountsBySource`、`CreateExternalUser`、`DisableLinkedAccount`、`EnableLinkedAccount`、`LinkedAccount`、`RenameLinkedAccount`、`RevokeLinkedAccountSessions`；`user_identities.go` 的 `UserByID`、`ListUsers`、`FindUserByIdentity`、`ExternalIdentities`、`LinkIdentity`、`UnlinkIdentity`、`DisableUser`、`EnableUser`。第 3 步把调用方移到 `InTenant` 上，它们随之删掉。
+- `Store` 上保持旧签名、转给默认租户的方法，12 处：`auth.go` 的 `AuthenticateUser`、`SetUserPassword`、`RecoverUserPassword`；`external_accounts.go` 的 `CreateExternalUser`；`user_identities.go` 的 `UserByID`、`ListUsers`、`FindUserByIdentity`、`ExternalIdentities`、`LinkIdentity`、`UnlinkIdentity`、`DisableUser`、`EnableUser`。第 3 步把调用方移到 `InTenant` 上，它们随之删掉。
 - 按设计就属于默认租户的，4 处：`account_state.go` `disableUserTx` 的本地管理员兜底计数（本地管理员只能是默认租户的账号，由 `CHECK (local_admin = 0 OR tenant_id = 1)` 保证）、`cluster_admission.go` `IssueClusterInvitationWithOrigin` 签发邀请的管理员、`auth.go` `EnsureAdmin` 启动时建立的管理员、`business_readiness.go` `CheckBusinessReads` 就绪探针读的一行账号（它只证明账号表可读，读哪个租户都一样）。
 
 ```sh
@@ -649,6 +727,8 @@ find internal/server/store -type f -name '*.go' ! -name '*_test.go' | grep -v '/
 ```
 
 第 3 步把账号方法的调用方移到 `InTenant` 上，转发随之删掉，预算降到只剩按设计属于默认租户的几处。
+
+- 收紧（2026-12-23）：连接器的账号操作经 `Accounts().In(tenant)` 带上租户，`external_accounts.go` 的六个转发随之删掉，22 降到 16。
 
 ### account_state_reads_outside_refusal（初值 0，2026-12-03）
 
@@ -705,6 +785,18 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `apikey_scope.go` `dropDeploymentGrants`（c）：删除部署的事务里删掉点名它的范围，并读出受影响 key 的前缀。
 - `auth.go` `ListAPIKeysAcrossTenants`（a）：监控按 id 取 key 的名字、启动提示看有没有可用的 key、用量分析的整台安装视图（`GET /api/v1/analytics/usage`）给 key 取名字；各 key 的用量（`GET /api/v1/analytics/key-usage`）只列调用方租户的 key（`TenantStore.ListAPIKeys`）。
 - `auth.go` `apiKeyByPrefix`（b）：网关按请求出示的前缀找没有吊销的 key，那时还不知道它的租户；找到之后按 key 的租户读属主（决策 4）。
+- `audit_chain.go` `readAuditHead`（c）：审计事件整台安装一条哈希链，插入前在同一事务里读链头，不分租户；行经各自租户的句柄插入（ADR 0104 决策 9）。
+- `audit_chain_read.go` `readAuditChainAfter`（a）：跨租户按 id 升序分页读审计链（`Host.AuditEventsAcrossTenants`），供归档、签名与外送（ADR 0104 决策 7）。
+- `audit_chain_read.go` `readAuditChainRange`（a）：平台管理员无筛选导出按连续 id 范围分页读审计链，含当前最旧行检查修剪越界（ADR 0104 决策 10）。
+- `audit_chain_read.go` `resolveAuditExportRange`（a）：平台管理员无筛选导出经 `(at)` 索引查找起止 `id` 与当前链头（ADR 0104 决策 10）。
+- `audit_query.go` `auditRowsAcrossTenants`（a）：审计事件的跨租户视图，只用于明确写了所有租户的查询（ADR 0104 决策 7、11）。
+- `audit_prune.go` `chooseAuditCut`（c）：修剪审计事件时从整条链最早的一端选出要删的行（ADR 0104 决策 6）。
+- `audit_prune.go` `cutAuditRowsWithAction`（c）：同上，在写事务里重算这一批、追加锚点（`audit.trim` 或 `audit.trim_size`，经默认租户的句柄）并删除。
+- `audit_prune.go` `expiredAuditRowAfter`（c）：同上，读这一批后面第一条时间没有超前的行。
+- `audit_restore.go` `hasCommittedRestoreAfter`（c）：恢复标记幂等检查，读链头之后的一行判断 `audit.restore` 是否已在崩溃前提交（ADR 0104 决策 9）。
+- `audit_retention.go` `auditTableStats`（c）：保留期状态 O(1) 读最旧/最新 `id` 与近期至多 200 行估算大小，不扫全表（ADR 0104 决策 6）。
+- `audit_retention.go` `chooseAuditSizeCut`（c）：按大小修剪时从整条链最早的一端选出满批要删的行（ADR 0104 决策 6）。
+- `audit_verify.go` `readAuditPage`（c）：校验哈希链按 id 读所有租户的行（ADR 0104 决策 10）。
 - `batch_file_digests.go` `BatchFilesWithoutDigest`（c）：持有字节的成员按本机磁盘上的文件 id 找出还没记摘要的存量文件行（ADR 0120 决策 1 的存量接管）。
 - `batch_file_digests.go` `TakeOverBatchFileDigest`（c）：同上，按 id 记下摘要，只有第一个成员写入。
 - `batches.go` `AppendBatchResultSegment`（c）：执行器按 id 为运行中的批处理追加已复制的部分结果段（ADR 0120 决策 1.4）；行经批处理所在租户的句柄写。
@@ -735,6 +827,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `bootstrap_api_key.go` `EnsureDefaultAPIKey`（c）：启动时整台安装没有任何 key 才建默认 key；默认 key 没有属主，经默认租户的句柄写。
 - `catalog_package_gc.go` `readCompleteCatalogPackageReferences`（c）：目录包回收在写屏障之后读所有租户的部署与实例引用的包。
 - `catalog_package_references.go` `ReferencedCatalogPackageDigests`（c）：目录包回收读所有部署与实例引用的包。
+- `community_install_age.go` `PredatesTemplateMarket`（c）：启动时读整台安装最早的账号，判断它是否早于模板市场的表，决定市场默认是否开启。
 - `cross_tenant_credentials.go` `deleteSessionByHash`（b）：登出按出示的会话哈希删掉这一个会话。
 - `cross_tenant_credentials.go` `deleteSignInTicket`（b）：按哈希用掉一张登录票据（兑换与丢弃）。
 - `cross_tenant_credentials.go` `platformTokenByHash`（b）：按哈希找平台令牌，再在它的租户里读属主。
@@ -746,7 +839,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `decision_events.go` `HasInstanceEvent`（c）：PD 校验按实例 uuid 查是否已有校验结论事件。
 - `decision_events.go` `RecordPDVerification`（c）：PD 校验在事务里按实例 uuid 查实例并在该实例所属租户下写校验结论事件。
 - `decision_events.go` `RetireInstancesWithEvents`（c）：controller 在同一事务里把失联节点上的池副本置为移除并写 `NODE_REPLACED` 事件。
-- `deploy.go` `DeploymentEvents`（c）：诊断快照与监控按部署读事件。
+- `deploy.go` `DeploymentEvents`（c）：测试按部署读整条时间线。
 - `deploy.go` `DesiredStateForNode`（c）：给节点下发期望状态时读所有租户在这个节点发压的运行。
 - `deploy.go` `GetDeployment`（c）：调度、controller、平台视图（节点的副本与驱逐、调度看板）与 AI 助手的上下文（提问点名的部署已在提问者租户里读出）按 id 读部署；接口读请求点名的部署经租户句柄的 `Deployment`。
 - `deploy.go` `HealthCheckedDeployments`（c）：健康检查器读所有开着检查的部署，经网关发请求。
@@ -759,7 +852,6 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deploy.go` `ListDeployments`（c）：整台安装的部署列表：controller 的模型下载与缓存、启动规范化、PD 校验与列表快照的跨租户视图。
 - `deploy.go` `ListInstances`（c）：列表快照的跨租户视图（监控清单、批处理模型）。
 - `deploy.go` `SetDeploymentHealthCheck`（c）：按 id 改健康检查；调用方按 id 读出了部署。
-- `deploy.go` `SetDeploymentPlacement`（c）：PD 部署按角色缩容时按 id 改放置，只在存的放置仍是调用方读到的那个时写；调用方按 id 读出了部署。
 - `deploy.go` `SetDeploymentRoutingPolicy`（c）：按 id 改路由策略；调用方按 id 读出了部署。
 - `deploy.go` `SetDeploymentTokenize`（c）：按 id 开关 tokenize；调用方按 id 读出了部署。
 - `deploy.go` `UpdateDeploymentLaunchConfig`（c）：启动时规范化部署的启动配置。
@@ -798,6 +890,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `deployment_sleep.go` `writeSleepHeld`（c）：写实例的保持睡眠标记。
 - `deployment_sleep.go` `writeSleepIntent`（c）：写实例的睡眠目标。
 - `deployments_on_nodes.go` `DeploymentsOnNodes`（c）：agent 升级读节点上的部署（`agentupgrade/slots.go`，决策 6）。
+- `diagnostics_repo.go` `deploymentEventsIn`（c）：诊断收集按部署读所选时间段内最新的事件，也从中得到已删除的实例。
+- `diagnostics_repo.go` `SuggestScope`（a）：管理员打开诊断收集时跨租户汇总最近 24 小时有失败或活跃记录的部署与节点作为默认建议范围。
 - `event_retention.go` `deleteEventsOlderThan`（c）：保留期按时间成批删所有租户的事件（`DeleteEventsBefore`，决策 6）。
 - `event_retention.go` `readEventsSize`（c）：保留期读事件表的大小。
 - `event_retention.go` `trimEventsToBytes`（c）：保留期按大小删最旧的事件。
@@ -812,6 +906,12 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `import_runtime_secrets.go` `validateImportedSecrets`（c）：导入后检查所有租户的评测运行存下的凭据能否解开。
 - `in_use.go` `storageInUse`（c）：存储在用的拒绝读引用它的部署与实例的名字和租户（ADR 0138 决定 4）。
 - `inference_catalog_delete.go` `refusePinnedInferenceTemplate`（c）：删除推理模板前读钉住它的部署（决策 7）。
+- `community_retire.go` `retireCommunityCopy`（c）移除共享副本前，按版本集合检查所有租户的私有派生、部署快照和运行实例。仍在使用的副本拒绝移除（决策 7）。
+- `community_retire.go` `deleteCommunityReleasesTx`（c）检查所有租户的授权、私有来源和部署引用，仅回收已无引用的市场版本。
+- `community_retire.go` `deleteEmptyCommunityModels`（c）回收空模型前检查所有租户的部署引用，保留仍有引用的模型。
+- `tenant_store_community_stage.go` `PruneCommunityStages`（c）按到期时间清扫各租户失效的仅部署授权。
+- `tenant_store_managed_deployments.go` `ManagedDeploymentsAcrossTenants`（c）：按部署各自的租户核对私有派生记录，标出运行市场版本的部署。部署列表的共享快照跨租户构建，一次查询覆盖全部行。
+- `tenant_store_private_catalog.go` `visibleModels`（c）：平台目录按操作者排除其他所有者或租户的私有模板。
 - `instance_delete.go` `deleteInstancesTx`（c）：按集合删除实例的行与它们的模型读取（ADR 0138 决定 1）。
 - `instance_gpu_binding.go` `realignInstanceGPUs`（c）：节点上报卡后按卡的身份重排它上面所有实例的卡号。
 - `instance_model_files.go` `InstanceModelFiles`（c）：列表快照与诊断读实例的模型读取。
@@ -875,7 +975,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `residency_timeline.go` `residencyPriorQuery`（c）：驻留时间线读一批实例窗口之前最近的事件。
 - `residency_timeline.go` `residencyRemovedQuery`（c）：驻留时间线读窗口内所有节点的实例移除事件。
 - `residency_timeline.go` `residencyWindowQuery`（c）：驻留时间线读一批实例窗口内的事件。
-- `scheduled_placement.go` `setDeploymentPlacement`（c）：controller 与规划按 id 改 PD 部署的放置（`SetDeploymentPlacement` 与按任期写的 `ScheduleDeploymentPlacement`）。
+- `scheduled_placement.go` `placementUnwritten`（c）：带放置条件的写入没有命中时，按同一个 id 数行，区分部署已删除与放置已改变；只返回错误，不返回部署的内容。
+- `scheduled_placement.go` `setDeploymentPlacement`（c）：controller 与规划按 id 改 PD 部署的放置（`SetDeploymentPlacement` 与按任期写的 `ScheduleDeploymentPlacement`），只在存的放置仍是调用方读到的那个时写；调用方按 id 读出了部署。
 - `scheduling_activity.go` `InstanceUUIDs`（c）：调度活动回放读所有活的实例 uuid。
 - `scheduling_activity.go` `LiveCardsOf`（c）：调度活动读部署活的卡。
 - `scheduling_activity.go` `instancePlacements`（c）：调度活动读实例所在的卡。
@@ -902,7 +1003,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `stats_query.go` `StatsRowCounts`（c）：数据保留状态接口统计复制库里服务质量与调度活动的总行数（ADR 0120 决策 4.3）。
 - `stats_writes.go` `deploymentTenantsForStats`（c）：回填、本地 `stats.db` 导入与调度活动写入时按部署 id 读所属租户（含 `deleted_deployments`），随后经该租户的句柄写回（ADR 0120 决策 4.3）。
 - `storage.go` `deploymentsUsingStorage`（c）：存储在用：读保存到它的部署。
-- `storage_delete.go` `DeleteStorage`（c）：删除存储前读引用它的部署。
+- `storage_delete.go` `deleteStorageTx`（c）：删除存储前读引用它的部署。
 - `storage_references.go` `StorageModelReferences`（c）：删除存储前读它上面的模型被哪些部署引用。
 - `storage_references.go` `StorageUsers`（c）：存储在用的拒绝。
 - `storage_references.go` `storageDirectUsers`（c）：删除存储前读引用它的部署。
@@ -931,6 +1032,43 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `wake_waiting.go` `MarkWakeWaiting`（c）：记下等待唤醒的实例。
 - `yield_policy.go` `SetDeploymentYieldPolicy`（c）：按 id 改部署的让出策略；调用方按 id 读出了部署。
 - `yield_policy.go` `SharingDeployments`（c）：规划与共卡读所有让出策略不是 never 的部署；卡由所有租户共用。设出让策略的回答（`deployment/yield_policy.go` 的 `idleNeighbours`）只点名其中与该部署同租户的。
+- `card_claims.go` `heldClaims`（c）：卡账本：部署放置、舰队视图与认领读所有租户整卡持有的卡，卡是平台共用的。
+- `card_claims.go` `takenCards`（c）：认领时读节点上所有租户实例占着的卡。
+- `card_claims_realign.go` `realignComputeContainerCards`（c）：节点探测到卡换了序号时，改写该节点上所有租户计算容器的卡号。
+- `cross_tenant_compute_containers.go` `ApplyComputeContainerReportAcrossTenants`（a）：节点上报按 id 找到计算容器的租户，之后经该租户的句柄写。
+- `cross_tenant_compute_containers.go` `GetComputeContainerAcrossTenants`（a）：管理员与平台流程按 id 读任一租户的计算容器。
+- `cross_tenant_compute_containers.go` `indexedComputeContainers`（c）：排队与闲置清扫读所有租户等待中或运行中的计算容器。
+- `cross_tenant_compute_containers.go` `ListComputeContainersAcrossTenants`（a）：管理员的整台安装列表。
+- `cross_tenant_compute_containers.go` `NodeComputeContainersAcrossTenants`（a）：组装一个节点上所有租户计算容器的下发内容。
+- `node_delete_compute_containers.go` `forsakeNodeComputeContainers`（c）：删节点时处理其上所有租户的计算容器。
+- `node_delete_compute_containers.go` `nodeComputeContainerRefusals`（c）：删节点前的引用检查。
+- `ssh_keys.go` `AdministratorSSHKeysAcrossTenants`（a）：管理员公钥下发到所有租户的计算容器。
+- `compute_container_idle.go` `SetComputeContainersIdleAcrossTenants`（a）：闲置清扫一次写入所有租户计算容器的闲置起点。
+- `compute_container_idle.go` `writeIdle`（c）：上一项的写入语句。
+- `compute_container_volumes.go` `GetComputeContainerVolumeAcrossTenants`（a）：服务按 id 读任意租户的数据卷。
+- `compute_container_volumes.go` `ListComputeContainerVolumesAcrossTenants`（a）：管理员的数据卷列表。
+- `compute_container_queue.go` `readPass`（a）：排队一遍读所有租户等待中的计算容器。
+- `compute_container_queue.go` `readHeld`（c）：上一项读这些账号持有的卡。
+- `compute_container_queue.go` `readVolumes`（c）：上一项读它们的数据卷。
+- `compute_container_queue.go` `readBounds`（c）：上一项读它们绑定过的卡。
+- `ssh_keys.go` `deleteSSHKeysTx`（c）：删除集函数，id 由调用方经租户句柄读出。
+- `ssh_keys.go` `SSHLoginsByFingerprintAcrossTenants`（b）：SSH 跳板在知道租户之前按指纹找登记过公钥的账号。
+- `ssh_keys.go` `SSHKeysOfAccountsAcrossTenants`（a）：下发节点内容时按属主账号取公钥。
+- `storage_compute_container_users.go` `addStorageComputeContainerUsers`（c）：删除或搬移存储前的引用检查。
+- `tenant_store_compute_container_claim.go` `queueClaim`（c）：等待队列是全平台共用的，按总长限流。
+- `tenant_store_compute_container_claim.go` `readQueue`（c）：认领时读所有租户排在前面的请求。
+- `compute_container_delete.go` `deleteComputeContainersTx`（c）：删除集函数：节点删除跨租户删计算容器。
+- `compute_container_images.go` `deleteSavedImagesTx`（c）：删除平台镜像目录行时一并删掉保存者记录。
+- `compute_container_ports.go` `AssignComputeContainerEntryPortsAcrossTenants`（c）：入口端口池是全平台共用的，一次给所有租户缺端口的容器分配。
+- `compute_container_ports.go` `freeEntryPorts`（c）：读出全平台已占用的入口端口，算出还能分给谁。
+- `compute_container_ports.go` `portsWithoutEntry`（c）：找出所有租户运行中的容器里还没有入口端口的 HTTP 端口。
+- `compute_container_ports.go` `ComputeContainerBehindEntryPortAcrossTenants`（a）：浏览器连到端口池的一个端口时，按端口号找到它属于哪个容器。
+- `compute_container_quotas.go` `deleteComputeContainerQuotasTx`（c）：删除集函数，账号 id 由调用方经租户句柄确认。
+- `compute_container_shared_dirs.go` `deleteComputeContainerSharedDirsTx`（c）：删共享目录前查所有租户的挂载。
+- `compute_container_volumes.go` `deleteComputeContainerVolumesTx`（c）：删除集函数。
+- `compute_container_volume_trash.go` `UnsettledComputeContainerVolumesAcrossTenants`（a）：回收站任务读所有租户待移动或清除文件的数据卷。
+- `compute_container_volume_trash.go` `PurgeDueComputeContainerVolumesAcrossTenants`（a）：回收站任务把所有租户到期的数据卷标为清除。
+- `compute_container_volumes.go` `volumeMounts`（c）：数据卷被哪个计算容器挂载只记在计算容器行上。
 
 ### Controller、planning、app 三个枢纽（2026-11-14，初值取当日主线 0a0b5fa6c 实测）
 
@@ -1288,6 +1426,9 @@ CGO_ENABLED=0 go run ./scripts/sessionreach -members   # 每个成员与它的�
   确需放宽，按本文开头的格式写 `- 放宽` 行，原因写明它为什么必须调用会话（ADR 0126 决策 4：范围随分类走）。
 
 - 放宽 `api_routes_session` 127→137（GWKS-1113）：网关新增部署地址 `/serve/*`（[ADR 0139](../docs/adr/0139-template-declared-routes-and-deployment-address.md)），与 `/v1/*` 同一个处理函数，按路由清单每个方法一条，共 10 条；它把请求经 agent 隧道转发到实例，必须调用会话，没有不经会话的做法；回落条件：网关入口的路由按入口而不是按方法计数（`/v1/*` 与 `/serve/*` 各算一条）后，降回 127 以下
+- 放宽 `api_routes_session` 137→138（GWKS-1289）：新增 `GET /api/v1/compute-containers/{id}/logs`，算力容器的日志只在它所在的节点上，读它必须经 agent 会话向节点实时取，没有不经会话的做法；回落条件：算力容器的日志随实例日志一样上送并入库，这条路由改为读库后，降回 137
+- 放宽 `api_routes_session` 138→139（GWKS-1289）：新增 `GET /api/v1/compute-containers/{id}/terminal`，算力容器里的交互 shell 只存在于它所在的节点上，按键与输出必须经 agent 会话实时往返，没有不经会话的做法；回落条件：节点、实例与算力容器的终端合并为一条路由后，降回 138 以下
+- 放宽 `api_routes_session` 139→140（GWKS-939）：P800 OAM 接入的后续功能（#809）新增管理员切分及恢复整卡共用的 POST 路由，需由目标 Agent 读取实时占用、操作本机 SR-IOV 并核对设备，控制端缓存无法完成；回落条件：节点维护统一为持久化任务、该路由不再直接调用 Agent 时降回 139
 
 图的规则（`scripts/sessionreach/graph.go`）：边是静态调用，以及对本包函数、方法值、闭包的任何引用；构造本包类型的值
 （复合字面量、`new`、类型转换）引用它的全部方法；写进本包变量（局部变量、包级变量）与结构字段的值，从读它的地方都可到达，
@@ -2140,6 +2281,66 @@ awk '/^var deleteRoutesPending = \[\]string\{/ {inside=1; next}
 
 初值 33：40 个删除路由里，节点与部署的删除路由在登记表上，5 个不删资源（控制台兜底路由、推理网关、playground 网关、
 停止调试会话、撤回等待中的唤醒）。看不到的：路由清单本身由 `TestRouterInventoryMatchesCompleteContract` 守住，所以新路由不会漏数。
+
+### audit_routes_pending（初值 275，2026-12-24）
+
+意图：每条写入路由在成功时留下一条审计事件，或者在写明原因的封闭清单上（[ADR 0104](../docs/adr/0104-audit-events.md) 决策 4）。
+还没接上的路由列在 `internal/server/api/audit_routes_pending_test.go` 的 `auditRoutesPending` 与
+`internal/server/app/member_route_audit_pending_test.go` 的 `memberRoutesPending` 里；`TestEveryWriteRouteAppendsAuditEvent` 与
+`TestMemberRouteSourcesAreClassified` 要求每条路由恰好在一份清单上、清单不点名不存在的路由。计数对象是两份清单的条目，单位是**路由**；全部接上时为 0。
+
+```sh
+go run ./scripts/auditroutes -count pending
+```
+
+只看条数，接上一条就能放进一条新的，所以 `scripts/auditroutes -baseline <基线提交>` 另外逐名比较：基线的清单里没有的路由一律 FAIL，没有放行的写法，
+新路由要在同一改动里写事件并加用例。基线里的清单按变量名在 `internal/server` 下查找，所以清单换文件时照样比较；基线里找不到这个变量时按空清单算，
+全部条目都是新的。只有基线还没有这条预算时才跳过比较并打印 NOTE。
+
+同一次比较还看着 `auditedReads` 与 `auditedGets`（照样要记事件的 GET）：条目离开清单（改成不审计，或路由删除、改名）要在 `audit_exempt_routes` 一节的
+「调整记录」里有一行，否则 FAIL：
+
+```
+- 不再审计 `<路由，与清单里的键相同>`（GWKS-<单号>）：<原因>
+```
+
+跳过比较的窗口：GitLab 合并请求的基线是 `CI_MERGE_REQUEST_DIFF_BASE_SHA`。分支早于这两条预算的合并请求，基线里没有预算，条数与名字都不比较；
+预算进入主分支之后，改动路由的在途合并请求要先 rebase 再合入。
+
+初值 275：API 与集群入网 267 条，成员之间与本机套接字 8 条。看不到的：
+
+- 按构建标签隐藏的 API 路由；路由清单本身由 `TestRouterInventoryMatchesCompleteContract` 守住。
+- 扩展的路由（编译进来的模块与插件包，`/api/v1/x/` 下）：两处遍历都不含它们，也不计入本条。降到 0 只说明核心的路由接完了；扩展路由的写入由核心补记
+  一条兜底事件（ADR 0104 决策 5），随其实施步骤 4 加入，在那之前不能说「所有 API 都记审计」。
+- 不登记路由、自己比较请求路径的函数：`TestPathsAreAnsweredOnlyWhereRoutesAreKnown` 逐个点名并数读路径的次数，新增一处就失败，但分支里做了什么靠评审。
+
+### audit_exempt_routes（初值 59，2026-12-24）
+
+意图：会改动什么却不留审计事件的路由是一份封闭清单，每条有理由（ADR 0104 决策 4 与 2026-12-20 修订第 5 条）。计数对象是
+`internal/server/api/audit_exempt.go` 的 `auditExemptRoutes`、`internal/server/app/member_route_audit_test.go` 的
+`memberProtocolRoutes` 与 `internal/server/api/audit_gets_test.go` 的 `auditUnrecordedGets`（有副作用的 GET）的条目，单位是**路由**。写库、动用凭据或访问节点的路由不进这份清单；`TestAuditExemptRoutesChangeNothing` 逐条验证。
+
+```sh
+go run ./scripts/auditroutes -count exempt
+```
+
+基线的清单里没有的路由，必须在本节的「调整记录」里有一行（独占一行、从行首写起），否则 FAIL：
+
+```
+- 豁免 `<路由，与清单里的键相同>`（GWKS-<单号>）：<原因>
+```
+
+条数超过限额时，另按文首规则写 `- 放宽` 行。从待办清单移到这里的路由也算新增，同样要记录。已有条目改了理由以外的内容（类别、可写的表、
+可读发布频道、可查 DNS）也要一行同样格式的记录，去掉一项除外。记录只对加入它的那次改动有效：基线里已有的行不算。
+
+初值 59：API 23 条，成员之间 31 条，有副作用的 GET 5 条。只读但测试跑不到底的 GET 列在 `auditUnprovenGets`，逐条写明它做什么，不计入本条
+（缺夹具的那部分另由 `read_routes_excluded_for_a_missing_fixture` 计数）。看不到的：理由是否成立靠评审；推理网关、控制台文件的挂载、
+AI 助手与通知在测试里是替身。
+
+调整记录：
+
+- 豁免 `POST /api/v1/evaluate`（GWKS-0104）：按 ADR 0104 修订第 5 条，部署表单预览改为纯内存只读计算（权重模型登记与配置/权重回填移至 `POST /api/v1/deployments` 事务内），仅允许向目标节点发送只读 `image.exists` 以展示镜像缓存状态。
+- 放宽 `audit_exempt_routes` 59→60（GWKS-0104）：`POST /api/v1/evaluate` 移除数据库写入后按 ADR 0104 修订第 5 条从待办清单迁入 `ReadOnlyComputePost` 豁免清单；回落条件：若未来 `POST /api/v1/evaluate` 退役或改为 GET，从豁免清单移除并降回 59。
 
 ### delete_tables_pending（初值 69，2026-12-08）
 

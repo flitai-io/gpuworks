@@ -1,8 +1,21 @@
+import { buildQuery, foldTracebacks, HighlightedLine, highlightTokens, levelColor, toCsv } from "./logs/logResults";
+export * from "./logs/logResults";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { AutoComplete, Button, Card, Input, InputNumber, Select, Space, Switch, Typography } from "antd";
-import { DownloadOutlined } from "@ant-design/icons";
+import Download01 from "@hugeicons/core-free-icons/Download01Icon";
 import { useSearchParams } from "react-router-dom";
 import { api, type LogsBucket, type LogEntry, type LogsFilter, type MemberCoverage } from "../api";
+import { createHugeIcon } from "../lib/huge-icon";
+import { Button } from "../components/ui/button";
+import { Card, CardAction, CardContent, CardHeader, CardTitle } from "../components/ui/card";
+import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupInput } from "../components/ui/input-group";
+import { Switch } from "../ui-kit/Switch";
+import { ConsoleIcon } from "../ui-kit/consoleIcons";
+import { NumberInput } from "../ui-kit/NumberInput";
+import { OptionSelect } from "../ui-kit/OptionSelect";
+import { Autocomplete } from "@base-ui/react/autocomplete";
+import { ComboboxContent, ComboboxEmpty, ComboboxInput, ComboboxItem, ComboboxList } from "../components/ui/combobox";
+import { keepChoiceOnEscape, selectOnTab } from "../ui-kit/comboboxKeys";
+import { logSurfaceStyle } from "../theme/terminalTheme";
 import NodePicker from "../nodes/NodePicker";
 import PageHeader from "../components/PageHeader";
 import { MemberCoverageNotice } from "../components/MemberCoverageNotice";
@@ -11,6 +24,10 @@ import { useTranslation } from "react-i18next";
 import LogsHistogram from "./LogsHistogram";
 import LogsRangeControl from "./LogsRangeControl";
 import { RANGE_MS, histogramBucketMS, initialAbsoluteWindow, type AbsoluteWindow, type RangeKey } from "./logsPageRange";
+
+const DownloadIcon = createHugeIcon(Download01);
+// OptionSelect maps "" to no selection, so "all sources" uses a non-empty option value at the UI boundary.
+const ALL_SOURCE = "all";
 
 // Quick-search presets, chosen from the error signatures actually present in
 // production stores (see artifacts/archive/2026-09-19-log-center/): Python tracebacks,
@@ -24,119 +41,6 @@ function shortId(uuid: string): string {
   return uuid ? uuid.slice(0, 8) : "--------";
 }
 
-// A traceback head starts a Python exception dump; frame lines indent with
-// whitespace and usually quote a file. Anything else (a different instance,
-// a non-indented line) ends the block.
-const TRACEBACK_HEAD = /Traceback \(most recent call last\):/;
-const FRAME_LINE = /^\s+(File |Corruption |^\s)|^\s+\.{3}\^+$/;
-
-export interface TracebackBlock {
-  head: LogEntry;
-  frames: LogEntry[];
-}
-
-export function isTracebackHead(line: string): boolean {
-  return TRACEBACK_HEAD.test(line);
-}
-
-export function isTracebackFrame(line: string): boolean {
-  return FRAME_LINE.test(line.trimEnd()) || /^\s{2,}/.test(line);
-}
-
-// foldTracebacks groups per-instance traceback dumps so a 60-line exception
-// reads as one row instead of drowning the stream. Search results arrive
-// newest-first, which puts a traceback's frames ABOVE its head row in display
-// order; folding therefore runs over the chronological view (the reversed
-// input) and hands the rows back in display order, with block.frames kept
-// chronological so an expanded block reads like the engine printed it. A head
-// whose frames fall outside the loaded page yields an empty block and the row
-// renders unfolded. Rows outside blocks pass through untouched.
-export function foldTracebacks(entries: LogEntry[]): Array<{ entry: LogEntry; block?: TracebackBlock }> {
-  const folded: Array<{ entry: LogEntry; block?: TracebackBlock }> = [];
-  let block: TracebackBlock | undefined;
-  let instance = "";
-  for (const e of [...entries].reverse()) {
-    if (block && e.instance === instance && isTracebackFrame(e.line)) {
-      block.frames.push(e);
-      continue;
-    }
-    block = undefined;
-    if (isTracebackHead(e.line)) {
-      block = { head: e, frames: [] };
-      instance = e.instance;
-      folded.push({ entry: e, block });
-      continue;
-    }
-    folded.push({ entry: e });
-  }
-  return folded.reverse();
-}
-
-// buildQuery combines the free-form query and the selected chips. Chips OR
-// among themselves (one click covers several signatures) and AND with the
-// free-form text; multi-word chips are quoted for FTS5.
-export function buildQuery(q: string, chips: string[]): string {
-  const chipPart = chips
-    .map((c) => (/\s/.test(c) ? `"${c}"` : c))
-    .join(" OR ");
-  const text = q.trim();
-  const signatures = chips.length > 1 ? `(${chipPart})` : chipPart;
-  // FTS5 has no implicit AND beside parentheses; group text to preserve its ORs.
-  if (!text) return signatures;
-  return signatures ? `(${text}) AND ${signatures}` : text;
-}
-
-// highlightTokens extracts the literal terms a result line should emphasize:
-// quotes, grouping and FTS5 operators are structural, not content.
-export function highlightTokens(query: string): string[] {
-  return query
-    .replace(/\(|\)|"/g, " ")
-    .split(/\s+/)
-    .filter((t) => t && t.toUpperCase() !== "OR" && t.toUpperCase() !== "AND" && t.toUpperCase() !== "NOT");
-}
-
-export function HighlightedLine({ line, tokens }: { line: string; tokens: string[] }) {
-  if (!tokens.length) return <>{line}</>;
-  const escaped = tokens.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-  const re = new RegExp(`(${escaped.join("|")})`, "gi");
-  const parts = line.split(re);
-  return (
-    <>
-      {parts.map((part, i) =>
-        re.test(part) && escaped.some((e) => new RegExp(`^${e}$`, "i").test(part)) ? (
-          <mark key={i} style={{ padding: "0 1px", borderRadius: 2, background: "#ffe58f" }}>
-            {part}
-          </mark>
-        ) : (
-          <span key={i}>{part}</span>
-        ),
-      )}
-    </>
-  );
-}
-
-const LEVEL_COLORS: Record<string, string> = {
-  error: "#cf1322",
-  fatal: "#a8071a",
-  warn: "#d46b08",
-  debug: "#8a94a6",
-};
-
-export function levelColor(level?: string): string | undefined {
-  return level ? LEVEL_COLORS[level] : undefined;
-}
-
-// toCsv renders the current result set for offline analysis.
-export function toCsv(entries: LogEntry[]): string {
-  const esc = (v: string | number) => {
-    const s = String(v);
-    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-  };
-  const head = "TimeMS,Level,Source,Instance,Node,Line";
-  const rows = entries.map((e) => [e.time_ms, e.level, e.source, e.instance, e.node, e.line].map(esc).join(","));
-  return [head, ...rows].join("\n");
-}
-
 /** How many instances one search offers; typing narrows the list on the server. */
 const INSTANCE_PICKER_PAGE_SIZE = 50;
 /** How long typing in the instance filter pauses before the server is searched. */
@@ -144,6 +48,7 @@ const INSTANCE_SEARCH_DEBOUNCE_MS = 250;
 
 export default function LogsPage() {
   const { t } = useTranslation("logs");
+  const { t: tCommon } = useTranslation("common");
   // Seeds the instance filter and, when both bounds are present, an absolute
   // from/to (e.g. the service monitor page's "→" per-line link,
   // /logs?instance=<uuid>&from=<ms>&to=<ms>) from a deep link - read once on
@@ -153,6 +58,8 @@ export default function LogsPage() {
   // control's custom window, adjustable or replaced like any other choice.
   const [searchParams] = useSearchParams();
   const [absoluteWindow, setAbsoluteWindow] = useState<AbsoluteWindow | null>(() => initialAbsoluteWindow(searchParams));
+  const searchInput = useRef<HTMLInputElement>(null);
+  const instanceAnchor = useRef<HTMLDivElement>(null);
   const [q, setQ] = useState("");
   const [chips, setChips] = useState<string[]>([]);
   const [instance, setInstance] = useState<string | undefined>(() => searchParams.get("instance") || undefined);
@@ -174,7 +81,7 @@ export default function LogsPage() {
   const [instanceStatus, setInstanceStatus] = useState<"loading" | "ready" | "error">("loading");
 
   // Context window: anchored on one hit, grep -C style, N is user-adjustable.
-  const [context, setContext] = useState<{ anchor: LogEntry; rows: LogEntry[]; matchIndex: number } | null>(null);
+  const [context, setContext] = useState<{ anchor: LogEntry; count: number; rows: LogEntry[]; matchIndex: number } | null>(null);
   const [contextN, setContextN] = useState<number | undefined>(5);
   const [contextLoading, setContextLoading] = useState(false);
   const [expandedBlocks, setExpandedBlocks] = useState<Set<string>>(new Set());
@@ -252,8 +159,9 @@ export default function LogsPage() {
   const [instanceSearch, setInstanceSearch] = useState("");
   useEffect(() => {
     let current = true;
-    setInstanceStatus("loading");
+    // Local prefix matches remain available until the server search starts.
     const timer = window.setTimeout(() => {
+      setInstanceStatus("loading");
       api.instancesPage({ page: 1, page_size: INSTANCE_PICKER_PAGE_SIZE, q: instanceSearch })
         .then((page) => {
           if (!current) return;
@@ -310,7 +218,7 @@ export default function LogsPage() {
       // Agent/server rows carry no instance: scope the window by node instead.
       // A line is a row of the member that keeps it: its window comes from there.
       const win = await api.logsContext(anchor.instance, anchor.node, anchor.time_ms, anchor.id, n, n, anchor.member);
-      setContext({ anchor, rows: win.items, matchIndex: win.match_index });
+      setContext({ anchor, count: n, rows: win.items, matchIndex: win.match_index });
     } catch {
       setContext(null);
     } finally {
@@ -335,68 +243,104 @@ export default function LogsPage() {
     });
   };
 
+  const prefix = instanceSearch === instance ? instanceSearch.toLowerCase() : "";
+  const matchingInstances = prefix ? instanceOptions.filter(item => item.uuid.toLowerCase().startsWith(prefix)) : [];
+  const shownInstances = matchingInstances.length
+    ? [...matchingInstances, ...instanceOptions.filter(item => !item.uuid.toLowerCase().startsWith(prefix))]
+    : instanceOptions;
+
   const pickInstance = (uuid: string) => {
     setInstance(uuid);
   };
 
   return (
     <div>
-      <PageHeader title={t("title")} description={t("description")} />
-      <Card
-        title={t("search.title")}
-        extra={
-          <Space size={12}>
+      <PageHeader title={t("title")} />
+      <section aria-labelledby="logs-search-title">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 id="logs-search-title" className="platform-block-title mb-0">{t("search.title")}</h2>
+          <div className="flex flex-wrap items-center justify-end gap-3">
             {total !== undefined && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
+              <span className="text-label text-fg-subtle">
                 {capped ? t("search.matchesCapped", { count: total }) : t("search.matches", { count: total })}
-              </Typography.Text>
+              </span>
             )}
-            <span>
-              <Switch aria-label={t("search.autoRefresh")} size="small" checked={auto} onChange={setAuto} />{" "}
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {t("search.autoRefresh")}
-              </Typography.Text>
-            </span>
-            <Button size="small" icon={<DownloadOutlined />} onClick={exportCsv} disabled={!entries.length}>
+            <Switch
+              label={t("search.autoRefresh")}
+              checked={auto}
+              onCheckedChange={setAuto}
+              className="gap-1.5 p-0 [&_[data-slot=switch-label]]:text-label [&_[data-slot=switch-label]]:text-fg-subtle"
+            />
+            <Button variant="tertiary" size="sm" leadingIcon={DownloadIcon} onClick={exportCsv} disabled={!entries.length}>
               {t("search.export")}
             </Button>
             {updatedAt && (
-              <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-                {t("search.updated", { time: updatedAt.toLocaleTimeString() })}
-              </Typography.Text>
+              <span className="text-label text-fg-subtle">{t("search.updated", { time: updatedAt.toLocaleTimeString() })}</span>
             )}
-          </Space>
-        }
-      >
-        <Space direction="vertical" style={{ width: "100%" }} size={12}>
+          </div>
+        </div>
+        <div className="flex flex-col gap-3 pt-3">
           <MemberCoverageNotice coverages={[coverage.search, coverage.histogram]} />
           <LogsHistogram buckets={histogram} onPick={pickBucket} />
-          <Input.Search
-            placeholder={t("search.placeholder")}
-            enterButton={t("search.button")}
-            allowClear
-            loading={loading}
-            value={q}
-            onChange={(e) => setQ(e.target.value)}
-            onSearch={() => runSearch(false)}
-          />
-          <Space wrap>
-            <AutoComplete
-              allowClear
-              style={{ minWidth: 220 }}
-              placeholder={t("search.instancePlaceholder")}
-              aria-label={t("search.instancePlaceholder")}
-              value={instance}
-              onChange={(v) => setInstance(v || undefined)}
-              onSearch={setInstanceSearch}
-              options={instanceOptions.map((i) => ({ value: i.uuid, title: i.uuid, label: `${shortId(i.uuid)} · ${i.state}` }))}
-              notFoundContent={
-                instanceStatus === "error"
-                  ? <span role="alert" style={{ color: "var(--fg-danger)" }}>{t("search.instanceError")}</span>
-                  : t(instanceStatus === "loading" ? "search.instanceLoading" : "search.instanceEmpty")
-              }
-              filterOption={false}
-            />
+          <form className="flex items-center gap-2" onSubmit={(e) => { e.preventDefault(); void runSearch(false); }}>
+            <InputGroup className="flex-1">
+              <InputGroupInput
+                ref={searchInput}
+                placeholder={t("search.placeholder")}
+                aria-label={t("search.placeholder")}
+                value={q}
+                onChange={(e) => setQ(e.target.value)}
+                onKeyDown={(e) => { if (e.key === "Enter" && (e.nativeEvent.isComposing || e.keyCode === 229)) e.preventDefault(); }}
+              />
+              {q && (
+                <InputGroupAddon align="inline-end">
+                  <InputGroupButton iconOnly className="[&_svg]:size-4!" aria-label={tCommon("picker.clear")} onClick={() => { setQ(""); searchInput.current?.focus(); }}>
+                    <ConsoleIcon.close />
+                  </InputGroupButton>
+                </InputGroupAddon>
+              )}
+            </InputGroup>
+            <Button type="submit" variant="primary" loading={loading}>{t("search.button")}</Button>
+          </form>
+          <div className="flex flex-wrap items-center gap-2">
+            <Autocomplete.Root<string>
+              mode="none"
+              openOnInputClick
+              autoHighlight={matchingInstances.length > 0}
+              items={shownInstances.map(item => item.uuid)}
+              value={instance ?? ""}
+              onValueChange={(value, details) => {
+                setInstance(value || undefined);
+                if (details.reason === "input-change" || !value) setInstanceSearch(value);
+              }}
+            >
+              <div ref={instanceAnchor} className="w-[220px] min-w-0">
+                <ComboboxInput
+                  placeholder={t("search.instancePlaceholder")}
+                  aria-label={t("search.instancePlaceholder")}
+                  showClear={!!instance}
+                  clearAriaLabel={tCommon("picker.clear")}
+                  triggerAriaLabel={tCommon("picker.open")}
+                  onKeyDown={event => {
+                    if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventBaseUIHandler();
+                    else if (event.key === "Tab") selectOnTab(event, instanceStatus !== "ready");
+                    else keepChoiceOnEscape(event);
+                  }}
+                />
+              </div>
+              <ComboboxContent anchor={instanceAnchor} onMouseDown={event => event.preventDefault()}>
+                <ComboboxEmpty>
+                  {instanceStatus === "error"
+                    ? <span role="alert" className="text-fg-danger">{t("search.instanceError")}</span>
+                    : t(instanceStatus === "loading" ? "search.instanceLoading" : "search.instanceEmpty")}
+                </ComboboxEmpty>
+                <ComboboxList>
+                  {shownInstances.map(item => <ComboboxItem key={item.uuid} value={item.uuid} title={item.uuid}>
+                    {shortId(item.uuid)} · {item.state}
+                  </ComboboxItem>)}
+                </ComboboxList>
+              </ComboboxContent>
+            </Autocomplete.Root>
             {/* Nodes are searched on the server, not listed whole. */}
             <NodePicker
               allowClear
@@ -406,50 +350,45 @@ export default function LogsPage() {
               value={node}
               onChange={(next) => setNode(next as string | undefined)}
             />
-            <Select
-              allowClear
-              style={{ minWidth: 130 }}
+            <OptionSelect
+              clearable
+              className="min-w-[130px]"
               placeholder={t("search.levelPlaceholder")}
               aria-label={t("search.levelPlaceholder")}
               value={level}
-              onChange={setLevel}
+              onChange={(v) => setLevel(v || undefined)}
               options={["info", "warn", "error", "fatal"].map((l) => ({ value: l, label: `≥ ${l}` }))}
             />
-            <Select
-              style={{ minWidth: 130 }}
+            <OptionSelect
+              className="min-w-[130px]"
               aria-label={t("search.sourceLabel")}
-              value={source ?? ""}
-              onChange={setSource}
+              value={source || ALL_SOURCE}
+              onChange={(v) => setSource(v === ALL_SOURCE ? "" : v)}
               options={[
                 { value: "instance", label: t("search.sourceInstance") },
                 { value: "node", label: t("search.sourceNode") },
                 { value: "agent", label: t("search.sourceAgent") },
                 { value: "server", label: t("search.sourceServer") },
-                { value: "", label: t("search.sourceAll") },
+                { value: ALL_SOURCE, label: t("search.sourceAll") },
               ]}
             />
             <LogsRangeControl
               range={range}
               window={absoluteWindow}
               onPreset={setRange}
-              onWindow={(next) => {
-                setAbsoluteWindow(next);
-                setRange("custom");
-              }}
+              onWindow={(next) => { setAbsoluteWindow(next); setRange("custom"); }}
             />
-          </Space>
-          <Space wrap size={6}>
-            <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-              {t("search.quick")}
-            </Typography.Text>
+          </div>
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="text-label text-fg-subtle">{t("search.quick")}</span>
             {QUICK_CHIPS.map((c) => {
               const active = chips.includes(c);
               return (
                 <Button
                   key={c}
                   data-testid={`log-quick-${c}`}
-                  size="small"
-                  type={active ? "primary" : "default"}
+                  size="sm"
+                  variant={active ? "primary" : "tertiary"}
                   aria-pressed={active}
                   onClick={() => setChips((prev) => (prev.includes(c) ? prev.filter((x) => x !== c) : [...prev, c]))}
                 >
@@ -457,109 +396,98 @@ export default function LogsPage() {
                 </Button>
               );
             })}
-          </Space>
-          {error && (
-            <Typography.Text type="danger">
-              {t("search.error")}: {error.message}
-            </Typography.Text>
-          )}
+          </div>
+          {error && <p role="alert" className="m-0 text-body text-fg-danger">{t("search.error")}: {error.message}</p>}
           {context && (
-            <Card size="small" title={t("search.contextTitle", { count: contextN })} extra={<Button size="small" onClick={() => setContext(null)}>{t("search.contextClose")}</Button>}>
-              <Space wrap style={{ marginBottom: 8 }} align="center">
-                <span style={{ fontSize: 12, color: "rgba(0,0,0,0.45)" }}>{t("search.contextLines")}</span>
-                <Select
-                  size="small"
-                  style={{ width: 90 }}
-                  value={[5, 10, 20, 50, 100].includes(contextN ?? 0) ? contextN : undefined}
-                  placeholder={t("search.contextCustom")}
-                  onChange={(n) => {
-                    setContextN(n);
-                    void loadContext(context.anchor, n);
-                  }}
-                  options={[5, 10, 20, 50, 100].map((n) => ({ value: n, label: `± ${n}` }))}
-                />
-                <InputNumber
-                  size="small"
-                  min={1}
-                  max={1000}
-                  value={contextN}
-                  onChange={(v) => {
-                    const n = typeof v === "number" ? v : undefined;
-                    setContextN(n);
-                    if (n) void loadContext(context.anchor, n);
-                  }}
-                />
-              </Space>
-              <div style={{ fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: "var(--font-size-body)" }}>
-                {context.rows.map((e, i) => (
-                  <div
-                    key={`${e.member ?? ""}-${e.time_ms}-${e.id}`}
-                    style={{
-                      display: "flex", gap: 12, padding: "2px 8px", whiteSpace: "pre-wrap", wordBreak: "break-all",
-                      background: i === context.matchIndex ? "#fffbe6" : undefined,
-                      borderLeft: i === context.matchIndex ? "3px solid #faad14" : "3px solid transparent",
+            <Card className="border border-border-subtle">
+              <CardHeader className="items-center gap-2 border-b border-border-subtle px-3 pt-3 pb-2">
+                <CardTitle>{t("search.contextTitle", { count: context.count })}</CardTitle>
+                <CardAction className="self-center">
+                  <Button variant="tertiary" size="sm" onClick={() => setContext(null)}>{t("search.contextClose")}</Button>
+                </CardAction>
+              </CardHeader>
+              <CardContent className="px-3 pt-3">
+                <div className="mb-2 flex flex-wrap items-center gap-2">
+                  <span className="text-label text-fg-subtle">{t("search.contextLines")}</span>
+                  <OptionSelect
+                    size="sm"
+                    className="w-[90px]"
+                    aria-label={t("search.contextLines")}
+                    value={[5, 10, 20, 50, 100].includes(contextN ?? 0) ? String(contextN) : undefined}
+                    placeholder={t("search.contextCustom")}
+                    onChange={(v) => { const n = Number(v); setContextN(n); void loadContext(context.anchor, n); }}
+                    options={[5, 10, 20, 50, 100].map((n) => ({ value: String(n), label: `± ${n}` }))}
+                  />
+                  <NumberInput
+                    size="sm"
+                    className="w-24"
+                    aria-label={t("search.contextCustom")}
+                    min={1}
+                    max={1000}
+                    value={contextN ?? null}
+                    onChange={(v) => {
+                      const n = typeof v === "number" ? v : undefined;
+                      if (n != null && (n < 1 || n > 1000)) return;
+                      setContextN(n);
+                      if (n) void loadContext(context.anchor, n);
                     }}
-                  >
-                    <span style={{ color: "rgba(0,0,0,0.45)", flex: "none" }}>{formatTimeSec(e.time_ms)}</span>
-                    <span style={{ color: levelColor(e.level) || undefined }}>
-                      <HighlightedLine line={e.line} tokens={i === context.matchIndex ? tokens : []} />
-                    </span>
-                  </div>
-                ))}
-              </div>
+                  />
+                </div>
+                <div className="dark" style={logSurfaceStyle}>
+                  {context.rows.map((e, i) => (
+                    <div
+                      key={`${e.member ?? ""}-${e.time_ms}-${e.id}`}
+                      className={`flex gap-3 border-l-[3px] px-2 py-0.5 whitespace-pre-wrap break-all ${i === context.matchIndex ? "border-warning-border bg-warning-surface-subtle" : "border-transparent"}`}
+                    >
+                      <span className="flex-none text-fg-subtle">{formatTimeSec(e.time_ms)}</span>
+                      <span style={{ color: levelColor(e.level) || undefined }}>
+                        <HighlightedLine line={e.line} tokens={i === context.matchIndex ? tokens : []} />
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </CardContent>
             </Card>
           )}
-          <div data-testid="log-rows" style={{ border: "1px solid #e4e8f0", borderRadius: 8, overflow: "auto", maxHeight: 560 }}>
-            {entries.length === 0 && !loading && (
-              <div style={{ padding: 32, textAlign: "center", color: "rgba(0,0,0,0.45)" }}>{t("search.empty")}</div>
-            )}
+          <div data-testid="log-rows" style={logSurfaceStyle} className="dark max-h-[560px] overflow-auto rounded-lg border border-border">
+            {entries.length === 0 && !loading && <div className="p-8 text-center text-fg-subtle">{t("search.empty")}</div>}
             {blocks.map(({ entry: e, block }) => {
               const key = `${e.member ?? ""}-${e.instance}-${e.time_ms}-${e.id}`;
               return (
                 <div key={key}>
-                  <div
-                    data-testid="log-row"
-                    style={{ display: "flex", gap: 12, padding: "3px 12px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: "var(--font-size-body)", borderBottom: "1px solid #f0f2f5", whiteSpace: "nowrap", alignItems: "baseline" }}
-                  >
-                    <span style={{ color: "rgba(0,0,0,0.45)", flex: "none" }}>{formatTimeSec(e.time_ms)}</span>
-                    <span
-                      role="button"
+                  <div data-testid="log-row" className="flex items-baseline gap-3 border-b border-border-subtle px-3 py-[3px] font-mono text-body whitespace-nowrap">
+                    <span className="flex-none text-fg-subtle">{formatTimeSec(e.time_ms)}</span>
+                    <button
+                      type="button"
                       title={e.instance}
                       onClick={() => pickInstance(e.instance)}
-                      style={{ color: "#2456f0", cursor: "pointer", flex: "none", width: 76 }}
+                      className="w-[76px] flex-none cursor-pointer rounded-xs border-0 bg-transparent p-0 text-left font-mono text-fg-brand hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring"
                     >
                       {shortId(e.instance)}
-                    </span>
+                    </button>
                     {e.level && (
-                      <span style={{ color: levelColor(e.level), fontWeight: 600, flex: "none", width: 44 }} data-testid="log-level">
+                      <span className="w-11 flex-none font-semibold" style={{ color: levelColor(e.level) }} data-testid="log-level">
                         {e.level}
                       </span>
                     )}
-                      {block && block.frames.length > 0 ? (
-                      <span style={{ flex: 1, display: "flex", gap: 8, alignItems: "baseline" }}>
-                        <span style={{ color: levelColor("error") }}>
-                          <HighlightedLine line={block.head.line} tokens={tokens} />
-                        </span>
-                        <Button
-                          size="small"
-                          type="link"
-                          data-testid="traceback-toggle"
-                          onClick={() => toggleBlock(key)}
-                        >
+                    {block && block.frames.length > 0 ? (
+                      <span className="flex flex-1 items-baseline gap-2">
+                        <span style={{ color: levelColor("error") }}><HighlightedLine line={block.head.line} tokens={tokens} /></span>
+                        <Button size="sm" variant="link" data-testid="traceback-toggle" onClick={() => toggleBlock(key)}>
                           {expandedBlocks.has(key)
                             ? t("traceback.collapse", { count: block.frames.length })
                             : t("traceback.expand", { count: block.frames.length })}
                         </Button>
                       </span>
                     ) : (
-                      <span style={{ display: "flex", flex: 1, gap: 8, alignItems: "baseline" }}>
-                        <span style={{ color: levelColor(e.level), whiteSpace: "pre-wrap", wordBreak: "break-all" }}>
+                      <span className="flex flex-1 items-baseline gap-2">
+                        <span className="whitespace-pre-wrap break-all" style={{ color: levelColor(e.level) }}>
                           <HighlightedLine line={e.line} tokens={tokens} />
                         </span>
                         <Button
-                          size="small"
-                          type="link"
-                          style={{ marginLeft: "auto", flex: "none" }}
+                          size="sm"
+                          variant="link"
+                          className="ml-auto flex-none"
                           data-testid="context-button"
                           loading={contextLoading && context?.anchor.id === e.id && context?.anchor.member === e.member}
                           onClick={() => toggleContext(e)}
@@ -570,9 +498,9 @@ export default function LogsPage() {
                     )}
                   </div>
                   {block && expandedBlocks.has(key) && (
-                    <div style={{ background: "#fff7f6", borderBottom: "1px solid #f0f2f5", padding: "4px 12px 6px 60px", fontFamily: "SFMono-Regular, Menlo, Consolas, monospace", fontSize: "var(--font-size-body)" }}>
+                    <div className="border-b border-border-subtle py-1 pr-3 pb-1.5 pl-[60px] font-mono text-body">
                       {block.frames.map((f) => (
-                        <div key={`${f.member ?? ""}-${f.time_ms}-${f.id}`} style={{ whiteSpace: "pre-wrap", wordBreak: "break-all", color: levelColor("error") }}>
+                        <div key={`${f.member ?? ""}-${f.time_ms}-${f.id}`} className="whitespace-pre-wrap break-all" style={{ color: levelColor("error") }}>
                           {f.line}
                         </div>
                       ))}
@@ -582,18 +510,14 @@ export default function LogsPage() {
               );
             })}
           </div>
-          <Space wrap>
-            <Button size="small" onClick={() => runSearch(false)} loading={loading}>
-              {t("search.refresh")}
-            </Button>
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="tertiary" size="sm" onClick={() => runSearch(false)} loading={loading}>{t("search.refresh")}</Button>
             {hasMore && (
-              <Button size="small" onClick={() => runSearch(true)} loading={loading}>
-                {t("search.loadMore")}
-              </Button>
+              <Button variant="tertiary" size="sm" onClick={() => runSearch(true)} loading={loading}>{t("search.loadMore")}</Button>
             )}
-          </Space>
-        </Space>
-      </Card>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

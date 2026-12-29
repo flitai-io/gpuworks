@@ -381,6 +381,7 @@ func apple(generation string, tiers ...string) []GPU {
 //   - Hygon: K100_AI (probe capture in seed/gpu_names_test.go:37), Z100 (accelerator/hygon.go:16),
 //     BW100 / BW105 / BW150 / BW200 (Hygon BW DCU series covered by ADR 0009 decision 10 & seed BW regex).
 //   - PPU: M890P from built-in M890P seed specs (seed/ppu_m890p_test.go).
+//   - MetaX: MXC550 from mx-smi/PCI probe (9999:4000, accelerator/metax.go:23) and built-in Qwen4 MXC550 specs.
 //
 // Listing a card here enables hypothetical template filtering only; it makes no
 // runtime support claim and never alters deployment scheduling.
@@ -453,10 +454,11 @@ var catalog = func() []GPU {
 			"Ascend 910C": {"Ascend910C"},
 		})...)
 	result = append(result, withAliases(domestic(accelerator.VendorHygon,
-		"Hygon K100", "Hygon K100_AI", "Hygon K500", "Hygon Z100",
+		"Hygon K100", "Hygon K100_AI", "Hygon K500", "Hygon K500SM_AI", "Hygon Z100",
 		"Hygon BW100", "Hygon BW105", "Hygon BW150", "Hygon BW200", "Hygon BW1000", "Hygon BW1100"),
 		map[string][]string{
-			"Hygon K100_AI": {"K100AI", "K100 AI"},
+			"Hygon K100_AI":   {"K100AI", "K100 AI"},
+			"Hygon K500SM_AI": {"K500SMAI", "K500SM AI"},
 		})...)
 	result = append(result, withAliases(domestic(accelerator.VendorPPU,
 		"PPU ZW810E", "PPU M890", "PPU M890P"),
@@ -465,12 +467,24 @@ var catalog = func() []GPU {
 			"PPU M890":   {"M890", "PPU-M890"},
 			"PPU M890P":  {"M890P", "ZW M890P", "PPU-M890P"},
 		})...)
+	result = append(result, withAliases(domestic(accelerator.VendorMetaX,
+		"MetaX MXC550"),
+		map[string][]string{
+			"MetaX MXC550": {"MXC550"},
+		})...)
 	result = append(result, finalizeGPU(GPU{
 		Vendor:       accelerator.VendorKunlunxin,
 		Name:         "Kunlunxin P800 PCIe",
 		Category:     CategoryDomestic,
 		Architecture: "KL3",
 		Aliases:      []string{"P800", "Kunlunxin P800"},
+	}))
+	result = append(result, finalizeGPU(GPU{
+		Vendor:       accelerator.VendorKunlunxin,
+		Name:         "Kunlunxin P800 OAM",
+		Category:     CategoryDomestic,
+		Architecture: "KL3",
+		ArchID:       "kl3",
 	}))
 	// MTT S4000: measured on real hardware (mp_22, 48 GiB). The other
 	// products of the line are not listed, because nothing has been read

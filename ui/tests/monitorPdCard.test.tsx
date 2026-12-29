@@ -139,7 +139,7 @@ test("the PD card renders every field's value, and the top fallback reasons", as
   assert.ok(within(kv).getByText("1878 ms"));
   assert.ok(within(kv).getByText("217.1 MB"));
   assert.ok(within(kv).getByText("167.7 MB/s"));
-  assert.ok(within(kv).getByText("2").closest(".ant-typography-danger"), "failures are flagged");
+  assert.ok(within(kv).getByText("2").closest(".text-fg-danger"), "failures are flagged");
   assert.ok(within(kv).getByText("0"));
   // Its labels say KV, so none reads as the prefill stage's.
   for (const label of ["KV transfer mean", "KV transfer p95", "KV mean size", "KV transfer rate", "KV transfer failed", "KV transfer expired"]) {

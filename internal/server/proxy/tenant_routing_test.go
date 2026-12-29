@@ -2,9 +2,11 @@ package proxy
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -35,7 +37,7 @@ func newTenantRoutingRig(t *testing.T) *tenantRoutingRig {
 		t.Fatal(err)
 	}
 	second := st.InTenant(2)
-	carol, _, err := second.CreateExternalUser("carol", "acme", "corp:9")
+	carol, _, err := second.CreateExternalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "carol", "acme", "corp:9")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -63,10 +65,10 @@ func newTenantRoutingRig(t *testing.T) *tenantRoutingRig {
 			rig.gamma = dep.ID
 		}
 	}
-	if rig.mineKey, err = st.InTenant(store.DefaultTenantID).CreateAPIKey("mine", 0); err != nil {
+	if rig.mineKey, err = st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "mine", 0); err != nil {
 		t.Fatal(err)
 	}
-	if rig.theirKey, err = second.CreateAPIKey("theirs", carol.ID); err != nil {
+	if rig.theirKey, err = second.CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "theirs", carol.ID); err != nil {
 		t.Fatal(err)
 	}
 	rig.p.routes.rebuild()
@@ -138,7 +140,7 @@ func TestGatewayRoutesAKeyOnlyToItsTenant(t *testing.T) {
 // gamma is denied, while asking for the default tenant's beta is not found.
 func TestGatewayDeniesOnlyWithinTheKeysTenant(t *testing.T) {
 	rig := newTenantRoutingRig(t)
-	scoped, err := rig.st.InTenant(2).CreateScopedAPIKey("their-scoped", rig.carol, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.theirAlpha}})
+	scoped, err := rig.st.InTenant(2).CreateScopedAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "their-scoped", rig.carol, store.APIKeyScope{Restricted: true, DeploymentIDs: []uint{rig.theirAlpha}}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,5 +203,62 @@ func TestInstanceProbeFindsTheReplicaInItsDeploymentsTenant(t *testing.T) {
 		if !pinned || rejection != nil || selected == nil || selected.ID != c.dep {
 			t.Fatalf("probe of %s in tenant %d: pinned %v, rejection %v, selected %+v", c.uuid, dep.TenantID, pinned, rejection, selected)
 		}
+	}
+}
+
+// Platform-configured external AI provider models are callable from the
+// playground only in the default tenant: callers in any other tenant
+// receive 404 EXTERNAL_MODEL_NOT_FOUND and never reach the external provider.
+func TestGatewayPlaygroundExternalModelsAreDefaultTenantOnly(t *testing.T) {
+	var hits atomic.Int32
+	upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"choices":[{"message":{"content":"ok"}}]}`))
+	}))
+	t.Cleanup(upstream.Close)
+
+	rig := newTenantRoutingRig(t)
+	box, err := auth.NewSecretbox("playground-tenant-external-test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	encrypted, err := store.EncryptAIKey(box, "platform-secret-key")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := rig.st.CreateAIConfig(&store.AIConfig{
+		Name: "PlatformAI", Preset: "custom", BaseURL: upstream.URL + "/v1", APIKey: encrypted, Model: "GPT-5",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := rig.p.PlaygroundHandler(box)
+	body := fmt.Sprintf(`{"model":"external:%d:GPT-5","messages":[{"role":"user","content":"hi"}]}`, cfg.ID)
+
+	ask := func(claims auth.Claims) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/playground/v1/chat/completions", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/json")
+		req = req.WithContext(auth.WithClaims(req.Context(), claims))
+		rec := httptest.NewRecorder()
+		handler(rec, req)
+		return rec
+	}
+
+	// Non-default tenant callers (admin and member) are refused with 404 and never hit upstream.
+	for _, role := range []string{auth.RoleAdmin, "user"} {
+		rec := ask(auth.Claims{UserID: rig.carol, TenantID: 2, Role: role})
+		if rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), ErrorExternalModelNotFound) {
+			t.Fatalf("tenant 2 %s calling external model = %d %s, want 404 %s", role, rec.Code, rec.Body, ErrorExternalModelNotFound)
+		}
+	}
+	if hits.Load() != 0 {
+		t.Fatalf("external upstream was called %d times by non-default tenant", hits.Load())
+	}
+
+	// Default tenant caller succeeds.
+	rec := ask(auth.Claims{UserID: 1, TenantID: auth.DefaultTenantID, Role: auth.RoleAdmin})
+	if rec.Code != http.StatusOK || hits.Load() != 1 {
+		t.Fatalf("default tenant calling external model = %d hits=%d body=%s", rec.Code, hits.Load(), rec.Body)
 	}
 }

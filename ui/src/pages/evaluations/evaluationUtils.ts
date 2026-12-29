@@ -5,13 +5,56 @@ import { formatTime } from "../../i18n/datetime.ts";
 
 export type BenchmarkMode = BenchmarkRun["mode"];
 
-export function parseNumbers(raw?: string): number[] {
-	return (raw || "").split(/[,，\s]+/).map(Number).filter((n) => Number.isInteger(n) && n > 0);
+export interface ParsedNumberList {
+	values: number[];
+	invalid: string[];
+}
+
+function splitTokens(raw?: string): string[] {
+	return (raw == null ? "" : String(raw)).split(/[,，\s]+/).filter(Boolean);
+}
+
+// parseNumbers reads a list of positive integers without silently dropping
+// malformed tokens: non-integers, non-positive values, and non-numeric tokens
+// are returned in `invalid`.
+export function parseNumbers(raw?: string): ParsedNumberList {
+	const values: number[] = [];
+	const invalid: string[] = [];
+	for (const token of splitTokens(raw)) {
+		const n = Number(token);
+		if (Number.isSafeInteger(n) && n > 0) values.push(n);
+		else invalid.push(token);
+	}
+	return { values, invalid };
 }
 
 // parseRates reads a list of positive arrival rates (req/s); fractions allowed.
-export function parseRates(raw?: string): number[] {
-	return (raw || "").split(/[,，\s]+/).filter(Boolean).map(Number).filter((n) => Number.isFinite(n) && n > 0);
+// Non-positive or non-numeric tokens are returned in `invalid` instead of dropped.
+export function parseRates(raw?: string): ParsedNumberList {
+	const values: number[] = [];
+	const invalid: string[] = [];
+	for (const token of splitTokens(raw)) {
+		const n = Number(token);
+		if (Number.isFinite(n) && n > 0) values.push(n);
+		else invalid.push(token);
+	}
+	return { values, invalid };
+}
+
+export function validatePositiveIntList(raw: string | undefined, t: TFunction): true | string {
+	const { values, invalid } = parseNumbers(raw);
+	if (invalid.length > 0) return String(t("wizard.positiveIntegersInvalid", { items: invalid.join(String(t("queue.separator"))) }));
+	if (!values.length) return String(t("wizard.positiveIntegersRequired"));
+	return true;
+}
+
+export function validateRateList(raw: string | undefined, maxCount: number, maxRate: number, t: TFunction): true | string {
+	const { values, invalid } = parseRates(raw);
+	if (invalid.length > 0) return String(t("wizard.positiveRatesInvalid", { items: invalid.join(String(t("queue.separator"))) }));
+	if (!values.length || values.length > maxCount || values.some((rate) => rate > maxRate)) {
+		return String(t("wizard.requestRatesInvalid", { max: maxRate, count: maxCount }));
+	}
+	return true;
 }
 
 // interactivity is the per-user output speed in tok/s/user: 1000 / TPOT(ms),

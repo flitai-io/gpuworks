@@ -184,11 +184,11 @@ func TestAutomationAdapterWakeWaitsAndWakesWhenItFits(t *testing.T) {
 	}
 
 	sc := &store.LifecycleSchedule{DeploymentID: dep.ID, Action: store.ScheduleActionSleep, Weekdays: automation.AllWeekdays, Minute: 60, Timezone: "Asia/Shanghai", SleepLevel: 2, Enabled: true}
-	if err := st.CreateLifecycleSchedule(sc); err != nil {
+	if err := st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), sc); err != nil {
 		t.Fatal(err)
 	}
 	broken := &store.LifecycleSchedule{DeploymentID: dep.ID, Action: store.ScheduleActionWake, Weekdays: 1, Minute: 0, Timezone: "Nowhere/Never", Enabled: true}
-	if err := st.CreateLifecycleSchedule(broken); err != nil {
+	if err := st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), broken); err != nil {
 		t.Fatal(err)
 	}
 	schedules, err := adapter.Schedules()
@@ -311,7 +311,7 @@ func TestAutomationRunsAPDRoleSchedule(t *testing.T) {
 		{DeploymentID: dep.ID, Action: store.ScheduleActionReplicas, Weekdays: automation.AllWeekdays, Minute: minute, Replicas: 0, Role: "decode", Enabled: true},
 	} {
 		order := order
-		if err := st.CreateLifecycleSchedule(&order); err != nil {
+		if err := st.CreateLifecycleSchedule(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &order); err != nil {
 			t.Fatal(err)
 		}
 		// A new order fires from its next occurrence: let the one a minute
@@ -353,7 +353,7 @@ func TestAutomationRunsAPDRoleSchedule(t *testing.T) {
 func TestAWakeLeavesTheCardsAPlacementWaitsFor(t *testing.T) {
 	adapter, st, dep := automationFixture(t)
 	anytime, _ := yieldpolicy.Parse(yieldpolicy.Anytime, yieldpolicy.Overrides{})
-	if err := st.SetDeploymentYieldPolicy(dep.ID, anytime); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, anytime); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetDeploymentSleep(dep.ID, 1); err != nil {
@@ -367,7 +367,7 @@ func TestAWakeLeavesTheCardsAPlacementWaitsFor(t *testing.T) {
 		t.Fatal(err)
 	}
 	idle, _ := yieldpolicy.Parse(yieldpolicy.Idle, yieldpolicy.Overrides{})
-	if err := st.SetDeploymentYieldPolicy(newcomer.ID, idle); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), newcomer.ID, idle); err != nil {
 		t.Fatal(err)
 	}
 	waits := placewait.New()
@@ -396,10 +396,10 @@ func TestAWakeLeavesTheCardsAPlacementWaitsFor(t *testing.T) {
 		t.Fatalf("waiting wake onto a placement's card = %v err=%v", woken, err)
 	}
 	// A newcomer that ranks lower does not hold the card.
-	if err := st.SetDeploymentYieldPolicy(newcomer.ID, anytime); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), newcomer.ID, anytime); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetDeploymentYieldPolicy(dep.ID, idle); err != nil {
+	if err := st.SetDeploymentYieldPolicy(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, idle); err != nil {
 		t.Fatal(err)
 	}
 	if woken, err := adapter.WakeWaiting(dep.ID, []string{"auto-1"}, nil); err != nil || len(woken) != 1 {

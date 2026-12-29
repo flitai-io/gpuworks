@@ -219,3 +219,106 @@ func TestGPUForeignBytesIsZeroWhenTheHoldersMemoryIsUnknown(t *testing.T) {
 		t.Fatalf("foreign %d available %d holders %d, want 0, 0 and the holder listed", item.ForeignBytes, item.AvailableBytes, len(item.ForeignProcesses))
 	}
 }
+
+// Reproduces the GWKS-1233 8x H20-3e (143771 MiB) ledger inventory: cards that
+// an operator enabled scheduling on while processes outside the platform hold
+// 107-143 GiB must not read as empty "available" cards (partial while memory
+// remains for slices; allocated once foreign memory plus headroom leaves zero
+// available bytes). Non-enabled held cards remain unusable.
+func TestOperatorEnabledForeignHeldCardsAreNotMarkedAvailable(t *testing.T) {
+	const h20Total int64 = 143771 << 20
+	rig := newTokenRig(t)
+	t.Cleanup(func() { _ = rig.st.Close() })
+	node, err := rig.st.RegisterNode("h20-foreign-ledger", store.HashToken("h20-foreign-ledger"), "172-30-8-111")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cards := []proto.GPUInfo{
+		{Index: 0, UUID: "GPU-h20-0", PCIeBDF: "0000:10:00.0", Name: "NVIDIA H20-3e", Vendor: "nvidia", MemoryTotalBytes: h20Total, Healthy: true, HealthStatus: "OK",
+			ForeignProcesses: []proto.CardProcess{{PID: 1001, Name: "VLLM::EngineCore", MemoryBytes: 131485138944}}},
+		{Index: 1, UUID: "GPU-h20-1", PCIeBDF: "0000:20:00.0", Name: "NVIDIA H20-3e", Vendor: "nvidia", MemoryTotalBytes: h20Total, Healthy: true, HealthStatus: "OK"},
+		{Index: 2, UUID: "GPU-h20-2", PCIeBDF: "0000:30:00.0", Name: "NVIDIA H20-3e", Vendor: "nvidia", MemoryTotalBytes: h20Total, Healthy: true, HealthStatus: "OK",
+			ForeignProcesses: []proto.CardProcess{{PID: 1002, Name: "/usr/bin/python3", MemoryBytes: 107898470400}}},
+		{Index: 3, UUID: "GPU-h20-3", PCIeBDF: "0000:35:00.0", Name: "NVIDIA H20-3e", Vendor: "nvidia", MemoryTotalBytes: h20Total, Healthy: true, HealthStatus: "OK",
+			ForeignProcesses: []proto.CardProcess{{PID: 1003, Name: "python3", MemoryBytes: 0}}},
+		{Index: 4, UUID: "GPU-h20-4", PCIeBDF: "0000:40:00.0", Name: "NVIDIA H20-3e", Vendor: "nvidia", MemoryTotalBytes: h20Total, Healthy: true, HealthStatus: "OK",
+			ForeignProcesses: []proto.CardProcess{{PID: 1004, Name: "sglang::scheduler_TP0_EP0", MemoryBytes: 143027863552}}},
+		{Index: 5, UUID: "GPU-h20-5", PCIeBDF: "0000:50:00.0", Name: "NVIDIA H20-3e", Vendor: "nvidia", MemoryTotalBytes: h20Total, Healthy: true, HealthStatus: "OK",
+			ForeignProcesses: []proto.CardProcess{{PID: 1005, Name: "VLLM::EngineCore", MemoryBytes: 131485138944}}},
+		{Index: 6, UUID: "GPU-h20-6", PCIeBDF: "0000:60:00.0", Name: "NVIDIA H20-3e", Vendor: "nvidia", MemoryTotalBytes: h20Total, Healthy: true, HealthStatus: "OK",
+			ForeignProcesses: []proto.CardProcess{{PID: 0, Name: "k8s-pod", MemoryBytes: 60 << 30}}},
+		{Index: 7, UUID: "GPU-h20-7", PCIeBDF: "0000:70:00.0", Name: "NVIDIA H20-3e", Vendor: "nvidia", MemoryTotalBytes: h20Total, Healthy: true, HealthStatus: "OK",
+			ForeignProcesses: []proto.CardProcess{{PID: 1007, Name: "sglang::scheduler_TP0_EP0", MemoryBytes: 144000000000}}},
+	}
+	if err := rig.st.UpdateNodeStatus(node.UUID, proto.NodeStatus{
+		Sys:  proto.SysInfo{OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "nvidia", PartitionSafetyProtocol: proto.PartitionSafetyForeignTracked},
+		GPUs: cards,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := rig.st.NodeWithGPUs(node.UUID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, idx := range []int{0, 2, 3, 4, 6, 7} {
+		gpu, ok := stored.GPUByIndex(idx)
+		if !ok {
+			t.Fatalf("missing GPU %d", idx)
+		}
+		if _, err := rig.st.SetCardScheduling(node.UUID, gpu.Ident, store.CardSchedulingSchedulable); err != nil {
+			t.Fatalf("enable GPU %d: %v", idx, err)
+		}
+	}
+
+	rec := rig.do(rig.session, http.MethodGet, "/api/v1/gpus", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/gpus = %d %s", rec.Code, rec.Body)
+	}
+	var resp dto.GPUListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	byIndex := map[int]dto.PhysicalGPU{}
+	for _, item := range resp.Items {
+		byIndex[item.Index] = item
+	}
+	for _, tc := range []struct {
+		index         int
+		state         string
+		schedulable   bool
+		allowed       bool
+		foreignBytes  int64
+		availBytes    int64
+		foreignCount  int
+		actionsString string
+	}{
+		{0, "partial", true, true, 131485138944, 11731940148, 1, "[stopped]"},
+		{1, "available", true, false, 0, h20Total, 0, "[stopped]"},
+		{2, "partial", true, true, 107898470400, 35318608692, 1, "[stopped]"},
+		// Operator-enabled with unknown foreign memory (MemoryBytes == 0 or PID == 0):
+		// ForeignHold returns 0, 0, true so available_bytes stays full and state stays available,
+		// while foreign_processes still exposes the holder.
+		{3, "available", true, true, 0, h20Total, 1, "[stopped]"},
+		{4, "partial", true, true, 143027863552, 189215540, 1, "[stopped]"},
+		{5, "unusable", false, false, 131485138944, 11731940148, 1, "[stopped schedulable]"},
+		{6, "available", true, true, 0, h20Total, 1, "[stopped]"},
+		{7, "allocated", true, true, 144000000000, 0, 1, "[stopped]"},
+	} {
+		got, ok := byIndex[tc.index]
+		if !ok {
+			t.Fatalf("GPU %d missing from inventory", tc.index)
+		}
+		if got.AllocationState != tc.state || got.Schedulable != tc.schedulable || got.SchedulingAllowed != tc.allowed ||
+			got.ForeignBytes != tc.foreignBytes || got.AvailableBytes != tc.availBytes || len(got.ForeignProcesses) != tc.foreignCount ||
+			fmt.Sprint(got.SchedulingActions) != tc.actionsString {
+			t.Errorf("GPU %d = state=%q sched=%v allowed=%v foreign=%d avail=%d procs=%d actions=%v, want state=%q sched=%v allowed=%v foreign=%d avail=%d procs=%d actions=%s",
+				tc.index, got.AllocationState, got.Schedulable, got.SchedulingAllowed, got.ForeignBytes, got.AvailableBytes, len(got.ForeignProcesses), got.SchedulingActions,
+				tc.state, tc.schedulable, tc.allowed, tc.foreignBytes, tc.availBytes, tc.foreignCount, tc.actionsString)
+		}
+	}
+	// 1 clean + 2 unknown-foreign enabled + 3 partial = 6 allocatable; 1 full-foreign = 1 allocated; 1 non-enabled = 1 unusable.
+	wantOverview := dto.GPUAllocationOverview{Allocatable: 6, Allocated: 1, Unusable: 1, Unknown: 0}
+	if resp.Overview.Allocation != wantOverview {
+		t.Fatalf("overview.allocation = %+v, want %+v", resp.Overview.Allocation, wantOverview)
+	}
+}

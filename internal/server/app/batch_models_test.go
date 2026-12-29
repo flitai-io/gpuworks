@@ -220,7 +220,7 @@ func TestBatchConsoleModelThroughTheStore(t *testing.T) {
 	if be, ok := err.(*api.BatchError); !ok || be.Status != 400 || be.Code != api.ErrorBatchModelEndpoint || be.Params["model"] != "serving" || be.Params["endpoint"] != "/v1/embeddings" {
 		t.Fatalf("a chat model for embeddings: err = %#v", err)
 	}
-	page, err := console.List(caller, nil, 1, 50)
+	page, err := console.List(caller, nil, "", 1, 50)
 	if err != nil || page.Total != 5 {
 		t.Fatalf("refused uploads left batches behind: %d %v", page.Total, err)
 	}
@@ -280,7 +280,7 @@ func TestBatchConsoleChecksTheModelsOfTheFile(t *testing.T) {
 	} else if raw, _ := json.Marshal(be.Params); string(raw) != `{"models":["g1","g2","g3","g4","g5"],"more":2}` {
 		t.Fatalf("seven unknown models params = %s", raw)
 	}
-	if page, err := console.List(caller, nil, 1, 50); err != nil || page.Total != 0 {
+	if page, err := console.List(caller, nil, "", 1, 50); err != nil || page.Total != 0 {
 		t.Fatalf("a refused file left %d batches (%v)", page.Total, err)
 	}
 	var files int64

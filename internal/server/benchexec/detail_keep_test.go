@@ -154,7 +154,7 @@ func TestServerExecutionKeepsDetailBeforeCommittingPointReference(t *testing.T) 
 		}
 		f.exec.d.Materials = memberdata.NewMaterials(holder)
 
-		run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{
+		run, err := f.st.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{
 			Name: "server-detail-keep", TargetKind: "external", BaseURL: srv.URL, Model: "m", LoadOrigin: "server",
 			Dataset: `{"kind":"random","input_tokens":8,"output_tokens":4}`, Mode: "grid", TokenizerRef: f.tok,
 			Search: `{"concurrency":[1],"isl":[8],"osl":[4],"requests_per_point_multiplier":2,"warmup_requests":0}`, KeepDetail: true,

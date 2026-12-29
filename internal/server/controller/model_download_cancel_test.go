@@ -37,7 +37,7 @@ func TestDeletingServiceWithdrawsOnlyItsUnneededDownload(t *testing.T) {
 				t.Fatal(err)
 			}
 			other := f.deployment(t, storage)
-			if err := f.st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+			if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 				t.Fatal(err)
 			}
 			if err := f.c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -47,7 +47,7 @@ func TestDeletingServiceWithdrawsOnlyItsUnneededDownload(t *testing.T) {
 			if got.State != proto.MFPending || got.DownloadDeploymentID != other.ID {
 				t.Fatalf("another service lost download: %+v", got)
 			}
-			if err := f.st.SetDeploymentState(other.ID, store.DeployDeleting); err != nil {
+			if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), other.ID, store.DeployDeleting); err != nil {
 				t.Fatal(err)
 			}
 			if err := f.c.reconcileDeployment(context.Background(), other.ID); err != nil {
@@ -75,7 +75,7 @@ func TestDeletingServicePreservesIndependentDownload(t *testing.T) {
 	if err := f.st.SetModelFileWriter(row.ID, f.node.ID); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.SetDeploymentState(dep.ID, store.DeployDeleting); err != nil {
+	if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.c.reconcileDeployment(context.Background(), dep.ID); err != nil {
@@ -107,7 +107,7 @@ func TestDeletingServiceDoesNotHandOffToUnrelatedSameModelLocation(t *testing.T)
 	if _, err := f.st.UpsertModelFile(&store.ModelFile{ModelID: f.model.ID, NodeID: f.other.ID, State: proto.MFPresent, Path: "/models/qwen"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.SetDeploymentState(owner.ID, store.DeployDeleting); err != nil {
+	if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), owner.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.c.reconcileDeployment(context.Background(), owner.ID); err != nil {
@@ -135,7 +135,7 @@ func TestDeletingServiceWithdrawsFailedDownloadBeforeReconnect(t *testing.T) {
 			if err := f.st.UpdateModelFileStatus(f.node.ID, proto.ModelFileStatus{Key: store.ModelFileKey(row.ID), State: state, TransferID: row.TransferID, Message: "temporary failure"}); err != nil {
 				t.Fatal(err)
 			}
-			if err := f.st.SetDeploymentState(owner.ID, store.DeployDeleting); err != nil {
+			if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), owner.ID, store.DeployDeleting); err != nil {
 				t.Fatal(err)
 			}
 			if err := f.c.reconcileDeployment(context.Background(), owner.ID); err != nil {
@@ -188,7 +188,7 @@ func TestADeploymentRestartsTheDownloadWithdrawnWithAnotherService(t *testing.T)
 	if err != nil || started.Acquisition != proto.ModelAcquireDownload || started.DownloadDeploymentID != first.ID {
 		t.Fatalf("the first service's download = %+v, %v", started, err)
 	}
-	if err := f.st.SetDeploymentState(first.ID, store.DeployDeleting); err != nil {
+	if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), first.ID, store.DeployDeleting); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.c.reconcileDeployment(context.Background(), first.ID); err != nil {

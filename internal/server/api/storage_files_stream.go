@@ -10,6 +10,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // Storage-files transfers: one PUT streams a body to the agent, one GET
@@ -78,6 +79,7 @@ func (a *apiHandlers) uploadStorageFile(w http.ResponseWriter, r *http.Request) 
 		writeStorageFilesErr(w, r, storageFilesAgentErr(target, proto.NewStorageFilesError(code, "%s", status.Error)))
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.StorageAuditObject(target.storage), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, dto.StorageFileUploadResult{Path: rel, Bytes: status.Bytes, Files: status.Files})
 }
 
@@ -183,8 +185,10 @@ func (a *apiHandlers) downloadStorageFile(w http.ResponseWriter, r *http.Request
 				"data_lane_attached", a.d.NodeStreams.DataLaneAttached(target.node.UUID),
 				"err", storageTransferErrorDetail(err, target.node.Token))
 		}
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.StorageAuditObject(target.storage), store.AuditResultFailed, ErrorStorageFileOperationFailed)
 		panic(http.ErrAbortHandler)
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.StorageAuditObject(target.storage), store.AuditResultOK, "")
 }
 
 // storageFileDisposition names the download; mime encodes a non-ASCII name

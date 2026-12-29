@@ -1,6 +1,7 @@
 import { Badge, type BadgeColor } from "../../components/ui/badge";
 import { Tooltip } from "../../components/ui/tooltip";
-import { ExclamationCircleFilled } from "@ant-design/icons";
+import AlertCircle from "@hugeicons/core-free-icons/AlertCircleIcon";
+import { createHugeIcon } from "@/lib/huge-icon";
 import { useTranslation } from "react-i18next";
 import type { AcceleratorPort, Network, NetworkRail, NetworkRole, NetworkTestRun, NetworkType, NetworkWarning } from "../../networkTypes";
 
@@ -92,22 +93,25 @@ export function warningText(t: (key: string, options?: Record<string, unknown>) 
   return t(`warning.${warning.code}`, params);
 }
 
+const AlertIcon = createHugeIcon(AlertCircle);
+
+/** The orange exclamation of a warning, with its reason on hover and focus. */
+export function WarningIcon({ text, className }: { text: string; className?: string }) {
+  return (
+    <Tooltip content={<span className="whitespace-pre-line">{text}</span>}>
+      <span role="img" aria-label={text} tabIndex={0} className={`inline-flex cursor-help rounded-full align-middle${className ? ` ${className}` : ""}`} style={{ color: "var(--warning)" }}>
+        <AlertIcon size={16} strokeWidth={2} aria-hidden="true" />
+      </span>
+    </Tooltip>
+  );
+}
+
 /** Orange exclamation with the reasons in a tooltip; renders nothing without warnings. */
 export function WarningMark({ warnings, summary, type }: { warnings?: NetworkWarning[]; summary?: string; type?: NetworkType }) {
   const { t } = useTranslation("networks");
   const text = summary ?? (warnings ?? []).map((w) => warningText(t, w, type)).join("\n");
   if (!text) return null;
-  return (
-    <Tooltip content={<span style={{ whiteSpace: "pre-line" }}>{text}</span>}>
-      <ExclamationCircleFilled
-        role="img"
-        aria-label={text}
-        tabIndex={0}
-        className="ml-1.5 cursor-help"
-        style={{ color: "var(--warning)" }}
-      />
-    </Tooltip>
-  );
+  return <WarningIcon text={text} className="ml-1.5" />;
 }
 
 /** Network traffic reads in bits per second, like link speeds. */

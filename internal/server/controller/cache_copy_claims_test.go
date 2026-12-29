@@ -22,7 +22,7 @@ func TestCacheCopySharedClaimsStopOnlyTheLastUser(t *testing.T) {
 	}
 	f.c.cacheCopies.claim(first.ID, ref)
 	f.c.cacheCopies.claim(second.ID, ref)
-	if err := f.st.SetDeploymentState(first.ID, store.DeployStopped); err != nil {
+	if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), first.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.c.withdrawCacheCopies(context.Background(), first.ID); err != nil {
@@ -32,7 +32,7 @@ func TestCacheCopySharedClaimsStopOnlyTheLastUser(t *testing.T) {
 	if current.State != proto.MFPending || current.TransferID != file.TransferID {
 		t.Fatal("stopping one user canceled a shared copy")
 	}
-	if err := f.st.SetDeploymentState(second.ID, store.DeployStopped); err != nil {
+	if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), second.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.c.withdrawCacheCopies(context.Background(), second.ID); err != nil {
@@ -62,7 +62,7 @@ func TestCacheCopyClaimsReconstructedAfterRestart(t *testing.T) {
 	if err := f.c.seedCacheCopyClaims([]store.Deployment{*dep}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.c.withdrawCacheCopies(context.Background(), dep.ID); err != nil {
@@ -215,7 +215,7 @@ func TestCacheCopyRestartClaimsNarrowToActualPlacement(t *testing.T) {
 	if current.State != proto.MFPending {
 		t.Fatal("placement resolution canceled another deployment's copy")
 	}
-	if err := f.st.SetDeploymentState(second.ID, store.DeployStopped); err != nil {
+	if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), second.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	if err := f.c.withdrawCacheCopies(context.Background(), second.ID); err != nil {
@@ -251,7 +251,7 @@ func TestCacheCopyPlacementRetainsUnvisitedDependenciesAndRetriesWithdrawal(t *t
 		t.Fatal(err)
 	}
 	f.c.cacheCopies.claim(dep.ID, ref)
-	if err := f.st.SetDeploymentState(dep.ID, store.DeployStopped); err != nil {
+	if err := f.st.SetDeploymentState(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), dep.ID, store.DeployStopped); err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithCancel(context.Background())

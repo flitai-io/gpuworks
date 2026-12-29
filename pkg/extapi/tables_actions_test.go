@@ -47,6 +47,10 @@ func TestActionRestrictionsRefuseMalformedRows(t *testing.T) {
 		{`{"rows":[{"tenant_id":2},{"tenant_id":1,"user_id":4}]}`, "rows.1", RuleOrder, "1/4/"},
 		{`{"rows":[{"tenant_id":1,"user_id":4},{"tenant_id":1,"user_id":3}]}`, "rows.1", RuleOrder, "1/3/"},
 		{`{"rows":[{"extension":"acme_z","tenant_id":1},{"extension":"acme_a","tenant_id":1}]}`, "rows.1", RuleOrder, "1/0/acme_a"},
+		{`{"rows":[{"default_member":true,"tenant_id":1,"user_id":7}]}`, "rows.0.default_member", RuleRelation, "1/default_member/"},
+		{`{"rows":[{"default_member":true,"tenant_id":1},{"tenant_id":1}]}`, "rows.1", RuleOrder, "1/0/"},
+		{`{"rows":[{"default_member":true,"tenant_id":1},{"default_member":true,"tenant_id":1}]}`, "rows.1", RuleDuplicate, "1/default_member/"},
+		{`{"rows":[{"default_member":true,"extension":"acme_z","tenant_id":1},{"default_member":true,"extension":"acme_a","tenant_id":1}]}`, "rows.1", RuleOrder, "1/default_member/acme_a"},
 	} {
 		_, err := DecodeTable(KindActionRestrictions, 1, []byte(c.body))
 		e, ok := err.(*Error)
@@ -166,5 +170,43 @@ func TestKindGrammarAdmitsDottedKinds(t *testing.T) {
 	}
 	if _, err := p.DecodeBody(); CodeOf(err) != ErrorSchemaTooNew {
 		t.Fatalf("reserved kind: %v", err)
+	}
+}
+
+// Default-member fallback rows decode alongside tenant hard rows and account
+// rows, have key "<tenant_id>/default_member/<extension>", order between the
+// tenant's hard rows and its account rows, and round-trip canonically.
+func TestActionRestrictionsDefaultMemberDecodeAndOrder(t *testing.T) {
+	body := `{"rows":[{"allow":["deployments.read","nodes.read"],"tenant_id":1},` +
+		`{"allow":["deployments.read"],"default_member":true,"tenant_id":1},` +
+		`{"allow":["acme_reports.read"],"default_member":true,"extension":"acme_reports","tenant_id":1},` +
+		`{"allow":["deployments.create","deployments.read"],"tenant_id":1,"user_id":7}]}`
+	tbl, err := DecodeTable(KindActionRestrictions, 1, []byte(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := tbl.(*ActionRestrictionsV1)
+	wantKeys := []string{"1/0/", "1/default_member/", "1/default_member/acme_reports", "1/7/"}
+	if len(got.Rows) != len(wantKeys) {
+		t.Fatalf("rows = %+v", got.Rows)
+	}
+	for i, want := range wantKeys {
+		if k := got.Rows[i].Key(); k != want {
+			t.Errorf("row %d key = %q, want %q", i, k, want)
+		}
+	}
+	if !got.Rows[1].DefaultMember || got.Rows[0].DefaultMember || got.Rows[3].DefaultMember {
+		t.Fatalf("default_member flags = %+v", got.Rows)
+	}
+	raw, err := Marshal(got)
+	if err != nil || string(raw) != body {
+		t.Fatalf("round trip = %s, %v", raw, err)
+	}
+	unsorted := []ActionRestriction{got.Rows[3], got.Rows[2], got.Rows[0], got.Rows[1]}
+	slices.SortFunc(unsorted, CompareRestrictions)
+	for i, want := range wantKeys {
+		if unsorted[i].Key() != want {
+			t.Fatalf("sorted[%d] = %q, want %q", i, unsorted[i].Key(), want)
+		}
 	}
 }

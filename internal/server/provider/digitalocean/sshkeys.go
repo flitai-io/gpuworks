@@ -77,9 +77,44 @@ func samePublicKey(a, b string) bool {
 	return len(fa) >= 2 && len(fb) >= 2 && fa[0] == fb[0] && fa[1] == fb[1]
 }
 
-// registerMu serializes AuthorizePublicKey: two concurrent registrations of
-// one key would make the second fail as a duplicate.
-var registerMu sync.Mutex
+// accountKeyLocker serializes AuthorizePublicKey per account (keyed by the
+// SHA-256 hash of the API token) without holding a mutex across HTTP I/O, so
+// unrelated accounts never block each other and waiters abort on ctx.Done().
+type accountKeyLocker struct {
+	mu     sync.Mutex
+	active map[[32]byte]chan struct{}
+}
+
+func (l *accountKeyLocker) lock(ctx context.Context, creds provider.Credentials) (func(), error) {
+	key := sha256.Sum256([]byte(creds.APIKey))
+	for {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+		l.mu.Lock()
+		wait := l.active[key]
+		if wait == nil {
+			if l.active == nil {
+				l.active = make(map[[32]byte]chan struct{})
+			}
+			done := make(chan struct{})
+			l.active[key] = done
+			l.mu.Unlock()
+			return func() {
+				l.mu.Lock()
+				delete(l.active, key)
+				close(done)
+				l.mu.Unlock()
+			}, nil
+		}
+		l.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return nil, ctx.Err()
+		case <-wait:
+		}
+	}
+}
 
 // AuthorizePublicKey implements provider.PublicKeyAuthorizer: it makes sure
 // the platform public key is one of the account's SSH keys, reusing a key
@@ -92,8 +127,11 @@ func (d *Driver) AuthorizePublicKey(ctx context.Context, creds provider.Credenti
 	if len(strings.Fields(publicKey)) < 2 {
 		return provision.CheckResult{}, errors.New("digitalocean: invalid public key")
 	}
-	registerMu.Lock()
-	defer registerMu.Unlock()
+	unlock, err := d.keyLocks.lock(ctx, creds)
+	if err != nil {
+		return provision.CheckResult{}, err
+	}
+	defer unlock()
 	keys, err := d.accountKeys(ctx, creds)
 	if err != nil {
 		return provision.CheckResult{}, err

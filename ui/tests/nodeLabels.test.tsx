@@ -1,3 +1,4 @@
+import { createDeployForm } from "../src/ui-kit/form/deployFormStore.ts";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import { after, afterEach, test } from "node:test";
@@ -11,7 +12,7 @@ import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 // Track these test-owned channels so the Node runner can exit after cleanup.
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLTextAreaElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "HTMLInputElement"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLTextAreaElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "NodeFilter", "HTMLInputElement"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -25,7 +26,7 @@ const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "en", resources: { en: { nodes: locale } }, defaultNS: "nodes", interpolation: { escapeValue: false } });
 const { cleanup, render, screen, waitFor, fireEvent } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { Form, message } = await import("antd");
+const { DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { default: NodePlacementLabels, matchedNames } = await import("../src/components/NodePlacementLabels.tsx");
 const { installFleet } = await import("./helpers/fakeFleet.ts");
 const { default: NodeLabelsModal } = await import("../src/components/NodeLabelsModal.tsx");
@@ -37,7 +38,7 @@ const nodes = [
   { uuid: "b", hostname: "worker-b", state: "online", labels: { pool: "inference", zone: "b" } },
 ] as unknown as NodeType[];
 const original = { ...api };
-afterEach(() => { cleanup(); message.destroy(); zeronMessage.destroy(); Object.assign(api, original); });
+afterEach(() => { cleanup(); zeronMessage.destroy(); Object.assign(api, original); });
 after(() => { closeChannels(); dom.window.close(); });
 const wrap = (child: React.ReactNode) => <I18nextProvider i18n={i18n}>{child}</I18nextProvider>;
 
@@ -53,21 +54,82 @@ test("a large match names a few nodes, not all of them", () => {
 test("label selector offers the scope's labels, asks the server which nodes match, and reports an empty match", async () => {
  const fleet = installFleet(api as never, [...nodes, { uuid: "c", hostname: "offline-c", state: "offline", labels: { pool: "inference", rack: "r9" } }] as never);
  const user = userEvent.setup({ document: dom.window.document });
- render(wrap(<Form initialValues={{ node_labels: { pool: "inference" } }}><NodePlacementLabels scope={{ state: ["online"] }} /></Form>));
+ render(wrap(<DeploymentForm form={createDeployForm({ node_labels: { pool: "inference" } })}><NodePlacementLabels scope={{ state: ["online"] }} /></DeploymentForm>));
  // The offline node carries pool=inference too, but the scope is the online nodes.
  assert.ok(await screen.findByText("Matching 2 nodes: worker-a, worker-b"));
  assert.deepEqual(fleet.pages.at(-1), { page: 1, page_size: 5, state: ["online"], label: ["pool=inference"] });
  const select = screen.getByRole("combobox");
  await user.click(select);
  // Options are the scope's label values from the server's facets.
- await waitFor(() => assert.ok(document.querySelector('.ant-select-item-option[title="zone=b"]')));
- assert.equal(document.querySelector('.ant-select-item-option[title="rack=r9"]'), null);
+ await waitFor(() => assert.ok(screen.queryByRole("option", { name: "zone=b" })));
+ assert.equal(screen.queryByRole("option", { name: "rack=r9" }), null);
  await user.type(select, "zone=missing");
  await waitFor(() => assert.ok(screen.getByRole("option", { name: "zone=missing" })));
  fireEvent.keyDown(select, { key: "Enter", keyCode: 13, which: 13 });
  assert.ok(await screen.findByText(locale.labels.noMatch));
  assert.deepEqual(fleet.pages.at(-1)?.label, ["pool=inference", "zone=missing"]);
  assert.equal(screen.queryByText("Matching 2 nodes: worker-a, worker-b"), null);
+});
+
+test("placement label selector preserves malformed and duplicate picks verbatim, surfaces validation errors, and skips node lookup", async () => {
+ const fleet = installFleet(api as never, nodes as never);
+ const user = userEvent.setup({ document: dom.window.document });
+ const form = createDeployForm();
+ render(wrap(<DeploymentForm form={form}><NodePlacementLabels scope={{ state: ["online"] }} /></DeploymentForm>));
+ const select = screen.getByRole("combobox");
+
+ const addToken = async (token: string) => {
+  await user.type(select, token);
+  fireEvent.keyDown(select, { key: "Enter", keyCode: 13, which: 13 });
+ };
+ const clearAll = async () => {
+  const clearBtn = screen.queryByRole("button", { name: /clear/i });
+  if (clearBtn) await user.click(clearBtn);
+  else form.setFieldValue("node_labels", []);
+ };
+
+ // Missing "=" is preserved verbatim (never rewritten to "pool="), fails validation, skips nodesPage.
+ await addToken("pool");
+ assert.deepEqual(form.getFieldValue("node_labels"), ["pool"]);
+ assert.ok(await screen.findByText("Labels must be key=value: pool"));
+ assert.equal(screen.queryByText("pool="), null);
+ await assert.rejects(() => form.validateFields());
+ assert.equal(fleet.pages.length, 0);
+
+ // Empty key "=bar" is preserved verbatim, fails validation, skips nodesPage.
+ await clearAll();
+ await addToken("=bar");
+ assert.deepEqual(form.getFieldValue("node_labels"), ["=bar"]);
+ assert.ok(await screen.findByText("Labels must be key=value: =bar"));
+ await assert.rejects(() => form.validateFields());
+ assert.equal(fleet.pages.length, 0);
+
+ // Reserved system key with empty value fails validation and skips nodesPage.
+ await clearAll();
+ await addToken("gpuworks.ai/vendor=");
+ assert.deepEqual(form.getFieldValue("node_labels"), ["gpuworks.ai/vendor="]);
+ assert.ok(await screen.findByText("Labels must be key=value: gpuworks.ai/vendor="));
+ await assert.rejects(() => form.validateFields());
+ assert.equal(fleet.pages.length, 0);
+
+ // Duplicate keys are both preserved verbatim (never silently overwritten), fail validation, skip nodesPage.
+ await clearAll();
+ await addToken("zone=a");
+ await waitFor(() => assert.equal(fleet.pages.length, 1));
+ await addToken("zone=b");
+ assert.deepEqual(form.getFieldValue("node_labels"), ["zone=a", "zone=b"]);
+ assert.ok(await screen.findByText(locale.labels.duplicate));
+ await assert.rejects(() => form.validateFields());
+ assert.equal(fleet.pages.length, 1, "nodesPage must not be queried while duplicate keys exist");
+
+ // Removing the duplicate restores validity and resumes matching.
+ const dupChip = screen.getByText("zone=b").closest('[data-slot="combobox-chip"]') as HTMLElement;
+ await user.click(dupChip.querySelector<HTMLButtonElement>('[data-slot="combobox-chip-remove"]')!);
+ assert.deepEqual(form.getFieldValue("node_labels"), ["zone=a"]);
+ await form.validateFields();
+ assert.equal(screen.queryByText(locale.labels.duplicate), null);
+ assert.ok(await screen.findByText("Matching 1 nodes: worker-a"));
+ assert.deepEqual(fleet.pages.at(-1)?.label, ["zone=a"]);
 });
 
 test("node label editor retains failed edits and submits exact replacements", async () => {

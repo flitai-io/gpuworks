@@ -8,11 +8,12 @@ const { i18n, locale } = await createI18n(["models"]);
 const models = locale.models;
 const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const apiModule = await import("../src/api.ts");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
 const { default: ModelSourceIDField } = await import("../src/pages/models/ModelSourceIDField.tsx");
 
 const api = apiModule.api;
 const original = { updateModelSourceID: api.updateModelSourceID };
-afterEach(() => { cleanup(); Object.assign(api, original); });
+afterEach(() => { cleanup(); message.destroy(); Object.assign(api, original); });
 
 const fill = (template: string, values: Record<string, string | number>) => template.replace(/\{\{(\w+)\}\}/g, (_, key) => String(values[key]));
 
@@ -20,8 +21,8 @@ function local(over: Record<string, unknown> = {}) {
   return { id: 4, source: "local", source_id: "Qwen3-0.6B", source_id_editable: true, revision: "local", name: "qwen", arch: "", quant_label: "", weight_gib: 1, ...over } as never;
 }
 
-function mount(model: unknown, onChanged: (model: unknown) => void = () => {}) {
-  return render(<I18nextProvider i18n={i18n}><ModelSourceIDField model={model as never} onChanged={onChanged as never} /></I18nextProvider>);
+function mount(model: unknown, onChanged: (model: unknown) => void = () => {}, editable = true) {
+  return render(<I18nextProvider i18n={i18n}><FeedbackHost /><ModelSourceIDField model={model as never} editable={editable} onChanged={onChanged as never} /></I18nextProvider>);
 }
 
 function edit(value: string, key: "Enter" | "Escape" = "Enter") {
@@ -39,17 +40,31 @@ test("a model whose source id is a repository identity shows it without an edit 
   assert.equal(screen.queryByText(models.detail.editSourceIDHint), null);
 });
 
+test("the caller can keep a locally editable source id read-only", () => {
+  mount(local(), () => {}, false);
+  assert.equal(screen.queryByRole("button", { name: models.detail.editSourceID }), null);
+  assert.ok(screen.getByText("Qwen3-0.6B"));
+});
+
 test("Enter saves the trimmed source id and hands the updated model back", async () => {
+  let complete!: () => void;
+  const pending = new Promise<void>(resolve => { complete = resolve; });
   const calls: Array<[number, string]> = [];
   api.updateModelSourceID = (async (id: number, sourceID: string) => {
     calls.push([id, sourceID]);
+    await pending;
     return { ...(local() as object), source_id: sourceID };
   }) as never;
   const changed: unknown[] = [];
   mount(local(), (model) => changed.push(model));
   assert.ok(screen.getByText(models.detail.editSourceIDHint));
   edit("  Qwen/Qwen3-0.6B  ");
+  const busy = screen.getByRole("button", { name: models.detail.editSourceID });
+  assert.equal(busy.getAttribute("aria-busy"), "true");
+  assert.ok(document.activeElement !== busy);
+  complete();
   await waitFor(() => assert.equal(changed.length, 1));
+  assert.ok(document.activeElement === screen.getByRole("button", { name: models.detail.editSourceID }));
   assert.deepEqual(calls, [[4, "Qwen/Qwen3-0.6B"]]);
   assert.equal((changed[0] as { source_id: string }).source_id, "Qwen/Qwen3-0.6B");
   await waitFor(() => assert.ok(screen.getByText(models.detail.message.sourceIDUpdated)));
@@ -76,4 +91,20 @@ test("a refused change reports the server's reason and keeps the old id", async 
   await waitFor(() => assert.ok(screen.getByText(expected)));
   assert.equal(changed.length, 0);
   assert.ok(screen.getByText("Qwen3-0.6B"));
+});
+
+test("modified Enter and Escape leave the draft intact", () => {
+  let calls = 0;
+  api.updateModelSourceID = async () => { calls++; return local(); };
+  mount(local());
+  fireEvent.click(screen.getByRole("button", { name: models.detail.editSourceID }));
+  const box = screen.getByRole("textbox");
+  fireEvent.change(box, { target: { value: "draft" } });
+  for (const modifier of ["shiftKey", "metaKey", "altKey", "ctrlKey"]) {
+    for (const key of ["Enter", "Escape"]) {
+      fireEvent.keyDown(box, { key, [modifier]: true });
+      assert.equal(calls, 0);
+      assert.ok(screen.queryByDisplayValue("draft") === box);
+    }
+  }
 });

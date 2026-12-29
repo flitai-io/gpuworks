@@ -4,6 +4,7 @@ import React from "react";
 import { I18nextProvider } from "react-i18next";
 import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
+import { chooseOption } from "./helpers/zeronSelect.ts";
 
 // The scheduling activity card: its loading / error / empty / success
 // states, the chart drawn from the server's reasons and buckets, the busiest
@@ -174,9 +175,7 @@ test("picking a week asks for it; a range past the retention is flagged", async 
   const user = mount();
   await screen.findByRole("list", { name: s.activity.topCards });
   assert.equal(screen.queryByText(s.activity.beyondRetention), null);
-  const picker = screen.getByRole("combobox", { name: i18n.t("deployments:timeRange.ariaLabel") });
-  await user.click(picker);
-  await user.click(await screen.findByTitle(i18n.t("deployments:timeRange.1w")));
+  await chooseOption(screen.getByRole("combobox", { name: i18n.t("deployments:timeRange.ariaLabel") }), i18n.t("deployments:timeRange.1w"));
   await waitFor(() => assert.deepEqual(asked.at(-1), { kind: "quick", key: "1w" }));
   assert.ok(await screen.findByText(s.activity.beyondRetention));
 });
@@ -190,8 +189,7 @@ test("a failed refresh keeps the last chart and warns", async () => {
   };
   const user = mount();
   await screen.findByRole("list", { name: s.activity.topCards });
-  await user.click(screen.getByRole("combobox", { name: i18n.t("deployments:timeRange.ariaLabel") }));
-  await user.click(await screen.findByTitle(i18n.t("deployments:timeRange.6h")));
+  await chooseOption(screen.getByRole("combobox", { name: i18n.t("deployments:timeRange.ariaLabel") }), i18n.t("deployments:timeRange.6h"));
   assert.ok(await screen.findByText(i18n.t("scheduling:activity.refreshFailed", { detail: "boom" })));
   assert.ok(screen.getByRole("list", { name: s.activity.topCards }));
 });

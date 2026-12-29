@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"runtime"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/distribution"
@@ -22,7 +23,7 @@ func readUpgradeSelection(body io.Reader) (dto.ServerUpgradeSelection, bool) {
 	if err == io.EOF {
 		return dto.ServerUpgradeSelection{}, true
 	}
-	if err != nil || reader.Decode(&struct{}{}) != io.EOF {
+	if err != nil || fields == nil || reader.Decode(&struct{}{}) != io.EOF {
 		return dto.ServerUpgradeSelection{}, false
 	}
 	if len(fields) == 0 {
@@ -48,10 +49,18 @@ func (a *apiHandlers) matchChannel(w http.ResponseWriter, channel string) bool {
 }
 
 func (a *apiHandlers) serverVersionChoices(w http.ResponseWriter, r *http.Request) {
+	channel := strings.TrimSpace(r.URL.Query().Get("channel"))
+	if !distribution.KnownChannel(channel) {
+		fallback := "update channel is required"
+		if channel != "" {
+			fallback = "unknown update channel " + channel
+		}
+		writeProductError(w, http.StatusBadRequest, ErrorUpdateChannelInvalid, fallback, map[string]any{"channel": channel})
+		return
+	}
 	if !a.requireChannel(w) {
 		return
 	}
-	channel := r.URL.Query().Get("channel")
 	if !a.matchChannel(w, channel) {
 		return
 	}

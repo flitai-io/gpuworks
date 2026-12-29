@@ -21,10 +21,10 @@ import (
 // which takes the same lock. The gateway checks the lock when an Exec or
 // Query request arrives and answers this before the statement runs, so a
 // refused statement, COMMIT included, did nothing and the transaction it
-// belongs to is still open as it was. Any other busy answer (the writer
-// held past the node's busy timeout, a stale snapshot, a WAL recovery
-// reported by SQLite itself) comes from a statement that did run, and is not
-// this one.
+// belongs to is still open as it was. SQLite's own answer for the same
+// rebuild is walRecoveryRefused's. Any other busy answer (the writer held
+// past the node's busy timeout, a stale snapshot) is neither of the two and
+// is not sent again.
 const (
 	checkpointRefusalCode    = dqlitedriver.ErrBusy
 	checkpointRefusalMessage = "checkpoint in progress"
@@ -38,6 +38,49 @@ const (
 func checkpointRefused(err error) bool {
 	var native dqlitedriver.Error
 	return errors.As(err, &native) && native.Code == checkpointRefusalCode && native.Message == checkpointRefusalMessage
+}
+
+// walRecoveryRefused reports SQLITE_BUSY_RECOVERY: the statement met another
+// connection of the leader rebuilding the WAL index, which happens right
+// after a leader takes office and after a checkpoint emptied the WAL. The
+// gateway had handed the statement to SQLite before the rebuild began, so
+// its own check (checkpointRefused) did not see it. SQLite answers this only
+// while a statement opens its snapshot, before it reads or writes anything,
+// and never once a transaction has its snapshot. It is recognised by the
+// extended code alone; the text is SQLite's general "database is locked".
+func walRecoveryRefused(err error) bool {
+	var native dqlitedriver.Error
+	return errors.As(err, &native) && native.Code == dqlitedriver.ErrBusyRecovery
+}
+
+// neverRan reports an answer that proves nothing of query was run, so that
+// sending it again cannot run anything twice. The gateway's checkpoint
+// refusal proves it for any text: it comes before the first statement.
+// SQLITE_BUSY_RECOVERY proves it for the one statement that got it: of a text
+// with several statements, sent outside a transaction, the ones before it
+// have committed. The end of a transaction is not sent again on it either:
+// a transaction that did anything has its snapshot, so the answer would not
+// mean what it means elsewhere.
+func neverRan(query string, err error) bool {
+	if checkpointRefused(err) {
+		return true
+	}
+	if !walRecoveryRefused(err) || !oneStatement(query) {
+		return false
+	}
+	switch statementName(query) {
+	case "COMMIT", "END", "ROLLBACK", "RELEASE":
+		return false
+	}
+	return true
+}
+
+// oneStatement reports a text without anything after a semicolon. It does
+// not read quotes or comments: a single statement with a semicolon inside a
+// literal is taken for several, which only means it is not sent again.
+func oneStatement(query string) bool {
+	_, rest, _ := strings.Cut(query, ";")
+	return strings.TrimSpace(rest) == ""
 }
 
 // RefusedForCheckpoint reports a statement the database leader refused for
@@ -101,20 +144,22 @@ const (
 	checkpointMaxPause   = 100 * time.Millisecond
 )
 
-// sendPastCheckpoint sends one statement on the connection, and sends it
-// again while the gateway refuses it for a checkpoint, for at most
-// checkpointWaitLimit. Only the refusal is retried: the statement it
-// answers never ran, so sending it again cannot make it twice. Past the
-// limit the error is CLUSTER_DATABASE_CHECKPOINT_BUSY, which wraps the
-// gateway's answer. ctx ends the wait at once; a stopping member does not
+// sendPastCheckpoint sends query on the connection, and sends it again while
+// the leader refuses it for a checkpoint or a rebuild of the WAL index, for
+// at most checkpointWaitLimit. Only an answer that proves nothing of query
+// ran is retried (neverRan), so sending it again cannot make it twice. Past
+// the limit the error is CLUSTER_DATABASE_CHECKPOINT_BUSY for the gateway's
+// refusal and CLUSTER_DATABASE_BUSY for SQLITE_BUSY_RECOVERY; both wrap the
+// last answer. ctx ends the wait at once; a stopping member does not
 // end it (StopDeadline bounds only waits for a leader, and this connection
 // is on one: once that leader steps down the gateway answers "not leader"
 // instead, which is not retried here).
-func sendPastCheckpoint(ctx context.Context, statement string, send func() error) error {
+func sendPastCheckpoint(ctx context.Context, query string, send func() error) error {
 	err := send()
-	if !checkpointRefused(err) {
+	if !neverRan(query, err) {
 		return err
 	}
+	statement := statementName(query)
 	start := time.Now()
 	limit := checkpointWaitLimit()
 	pause := checkpointFirstPause
@@ -122,18 +167,25 @@ func sendPastCheckpoint(ctx context.Context, statement string, send func() error
 	for {
 		waited := time.Since(start)
 		if waited >= limit {
+			if walRecoveryRefused(err) {
+				return databaseBusyError(statement, waited, err)
+			}
 			return checkpointBusyError(statement, waited, attempts, err)
 		}
 		timer := time.NewTimer(min(pause, limit-waited))
 		select {
 		case <-ctx.Done():
 			timer.Stop()
-			return fmt.Errorf("%w (the database leader was refusing %s for a checkpoint: %w)", ctx.Err(), statement, err)
+			reason := "for a checkpoint"
+			if walRecoveryRefused(err) {
+				reason = "while its WAL index was rebuilt"
+			}
+			return fmt.Errorf("%w (the database leader was refusing %s %s: %w)", ctx.Err(), statement, reason, err)
 		case <-timer.C:
 		}
 		pause = min(2*pause, checkpointMaxPause)
 		attempts++
-		if err = send(); !checkpointRefused(err) {
+		if err = send(); !neverRan(query, err) {
 			return err
 		}
 	}
@@ -167,7 +219,7 @@ type checkpointConn struct {
 // ExecContext sends a statement past a checkpoint (sendPastCheckpoint).
 func (c checkpointConn) ExecContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Result, error) {
 	var result driver.Result
-	err := sendPastCheckpoint(ctx, statementName(query), func() (err error) {
+	err := sendPastCheckpoint(ctx, query, func() (err error) {
 		result, err = c.Conn.ExecContext(ctx, query, args)
 		return err
 	})
@@ -178,7 +230,7 @@ func (c checkpointConn) ExecContext(ctx context.Context, query string, args []dr
 // refusal comes before any row.
 func (c checkpointConn) QueryContext(ctx context.Context, query string, args []driver.NamedValue) (driver.Rows, error) {
 	var rows driver.Rows
-	err := sendPastCheckpoint(ctx, statementName(query), func() (err error) {
+	err := sendPastCheckpoint(ctx, query, func() (err error) {
 		rows, err = c.Conn.QueryContext(ctx, query, args)
 		return err
 	})
@@ -197,7 +249,7 @@ func (c checkpointConn) PrepareContext(ctx context.Context, query string) (drive
 	if !ok {
 		return stmt, nil
 	}
-	return &checkpointStmt{Stmt: native, name: statementName(query)}, nil
+	return &checkpointStmt{Stmt: native, query: query}, nil
 }
 
 // BeginTx sends the SDK's BEGIN, and later its COMMIT or ROLLBACK, past a
@@ -241,12 +293,12 @@ func pastCheckpoint(conn driver.Conn, err error) (driver.Conn, error) {
 // checkpoint.
 type checkpointStmt struct {
 	*dqlitedriver.Stmt
-	name string
+	query string
 }
 
 func (s *checkpointStmt) ExecContext(ctx context.Context, args []driver.NamedValue) (driver.Result, error) {
 	var result driver.Result
-	err := sendPastCheckpoint(ctx, s.name, func() (err error) {
+	err := sendPastCheckpoint(ctx, s.query, func() (err error) {
 		result, err = s.Stmt.ExecContext(ctx, args)
 		return err
 	})
@@ -255,7 +307,7 @@ func (s *checkpointStmt) ExecContext(ctx context.Context, args []driver.NamedVal
 
 func (s *checkpointStmt) QueryContext(ctx context.Context, args []driver.NamedValue) (driver.Rows, error) {
 	var rows driver.Rows
-	err := sendPastCheckpoint(ctx, s.name, func() (err error) {
+	err := sendPastCheckpoint(ctx, s.query, func() (err error) {
 		rows, err = s.Stmt.QueryContext(ctx, args)
 		return err
 	})

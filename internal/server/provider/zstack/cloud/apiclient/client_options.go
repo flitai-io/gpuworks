@@ -3,6 +3,7 @@ package apiclient
 import (
 	"fmt"
 	"log/slog"
+	"math"
 	"time"
 )
 
@@ -16,32 +17,41 @@ func ValidateOptions(options ...ClientOption) error {
 }
 
 type clientPolicy struct {
-	requestTimeout   time.Duration
-	operationTimeout time.Duration
-	pollInterval     time.Duration
-	readRetries      int
-	retryInitial     time.Duration
-	retryMax         time.Duration
-	serverTimeout    time.Duration
-	logger           *slog.Logger
+	requestTimeout      time.Duration
+	operationTimeout    time.Duration
+	pollInterval        time.Duration
+	readRetries         int
+	retryInitial        time.Duration
+	retryMax            time.Duration
+	serverTimeout       time.Duration
+	logger              *slog.Logger
+	requestTimeoutSet   bool
+	operationTimeoutSet bool
 }
 
 func defaultClientPolicy() clientPolicy {
 	return clientPolicy{
-		// Preserve the existing time budgets and opt in to query retries.
-		requestTimeout: 30 * time.Second, operationTimeout: 30 * time.Second,
+		// Keep the multi-step operation budget (retries + job polling) strictly
+		// larger than a single HTTP request budget.
+		requestTimeout: 30 * time.Second, operationTimeout: 90 * time.Second,
 		pollInterval: time.Second, retryInitial: 100 * time.Millisecond,
 		retryMax: 2 * time.Second,
 	}
 }
 
 func WithRequestTimeout(timeout time.Duration) ClientOption {
-	return func(p *clientPolicy) { p.requestTimeout = timeout }
+	return func(p *clientPolicy) {
+		p.requestTimeout = timeout
+		p.requestTimeoutSet = true
+	}
 }
 
 // WithOperationTimeout bounds submission, retries and polling together.
 func WithOperationTimeout(timeout time.Duration) ClientOption {
-	return func(p *clientPolicy) { p.operationTimeout = timeout }
+	return func(p *clientPolicy) {
+		p.operationTimeout = timeout
+		p.operationTimeoutSet = true
+	}
 }
 
 func WithPollInterval(interval time.Duration) ClientOption {
@@ -71,6 +81,8 @@ func WithClientLogger(logger *slog.Logger) ClientOption {
 }
 
 func (p clientPolicy) override(options []ClientOption) (clientPolicy, error) {
+	p.requestTimeoutSet = false
+	p.operationTimeoutSet = false
 	for _, option := range options {
 		if option == nil {
 			return p, fmt.Errorf("zstack: nil client option")
@@ -79,6 +91,13 @@ func (p clientPolicy) override(options []ClientOption) (clientPolicy, error) {
 	}
 	if p.requestTimeout <= 0 || p.operationTimeout <= 0 || p.pollInterval <= 0 {
 		return p, fmt.Errorf("zstack: request timeout, operation timeout and poll interval must be positive")
+	}
+	if p.requestTimeoutSet && !p.operationTimeoutSet && p.operationTimeout <= p.requestTimeout {
+		if p.requestTimeout > math.MaxInt64/3 {
+			p.operationTimeout = math.MaxInt64
+		} else {
+			p.operationTimeout = 3 * p.requestTimeout
+		}
 	}
 	if p.readRetries < 0 || p.retryInitial <= 0 || p.retryMax < p.retryInitial {
 		return p, fmt.Errorf("zstack: invalid query retry count or backoff bounds")

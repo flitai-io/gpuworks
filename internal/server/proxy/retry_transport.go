@@ -1,7 +1,6 @@
 package proxy
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"maps"
@@ -19,9 +18,12 @@ func (e *tunnelOpenError) Unwrap() error { return e.err }
 type routeAttempt struct {
 	candidates []candidate
 	current    *lease
-	tried      map[string]bool
-	started    time.Time
-	attempts   int
+	// sentTo is the instance the request was last sent to. It outlives
+	// current, which a failed send releases before the error is logged.
+	sentTo   string
+	tried    map[string]bool
+	started  time.Time
+	attempts int
 	// modelName is the name the request body asks the engine for: the
 	// first replica's, then each retried replica's (empty: the public name).
 	modelName string
@@ -69,6 +71,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		a.started = time.Now()
 	}
 	for {
+		a.sentTo = a.current.c.instanceUUID
 		resp, err := t.guard.roundTrip(t.base, req, a.current.c)
 		if err == nil {
 			return resp, nil
@@ -78,7 +81,7 @@ func (t *retryTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 				a.skipNode(a.current.c.nodeUUID)
 			}
 			outcome := outcomeConnFailure
-			if req.Context().Err() != nil || errors.Is(err, context.Canceled) {
+			if req.Context().Err() != nil {
 				outcome = outcomeCanceled
 			}
 			a.current.release(outcome)
@@ -214,7 +217,7 @@ func (t *retryTransport) canRetry(req *http.Request, a *routeAttempt, err error)
 		return true
 	}
 	var tunnelErr *tunnelOpenError
-	return !errors.Is(err, context.Canceled) && (errors.As(err, &tunnelErr) || time.Since(a.started) < retryWindow)
+	return errors.As(err, &tunnelErr) || time.Since(a.started) < retryWindow
 }
 
 func (t *retryTransport) String() string { return fmt.Sprintf("retryTransport(%T)", t.base) }

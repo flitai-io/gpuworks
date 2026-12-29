@@ -43,7 +43,8 @@ function layoutLists() {
   return lists;
 }
 const atBottom = (list: HTMLElement) => list.scrollTop === list.scrollHeight;
-const followBox = () => screen.getByRole("checkbox", { name: chat.followLatest }) as HTMLInputElement;
+const followBox = () => screen.getByRole("checkbox", { name: chat.followLatest });
+const followChecked = () => followBox().getAttribute("aria-checked") === "true";
 
 // userScrollUp is what a wheel turn up looks like to the page: the input
 // event, then the browser moving the viewport and firing scroll.
@@ -66,7 +67,7 @@ async function streamingReply() {
 
 test("a streamed reply keeps the view at the newest text while following", async () => {
   const { stream, list } = await streamingReply();
-  assert.equal(followBox().checked, true);
+  assert.equal(followChecked(), true);
   await waitFor(() => assert.ok(atBottom(list), "pinned to the bottom"));
   stream.push(" and a second paragraph");
   await screen.findByText(/second paragraph/);
@@ -77,7 +78,7 @@ test("a streamed reply keeps the view at the newest text while following", async
 test("scrolling up stops following and later text no longer moves the view", async () => {
   const { stream, list } = await streamingReply();
   userScrollUp(list);
-  await waitFor(() => assert.equal(followBox().checked, false));
+  await waitFor(() => assert.equal(followChecked(), false));
   const reading = list.scrollTop;
   stream.push(" more text arriving while the user reads");
   await screen.findByText(/while the user reads/);
@@ -93,7 +94,7 @@ test("scroll events without user input never stop following", async () => {
   // Wheeling down is not scrolling away either.
   fireEvent.wheel(list, { deltaY: 120 });
   fireEvent.scroll(list);
-  assert.equal(followBox().checked, true);
+  assert.equal(followChecked(), true);
   stream.push(" next");
   await waitFor(() => assert.ok(atBottom(list)));
   stream.end();
@@ -104,12 +105,12 @@ test("a press on a message is not a scrollbar drag, a press on the list is", asy
   fireEvent.pointerDown(screen.getByText("first paragraph of a long reply"));
   list.scrollTop = 0;
   fireEvent.scroll(list);
-  assert.equal(followBox().checked, true, "selecting text is not scrolling");
+  assert.equal(followChecked(), true, "selecting text is not scrolling");
   fireEvent.pointerUp(window);
   fireEvent.pointerDown(list);
   list.scrollTop = 0;
   fireEvent.scroll(list);
-  await waitFor(() => assert.equal(followBox().checked, false));
+  await waitFor(() => assert.equal(followChecked(), false));
   fireEvent.pointerUp(window);
   stream.end();
 });
@@ -121,7 +122,7 @@ test("a text selection inside the list pauses the jump without unchecking", asyn
   stream.push(" grows under the selection");
   await screen.findByText(/grows under the selection/);
   assert.equal(list.scrollTop, 100);
-  assert.equal(followBox().checked, true);
+  assert.equal(followChecked(), true);
   document.getSelection()!.removeAllRanges();
   stream.end();
 });
@@ -129,12 +130,12 @@ test("a text selection inside the list pauses the jump without unchecking", asyn
 test("checking the box again jumps to the newest text", async () => {
   const { stream, user, list } = await streamingReply();
   userScrollUp(list);
-  await waitFor(() => assert.equal(followBox().checked, false));
+  await waitFor(() => assert.equal(followChecked(), false));
   stream.push(" unseen tail");
   await screen.findByText(/unseen tail/);
   assert.ok(!atBottom(list));
   await user.click(followBox());
-  assert.equal(followBox().checked, true);
+  assert.equal(followChecked(), true);
   await waitFor(() => assert.ok(atBottom(list)));
   stream.end();
 });
@@ -143,9 +144,9 @@ test("the follow checkbox toggles from the keyboard", async () => {
   const user = await renderChat();
   followBox().focus();
   await user.keyboard(" ");
-  assert.equal(followBox().checked, false);
+  assert.equal(followChecked(), false);
   await user.keyboard(" ");
-  assert.equal(followBox().checked, true);
+  assert.equal(followChecked(), true);
 });
 
 test("sending a new message follows again", async () => {
@@ -159,9 +160,9 @@ test("sending a new message follows again", async () => {
   await screen.findByText("first answer");
   first.end();
   userScrollUp(list);
-  await waitFor(() => assert.equal(followBox().checked, false));
+  await waitFor(() => assert.equal(followChecked(), false));
   await sendPrompt(user, "two");
-  assert.equal(followBox().checked, true);
+  assert.equal(followChecked(), true);
   second.push("second answer");
   await screen.findByText("second answer");
   await waitFor(() => assert.ok(atBottom(list)));
@@ -183,7 +184,7 @@ test("in compare mode scrolling up in one column stops every column", async () =
   await screen.findByText("right answer");
   await waitFor(() => assert.ok(atBottom(rightList)));
   userScrollUp(leftList);
-  await waitFor(() => assert.equal(followBox().checked, false));
+  await waitFor(() => assert.equal(followChecked(), false));
   const rightReading = rightList.scrollTop;
   right.push(" keeps streaming");
   await screen.findByText(/keeps streaming/);

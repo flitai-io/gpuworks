@@ -19,9 +19,14 @@ type UpdateStatus struct {
 	// describes the fleet (node count, GPU models, agent versions) to it
 	// while doing so; false means it asks only when an administrator does,
 	// and then says nothing. Editable follows ChannelEditable.
-	AutoCheck bool      `json:"auto_check"`
-	CheckedAt time.Time `json:"checked_at"`
-	Available bool      `json:"available"`
+	AutoCheck bool `json:"auto_check"`
+	// CheckPending is true on a cache_only read when automatic checks are on
+	// and the server has no fresh check result for this channel yet (including
+	// an unverified template catalog update), so the console can display local
+	// version info at once and run the remote check in the background.
+	CheckPending bool      `json:"check_pending,omitempty"`
+	CheckedAt    time.Time `json:"checked_at"`
+	Available    bool      `json:"available"`
 	// UnavailableReason says why no source served the channel's index when
 	// Available is false: "unpublished" (a source answered that the channel
 	// has no index — it is reachable and empty), "invalid" (a source served an
@@ -150,6 +155,8 @@ type ServerUpgradeProgress struct {
 type CatalogUpdate struct {
 	Current         string `json:"current"`
 	Latest          string `json:"latest,omitempty"`
+	CurrentDate     string `json:"current_date,omitempty"`
+	LatestDate      string `json:"latest_date,omitempty"`
 	UpdateAvailable bool   `json:"update_available"`
 	// Uploaded: the catalog in force was uploaded by hand (the image catalog
 	// only). The channel's catalog is then not an update of it.
@@ -158,6 +165,9 @@ type CatalogUpdate struct {
 	// uploaded one, which POST /images/sync does only with replace_uploaded.
 	ReplacesUpload bool `json:"replaces_upload,omitempty"`
 	Compatible     bool `json:"compatible"`
+	// CheckPending is true on a cache_only read when this catalog's
+	// compatibility has not yet been verified against the published archive.
+	CheckPending bool `json:"check_pending,omitempty"`
 	// CheckError means compatibility could not be checked, rather than that
 	// the package requires a newer server. Other update offers remain usable.
 	CheckError *ProductMessage `json:"check_error,omitempty"`

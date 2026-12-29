@@ -39,6 +39,9 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"POST /api/v1/benchmarks/probe":                             {503, "BENCHMARK_AGENT_RPC_UNAVAILABLE", reasonRefusedFirst},
 	"POST /api/v1/benchmarks/tokenizers/import":                 {503, "BENCHMARK_ARTIFACT_DIR_UNAVAILABLE", reasonRefusedFirst},
 	"POST /api/v1/benchmarks/{id}/cancel":                       {404, "NOT_FOUND", reasonRefusedFirst},
+	"POST /api/v1/community/copies/{id}/clone":                  {400, "IDEMPOTENCY_KEY_REQUIRED", reasonRefusedFirst},
+	"POST /api/v1/community/imports":                            {403, "COMMUNITY_OFFLINE", reasonRefusedFirst},
+	"POST /api/v1/community/imports/resolve-link":               {403, "COMMUNITY_OFFLINE", reasonRefusedFirst},
 	"POST /api/v1/deployments/preflight":                        {503, "NODE_RPC_UNAVAILABLE", reasonRefusedFirst},
 	"POST /api/v1/deployments/{id}/catalog-template":            {404, "", reasonRefusedFirst},
 	"POST /api/v1/deployments/{id}/sleep":                       {400, "SLEEP_NOT_ENABLED", reasonNoBody},
@@ -120,4 +123,7 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"PUT /api/v1/settings/{key}":                                {200, "", "an untyped setting stores the document whole"},
 	"PUT /api/v1/storages/{id}/files/upload":                    {403, "STORAGE_FILE_REGION_READONLY", "not a JSON body: a file stream"},
 	"PUT /api/v1/telemetry/export":                              {404, "NOT_FOUND", reasonRefusedFirst},
+	"POST /api/v1/compute-containers/{id}/ports/{port}/open":    {404, "COMPUTE_CONTAINER_NOT_FOUND", reasonNoBody},
+	"POST /api/v1/compute-containers/{id}/restart":              {404, "COMPUTE_CONTAINER_NOT_FOUND", reasonNoBody},
+	"POST /api/v1/compute-containers/{id}/stop":                 {404, "COMPUTE_CONTAINER_NOT_FOUND", reasonNoBody},
 }

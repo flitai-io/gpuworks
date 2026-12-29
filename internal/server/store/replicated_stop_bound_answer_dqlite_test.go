@@ -3,6 +3,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"strings"
 	"testing"
@@ -78,5 +79,41 @@ func TestAStoppingMembersGivenUpCallsKeepTheirClassAndAnswerByOutcome(t *testing
 	}
 	if want := "writes_not_sent=1 writes_outcome_unknown=3 reads_not_sent=0 final_usage_writes_not_sent=1 final_usage_writes_outcome_unknown=2"; !strings.Contains(logged.String(), want) {
 		t.Fatalf("the stop's summary does not count the classes (%s):\n%s", want, logged.String())
+	}
+}
+
+// A write whose commit ends in context.Canceled during a stop (caller
+// cancellation, not a lost database leader) is not wrapped in
+// ErrStopWriteOutcomeUnknown, is not answered as CLUSTER_WRITE_OUTCOME_UNKNOWN,
+// and does not emit a stop summary when the Store closes (GWKS-1248).
+func TestAStoppingMembersCallerCanceledCommitDoesNotAnswerOutcomeUnknown(t *testing.T) {
+	st, conn, logged := stoppingMember(t)
+	st.BoundForStop(time.Now(), time.Now().Add(time.Hour))
+
+	canceled := context.Canceled
+	conn.commitErr.Store(&canceled)
+	defer conn.commitErr.Store(nil)
+
+	err := st.db.Transaction(func(tx *gorm.DB) error {
+		return tx.Exec("INSERT INTO usage VALUES (?)", "caller canceled during stop").Error
+	})
+	if !errors.Is(err, context.Canceled) {
+		t.Fatalf("caller-canceled commit returned %v, want context.Canceled", err)
+	}
+	if errors.Is(err, ErrStopWriteOutcomeUnknown) {
+		t.Fatalf("caller-canceled commit was wrapped as ErrStopWriteOutcomeUnknown: %v", err)
+	}
+	if got := readAnswer(err); got != (answerOf{}) {
+		t.Fatalf("caller-canceled commit answered %+v, want no cluster error code", got)
+	}
+	if strings.Contains(logged.String(), "of the stopping member") {
+		t.Fatalf("caller-canceled commit logged stopping-member warning:\n%s", logged.String())
+	}
+	logged.Reset()
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(logged.String(), "gave up database calls") || strings.Contains(logged.String(), "writes_outcome_unknown") {
+		t.Fatalf("closing the Store after a caller-canceled commit logged a stop summary:\n%s", logged.String())
 	}
 }

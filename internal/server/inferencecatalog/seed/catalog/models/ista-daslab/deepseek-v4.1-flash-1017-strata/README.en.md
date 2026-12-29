@@ -2,13 +2,15 @@
 
 This template provides **ISTA-DAS 2.00 bpw (GSQ-RCO IQ2_XXS)** through the separate `strata-dsv41` engine. Experts span VRAM, RAM and SSD; Engram rows are read from RAM or SSD. Input is text only, with vision disabled.
 
-`quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r5` uses **Strata application release v0.2.13**, source commit `d2f096475817d4666c364c820b0ca830f751cfc5`, with the **0.1.59 native `strata-dsv41` engine**. The application release and native engine have separate version numbers. Later upstream application/setup versions no longer start DeepSeek; this runner prepares and serves the pinned inputs independently. Its current GPU selector covers only RTX 8000 and RTX 3080; other GPUs and quantizations are not registered. The entrypoint is separate from existing Qwen Strata deployments.
+`quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r6` uses **Strata application release v0.2.13**, source commit `d2f096475817d4666c364c820b0ca830f751cfc5`, with the **0.1.59 native `strata-dsv41` engine**. The application release and native engine have separate version numbers. Later upstream application/setup versions no longer start DeepSeek; this runner prepares and serves the pinned inputs independently. It matches Turing, Ampere and Ada cards of at least 12 GB. A100, Hopper and Blackwell are excluded: the engine has no kernels for them. The entrypoint is separate from existing Qwen Strata deployments.
 
 The community document uses the DeepSeek-V4.1-Flash family name. Its pinned [ISTA-DAS 2.00 bpw recipe](https://github.com/Niko1221/Strata/blob/d2f096475817d4666c364c820b0ca830f751cfc5/setup.py) selects `DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF`, matching this template.
 
 ## Tested configuration
 
-Quay and Docker Hub publish r5 at manifest digest `sha256:d4b3454c31294edd3db35883ac77d380915c43173557bce084442afde6fac1e9`. The adapter uses the r4 runtime with manifest digest `sha256:e1baa913b829ac6187834c0963bed66bbf2bffdd0585a2c9eedf8a5588cc7408`.
+Quay and Docker Hub publish r6 at manifest digest `sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715`. r6 has the engine of r5 and reads the six-shard files; the results below dated 2026-11-17 come from the earlier four-shard files, whose weights are the same bytes.
+
+On 2026-12-27, r6 with the template's arguments ran on one RTX 4090 24 GB (Ryzen 9 5950X, 128 GB RAM, NVMe), started directly rather than through GPUWorks. It was ready 119 seconds after start. Replies of 267 to 400 tokens decoded at 21.0–23.8 tokens/s, a prompt of 2,854 tokens was read at 311 tokens/s, and the card used 23.1 GiB. The engine left DSpark off on its own: with 24 GB it finds no gain; `--dspark` stays at `auto`.
 
 On r5, the RTX 3080 20 GiB + RTX 8000 48 GiB configuration completed a cold start and two streaming chats in GPUWorks Web. In that Docker run the container exited with code 0, 2.866 seconds after the stop request.
 
@@ -20,20 +22,20 @@ These short, single-user measurements are from the 2026-11-17 r4 validation. Lon
 
 ## Weights and storage
 
-GPUWorks acquires six pinned weight files and mounts their directories read-only. The image includes the fixed 5,780,589-byte Engram metadata GGUF and checks its pinned SHA-256 before use. This zero-tensor file is not a complete model and must not be registered as one. The image entrypoint creates writable indexes and a run configuration. Preparation does not copy the complete weights, but indexes, logs and engine caches still need additional space. Keep the external inputs on local NVMe: slow reads of uncached experts and Engram rows reduce speed.
+GPUWorks acquires seven pinned files and mounts their directories read-only. Shard 1 holds only metadata and is not a model on its own. The image entrypoint creates writable indexes and a run configuration. Preparation does not copy the complete weights, but indexes, logs and engine caches still need additional space. Keep the external inputs on local NVMe: slow reads of uncached experts and Engram rows reduce speed.
 
 | File group | Bytes |
 |---|---:|
-| Four IQ2_XXS shards | 138,238,893,056 |
+| Five IQ2_XXS shards | 138,238,967,104 |
 | Shared Engram IQ4_NL | 110,595,290,816 |
 | DSpark Q8_0 | 7,976,914,240 |
-| External weights subtotal | 256,811,098,112 |
-| Engram metadata included in image | 5,780,589 |
-| Total input bytes | 256,816,878,701 |
+| Total | 256,811,172,160 |
 
-The model and Engram come from the [pinned ISTA-DASLab revision](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/tree/cb02422c900df489cea5833e8a92171224059b3c); DSpark and the image's metadata come from the [pinned Unsloth revision](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/tree/8a6ec9cf118e785a362ea94ee123c61c70553be6). ISTA stores several quantizations in a flat repository, so the template selects individual files. Its primary `weight_bytes` describes only shard one; storage planning adds the other five external components to obtain the external subtotal above. Original safetensors cannot replace these GGUF inputs.
+The model and Engram come from the [pinned ISTA-DASLab revision](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/tree/5e042f7dedce05f1e0acc940ada7a72e4d100ea9), or from [ModelScope](https://www.modelscope.cn/models/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF) with the same files; DSpark comes from the [pinned Unsloth revision](https://huggingface.co/unsloth/DeepSeek-V4.1-Flash-1017-GGUF/tree/8a6ec9cf118e785a362ea94ee123c61c70553be6). ISTA stores several quantizations in a flat repository, so the template selects individual files. Its primary `weight_bytes` describes only shard one; storage planning adds the other six components to obtain the total above. Original safetensors cannot replace these GGUF inputs.
 
-To adopt existing local weights, keep the complete four-shard backbone, Engram and DSpark in three separate directories. A directory mixing the backbone and Engram contains two recognized entries and is rejected by local registration. Use the six template artifacts, identified by repository, revision and exact file path, then choose **Register existing path** for each artifact. All four backbone artifact rows may refer to the same complete four-shard directory; associate Engram and DSpark with their own directories. The six components retain separate read-only mounts. Repeated local registrations with the same source ID do not create separate artifact identities and can replace the recorded path.
+On October 27, 2026 ISTA-DASLab moved the files to llama.cpp's own layout, and on December 27 the four-shard files were removed from Hugging Face. A download in the old layout (`-of-00004`) can be converted locally with the repository's [convert_ds41_upstream.py](https://huggingface.co/ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF/blob/5e042f7dedce05f1e0acc940ada7a72e4d100ea9/convert_ds41_upstream.py) instead of downloading it again; it rewrites the header of the Engram file in place, so stop deployments that use the old files first.
+
+To adopt existing local weights, keep the five backbone shards, Engram and DSpark in three separate directories. A directory mixing the backbone and Engram contains two recognized entries and is rejected by local registration. Use the seven template artifacts, identified by repository, revision and exact file path, then choose **Register existing path** for each artifact. All five backbone artifact rows may refer to the same directory; associate Engram and DSpark with their own directories. Upstream counts the Engram file as shard 6 under a different name, so the check reports a missing `-00006-of-00006.gguf` and a first shard without tensors for the backbone directory, and an unidentified shard set for the Engram directory; once you have confirmed the files are all there, select **Force registration**. The seven components retain separate read-only mounts. Repeated local registrations with the same source ID do not create separate artifact identities and can replace the recorded path.
 
 Each assigned GPU needs at least 12 GiB VRAM, enforced as an admission floor. Host RAM is not part of that admission check: upstream marks configurations below approximately 40 GB RAM as untested and potentially slow, with more expert reads from SSD when RAM is limited. This is not a measured peak for this template. Leave room for the OS, context and other processes, and select suitable nodes as described in [known issue T109](https://github.com/flitai-io/gpuworks/blob/master/known-issues.md#t109-strata-的宿主机内存不参与准入). The measured container peaks were 72.14 GiB on a single RTX 3080 with automatic placement and 84 GiB on the RTX 3080 + RTX 8000 node with `--mmap-experts off`. Use those peaks to size similar deployments.
 

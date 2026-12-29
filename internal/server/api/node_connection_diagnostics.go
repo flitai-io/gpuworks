@@ -99,6 +99,7 @@ func (a *apiHandlers) nodeConnectionDiagnostics(w http.ResponseWriter, r *http.R
 	if diagnostic.Configuration.Target != "" && provision.ConnectionDiagnosticURL(diagnostic.Configuration.Target) != "" && out.SavedServerURL != "" && strings.TrimRight(diagnostic.Configuration.Target, "/") != strings.TrimRight(out.SavedServerURL, "/") {
 		out.Guidance = append(out.Guidance, "configuration_differs")
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.NodeAuditObject(node), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, out)
 }
 

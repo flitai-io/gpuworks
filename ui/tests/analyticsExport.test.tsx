@@ -41,6 +41,7 @@ function mount(path: string, data: { gpus?: GPUAnalytics; usage?: UsageAnalytics
       }
     }
     const responses: Record<string, unknown> = {
+      "GET /api/v1/console/manifest": { edition: "community", features: [], nav: [], banners: [], actions: ["usage.read", "fleet.read"] },
       "GET /api/v1/data-retention": fx.retentionView(),
       "GET /api/v1/deployments": fx.deployments,
       "GET /api/v1/apikeys": { items: [], total: 0 },
@@ -113,14 +114,14 @@ test("Token CSV follows the selected key, deployment and model groups without re
   assert.equal(count("111", a.usage.table.hitRate), "80.0%");
   assert.equal(rows.length, 7, "header, five token groups, one total");
 
-  await user.click(screen.getByRole("radio", { name: a.usage.group.deployment }).closest("label")!);
+  await user.click(screen.getByRole("tab", { name: a.usage.group.deployment }));
   rows = await exportRows(user);
   assert.equal(rows[0][0], a.usage.table.group.deployment);
   assert.equal(rows.length, 5, "header, three deployment groups, one total");
   assert.equal(count("glm-5-3-flash-nvfp4", a.usage.table.requests), "1215");
   assert.equal(count("glm-5-3-flash-nvfp4", a.usage.table.input), "10063000");
 
-  await user.click(screen.getByRole("radio", { name: a.usage.group.model }).closest("label")!);
+  await user.click(screen.getByRole("tab", { name: a.usage.group.model }));
   rows = await exportRows(user);
   assert.equal(rows[0][0], a.usage.table.group.model);
   assert.equal(count("glm-5.3-flash", a.usage.table.requests), "1215");

@@ -42,7 +42,7 @@ func (a *apiHandlers) metadataSources(w http.ResponseWriter, r *http.Request) {
 // refreshModelMetadata reads a registered model's metadata again, from its
 // source or as the browser sent it (deployment.ModelRefresher).
 func (a *apiHandlers) refreshModelMetadata(w http.ResponseWriter, r *http.Request) {
-	refresh, err := deployment.NewModelRefresher(a.d.Store, a.storeDeployments(), a.logoFiles()).Of(parseUint(chi.URLParam(r, "id")))
+	refresh, err := deployment.NewModelRefresher(a.auditedModelStore(r), a.storeDeployments(), a.logoFiles()).Of(parseUint(chi.URLParam(r, "id")))
 	if err != nil {
 		writeUseCaseErr(w, err)
 		return

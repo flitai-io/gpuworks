@@ -1,13 +1,15 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
+import { message } from "../../ui-kit/feedback";
+import { FramedTable } from "../../ui-kit/FramedTable";
+import { TableHeader, TableHead, TableBody, TableRow, TableCell } from "../../components/ui/table";
 import { VersionDrawer } from "./VersionDrawer";
 import { Button } from "../../components/ui/button";
 import ReplaceUploadedCatalogDialog from "../../components/ReplaceUploadedCatalogDialog";
-import { Switch } from "../../components/ui/switch";
+import { Switch } from "../../ui-kit/Switch";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import CopyButton from "../../components/CopyButton";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Space, Table, Typography, message } from "antd";
-import type { ColumnsType } from "antd/es/table";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type ServerVersionChoice, type CatalogUpdate, type OfficialInferenceCatalogResult, type OfficialInferenceCatalogSkipped, type ServerUpgradeStarted, type UpdateStatus } from "../../api";
 import { APIError, apiErrorText, productMessageText, type ProductMessage } from "../../apiError";
@@ -17,16 +19,13 @@ import { Badge } from "../../components/ui/badge";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
-import type { ServerBuildInfo } from "../../serverBuildInfo";
 import { useConsoleUpgrade } from "./useConsoleUpgrade";
-import LeaderSinceRow from "./LeaderSinceRow";
 import ServerAgentNotice from "./ServerAgentNotice";
 import TemplatesSkippedNotice from "./TemplatesSkippedNotice";
 import UsageReportSwitch from "./UsageReportSwitch";
-import { consoleExtensions } from "../../extensions";
 import SettingsSection from "./SettingsSection";
+import { clusterUpgradeTab, RunningBuild, UnavailableAlert, UploadButton } from "./UpdatesBuildInfo";
 
-const { Text } = Typography;
 
 type Busy = "" | "images" | "imagesUpload" | "templates" | "templatesUpload" | "server" | "serverUpload";
 
@@ -39,7 +38,34 @@ interface Row {
   /** The channel's catalog would replace one uploaded by hand: applying it asks first. */
   replacesUpload: boolean;
   compatible: boolean;
+  checkPending: boolean;
   checkError?: ProductMessage;
+}
+
+function imageCatalogLabel(version: string, date?: string, digits = 8) {
+  const projection = /^(schema[1-9]\d*)\.([0-9a-f]{8}|[0-9a-f]{64})$/.exec(version);
+  if (!projection) return version.replace(/^(\d{4}-\d{2}-\d{2}\.[0-9a-f]{8})-schema[1-9]\d*$/, "$1");
+  return (date || projection[1]) + "." + projection[2].slice(0, digits);
+}
+
+function imageCatalogRow(row: Row, catalog: CatalogUpdate): Row {
+  const { current, latest } = row;
+  // An uploaded catalog can have any name, even one that looks like a projection.
+  const currentDate = catalog.current_date || (current === latest ? catalog.latest_date : undefined);
+  const currentLabel = (digits?: number) => catalog.uploaded ? current : imageCatalogLabel(current, currentDate, digits);
+  if (!latest) return { ...row, current: currentLabel() };
+  if (current === latest) {
+    const label = currentLabel();
+    return { ...row, current: label, latest: label };
+  }
+  // Distinct IDs can share a date and a short hash. Never show identical
+  // labels for different versions, especially in the replacement dialog.
+  for (const digits of [8, 12]) {
+    const left = currentLabel(digits);
+    const right = imageCatalogLabel(latest, catalog.latest_date, digits);
+    if (left !== right) return { ...row, current: left, latest: right };
+  }
+  return row;
 }
 
 // What each official item looks like next to the channel: the server release,
@@ -49,11 +75,12 @@ function rowsOf(status: UpdateStatus, names: Record<Row["key"], string>): Row[] 
     key, name: names[key], current: value.current, latest: status.available ? value.latest : undefined,
     updateAvailable: value.update_available, compatible: value.compatible,
     replacesUpload: Boolean(status.available && value.replaces_upload),
+    checkPending: Boolean(status.available && value.check_pending),
     checkError: value.check_error,
   });
   return [
-    { key: "server", name: names.server, current: status.server.current, latest: status.available ? status.server.latest : undefined, updateAvailable: status.server.update_available, replacesUpload: false, compatible: true },
-    catalog("images", status.image_catalog),
+    { key: "server", name: names.server, current: status.server.current, latest: status.available ? status.server.latest : undefined, updateAvailable: status.server.update_available, replacesUpload: false, compatible: true, checkPending: false },
+    imageCatalogRow(catalog("images", status.image_catalog), status.image_catalog),
     catalog("templates", status.template_catalog),
   ];
 }
@@ -66,61 +93,125 @@ export default function UpdatesCard() {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
   const [status, setStatus] = useState<UpdateStatus | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [checking, setChecking] = useState(false);
+  // veil dims the table only during an explicit manual check or channel switch
+  // so stale remote offers cannot be clicked mid-refresh; an initial background
+  // check leaves local version info and upload controls fully interactive.
+  const [veil, setVeil] = useState(false);
   const [loadError, setLoadError] = useState("");
+  const [checkError, setCheckError] = useState("");
   const [request, setBusy] = useState<Busy>("");
   // switchingTo is the channel just picked, shown at once while it is saved
-  // and checked; the table keeps the previous answer under a spinner.
+  // and checked; the table keeps the previous answer under the loading veil.
   const [switchingTo, setSwitchingTo] = useState<string | null>(null);
 
-  // Opening the page reuses the server's last check (at most an hour old);
-  // the button and a channel switch ask the distribution channel again.
+  // Opening the page reads local version info and any cached probe first so
+  // the page renders immediately without blocking on remote update sources;
+  // when the server says a fresh check is still needed (check_pending), the
+  // remote check runs in the background without blocking local controls.
   const checkGeneration = useRef(0);
-  const check = useCallback(async (refresh = false) => {
-    const generation = ++checkGeneration.current;
-    setLoading(true);
+  const checkAbort = useRef<AbortController | null>(null);
+  const beginRequest = useCallback(() => {
+    checkAbort.current?.abort();
+    setSwitchingTo(null);
+    const controller = new AbortController();
+    checkAbort.current = controller;
+    return { generation: ++checkGeneration.current, signal: controller.signal };
+  }, []);
+
+  const runRemoteCheck = useCallback(async (refresh: boolean, withVeil: boolean, generation: number, signal: AbortSignal) => {
+    setChecking(true);
+    setVeil(withVeil);
+    setLoadError("");
+    setCheckError("");
     try {
-      const next = await api.updates(refresh);
+      const next = await api.updates(refresh, { signal });
       if (generation !== checkGeneration.current) return;
       setStatus(next);
       publishUpdateStatus(next);
       setLoadError("");
+      setCheckError("");
     } catch (error) {
-      if (generation === checkGeneration.current) setLoadError(apiErrorText(tCommon, error));
+      if (generation === checkGeneration.current && !signal.aborted) {
+        setCheckError(apiErrorText(tCommon, error));
+      }
     } finally {
-      if (generation === checkGeneration.current) setLoading(false);
+      if (generation === checkGeneration.current) {
+        setChecking(false);
+        setVeil(false);
+      }
     }
   }, [tCommon]);
 
+  const loadStatus = useCallback(async () => {
+    const { generation, signal } = beginRequest();
+    setCheckError("");
+    let cached: UpdateStatus;
+    try {
+      cached = await api.updates(false, { cacheOnly: true, signal });
+    } catch (error) {
+      if (generation === checkGeneration.current && !signal.aborted) {
+        setLoadError(apiErrorText(tCommon, error));
+        setChecking(false);
+        setVeil(false);
+      }
+      return;
+    }
+    if (generation !== checkGeneration.current) return;
+    setStatus(cached);
+    setLoadError("");
+    if (!cached.check_pending) {
+      publishUpdateStatus(cached);
+      setChecking(false);
+      setVeil(false);
+      return;
+    }
+    void runRemoteCheck(false, false, generation, signal);
+  }, [beginRequest, runRemoteCheck, tCommon]);
+
+  const manualCheck = useCallback(async () => {
+    const { generation, signal } = beginRequest();
+    await runRemoteCheck(true, true, generation, signal);
+  }, [beginRequest, runRemoteCheck]);
+
   useEffect(() => {
-    void check();
-  }, [check]);
+    void loadStatus();
+    return () => {
+      checkGeneration.current++;
+      checkAbort.current?.abort();
+    };
+  }, [loadStatus]);
 
   const onUpgradeResult = useCallback((version: string, recovered: boolean) => {
     if (recovered) message.success(t("updates.serverUpgraded", { version }));
-    void check();
-  }, [check, t]);
+    void loadStatus();
+  }, [loadStatus, t]);
   const { begin, trackDownload, attempt, summary, dismiss, checkingResult, probeVersion, lastCheck } = useConsoleUpgrade(onUpgradeResult);
   const stage = attempt?.phase;
   const waiting = stage === "download" || stage === "restarting" || stage === "unknown";
   const busy = request || (waiting ? "server" : "");
 
   const switchChannel = async (channel: string) => {
-    checkGeneration.current++;
+    const { generation, signal } = beginRequest();
     setSwitchingTo(channel);
-    setLoading(true);
+    setChecking(true);
+    setVeil(true);
     try {
       await api.setUpdateChannel(channel);
-      setStatus(current => current && { ...current, channel, available: false, checked_at: "",
+      if (generation !== checkGeneration.current) return;
+      setStatus(current => current && { ...current, channel, available: false, check_pending: false, checked_at: "",
         source: undefined, unavailable_reason: undefined, sources: [] });
     } catch (error) {
-      setSwitchingTo(null);
-      setLoading(false);
-      message.error(apiErrorText(tCommon, error));
+      if (generation === checkGeneration.current) {
+        setSwitchingTo(null);
+        setChecking(false);
+        setVeil(false);
+        message.error(apiErrorText(tCommon, error));
+      }
       return;
     }
-    await check(true);
-    setSwitchingTo(null);
+    await runRemoteCheck(true, true, generation, signal);
+    if (generation === checkGeneration.current) setSwitchingTo(null);
   };
 
   // Turning automatic checks on checks at once, and with it tells the
@@ -130,7 +221,7 @@ export default function UpdatesCard() {
     setSavingAutoCheck(true);
     try {
       await api.setUpdateAutoCheck(enabled);
-      await check();
+      await loadStatus();
     } catch (error) {
       message.error(apiErrorText(tCommon, error));
     } finally {
@@ -142,7 +233,7 @@ export default function UpdatesCard() {
     setBusy(kind);
     try {
       message.success(await action());
-      await check();
+      await loadStatus();
     } catch (error) {
       message.error(apiErrorText(tCommon, error));
     } finally {
@@ -152,7 +243,9 @@ export default function UpdatesCard() {
 
   const updateImages = (replaceUploaded = false) => apply("images", async () => {
     const result = await api.syncImages(replaceUploaded);
-    return t("updates.imagesApplied", { version: result.catalog_version });
+    const channel = status?.image_catalog;
+    const date = channel?.latest === result.catalog_version ? channel.latest_date : undefined;
+    return t("updates.imagesApplied", { version: imageCatalogLabel(result.catalog_version, date) });
   });
   const uploadImages = (file: File) => apply("imagesUpload", async () => {
     const result = await api.importImageCatalogFile(file);
@@ -214,10 +307,14 @@ export default function UpdatesCard() {
 
   const serverState = status && serverUpdateState(status);
 
+  const versionClass = (row: Row) => row.key === "images" && status?.image_catalog.uploaded
+    ? "whitespace-normal [overflow-wrap:anywhere]" : "gw-nowrap";
   const stateOf = (row: Row) => {
-    if (!status?.available) return <Text type="secondary">{t("updates.unknown")}</Text>;
-    if (row.checkError) return <Text type="danger">{productMessageText(tCommon, row.checkError)}</Text>;
-    if (!row.latest) return <Text type="secondary">{t("updates.notPublished")}</Text>;
+    if (checking && !status?.available) return <span className="text-fg-muted">—</span>;
+    if (!status?.available) return <span className="text-fg-muted">{t("updates.unknown")}</span>;
+    if (row.checkError) return <span className="text-fg-danger">{productMessageText(tCommon, row.checkError)}</span>;
+    if (row.checkPending) return <span className="text-fg-muted">{checking ? "—" : t("updates.unknown")}</span>;
+    if (!row.latest) return <span className="text-fg-muted">{t("updates.notPublished")}</span>;
     if (row.key === "server" && serverState === "unpublishedBuild") return <Badge size="sm" status="neutral">{t("updates.unpublishedBuild")}</Badge>;
     if (row.key === "server" && serverState === "differentChannelVersion") return <Badge size="sm" status="neutral">{t("updates.differentChannelVersion")}</Badge>;
     if (row.replacesUpload) return <Badge size="sm" status="neutral">{t("updates.uploaded")}</Badge>;
@@ -233,7 +330,7 @@ export default function UpdatesCard() {
     const canApply = Boolean(status?.available && row.latest && row.updateAvailable && row.compatible);
     if (row.key === "server") {
       if (!status?.server.self_upgrade) {
-        const browseVersions = hasChannel && <Button variant="secondary" size="sm" onClick={openVersions}>{t("versionPicker.browse")}</Button>;
+        const browseVersions = hasChannel && <TableAction label={t("versionPicker.browse")} onClick={openVersions} />;
         const dir = status?.server.install_dir;
         // An installed server that nothing would start again: the fix is to
         // run it behind its supervisor, which restart does on a host and the
@@ -243,22 +340,22 @@ export default function UpdatesCard() {
         const superviseContainer = status?.server.supervise_container_command;
         if (superviseHost || superviseContainer) {
           return (
-            <Space direction="vertical" size={2}>
+            <div className="flex flex-col gap-0.5">
               {browseVersions}
-              <Text type="secondary">{t(`updates.blocker.${status?.server.self_upgrade_blocker}`, { defaultValue: status?.server.self_upgrade_blocker, dir })}</Text>
+              <span className="text-fg-muted">{t(`updates.blocker.${status?.server.self_upgrade_blocker}`, { defaultValue: status?.server.self_upgrade_blocker, dir })}</span>
               {superviseHost && <>
-                <Text type="secondary">{t("updates.superviseHost")}</Text>
-                <span className="inline-flex items-center gap-1"><Text code>{superviseHost}</Text>
+                <span className="text-fg-muted">{t("updates.superviseHost")}</span>
+                <span className="inline-flex items-center gap-1"><code>{superviseHost}</code>
                   <CopyButton size="small" text={superviseHost} label={tCommon("gpuHealth.copyCommand")} />
                 </span>
               </>}
               {superviseContainer && <>
-                <Text type="secondary">{t("updates.superviseContainer")}</Text>
-                <span className="inline-flex items-center gap-1"><Text code>{superviseContainer}</Text>
+                <span className="text-fg-muted">{t("updates.superviseContainer")}</span>
+                <span className="inline-flex items-center gap-1"><code>{superviseContainer}</code>
                   <CopyButton size="small" text={superviseContainer} label={tCommon("gpuHealth.copyCommand")} />
                 </span>
               </>}
-            </Space>
+            </div>
           );
         }
         // The command that upgrades the server on its host, if any, is the
@@ -270,7 +367,7 @@ export default function UpdatesCard() {
           return (
             <div className="flex flex-col items-start gap-0.5">
               {browseVersions}
-              <span className="text-muted-foreground">{t("updates.sharedRootUpgrade", { dir })} <HelpTip content={t("updates.sharedRootUpgradeHelp")} /></span>
+              <span className="text-fg-muted">{t("updates.sharedRootUpgrade", { dir })} <HelpTip content={t("updates.sharedRootUpgradeHelp")} /></span>
               <span className="inline-flex items-center gap-1"><code className="font-mono">{hostCommand}</code>
                 <CopyButton size="small" text={hostCommand} label={tCommon("gpuHealth.copyCommand")} />
               </span>
@@ -285,58 +382,47 @@ export default function UpdatesCard() {
           const tab = t(clusterTab.labelKey);
           return (
             <div className="flex flex-col gap-0.5">
-              <span className="text-muted-foreground">{t("updates.blocker.cluster_member_tab", { tab })}</span>
+              <span className="text-fg-muted">{t("updates.blocker.cluster_member_tab", { tab })}</span>
               <a href={`#${clusterTab.key}`}>{t("updates.openClusterUpgrade", { tab })}</a>
             </div>
           );
         }
         return (
-          <Space direction="vertical" size={2}>
+          <div className="flex flex-col gap-0.5">
             {browseVersions}
-            {hostCommand && <span className="inline-flex items-center gap-1"><Text code>{hostCommand}</Text>
+            {hostCommand && <span className="inline-flex items-center gap-1"><code>{hostCommand}</code>
               <CopyButton size="small" text={hostCommand} label={tCommon("gpuHealth.copyCommand")} />
             </span>}
-            {status?.server.self_upgrade_blocker && <Text type="secondary">{t(`updates.blocker.${status.server.self_upgrade_blocker}`, { defaultValue: status.server.self_upgrade_blocker })}</Text>}
-          </Space>
+            {status?.server.self_upgrade_blocker && <span className="text-fg-muted">{t(`updates.blocker.${status.server.self_upgrade_blocker}`, { defaultValue: status.server.self_upgrade_blocker })}</span>}
+          </div>
         );
       }
       return (
-        <Space wrap>
-          {hasChannel && <Button size="sm" onClick={openVersions} disabled={serverState === "upToDate" || Boolean(busy) || waiting || loading}>
-            {t("versionPicker.title")}
-          </Button>}
+        <div className="flex items-center flex-wrap gap-2">
+          {hasChannel && <TableAction label={t("versionPicker.title")} hint={serverState === "upToDate" ? t("updates.upToDate") : t("rowBusy")} onClick={openVersions} disabled={serverState === "upToDate" || Boolean(busy) || waiting || checking} />}
           <UploadButton label={t("updates.uploadServer")} accept=".tgz,.gz,application/gzip"
             disabled={busy !== "" || waiting} loading={busy === "serverUpload"}
             onFile={file => upgradeServer("serverUpload", () => api.uploadServerArchive(file))} />
-        </Space>
+        </div>
       );
     }
     const images = row.key === "images";
     return (
-      <Space wrap>
+      <div className="flex items-center flex-wrap gap-2">
         {/* The channel's catalog replaces an uploaded one only on request: it would delete the versions only the upload has. */}
-        {hasChannel && <Button variant="secondary" size="sm" disabled={!(canApply || row.replacesUpload) || busy !== ""}
+        {hasChannel && <TableAction label={t(row.replacesUpload ? "updates.useChannel" : "updates.apply")}
+          disabled={!(canApply || row.replacesUpload) || busy !== "" || checking}
+          hint={busy || checking ? t("rowBusy") : !status?.available || row.checkPending ? t("updates.unknown") : !row.latest ? t("updates.notPublished") : !row.updateAvailable ? t("updates.upToDate") : t("updates.needsServer")}
           loading={busy === (images ? "images" : "templates")}
-          onClick={() => row.replacesUpload ? setReplacing(row) : void (images ? updateImages() : updateTemplates())}>
-          {t(row.replacesUpload ? "updates.useChannel" : "updates.apply")}
-        </Button>}
+          onClick={() => row.replacesUpload ? setReplacing(row) : void (images ? updateImages() : updateTemplates())} />}
         <UploadButton label={images ? t("updates.uploadManifest") : t("updates.uploadPackage")}
           accept={images ? ".json,application/json" : ".tgz,.gz,application/gzip"}
           disabled={busy !== ""} loading={busy === (images ? "imagesUpload" : "templatesUpload")}
           onFile={images ? uploadImages : uploadTemplates} />
-      </Space>
+      </div>
     );
   };
 
-  const columns: ColumnsType<Row> = [
-    { title: t("updates.updateItem"), dataIndex: "name", key: "name", className: "gw-nowrap", render: (_, row) => <span className="gw-item-name">{row.name}</span> },
-    { title: t("updates.current"), key: "current", className: "gw-nowrap", render: (_, row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.current")}</span>{row.current || "—"}</> },
-    ...(hasChannel ? [
-      { title: t("updates.channelLatest"), key: "latest", className: "gw-nowrap", render: (_: unknown, row: Row) => <><span className="gw-mini-label" aria-hidden="true">{t("updates.channelLatest")}</span>{row.latest ? <Text>{row.latest}</Text> : <Text type="secondary">—</Text>}</> },
-      { title: t("updates.state"), key: "state", className: "gw-nowrap", render: (_: unknown, row: Row) => stateOf(row) },
-    ] : []),
-    { title: t("updates.actions"), key: "actions", className: "gw-actions-col", render: (_, row) => actionsOf(row) },
-  ];
 
   const names = { server: t("updates.server"), images: t("updates.images"), templates: t("updates.templates") };
   const channelOptions = [
@@ -344,8 +430,10 @@ export default function UpdatesCard() {
     { value: "nightly", label: t("updates.channelNightly") },
   ];
   const channel = switchingTo ?? status?.channel ?? "";
+  const hasCheckedAt = Boolean(status?.checked_at && !status.checked_at.startsWith("0001-"));
   // Nobody has been asked yet: automatic checks are off and no one clicked.
-  const notChecked = Boolean(status && !status.available && !status.unavailable_reason && status.sources.length === 0);
+  const notChecked = Boolean(status && !status.available && !status.unavailable_reason && status.sources.length === 0 && !status.check_pending);
+  const errorNotice = loadError || checkError;
   const channelName = (value: string) => channelOptions.find((option) => option.value === value)?.label ?? value;
   const showServerNotice = waiting || stage === "rollback" || stage === "failed" || Boolean(summary);
   const serverNotice = <div className="gw-server-notices">
@@ -372,13 +460,13 @@ export default function UpdatesCard() {
     <SettingsSection id="updates" classNames={{ header: "gw-card-head", body: "gw-card-body" }} title={t("updates.title")} extra={
       <div className="gw-preferences">
         {status && hasChannel && (
-          <Space align="center">
+          <div className="flex items-center gap-2" role="group">
             <Switch id="update-auto-check" label={t("updates.autoCheck")} checked={status.auto_check}
               className="p-0" aria-busy={savingAutoCheck}
               disabled={savingAutoCheck || !status.channel_editable || busy !== "" || waiting || switchingTo !== null}
               onCheckedChange={value => void switchAutoCheck(value)} />
             <HelpTip content={status.auto_check ? t("updates.autoCheckOnHelp") : t("updates.autoCheckOffHelp")} />
-          </Space>
+          </div>
         )}
         <UsageReportSwitch />
       </div>
@@ -388,9 +476,9 @@ export default function UpdatesCard() {
         <SettingsSection headingId="update-version-heading" title={t("updates.updateGroup")}>
           <div className="gw-update-body">
             {!status && showServerNotice && serverNotice}
-            {loadError && <Notice tone="danger" title={loadError} />}
-            {status && notChecked && !loading && !loadError && <Notice tone="info" title={t("updates.notChecked")}>{t("updates.notCheckedHelp")}</Notice>}
-            {status && !notChecked && !status.available && !loading && <UnavailableAlert status={status} channelName={channelName(status.channel)} />}
+            {errorNotice && <Notice tone="danger" title={errorNotice} />}
+            {status && notChecked && !checking && !errorNotice && <Notice tone="info" title={t("updates.notChecked")}>{t("updates.notCheckedHint")}</Notice>}
+            {status && !notChecked && !status.available && !checking && !errorNotice && <UnavailableAlert status={status} channelName={channelName(status.channel)} />}
             {hasChannel && <div className="gw-toolbar">
               {status && <div className="gw-channel">
                 <span className="gw-channel-label">{t("updates.channel")}</span>
@@ -400,20 +488,46 @@ export default function UpdatesCard() {
                 <p className="gw-channel-help">{channel === "release" ? t("updates.channelReleaseNote") : t("updates.channelNightlyNote")}</p>
               </div>}
               <div className="gw-check">
-                {status && (loading || !notChecked) && <span>{loading ? t("updates.checking") : t("updates.checkedAt", { time: formatTime(status.checked_at) })}</span>}
-                <Button variant="secondary" leadingIcon={ConsoleIcon.refresh} loading={loading} aria-busy={loading} onClick={() => void check(true)}>{t("updates.check")}</Button>
+                {status && (checking || (!notChecked && hasCheckedAt)) && <span>{checking ? t("updates.checking") : t("updates.checkedAt", { time: formatTime(status.checked_at) })}</span>}
+                <Button variant="secondary" leadingIcon={ConsoleIcon.refresh} loading={checking} aria-busy={checking} onClick={() => void manualCheck()}>{t("updates.check")}</Button>
               </div>
             </div>}
             {status && <div className="gw-items-table">
-              <Table<Row> rowKey="key" size="small" pagination={false} loading={loading}
-                dataSource={rowsOf(status, names)} columns={columns}
-                expandable={{
-                  showExpandColumn: false,
-                  expandedRowClassName: "gw-notice-row",
-                  expandedRowKeys: showServerNotice ? ["server"] : [],
-                  rowExpandable: row => row.key === "server",
-                  expandedRowRender: () => serverNotice,
-                }} />
+              <div className="relative" aria-busy={checking}>
+                <div className={veil ? "pointer-events-none opacity-50" : undefined}>
+                  <FramedTable>
+                    <TableHeader><TableRow>
+                      <TableHead className="gw-nowrap">{t("updates.updateItem")}</TableHead>
+                      <TableHead className="gw-nowrap">{t("updates.current")}</TableHead>
+                      {hasChannel && <>
+                        <TableHead className="gw-nowrap">{t("updates.channelLatest")}</TableHead>
+                        <TableHead className="gw-nowrap">{t("updates.state")}</TableHead>
+                      </>}
+                      <TableHead className="gw-actions-col">{t("updates.actions")}</TableHead>
+                    </TableRow></TableHeader>
+                    <TableBody>{rowsOf(status, names).map((row) => <Fragment key={row.key}>
+                      <TableRow>
+                        <TableCell className="gw-nowrap"><span className="gw-item-name">{row.name}</span></TableCell>
+                        <TableCell className={versionClass(row)}>
+                          <span className="gw-mini-label" aria-hidden="true">{t("updates.current")}</span>{row.current || "—"}
+                        </TableCell>
+                        {hasChannel && <>
+                          <TableCell className={versionClass(row)}>
+                            <span className="gw-mini-label" aria-hidden="true">{t("updates.channelLatest")}</span>
+                            {row.latest ? <span>{row.latest}</span> : <span className="text-fg-muted">—</span>}
+                          </TableCell>
+                          <TableCell className="gw-nowrap">{stateOf(row)}</TableCell>
+                        </>}
+                        <TableCell className="gw-actions-col">{actionsOf(row)}</TableCell>
+                      </TableRow>
+                      {row.key === "server" && showServerNotice && <TableRow className="gw-notice-row">
+                        <TableCell colSpan={hasChannel ? 5 : 3}>{serverNotice}</TableCell>
+                      </TableRow>}
+                    </Fragment>)}</TableBody>
+                  </FramedTable>
+                </div>
+                {veil && <div aria-hidden="true" className="absolute inset-0" />}
+              </div>
             </div>}
             <TemplatesSkippedNotice skipped={skippedTemplates} />
           </div>
@@ -424,7 +538,7 @@ export default function UpdatesCard() {
         server={status.server} channel={status.channel} initial={choice} problem={problem} onRefresh={() => setProblem("")}
         onClose={() => setPicker(false)} onChoose={release => { setChoice(release.version); setPicker(false); setConfirmed({channel:status.channel, release}); }} />}
       <Dialog open={Boolean(confirmed)} onOpenChange={open => { if (!open) returnToPicker(); }}>
-        <DialogContent size="lg" closeButtonLabel={tCommon("actions.close")}>
+        <DialogContent nestedBackdrop size="lg" closeButtonLabel={tCommon("actions.close")}>
           <DialogHeader><DialogTitle>{t("versionPicker.confirmTitle",{version:confirmed?.release.version})}</DialogTitle></DialogHeader>
           {confirmed && status?.server.current_build?.build_channel &&
             status.server.current_build.build_channel !== confirmed.channel &&
@@ -442,87 +556,4 @@ export default function UpdatesCard() {
       <ReplaceUploadedCatalogDialog versions={replacing} onCancel={() => setReplacing(null)} onConfirm={() => { setReplacing(null); void updateImages(true); }} />
     </SettingsSection>
   );
-}
-
-function UploadButton({ label, accept, disabled, loading, onFile }: {
-  label: string; accept: string; disabled: boolean; loading: boolean; onFile: (file: File) => Promise<void>;
-}) {
-  const input = useRef<HTMLInputElement>(null);
-  return <>
-    <Button variant="secondary" size="sm" leadingIcon={ConsoleIcon.upload} disabled={disabled}
-      loading={loading} aria-busy={loading} onClick={() => input.current?.click()}>{label}</Button>
-    <input ref={input} type="file" hidden accept={accept} aria-label={label} disabled={disabled || loading}
-      onChange={event => {
-        const file = event.currentTarget.files?.[0];
-        event.currentTarget.value = "";
-        if (file) void onFile(file);
-      }} />
-  </>;
-}
-
-function RunningBuild({ version, build, hasChannel, clusterMember }: { version: string; build?: ServerBuildInfo; hasChannel: boolean; clusterMember: boolean }) {
-  const { t } = useTranslation("common");
-  const info = build?.version === version ? build : undefined;
-  const kind = info && ["stable", "prerelease", "development"].includes(info.kind) ? info.kind : "unknown";
-  const showKind = hasChannel || kind !== "unknown";
-  const tone = { stable: "success", prerelease: "warning", development: "info", unknown: "neutral" } as const;
-  const { t: settings } = useTranslation("settings");
-  return <SettingsSection aria-label={settings("updates.currentBuild")} title={<span className="inline-flex items-center gap-1">{settings("updates.currentBuild")} <HelpTip content={settings("updates.serverHelp")} /></span>}>
-    <div className="gw-running-build">
-    <div className="gw-build-identity">
-      <div className="gw-build-id">
-        <strong>{version}</strong>
-        {showKind && <Badge size="sm" status={tone[kind]}>{t(`buildInfo.kind.${kind}`)}</Badge>}
-      </div>
-      {showKind && <p>{t(`buildInfo.description.${kind}`)}</p>}
-    </div>
-    <div className="gw-build-record">
-      <dl className="gw-build-meta">
-        {info?.build_channel && <>
-          <dt>{settings("updates.buildFields.channel")}</dt>
-          <dd>{info.build_channel}</dd>
-        </>}
-        {info?.built_at && <>
-          <dt>{settings("updates.buildFields.builtAt")}</dt>
-          <dd>{formatTime(info.built_at)}</dd>
-        </>}
-        {(hasChannel || info?.published_version) && <>
-          <dt>{settings("updates.buildFields.matched")}</dt>
-          <dd>{info?.published_version || t("buildInfo.unmatched")}</dd>
-        </>}
-        {/* Only a cluster member has another member to take over from. */}
-        {clusterMember && <LeaderSinceRow />}
-      </dl>
-      {info?.commit && <details className="gw-build-details">
-        <summary>{t("buildInfo.details")}</summary>
-        <div>
-          <code>{t("buildInfo.commit", { commit: info.commit })}</code>
-        </div>
-      </details>}
-    </div>
-    </div>
-  </SettingsSection>;
-}
-
-// UnavailableAlert says why the channel could not be read, so an empty channel
-// is not mistaken for a network problem and a proxy that rewrites answers is
-// not mistaken for either. An edition with no online channel is told how it
-// updates instead.
-function UnavailableAlert({ status, channelName }: { status: UpdateStatus; channelName: string }) {
-  const { t } = useTranslation("settings");
-  switch (status.unavailable_reason) {
-    case "no_channel":
-      return <p className="gw-channel-help">{t("updates.noChannelFix")}</p>;
-    case "unpublished":
-      return <Notice tone="info" title={t("updates.unpublished", { channel: channelName })}>{t("updates.unpublishedHelp")}</Notice>;
-    case "invalid":
-      return <Notice tone="warning" title={t("updates.invalidIndex")}>{t("updates.invalidIndexHelp")}</Notice>;
-    default:
-      return <Notice tone="warning" title={t("updates.unavailable")}>{t("updates.unavailableHelp")}</Notice>;
-  }
-}
-
-/** clusterUpgradeTab is the extension settings tab that upgrades a control-plane cluster, if one is registered. */
-function clusterUpgradeTab() {
-  return consoleExtensions().flatMap((extension) => extension.settingsTabs ?? []).find((tab) => tab.serves?.includes("cluster-upgrade"));
 }

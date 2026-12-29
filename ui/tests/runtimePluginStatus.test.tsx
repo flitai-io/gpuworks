@@ -32,11 +32,12 @@ await i18n.use(initReactI18next).init({
   interpolation: { escapeValue: false },
 });
 
-const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen, waitFor } = await import("@testing-library/react");
 const { default: RuntimePluginStatus, runtimePluginInstallCommand, runtimePluginMissing } = await import("../src/components/RuntimePluginStatus.tsx");
 const { copyText } = await import("../src/clipboard.ts");
+const { FeedbackHost, message: zeronMessage } = await import("../src/ui-kit/feedback");
 
-afterEach(() => cleanup());
+afterEach(() => { cleanup(); zeronMessage.destroy(); });
 
 test("install commands follow the vendor and selected runtime", () => {
   const docker = runtimePluginInstallCommand({ gpu_vendor: "nvidia", runtime_driver: "docker" });
@@ -105,4 +106,21 @@ test("missing plugin renders a warning and exposes manual copy when HTTP fallbac
   assert.ok(dialog.textContent?.includes("Copy manually"));
   const editor = await screen.findByRole("textbox");
   assert.match((editor as HTMLTextAreaElement).value, /nvidia-container-toolkit/);
+  fireEvent.click(screen.getByRole("button", { name: "Done" }));
+  await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+});
+
+test("copying the install command succeeds and shows a confirmation toast", async () => {
+  let copied = "";
+  Object.defineProperty(globalThis.navigator, "clipboard", { value: { writeText: async (text: string) => { copied = text; } }, configurable: true });
+  render(
+    <I18nextProvider i18n={i18n}>
+      <FeedbackHost />
+      <RuntimePluginStatus node={{ gpu_vendor: "nvidia", runtime_driver: "docker", runtime_plugin: "", runtime_gpu_blocked: "gpu_plugin_missing", runtime_gpu_plugin: "NVIDIA Container Toolkit" }} />
+    </I18nextProvider>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: /Copy install command/ }));
+  await screen.findByText("Copied");
+  assert.match(copied, /nvidia-container-toolkit/);
+  assert.equal(screen.queryByRole("dialog"), null);
 });

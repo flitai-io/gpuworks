@@ -8,7 +8,7 @@ import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 
 // The KV cache tier switches in the expert performance step set a field that
-// has no Form.Item until the tier is on. These cases prove the switches still
+// has no DeployField until the tier is on. These cases prove the switches still
 // observe the value they set, so the memory tier can be turned on at all and
 // the disk tier unlocks behind it.
 
@@ -26,10 +26,12 @@ const deployLocale = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/
 const commonLocale = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/common.json", import.meta.url), "utf8"));
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { deploy: deployLocale, common: commonLocale } }, defaultNS: "common", interpolation: { escapeValue: false } });
+dom.window.HTMLElement.prototype.setPointerCapture = () => {};
+dom.window.HTMLElement.prototype.releasePointerCapture = () => {};
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const { default: userEvent } = await import("@testing-library/user-event");
-const { Form } = await import("antd");
-type FormInstance = import("antd").FormInstance;
+import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
+const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const DeployPerformanceStep = (await import("../src/pages/deploy/DeployPerformanceStep.tsx")).default;
 
 // The dictionary rows the server publishes for the vLLM KV tiers, spelled the
@@ -53,38 +55,38 @@ after(() => { closeChannels(); dom.window.close(); });
 // whole graph until the process is killed.
 const fieldCount = (label: string) => screen.queryAllByLabelText(label).length;
 
-function performanceStep(capture: (form: FormInstance) => void, initialValues: Record<string, unknown> = {}) {
+function performanceStep(capture: (form: DeployFormInstance) => void, initialValues: Record<string, unknown> = {}) {
   function Host() {
-    const [form] = Form.useForm();
+    const form = useDeployForm(initialValues);
     capture(form);
-    return <I18nextProvider i18n={i18n}><Form form={form} layout="vertical" initialValues={initialValues}><DeployPerformanceStep profile={profile} engine="vllm" model={model} /></Form></I18nextProvider>;
+    return <I18nextProvider i18n={i18n}><DeploymentForm form={form}><DeployPerformanceStep profile={profile} engine="vllm" model={model} /></DeploymentForm></I18nextProvider>;
   }
   return render(<Host />);
 }
 
 test("the memory tier switch turns the tier on and exposes its size field", async () => {
-  let form!: FormInstance;
+  let form!: DeployFormInstance;
   performanceStep((instance) => { form = instance; });
   const [memorySwitch, diskSwitch] = screen.getAllByRole("switch");
   assert.equal(memorySwitch.getAttribute("aria-checked"), "false");
   assert.equal(diskSwitch.getAttribute("aria-checked"), "false");
-  assert.ok(diskSwitch.hasAttribute("disabled"), "the disk tier is locked until memory is on");
+  assert.ok(diskSwitch.hasAttribute("data-disabled"), "the disk tier is locked until memory is on");
   assert.equal(fieldCount("CPU KV offload size"), 0);
 
 	await userEvent.click(memorySwitch);
 
 	await waitFor(() => assert.equal(memorySwitch.getAttribute("aria-checked"), "true"));
 	assert.equal(form.getFieldValue("kv_offloading_size"), undefined, "opening a new draft must not invent an 8 GiB capacity");
-	assert.ok(diskSwitch.hasAttribute("disabled"), "intent alone does not make an empty capacity effective");
+	assert.ok(diskSwitch.hasAttribute("data-disabled"), "intent alone does not make an empty capacity effective");
 	const capacity = screen.getByLabelText("CPU KV offload size");
 	await assert.rejects(form.validateFields(["kv_offloading_size"]));
 	await userEvent.type(capacity, "32");
 	assert.equal(form.getFieldValue("kv_offloading_size"), 32);
-	await waitFor(() => assert.ok(!diskSwitch.hasAttribute("disabled"), "the disk tier unlocks once memory is on"));
+	await waitFor(() => assert.ok(!diskSwitch.hasAttribute("data-disabled"), "the disk tier unlocks once memory is on"));
 });
 
 test("the disk tier switch turns on behind the memory tier and exposes its companions", async () => {
-  let form!: FormInstance;
+  let form!: DeployFormInstance;
   performanceStep((instance) => { form = instance; }, { kv_offloading_size: 16 });
   const [memorySwitch, diskSwitch] = screen.getAllByRole("switch");
   assert.equal(memorySwitch.getAttribute("aria-checked"), "true");
@@ -101,7 +103,7 @@ test("the disk tier switch turns on behind the memory tier and exposes its compa
 });
 
 test("turning the memory tier off preserves the whole disk draft and locks its controls", async () => {
-	let form!: FormInstance;
+	let form!: DeployFormInstance;
 	performanceStep((instance) => { form = instance; }, {
 		kv_offloading_size: 16,
 		kv_disk_offload: true,
@@ -122,7 +124,7 @@ test("turning the memory tier off preserves the whole disk draft and locks its c
 	await waitFor(() => assert.equal(diskSwitch.getAttribute("aria-checked"), "true"));
 	assert.equal(fieldCount("CPU KV offload size"), 0);
 	assert.equal(fieldCount("Shared KV directory"), 0);
-	await waitFor(() => assert.ok(diskSwitch.hasAttribute("disabled")));
+	await waitFor(() => assert.ok(diskSwitch.hasAttribute("data-disabled")));
 
 	await userEvent.click(memorySwitch);
 	await waitFor(() => assert.equal(fieldCount("Shared KV directory"), 1));

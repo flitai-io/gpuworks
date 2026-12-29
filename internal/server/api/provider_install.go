@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	"gpuworks.ai/gpuworks/internal/server/provision"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 func (a *apiHandlers) installAgentOnInstance(w http.ResponseWriter, r *http.Request) {
@@ -61,11 +62,16 @@ func (a *apiHandlers) installAgentOnInstance(w http.ResponseWriter, r *http.Requ
 	if !a.nodeEnrollmentOpen(w) {
 		return
 	}
-	precheck, precheckErr := a.d.Providers.Precheck(r.Context(), parseUint(chi.URLParam(r, "id")), req.ExternalID, serverURL, provider.InstallOptions{
+	id := parseUint(chi.URLParam(r, "id"))
+	precheck, precheckErr := a.d.Providers.Precheck(r.Context(), id, req.ExternalID, serverURL, provider.InstallOptions{
 		SSHKeyPEM: req.SSHKeyPEM, Password: req.Password, SSHConnectionID: req.SSHConnectionID, ConnectMode: req.ConnectMode, ServerDialListen: req.ServerDialListen,
 		HostAddress: req.HostAddress, ServerDialAddress: req.ServerDialAddress,
 		InstallDir: req.InstallDir, NoSystemd: req.NoSystemd,
 	})
+	if errors.Is(precheckErr, store.ErrNotFound) {
+		writeErr(w, http.StatusNotFound, precheckErr)
+		return
+	}
 	if precheckErr != nil {
 		// Prechecks remain advisory until their rules are stable enough to gate installs.
 		precheck = provision.SSHPrecheckReport{
@@ -73,7 +79,7 @@ func (a *apiHandlers) installAgentOnInstance(w http.ResponseWriter, r *http.Requ
 			Checks: []provision.CheckResult{provider.SSHConnectFailedCheck(req.ExternalID, precheckErr)},
 		}
 	}
-	result, err := a.d.Providers.Install(r.Context(), parseUint(chi.URLParam(r, "id")), req.ExternalID, serverURL, provider.InstallOptions{
+	result, err := a.d.Providers.InstallAudited(r.Context(), a.audit(r), id, req.ExternalID, serverURL, provider.InstallOptions{
 		SSHKeyPEM: req.SSHKeyPEM, Password: req.Password, SSHConnectionID: req.SSHConnectionID, ConnectMode: req.ConnectMode,
 		ServerDialListen: req.ServerDialListen, HostAddress: req.HostAddress, ServerDialAddress: req.ServerDialAddress,
 		AllowInstanceRestart: req.AllowInstanceRestart,
@@ -98,18 +104,8 @@ func (a *apiHandlers) installAgentOnInstance(w http.ResponseWriter, r *http.Requ
 		writeErr(w, http.StatusBadRequest, blocked)
 		return
 	}
-	var inCluster *provider.InstanceInClusterError
-	if errors.As(err, &inCluster) {
-		writeErr(w, http.StatusConflict, wrapProductError(ErrorProviderInstanceInCluster, err.Error(), map[string]any{"cluster": inCluster.Cluster}, err))
-		return
-	}
-	var inHPC *provider.InstanceInHPCClusterError
-	if errors.As(err, &inHPC) {
-		writeErr(w, http.StatusConflict, wrapProductError(ErrorProviderInstanceInHPCCluster, err.Error(), map[string]any{"cluster": inHPC.Cluster}, err))
-		return
-	}
 	if err != nil {
-		writeErr(w, statusProviderFailed, err)
+		writeProviderOpErr(w, err)
 		return
 	}
 	installCheck := provision.SkipCheck(provision.CheckIDInstallAgent, messages.CheckAgentUnverified, "provider driver did not return agent process verification", nil)

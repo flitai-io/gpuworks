@@ -1,4 +1,8 @@
-import { Alert, Button, Card, Col, Empty, Row, Space, Statistic, Tag, Typography } from "antd";
+import { Card } from "../../components/ui/card";
+import { Button } from "../../components/ui/button";
+import { Badge, type BadgeColor, type BadgeStatus } from "../../components/ui/badge";
+import EmptyState from "../../components/EmptyState";
+import { Notice } from "../../ui-kit/Notice";
 import type { BenchmarkMeta, BenchmarkPoint, BenchmarkRun } from "../../api";
 import { useTranslation } from "react-i18next";
 import { bestPoint, format, pointMeetsSLA, pointParameterLabel, pointTokenRate, verdictPresentation } from "./evaluationUtils";
@@ -18,25 +22,35 @@ export default function VerdictCard({ run, meta, onRerun }: { run: BenchmarkRun;
 	const nearest = !terminal && run.mode === "sla" && point && !pointMeetsSLA(run, point);
 	const cardTitle = terminal ? t("verdictCard.verdict") : nearest ? t("verdictCard.nearest") : t("verdictCard.best");
 	return (
-		<Card
-			className="benchmark-verdict-card"
-			title={<Space><span>{cardTitle}</span><Tag color={status?.color || "default"}>{localizedText(status?.label, language) || run.state}</Tag></Space>}
-		>
-			<Alert
-				showIcon
-				type={presentation.tone}
-				message={presentation.title}
-				description={presentation.description}
+		<Card className="benchmark-verdict-card min-w-0 p-4">
+			<h3 className="mb-3 flex items-center gap-2 font-semibold">{cardTitle}
+				<Badge {...statusBadgeProps(status?.color)}>{localizedText(status?.label, language) || run.state}</Badge>
+			</h3>
+			<Notice role="alert"
+				tone={presentation.tone === "error" ? "danger" : presentation.tone}
+				title={presentation.title}
+				children={presentation.description}
 				action={presentation.suggestion && onRerun ? <Button data-report-exclude onClick={() => onRerun(presentation.suggestion?.maxConcurrency)}>{presentation.suggestion.label}</Button> : undefined}
 			/>
-			{point ? <Typography.Text type="secondary" style={{ display: "block", marginTop: 12 }}>{cardTitle} · {pointParameterLabel(point)}</Typography.Text> : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={t("verdictCard.waiting")} style={{ marginBlock: 12 }} />}
-			<Row gutter={[12, 12]} style={{ marginTop: 16 }}>
-				<Col xs={24} sm={6}><Statistic title={<MetricLabel label={t("verdictCard.output")} help="output" />} value={format(point ? pointTokenRate(point, "output_tput") : undefined)} suffix="tok/s" /></Col>
-				<Col xs={24} sm={6}><Statistic title={<MetricLabel label={t("verdictCard.total")} help="total" />} value={format(point ? pointTokenRate(point, "total_tput") : undefined)} suffix="tok/s" /></Col>
-				<Col xs={24} sm={6}><Statistic title={<MetricLabel label={t("verdictCard.request")} help="request" />} value={format(point?.request_tput)} suffix="req/s" /></Col>
-				<Col xs={24} sm={6}><Statistic title={<MetricLabel label={t("verdictCard.success")} help="success" />} value={format(successRate)} suffix="%" /></Col>
-			</Row>
+			{point ? <span className="text-fg-muted" style={{ display: "block", marginTop: 12 }}>{cardTitle} · {pointParameterLabel(point)}</span> : <EmptyState compact description={t("verdictCard.waiting")} />}
+			<div className="mt-4 grid gap-3 min-[576px]:grid-cols-4">
+				<div><div className="text-fg-muted"><MetricLabel label={t("verdictCard.output")} help="output" /></div><span className="text-heading tabular-nums">{format(point ? pointTokenRate(point, "output_tput") : undefined)}</span> tok/s</div>
+				<div><div className="text-fg-muted"><MetricLabel label={t("verdictCard.total")} help="total" /></div><span className="text-heading tabular-nums">{format(point ? pointTokenRate(point, "total_tput") : undefined)}</span> tok/s</div>
+				<div><div className="text-fg-muted"><MetricLabel label={t("verdictCard.request")} help="request" /></div><span className="text-heading tabular-nums">{format(point?.request_tput)}</span> req/s</div>
+				<div><div className="text-fg-muted"><MetricLabel label={t("verdictCard.success")} help="success" /></div><span className="text-heading tabular-nums">{format(successRate)}</span> %</div>
+			</div>
 			<BenchmarkLifecycle run={run} />
 		</Card>
 	);
+}
+
+function statusBadgeProps(color?: string): { status?: BadgeStatus; color?: BadgeColor } {
+	switch (color) {
+		case "green": case "success": return { status: "success" };
+		case "red": case "error": return { status: "danger" };
+		case "blue": case "processing": return { status: "info" };
+		case "gold": case "orange": case "warning": return { status: "warning" };
+		case "purple": return { color: "purple" };
+		default: return { status: "neutral" };
+	}
 }

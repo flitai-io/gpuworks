@@ -25,9 +25,12 @@ export function paged<T>(fetch: () => Promise<T[]>): () => Promise<ListPage<T>> 
 // benchmarkRunsPage answers a page query as GET /api/v1/benchmarks does: the
 // runs in the requested states (every run when none is named), in the order
 // given (the server's is newest first), cut to the requested page, with the
-// total of every match. A page past the end is empty.
-export function benchmarkRunsPage<T extends { state: string }>(runs: T[], query: ListQuery): ListPage<T> {
-  const matched = runs.filter((run) => !query.state?.length || query.state.includes(run.state));
+// total of every match. A page past the end is empty. q searches the name and
+// the target deployment, as the server does.
+export function benchmarkRunsPage<T extends { state: string; name?: string; target_snapshot?: { deployment_name?: string } }>(runs: T[], query: ListQuery): ListPage<T> {
+  const q = query.q?.toLowerCase() ?? "";
+  const matched = runs.filter((run) => (!query.state?.length || query.state.includes(run.state))
+    && [run.name, run.target_snapshot?.deployment_name].some((text) => (text ?? "").toLowerCase().includes(q)));
   const start = (query.page - 1) * query.page_size;
   return { items: matched.slice(start, start + query.page_size), page: query.page, page_size: query.page_size, total: matched.length };
 }

@@ -49,7 +49,7 @@ func newFixture(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 	f.dep = dep.ID
-	if _, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("customer", 0); err != nil {
+	if _, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "customer", 0); err != nil {
 		t.Fatal(err)
 	}
 	keys, _ := st.InTenant(store.DefaultTenantID).ListAPIKeys()
@@ -115,7 +115,7 @@ func TestUsageAcrossRolledAndUnrolledDays(t *testing.T) {
 	}
 	// Revoked keys keep their name and say so.
 	keys, _ := f.st.InTenant(store.DefaultTenantID).ListAPIKeys()
-	if err := f.st.InTenant(store.DefaultTenantID).RevokeAPIKey(keys[0].Prefix); err != nil {
+	if err := f.st.InTenant(store.DefaultTenantID).RevokeAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), keys[0].Prefix); err != nil {
 		t.Fatal(err)
 	}
 	again, _ := f.svc.Usage(ctx, Query{FromMS: f.at(22, 0), ToMS: f.at(23, 0)}, UsageFilter{APIKeyID: f.key})

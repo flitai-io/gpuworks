@@ -102,7 +102,7 @@ func (a *apiHandlers) putNodeSSH(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	row, err := a.d.Store.SetNodeSSHCredential(chi.URLParam(r, "uuid"), probeReq.Host, probeReq.Port, probeReq.User, secrets)
+	row, err := a.d.Store.SetNodeSSHCredentialAudited(r.Context(), a.audit(r), chi.URLParam(r, "uuid"), probeReq.Host, probeReq.Port, probeReq.User, secrets)
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -126,7 +126,7 @@ func (a *apiHandlers) putNodeSSH(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *apiHandlers) deleteNodeSSH(w http.ResponseWriter, r *http.Request) {
-	err := a.d.Store.DeleteNodeSSHCredential(chi.URLParam(r, "uuid"))
+	err := a.d.Store.DeleteNodeSSHCredentialAudited(r.Context(), a.audit(r), chi.URLParam(r, "uuid"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -143,7 +143,8 @@ func (a *apiHandlers) probeNodeRecovery(w http.ResponseWriter, r *http.Request) 
 		writeUnavailable(w, ErrorNodeRecoveryUnavailable, "node recovery is not configured", nil)
 		return
 	}
-	outcome, err := a.d.Recovery.Trigger(r.Context(), chi.URLParam(r, "uuid"))
+	uuid := chi.URLParam(r, "uuid")
+	outcome, err := a.d.Recovery.Trigger(r.Context(), uuid)
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -152,6 +153,7 @@ func (a *apiHandlers) probeNodeRecovery(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), a.nodeAuditObject(uuid), store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, outcome)
 }
 

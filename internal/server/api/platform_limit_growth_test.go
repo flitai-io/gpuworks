@@ -22,6 +22,8 @@ const growthWire = `{"code":"ACME_OVER_QUOTA","error":"the counted cards exceed 
 // its judgement; every one is a route the server has.
 func TestGrowthWritesAreTheDecidedOnes(t *testing.T) {
 	want := map[string]platformGrowthJudge{
+		"POST /api/v1/compute-containers":                           growthAlways,
+		"POST /api/v1/compute-containers/{id}/start":                growthAlways,
 		"POST /api/v1/deployments":                                  growthAlways,
 		"POST /api/v1/deployments/{id}/clone":                       growthAlways,
 		"POST /api/v1/deployments/{id}/start":                       growthAlways,

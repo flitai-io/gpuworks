@@ -4,6 +4,8 @@ import (
 	"net/http"
 
 	"github.com/go-chi/chi/v5"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // The plugin administration's reports and the restart: administrators
@@ -15,10 +17,14 @@ func (a *apiHandlers) restartPlugin(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	out, err := p.Restart(r.Context(), chi.URLParam(r, "id"), a.adminName(r))
+	id := chi.URLParam(r, "id")
+	out, err := p.Restart(r.Context(), id, a.adminName(r))
 	if err != nil {
 		writePluginError(w, err)
 		return
+	}
+	if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.PluginAuditObject(id), store.AuditResultOK, "")
 	}
 	writeJSON(w, http.StatusOK, out)
 }

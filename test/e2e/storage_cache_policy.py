@@ -24,6 +24,7 @@ from local_browser_fixture import Artifacts, LocalServer, ROOT, digest
 
 # The sizes the table offers, from components/resourceTable/columnPrefs.ts:27.
 PAGE_SIZE_OPTIONS = [10, 20, 50, 100]
+from benchmark_support import spelled
 from network_storage_lifecycle import locale_strings, read
 from platform_token_read_revoke import button, check
 from storage_cache_policy_inventory import exercise_node_path_required, exercise_node_policy_inventory
@@ -97,7 +98,7 @@ def seed(server, name):
         raise RuntimeError('isolated main database not found')
     now = datetime.now(timezone.utc).isoformat()
     with sqlite3.connect(path) as db:
-        db.execute("INSERT INTO users(username,password_hash,role,created_at,updated_at) SELECT 'cache-viewer',password_hash,'user',?,? FROM users WHERE username='admin'", (now, now))
+        db.execute("INSERT INTO users(tenant_id,username,password_hash,role,created_at,updated_at) SELECT tenant_id,'cache-viewer',password_hash,'user',?,? FROM users WHERE username='admin'", (now, now))
         ids = []
         for index in range(1, 26):
             cursor = db.execute("INSERT INTO nodes(uuid,name,hostname,state,labels,created_at,updated_at) VALUES(?,?,?,'offline',?,?,?)",
@@ -146,7 +147,11 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
     def nodes():
         page.goto(server.base + f'/storage/{storage_id}')
         page.get_by_role('tab', name=re.compile(r'^' + re.escape(t['detail']['tab']['nodes']) + r'\s*25$')).click()
-        page.get_by_role('columnheader', name=t['nodes']['column']['node'], exact=True).click()
+        # The header opens Zeron's sort menu; ascending puts node 01 on the first page.
+        header = page.get_by_role('columnheader', name=t['nodes']['column']['node'], exact=True)
+        header.get_by_role('button').first.click()
+        page.get_by_role('menuitemradio', name=locale_strings(locale, 'common')['resourceTable']['sortAscending'], exact=True).click()
+        expect(header).to_have_attribute('aria-sort', 'ascending')
         expect(page.get_by_role('link', name='Cache node 01', exact=True)).to_be_visible()
     def row(name):
         return page.get_by_role('row').filter(has=page.get_by_role('link', name=name, exact=True))
@@ -167,6 +172,9 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
         dialog.get_by_role('radio', name=name, exact=True).check()
     def shot(name):
         page.screenshot(path=artifacts.directory / (name + '.png'), full_page=True)
+    def turn(key):
+        name = locale_strings(locale, 'common')['resourceTable'][key]
+        button(page.locator('.storage-cache-management'), name).click()
     # Mainline: existing offline NFS definition -> real node overrides -> refresh -> defaults -> cross-page batch -> inheritance.
     nodes()
     expect(policy_details('Cache node 01')).to_contain_text(cm['mode']['unlimited'])
@@ -180,7 +188,7 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
     check(retry_button.evaluate('el => el.scrollWidth <= el.clientWidth'), 'retry label clipped inside button')
     shot('01-node-management')
     report['last_step'] = 'table-loaded'
-    expect(page.locator('.storage-cache-management .ant-btn-block')).to_have_count(5, timeout=12000)
+    expect(page.locator('.storage-cache-management > .grid > button')).to_have_count(5, timeout=12000)
     report['cache_metric_blocks'] = True
 
     # 11.5/11.7: the batch buttons act on the selection, so selection is driven
@@ -211,8 +219,8 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
     # set. Both are driven here with a search that narrows the list, so a control
     # that ignored the filter would select too many and fail.
     sel['rows_in_table'] = page.locator('[data-slot="table-body"] [data-proximity-index]').count()
-    sel['pages'] = int(re.search(r"of\s+(\d+)",
-        page.get_by_text(re.compile(r"^Page\s+\d+\s+of\s+\d+$")).first.inner_text()).group(1))
+    position = spelled(locale_strings(locale, 'common')['resourceTable']['pageSummary'])
+    sel['pages'] = int(position.match(page.get_by_text(position).first.inner_text().strip()).group(2))
     page.locator('[data-slot="table-header"]').get_by_role('checkbox').first.check()
     page.wait_for_timeout(300)
     sel['select_all_count'] = page.locator('[data-slot="table-body"]').get_by_role('checkbox', checked=True).count()
@@ -241,7 +249,7 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
     sel['filter_limits_select_all'] = True
     # The dedicated control names the filtered total, so the operator can tell the
     # two scopes apart before acting.
-    alert = page.locator('.storage-cache-management').get_by_role('alert')
+    alert = page.locator('.storage-cache-management').get_by_role('status').filter(has=page.get_by_role('button', name=cm['deselect'], exact=True))
     expect(alert).to_be_visible()
     sel['selection_alert_text'] = alert.inner_text()
     sel['select_filtered_present'] = cm['selectFiltered'].split('{{')[0].strip() in alert.inner_text()
@@ -277,8 +285,8 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
     report['size_changer_count'] = size_select.count()
 
     def summary():
-        text = scope.get_by_text(re.compile(r"^Page\s+\d+\s+of\s+\d+$")).first.inner_text().strip()
-        matched = re.match(r"^Page\s+(\d+)\s+of\s+(\d+)$", text)
+        pattern = spelled(labels["pageSummary"])
+        matched = pattern.match(scope.get_by_text(pattern).first.inner_text().strip())
         return (int(matched.group(1)), int(matched.group(2))) if matched else (None, None)
 
     def go(name):
@@ -300,8 +308,7 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
     check(pages['rows_at_10'] == PAGE_SIZE_OPTIONS[0],
           f"page size {PAGE_SIZE_OPTIONS[0]} shows {pages['rows_at_10']} rows")
     current, page_count = summary()
-    pages['pagination_total_text'] = scope.get_by_text(
-        re.compile(r"^\d+ (items?|条)$")).first.inner_text()
+    pages['pagination_total_text'] = scope.get_by_text(spelled(labels["total"])).first.inner_text()
     total = int(''.join(ch for ch in pages['pagination_total_text'] if ch.isdigit()) or 0)
     pages['total_nodes'] = total
     check(page_count == 3, f"the table reports {page_count} pages, not 3")
@@ -374,7 +381,7 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
         return opened
 
     dialog = exercise_editor_dismissals(
-        page, dialog, reopen_node, '.ant-drawer-close', t['actions']['cancel'],
+        page, dialog, reopen_node, 'button[aria-label=Close]', t['actions']['cancel'],
         policy_snapshot, evidence, 'node')
     report['node_editor_dismissals'] = True
     report['node_editor_keyboard'] = exercise_node_editor_keyboard(
@@ -425,7 +432,7 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
     checkbox.focus()
     page.keyboard.press('Space')
     expect(checkbox).to_be_checked()
-    page.locator('.storage-cache-management').get_by_title('2', exact=True).click()
+    turn('nextPage')
     expect(page.get_by_role('link', name='Cache node 25', exact=True)).to_be_visible()
     page.get_by_role('checkbox', name=cm['selectNode'].replace('{{node}}', 'Cache node 25'), exact=True).check()
     batch = button(page, cm['batch'])
@@ -444,7 +451,7 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
         return opened
 
     bulk = exercise_editor_dismissals(
-        page, bulk, reopen_batch, '.ant-modal-close', t['actions']['cancel'],
+        page, bulk, reopen_batch, 'button[aria-label=Close]', t['actions']['cancel'],
         policy_snapshot, evidence, 'batch')
     report['batch_editor_dismissals'] = True
     bulk.get_by_role('checkbox', name=cm['changeLimit'], exact=True).check()
@@ -538,7 +545,7 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
     # other node inherits, and the table shows 20 rows per page.
     def shown(indices):
         expect(node_links).to_have_text([f'Cache node {index:02}' for index in indices])
-    search = page.get_by_role('searchbox', name=t['nodes']['search'], exact=True)
+    search = page.get_by_role('searchbox', name=t['cacheManage']['search'], exact=True)
     shown(range(1, 21))
     search.fill('Cache node 02')
     shown([2])
@@ -581,9 +588,9 @@ def test_storage_cache_policy(page, server, artifacts, report, storage_id, stora
     expect(picker).to_have_attribute('aria-expanded', 'false')
     expect(picker).to_be_focused()
     shown([1, *range(3, 22)])
-    page.locator('.storage-cache-management').get_by_title('2', exact=True).click()
+    turn('nextPage')
     shown(range(22, 26))  # 24 inheriting nodes in all
-    page.locator('.storage-cache-management').get_by_title('1', exact=True).click()
+    turn('previousPage')
     search.fill('Cache node 02')  # each condition alone matches; their intersection is empty
     shown([])
     search.fill('cache NODE 2')
@@ -610,7 +617,7 @@ def viewer_read_only(browser, server, artifacts, report, storage_id, locale):
         t = locale_strings(locale, 'storage')
         page.goto(server.base + f'/storage/{storage_id}')
         page.get_by_role('tab', name=re.compile(r'^' + re.escape(t['detail']['tab']['nodes']) + r'\s*25$')).click()
-        page.get_by_role('searchbox', name=t['nodes']['search'], exact=True).fill('Cache node 25')
+        page.get_by_role('searchbox', name=t['cacheManage']['search'], exact=True).fill('Cache node 25')
         expect(page.get_by_role('link', name='Cache node 25', exact=True)).to_be_visible()
         for key in ['configure', 'batch', 'restore', 'retry', 'defaults', 'clear', 'editScope']:
             expect(button(page, t['cacheManage'][key])).to_have_count(0)

@@ -32,13 +32,13 @@ func newTokenRig(t *testing.T, with ...func(*Deps)) *tokenRig {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
-		t.Fatal(err)
-	}
-	admin, ok := st.VerifyUser("admin", "gpuworks-test-password-2026")
-	if !ok {
-		t.Fatal("no admin")
-	}
+	return newTokenRigOn(t, st, with...)
+}
+
+// newTokenRigOn is newTokenRig over a store the test opened.
+func newTokenRigOn(t *testing.T, st *store.Store, with ...func(*Deps)) *tokenRig {
+	t.Helper()
+	admin := ensureTestAdmin(t, st, "admin", "gpuworks-test-password-2026")
 	signer, err := auth.NewTokenSigner("platform-token-test-secret", time.Hour)
 	if err != nil {
 		t.Fatal(err)
@@ -58,6 +58,9 @@ func newTokenRig(t *testing.T, with ...func(*Deps)) *tokenRig {
 	}
 	if deps.Outside.Community == nil {
 		deps.Outside.Community = publicSources.forTest(t).browser()
+	}
+	if deps.ComputeContainers == nil {
+		deps.ComputeContainers = computeContainersOn(deps.Store)
 	}
 	return &tokenRig{t: t, h: Router(deps), st: st, signer: signer, session: session, deps: deps}
 }

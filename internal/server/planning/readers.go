@@ -91,8 +91,19 @@ type ResidueReader interface {
 	GetModel(id uint) (*store.Model, error)
 }
 
+// CardClaimReader reads the cards of one node held whole outside instances.
+type CardClaimReader interface {
+	CardClaimsForNode(nodeID uint) (map[int]string, error)
+}
+
+// FleetCardClaimReader is CardClaimReader for every node at once.
+type FleetCardClaimReader interface {
+	CardClaimsByNode() (map[uint]map[int]string, error)
+}
+
 // GPUAllocationsReader reads the facts needed to derive one node's GPU ledger.
 type GPUAllocationsReader interface {
+	CardClaimReader
 	ResidueReader
 	DeploymentInstancesReader
 	InstancesForNode(nodeID uint) ([]store.Instance, error)
@@ -108,6 +119,7 @@ type NodeSnapshotReader interface {
 // FleetAllocationsReader reads the facts needed to derive per-GPU allocations
 // across a fleet from preloaded instances and deployments.
 type FleetAllocationsReader interface {
+	FleetCardClaimReader
 	ResidueReader
 	LedgerModels(ids []uint) ([]store.Model, error)
 }
@@ -126,6 +138,7 @@ type SharingDeploymentsReader interface {
 
 // HeldGPUsReader reads awake and sleeping card holders across the fleet.
 type HeldGPUsReader interface {
+	FleetCardClaimReader
 	SharingDeploymentsReader
 	AwakeGPUHolders() (map[uint]map[int]bool, error)
 	SleepingGPUHolders() ([]store.Instance, error)
@@ -152,7 +165,7 @@ type SleepOrderStore interface {
 	DeploymentInstancesReader
 	wakeOrderReads
 	eventWrites
-	WriteSleepOrder(dep *store.Deployment, uuids []string, level int, mode string, held bool, rec store.EventRecord) error
+	WriteSleepOrder(a store.Audit, obj store.AuditObject, dep *store.Deployment, uuids []string, level int, mode string, held bool, rec store.EventRecord) error
 }
 
 // YieldSleepStore is the store surface OrderYieldGroup and YieldForWake need
@@ -179,7 +192,7 @@ type DeploymentMatchReader interface {
 // OrderWakeStore is the store surface OrderWake needs to admit and record a wake order.
 type OrderWakeStore interface {
 	WakeAdmissionReader
-	OrderWake(dep *store.Deployment, uuids []string, whole bool, rec store.WakeRecord) error
+	OrderWake(a store.Audit, obj store.AuditObject, dep *store.Deployment, uuids []string, whole bool, rec store.WakeRecord) error
 }
 
 // YieldTargetsReader reads occupancy, deployments, and wake orders for yielding wakes.
@@ -249,10 +262,10 @@ type ScalingStore interface {
 	NodeWithGPUs(uuid string) (*store.Node, error)
 	InstanceByUUID(uuid string) (*store.Instance, error)
 	TenantRefusal(id store.TenantID) error
-	ScaleDeploymentReplicas(id uint, from, replicas int, drain []string) error
-	ScheduleDeploymentReplicas(ctx context.Context, id uint, from, replicas int) error
-	SetDeploymentReplicaUnits(id uint, patch store.ReplicaUnitsPatch) error
-	ScheduleDeploymentReplicaUnits(ctx context.Context, id uint, patch store.ReplicaUnitsPatch, events ...store.EventRecord) error
-	SetDeploymentPlacement(id uint, from, placement, nodeIDs string, nodeID uint) error
-	ScheduleDeploymentPlacement(ctx context.Context, id uint, placement, nodeIDs string, nodeID uint, events ...store.EventRecord) error
+	ScaleDeploymentReplicas(a store.Audit, id uint, from, replicas int, drain []string) error
+	ScheduleDeploymentReplicas(ctx context.Context, a store.Audit, id uint, from, replicas int) error
+	SetDeploymentReplicaUnits(a store.Audit, id uint, patch store.ReplicaUnitsPatch) error
+	ScheduleDeploymentReplicaUnitsAudited(ctx context.Context, a store.Audit, id uint, patch store.ReplicaUnitsPatch, events ...store.EventRecord) error
+	SetDeploymentPlacement(a store.Audit, id uint, from, placement, nodeIDs string, nodeID uint) error
+	ScheduleDeploymentPlacementAudited(ctx context.Context, a store.Audit, id uint, from, placement, nodeIDs string, nodeID uint, events ...store.EventRecord) error
 }

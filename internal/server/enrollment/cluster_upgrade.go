@@ -82,8 +82,16 @@ type ClusterUpgradeResponse struct {
 	// records now, which it runs from its next start; absent when the
 	// member cannot read its record or its program does not say.
 	RecordedStorageTier string `json:"recorded_storage_tier,omitempty"`
-	Refused             string `json:"refused,omitempty"`
-	Error               string `json:"error,omitempty"`
+	// DatabaseCaughtUp reports whether this member's own database process has
+	// caught up after starting (ADR 0109 decision 20); absent when the member's
+	// program does not say or no database process is running.
+	DatabaseCaughtUp *bool `json:"database_caught_up,omitempty"`
+	// DatabaseCatchUpError is the last error from the member's catch-up check
+	// while DatabaseCaughtUp is false; absent once caught up or when no error
+	// has been recorded.
+	DatabaseCatchUpError string `json:"database_catch_up_error,omitempty"`
+	Refused              string `json:"refused,omitempty"`
+	Error                string `json:"error,omitempty"`
 }
 
 // ValidClusterUpgradeAction reports a step this protocol knows.

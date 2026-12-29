@@ -1,6 +1,6 @@
-import { RightOutlined } from "@ant-design/icons";
+import { RowExpandButton } from "../../ui-kit/FramedTable";
 import { SideDrawer } from "../../ui-kit/SideDrawer";
-import { Tabs, TabsList, TabItem, TabPanel } from "../ui/tabs";
+import { Tabs, TabsList, TabItem, TabPanel } from "../../ui-kit/Tabs";
 import type { ResourceExpandable } from "../resourceTable/ResourceTable";
 import { useEffect, useState, type ReactNode } from "react";
 
@@ -27,7 +27,6 @@ export default function DetailDrawer({
   title,
   subtitle,
   width = DETAIL_DRAWER_WIDTH,
-  deferEscapeToModal,
   extra,
   banner,
   tabs,
@@ -41,7 +40,6 @@ export default function DetailDrawer({
   title: ReactNode;
   subtitle?: ReactNode;
   width?: string;
-  deferEscapeToModal?: boolean;
   extra?: ReactNode;
   banner?: ReactNode;
   tabs?: DetailTab[];
@@ -62,7 +60,7 @@ export default function DetailDrawer({
   };
   return (
     <SideDrawer title={title}
-      open={open} onClose={onClose} width={width} className={className} deferEscapeToModal={deferEscapeToModal}
+      open={open} onClose={onClose} width={width} className={className}
       subtitle={subtitle} inlineSubtitle extra={extra}>
       {banner}
       {tabs && <Tabs className="detail-tabs" value={activeTab} defaultValue={tabs[0]?.key} onValueChange={changeTab} variant="underline">
@@ -78,11 +76,7 @@ export default function DetailDrawer({
   );
 }
 
-// detailExpandable is a detail table's expand behaviour: a 22px bordered
-// chevron, the whole row clickable, and the expanded row one step down from
-// its row (detailDrawer.css). Links in a row stop the click from expanding it.
-// A table whose row click already does something else (opens the row's own
-// view) passes rowClick: false and expands by its chevron only.
+// The row expands on click unless its click opens another view.
 export function detailExpandable<T>(
   render: (record: T) => ReactNode,
   labels: { expand: string; collapse: string },
@@ -93,22 +87,10 @@ export function detailExpandable<T>(
     expandRowByClick: rowClick,
     columnWidth: 36,
     rowExpandable,
-    expandIcon: ({ expanded, onExpand, record, expandable }) =>
-      expandable ? (
-        <button
-          type="button"
-          className="detail-expand"
-          aria-expanded={expanded}
-          aria-label={expanded ? labels.collapse : labels.expand}
-          onClick={(event) => {
-            // The row's own click must not also fire (it may open the row).
-            event.stopPropagation();
-            onExpand(record, event);
-          }}
-        >
-          <RightOutlined />
-        </button>
-      ) : null,
+    expandIcon: ({ expanded, onExpand, record }) => (
+      <RowExpandButton expanded={expanded} label={expanded ? labels.collapse : labels.expand}
+        onToggle={event => onExpand(record, event)} />
+    ),
     expandedRowRender: render,
   };
 }

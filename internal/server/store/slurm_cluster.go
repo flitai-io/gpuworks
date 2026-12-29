@@ -98,6 +98,13 @@ var (
 // ErrSlurmClusterNameTaken refuses naming an entry after another one.
 var ErrSlurmClusterNameTaken = slurmmodel.ErrNameTaken
 
+func slurmClusterWriteError(err error) error {
+	if isUniqueConstraint(err) {
+		return ErrSlurmClusterNameTaken
+	}
+	return err
+}
+
 // ErrSlurmClusterSourceTaken: another entry was already made from the same
 // cloud account's HPC cluster.
 var ErrSlurmClusterSourceTaken = slurmmodel.ErrSourceTaken
@@ -164,7 +171,7 @@ func (s *Store) CreateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
 				return ErrSlurmClusterSourceTaken
 			}
 		}
-		return tx.Create(&c).Error
+		return slurmClusterWriteError(tx.Create(&c).Error)
 	})
 	if err != nil {
 		return nil, err
@@ -340,7 +347,7 @@ func (s *Store) UpdateSlurmCluster(c SlurmCluster) (*SlurmCluster, error) {
 			Name: c.Name, AccountUser: c.AccountUser, SbatchArgs: c.SbatchArgs,
 			IdleReturnSeconds: c.IdleReturnSeconds, PendingTimeoutSeconds: c.PendingTimeoutSeconds,
 		}).Error; err != nil {
-			return err
+			return slurmClusterWriteError(err)
 		}
 		return tx.Where("id = ?", out.ID).First(&out).Error
 	})

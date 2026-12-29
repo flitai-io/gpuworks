@@ -41,14 +41,14 @@ func TestClusterManagementRoutesRespectClosureReasonsAndDBUnavailable(t *testing
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin("admin", "gpuworks-test-password-2026"); err != nil {
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 		t.Fatal(err)
 	}
 	admin, err := st.InTenant(store.DefaultTenantID).UserByUsernameContext(ctx, "admin")
 	if err != nil {
 		t.Fatal(err)
 	}
-	rawCookie, _, err := st.CreateManagementSessionContext(ctx, admin, 15*time.Minute, 15*time.Minute)
+	rawCookie, _, err := st.CreateManagementSession(ctx, store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin, 15*time.Minute, 15*time.Minute)
 	if err != nil {
 		t.Fatal(err)
 	}

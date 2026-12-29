@@ -1,9 +1,11 @@
 package store
 
 import (
+	"context"
 	"database/sql"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	"github.com/glebarez/sqlite"
@@ -11,6 +13,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"gpuworks.ai/gpuworks/internal/securefile"
+	"gpuworks.ai/gpuworks/internal/server/auditlog"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/sqliteutil"
 )
@@ -20,6 +23,15 @@ import (
 // Files are owner-only unless the caller supplies a verified service-group policy.
 func Open(dsn string, b *bus.Bus, policies ...securefile.Policy) (*Store, error) {
 	return OpenWith(dsn, b, OpenOptions{Policies: policies})
+}
+
+// writerBusyTimeout is how long a write waits for another process to release
+// the write lock.
+const writerBusyTimeout = 5 * time.Second
+
+// busyTimeout is the statement that makes a connection wait that long.
+func busyTimeout(d time.Duration) string {
+	return fmt.Sprintf("PRAGMA busy_timeout=%d", d.Milliseconds())
 }
 
 // OpenOptions are what OpenWith takes beyond the database and the bus.
@@ -35,17 +47,31 @@ type OpenOptions struct {
 	// OpenExpandedRuntimeWith) run on; the zero value is SQLite. Open and
 	// OpenWith are SQLite whatever it says.
 	Backend RuntimeBackend
+	// Audit makes the store keep audit events (ADR 0104): its database gets
+	// the audit table and marker, and from then on opens only with Audit.
+	// SQLite only: the runtime opens refuse it on a replicated Backend.
+	Audit bool
+	// AuditStorage keeps the audit events instead of the main database; nil
+	// is the main database. It needs Audit.
+	AuditStorage auditlog.Storage
 	// Release runs once a Store that OpenMaintenance (or a maintenance read)
 	// returned has closed, or when the open fails: the command line hangs the
 	// data directory's server.lock on it, so the lock outlives the database.
 	// The other opens ignore it.
 	Release func()
+
+	// poolEntry, poolReturn and captureSQLDB are set only by InMemoryTestPool
+	// to hand a reset warm in-memory handle through OpenWith's single audited
+	// Store constructor without bypassing the guarded pool helpers.
+	poolEntry    *pooledDB
+	poolReturn   func() error
+	captureSQLDB **sql.DB
 }
 
 // OpenWith is Open with extension schemas.
 func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) {
 	defer func() { err = sqliteutil.WrapOpenError(dsn, err) }()
-	if err := validateMigrationSets(o.Extensions); err != nil {
+	if err := errors.Join(validateMigrationSets(o.Extensions), o.validateAudit()); err != nil {
 		return nil, err
 	}
 	if err := refuseBesideReplica(dsn); err != nil {
@@ -53,7 +79,21 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	}
 	policies := o.Policies
 	inMemory := isInMemoryDSN(dsn)
-	s := &Store{Bus: b, storeState: &storeState{}}
+	s := &Store{Bus: b, storeState: &storeState{audit: newAuditState(o)}}
+	if o.poolEntry != nil {
+		gdb, err := gorm.Open(replicatedDialect{sqlite.Dialector{Conn: o.poolEntry.sqlDB}}, &gorm.Config{
+			DisableAutomaticPing: true,
+			Logger:               logger.Default.LogMode(logger.Silent),
+			NowFunc:              func() time.Time { return time.Now().UTC() },
+		})
+		if err != nil {
+			return nil, fmt.Errorf("open pooled sqlite handle: %w", err)
+		}
+		watchDatabase(gdb)
+		s.db = gdb
+		s.returnToPool = o.poolReturn
+		return s, nil
+	}
 	defer func() {
 		if result == nil {
 			err = errors.Join(err, s.Close())
@@ -79,6 +119,9 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	if err != nil {
 		return nil, err
 	}
+	if o.captureSQLDB != nil {
+		*o.captureSQLDB = sqlDB
+	}
 	sqlDB.SetMaxOpenConns(1)
 	gdb.Exec("PRAGMA journal_mode=WAL;")
 	// WAL + NORMAL fsyncs at checkpoints instead of at every commit. Under WAL
@@ -88,7 +131,18 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	// a disk flush, which is what let progress traffic block node heartbeats.
 	// The observability stores (tsdb, logstore) already run this way.
 	gdb.Exec("PRAGMA synchronous=NORMAL;")
-	gdb.Exec("PRAGMA busy_timeout=5000;")
+	gdb.Exec(busyTimeout(writerBusyTimeout))
+	if err := checkAuditMarker(gdb, o.Audit); err != nil {
+		return nil, err
+	}
+	var restoreDataDir string
+	if !inMemory && dsn != "" {
+		restoreDataDir = filepath.Dir(dsn)
+	}
+	pendingRestore, err := prepareAuditRestoreMarker(gdb, restoreDataDir, o.Audit)
+	if err != nil {
+		return nil, err
+	}
 
 	if !inMemory {
 		// Opened with mode=ro (belt) and query_only (braces, see readOnlyDSN)
@@ -126,6 +180,9 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 		migrate = s.migrateInMemory
 	}
 	if err := migrate(); err != nil {
+		return nil, err
+	}
+	if err := completeAuditRestoreMarker(context.Background(), s, pendingRestore); err != nil {
 		return nil, err
 	}
 	if err := migrateNamespaces(s.db, o.Extensions); err != nil {
@@ -189,8 +246,12 @@ func (s *Store) Close() error {
 	state := s.storeState != nil
 	// A stopping member's summary of what its stop gave up.
 	if state {
+		s.audit.close()
 		s.platformTokens.close()
 		s.writerGuard.reportStop()
+		if s.returnToPool != nil {
+			return s.returnToPool()
+		}
 	}
 	// A replicated store has a third pool; the pools may also be shared.
 	pools, closeErr := rawPools(s.schedulingDB, s.readDB, s.db)

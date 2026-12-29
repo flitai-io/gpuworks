@@ -20,7 +20,7 @@ import (
 // setPointDetail points the fixture's point at path (empty for none).
 func (f timelineHTTPFixture) setPointDetail(t *testing.T, path string) {
 	t.Helper()
-	if err := f.store.SetBenchmarkPointDetail(f.run.ID, 1, path); err != nil {
+	if err := f.store.SetBenchmarkPointDetail(f.run.TenantID, f.run.ID, 1, path); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -62,7 +62,7 @@ func TestBenchmarkRequestTimelineIncompleteWire(t *testing.T) {
 	assertTimelineWire(t, f, `{"status":"incomplete","records":[]}`)
 
 	// A run still in progress may still receive the point's detail.
-	running, err := f.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(&store.BenchmarkRun{Name: "live", State: "running", Mode: "grid", Model: "fixture-model", KeepDetail: true}, store.BenchmarkConflictStart)
+	running, err := f.store.InTenant(store.DefaultTenantID).CreateBenchmarkRun(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.BenchmarkRun{Name: "live", State: "running", Mode: "grid", Model: "fixture-model", KeepDetail: true}, store.BenchmarkConflictStart)
 	if err != nil {
 		t.Fatal(err)
 	}

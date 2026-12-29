@@ -157,6 +157,11 @@ const lastErrorMax = 300
 // bounded, so it can stand in a failure message.
 func LastError(logText string) string {
 	lines := strings.Split(ansiRE.ReplaceAllString(logText, ""), "\n")
+	_, line := lastErrorLine(lines)
+	return line
+}
+
+func lastErrorLine(lines []string) (int, string) {
 	scanned := 0
 	for i := len(lines) - 1; i >= 0 && scanned < lastErrorScan; i-- {
 		line := strings.TrimSpace(lines[i])
@@ -165,10 +170,10 @@ func LastError(logText string) string {
 		}
 		scanned++
 		if errorLineRE.MatchString(line) {
-			return bound(line)
+			return i, bound(line)
 		}
 	}
-	return ""
+	return -1, ""
 }
 
 // Tail is the last n non-empty lines of an engine's output, oldest first,

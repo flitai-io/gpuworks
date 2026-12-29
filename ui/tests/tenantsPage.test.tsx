@@ -21,6 +21,7 @@ const { APIError } = await import("../src/apiError.ts");
 const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
 const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const TenantsPage = (await import("../src/pages/TenantsPage.tsx")).default;
+const { deriveTenantSlug } = await import("../src/pages/tenants/TenantDialogs.tsx");
 type Tenant = import("../src/api.ts").Tenant;
 type TenantPage = import("../src/api.ts").TenantPage;
 
@@ -50,9 +51,19 @@ const acme = tenant(2, "acme", "Acme");
 const listOf = (items: Tenant[], extra: Partial<TenantPage> = {}): TenantPage =>
   ({ items, page: 1, page_size: 20, total: items.length, actions: { can_create: true }, create_refusal: null, ...extra });
 
-/** allow serves the manifest with actions; the server offers the page (tenants_available) with tenants.manage unless offered is false. */
-function allow(actions: string[], offered = actions.includes("tenants.manage")) {
-  manifestModule.consoleManifestApi.manifest = async () => ({ edition: "community", features: [], nav: [], banners: [], actions, ...(offered ? { tenants_available: true } : {}) });
+/** allow serves the manifest with actions; the server offers tenants/accounts with their required actions unless overridden. */
+function allow(
+  actions: string[],
+  offered = actions.includes("tenants.manage"),
+  accountsOffered = offered && actions.includes("users.read"),
+  defaultAddresses?: { console?: string },
+) {
+  manifestModule.consoleManifestApi.manifest = async () => ({
+    edition: "community", features: [], nav: [], banners: [], actions,
+    ...(offered ? { tenants_available: true } : {}),
+    ...(accountsOffered ? { accounts_available: true } : {}),
+    ...(defaultAddresses ? { default_addresses: defaultAddresses } : {}),
+  });
 }
 
 /** Serves the list from answers in turn (the last one repeats) and records each page asked for. */
@@ -78,18 +89,38 @@ function mount(withI18n = i18n) {
 
 const createButton = () => screen.getByRole("button", { name: tenantsText.create });
 
-test("the page lists the tenants the server answers, with their sign-in pages, and offers creation when it says so", async () => {
+test("the page lists the tenants with default tag, copyable sign-in URL, and status badges", async () => {
   allow(["tenants.manage"]);
   const asked = serveList(listOf([defaultTenant, acme]));
   mount();
   const table = await screen.findByRole("table");
   assert.ok(await within(table).findByText("Acme"));
+  assert.ok(within(table).getByText(tenantsText.defaultTag));
   assert.ok(within(table).getByText("/t/acme/login"));
   assert.ok(within(table).getByText("/login"));
+  assert.ok(within(table).getByRole("button", { name: tenantsText.copySignInUrl.replace("{{name}}", "Acme") }));
   assert.equal(within(table).getAllByText(tenantsText.state.enabled).length, 2);
   assert.deepEqual(asked, ["1/20"]);
   assert.equal((createButton() as HTMLButtonElement).disabled, false);
   assert.ok(screen.queryByRole("alert") === null, "no refusal while a tenant can be created");
+});
+
+test("the per-tenant accounts link shows only when the manifest grants users.read and accounts_available", async () => {
+  allow(["tenants.manage", "users.read"], true, false);
+  serveList(listOf([defaultTenant, acme]));
+  mount();
+  const table = await screen.findByRole("table");
+  assert.ok(await within(table).findByText("Acme"));
+  assert.equal(within(table).queryByRole("link", { name: tenantsText.accountsOf.replace("{{name}}", "Acme") }), null);
+  cleanup();
+
+  resetConsoleManifestForTest();
+  allow(["tenants.manage", "users.read"], true, true);
+  serveList(listOf([defaultTenant, acme]));
+  mount();
+  const offeredTable = await screen.findByRole("table");
+  const link = await within(offeredTable).findByRole("link", { name: tenantsText.accountsOf.replace("{{name}}", "Acme") });
+  assert.equal(link.getAttribute("href"), "/accounts?tenant_id=2");
 });
 
 test("until the manifest answers the page waits and reads nothing", async () => {
@@ -117,6 +148,28 @@ test("the list is paged by the server: another page asks for that page", async (
   assert.ok(await screen.findByText("Tenant 21"));
   assert.ok(screen.queryByText("Tenant 20") === null, "the first page is gone");
   assert.deepEqual(asked, ["1/20", "2/20"]);
+});
+
+test("the search asks the server from page one, says when nothing matches, and is cleared from there", async () => {
+  allow(["tenants.manage"]);
+  const asked: string[] = [];
+  api.tenantPage = async (page: number, _size: number, search = "") => {
+    asked.push(`${page}/${search}`);
+    if (search) return listOf([defaultTenant, acme].filter((one) => one.name.includes(search)));
+    return listOf([page === 1 ? defaultTenant : acme], { page, total: 25 });
+  };
+  const user = mount();
+  await screen.findByText("Default");
+  await user.click(screen.getByRole("button", { name: common.resourceTable.nextPage }));
+  await screen.findByText("Acme");
+  const box = screen.getByRole("searchbox", { name: tenantsText.search });
+  await user.type(box, "Def");
+  assert.ok(await screen.findByText("Default"));
+  await user.type(box, "x{Enter}");
+  assert.ok(await screen.findByText(tenantsText.noMatch));
+  await user.click(within(screen.getByRole("table")).getByRole("button", { name: common.picker.clear }));
+  assert.ok(await screen.findByText("Default"));
+  assert.deepEqual(asked, ["1/", "2/", "1/Def", "1/Defx", "1/"]);
 });
 
 test("without tenants.manage in the manifest the page is not found and nothing is read", async () => {
@@ -147,7 +200,7 @@ test("a manifest that cannot be read offers no tenants page", async () => {
   assert.deepEqual(asked, []);
 });
 
-test("when the server refuses creation, the button is off and its refusal is shown before anything is submitted", async () => {
+test("when the server refuses creation, the create button is hidden and its refusal is shown", async () => {
   allow(["tenants.manage"]);
   serveList(listOf([defaultTenant, acme], {
     actions: { can_create: false },
@@ -155,42 +208,109 @@ test("when the server refuses creation, the button is off and its refusal is sho
   }));
   mount();
   assert.ok(await screen.findByText("this server holds at most 2 tenants"));
-  assert.equal((createButton() as HTMLButtonElement).disabled, true);
+  assert.equal(screen.queryByRole("button", { name: tenantsText.create }), null);
 });
 
 test("a list that cannot be read says so, and a retry reads it", async () => {
   allow(["tenants.manage"]);
-  const asked = serveList(new APIError("SERVICE_UNAVAILABLE", undefined, "database busy", 503), listOf([defaultTenant, acme]));
+  const asked = serveList(new APIError("PLATFORM_READ_ONLY", undefined, "this server is read-only", 403), listOf([defaultTenant, acme]));
   const user = mount();
   assert.ok(await screen.findByText(tenantsText.loadFailed));
+  assert.ok(screen.getByText(common.apiError.PLATFORM_READ_ONLY));
   await user.click(screen.getByRole("button", { name: common.actions.retry }));
   assert.ok(await screen.findByText("Acme"));
   assert.ok(asked.length >= 2);
 });
 
-test("creating a tenant with its first administrator sends what was typed, says where its users sign in, and reads the list again", async () => {
+test("checking create first administrator with empty username submits admin for server validation and unchecking clears it", async () => {
+  allow(["tenants.manage"]);
+  serveList(listOf([defaultTenant]));
+  const sent: unknown[] = [];
+  api.createTenant = async (body) => {
+    sent.push(body);
+    if (body.admin && !body.admin.username) {
+      throw new APIError("USERNAME_INVALID", undefined, "username is required", 400);
+    }
+    return { ...acme, admin: null };
+  };
+  const user = mount();
+  await user.click(await screen.findByRole("button", { name: tenantsText.create }));
+  const dialog = await screen.findByRole("dialog");
+  await user.type(within(dialog).getByLabelText(tenantsText.createDialog.name), "Acme");
+  const checkbox = within(dialog).getByRole("checkbox", { name: tenantsText.createDialog.addAdmin });
+  await user.click(checkbox);
+  await user.click(within(dialog).getByRole("button", { name: tenantsText.createDialog.submit }));
+  assert.ok(await within(dialog).findByText(common.apiError.USERNAME_INVALID));
+  assert.deepEqual(sent, [{ slug: "acme", name: "Acme", admin: { username: "" } }]);
+
+  await user.type(within(dialog).getByLabelText(tenantsText.createDialog.username), "temp");
+  await user.click(checkbox);
+  assert.equal(within(dialog).queryByLabelText(tenantsText.createDialog.username), null);
+  await user.click(within(dialog).getByRole("button", { name: tenantsText.createDialog.submit }));
+  await waitFor(() => assert.equal(sent.length, 2));
+  assert.deepEqual(sent[1], { slug: "acme", name: "Acme" });
+});
+
+test("console default address from manifest drives copyable sign-in URL and live preview", async () => {
+  allow(["tenants.manage"], true, false, { console: "https://console.example.com/" });
+  serveList(listOf([defaultTenant, acme]));
+  const copied: string[] = [];
+  const origClipboard = navigator.clipboard;
+  const user = mount();
+  Object.defineProperty(navigator, "clipboard", {
+    configurable: true,
+    value: { writeText: async (text: string) => { copied.push(text); } },
+  });
+  try {
+    const table = await screen.findByRole("table");
+    const copyBtn = await within(table).findByRole("button", { name: tenantsText.copySignInUrl.replace("{{name}}", "Acme") });
+    await user.click(copyBtn);
+    await waitFor(() => assert.deepEqual(copied, ["https://console.example.com/t/acme/login"]));
+
+    await user.click(createButton());
+    const dialog = await screen.findByRole("dialog");
+    await user.type(within(dialog).getByLabelText(tenantsText.createDialog.name), "Beta Corp");
+    assert.ok(within(dialog).getByText(/https:\/\/console\.example\.com\/t\/beta-corp\/login/));
+  } finally {
+    Object.defineProperty(navigator, "clipboard", { configurable: true, value: origClipboard });
+  }
+});
+
+test("deriveTenantSlug normalizes symbols, CJK names, leading digits, and max length", () => {
+  assert.equal(deriveTenantSlug("Acme Labs"), "acme-labs");
+  assert.equal(deriveTenantSlug("研发团队"), "");
+  assert.equal(deriveTenantSlug("123 --- Foo Bar!"), "foo-bar");
+  assert.equal(deriveTenantSlug("a".repeat(31) + " bbb"), "a".repeat(31));
+});
+
+test("creating a tenant auto-derives slug from name, hides admin fields until opted in, and sends what was typed", async () => {
   allow(["tenants.manage"]);
   const asked = serveList(listOf([defaultTenant]));
   const sent: unknown[] = [];
   api.createTenant = async (body) => {
     sent.push(body);
-    return { ...tenant(2, "acme", "Acme Labs"), admin: { id: 9, username: "chief" } };
+    return { ...tenant(2, "acme-labs", "Acme Labs"), admin: { id: 9, username: "chief" } };
   };
   const user = mount();
   await user.click(await screen.findByRole("button", { name: tenantsText.create }));
   const dialog = await screen.findByRole("dialog");
-  await user.type(within(dialog).getByLabelText(tenantsText.createDialog.slug), "acme");
+  // Optional first administrator fields stay hidden until opted in.
+  assert.equal(within(dialog).queryByLabelText(tenantsText.createDialog.username), null);
   await user.type(within(dialog).getByLabelText(tenantsText.createDialog.name), "Acme Labs");
+  const slugInput = within(dialog).getByLabelText(tenantsText.createDialog.slug) as HTMLInputElement;
+  assert.equal(slugInput.value, "acme-labs");
+  assert.ok(within(dialog).getByText(/\/t\/acme-labs\/login/));
+  await user.click(within(dialog).getByRole("checkbox", { name: tenantsText.createDialog.addAdmin }));
   await user.type(within(dialog).getByLabelText(tenantsText.createDialog.username), "chief");
   await user.type(within(dialog).getByLabelText(tenantsText.createDialog.password), "acme-chief-password-2026{Enter}");
   await waitFor(() => assert.equal(sent.length, 1));
-  assert.deepEqual(sent, [{ slug: "acme", name: "Acme Labs", admin: { username: "chief", password: "acme-chief-password-2026" } }]);
-  assert.ok(await screen.findByText("Acme Labs created. Its users sign in at /t/acme/login."));
+  assert.deepEqual(sent, [{ slug: "acme-labs", name: "Acme Labs", admin: { username: "chief", password: "acme-chief-password-2026" } }]);
+  assert.ok(await screen.findByText("Acme Labs created. Its users sign in at /t/acme-labs/login."));
   await waitFor(() => assert.ok(screen.queryByRole("dialog") === null, "the dialog closed"));
   await waitFor(() => assert.equal(asked.length, 2));
 });
 
-test("a tenant without an administrator sends no admin at all", async () => {
+test("a tenant without an administrator sends no admin at all and respects manual slug override", async () => {
   allow(["tenants.manage"]);
   serveList(listOf([defaultTenant]));
   const sent: unknown[] = [];
@@ -198,11 +318,14 @@ test("a tenant without an administrator sends no admin at all", async () => {
   const user = mount();
   await user.click(await screen.findByRole("button", { name: tenantsText.create }));
   const dialog = await screen.findByRole("dialog");
-  await user.type(within(dialog).getByLabelText(tenantsText.createDialog.slug), "acme");
-  await user.type(within(dialog).getByLabelText(tenantsText.createDialog.name), "Acme");
+  const slugInput = within(dialog).getByLabelText(tenantsText.createDialog.slug) as HTMLInputElement;
+  await user.type(slugInput, "ACME");
+  assert.equal(slugInput.value, "acme");
+  await user.type(within(dialog).getByLabelText(tenantsText.createDialog.name), "Different Name");
+  assert.equal(slugInput.value, "acme", "manual slug is not overwritten by subsequent name typing");
   await user.click(within(dialog).getByRole("button", { name: tenantsText.createDialog.submit }));
   await waitFor(() => assert.equal(sent.length, 1));
-  assert.deepEqual(sent, [{ slug: "acme", name: "Acme" }]);
+  assert.deepEqual(sent, [{ slug: "acme", name: "Different Name" }]);
 });
 
 test("the server's refusal of a value lands on its field; any other refusal is shown above the form and the list is read again", async () => {

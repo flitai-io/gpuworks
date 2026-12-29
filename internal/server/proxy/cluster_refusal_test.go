@@ -104,7 +104,7 @@ func TestProxyAnswersATunnelRefusalAsTheRefusal(t *testing.T) {
 	if _, err := st.CreateInstance(&store.Instance{UUID: "refused-instance", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstRunning, APIPort: 30000}); err != nil {
 		t.Fatal(err)
 	}
-	apiKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey("proxy-cluster-refusal", 0)
+	apiKey, err := st.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "proxy-cluster-refusal", 0)
 	if err != nil {
 		t.Fatal(err)
 	}

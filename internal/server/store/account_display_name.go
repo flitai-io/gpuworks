@@ -1,7 +1,7 @@
 package store
 
 import (
-	"errors"
+	"context"
 	"time"
 
 	"gorm.io/gorm"
@@ -17,89 +17,71 @@ const MaxDisplayName = displayname.MaxRunes
 // MaxDisplayName characters once trimmed, or holds a control character.
 var ErrDisplayNameInvalid = displayname.ErrInvalid
 
-// ErrDisplayNameFromIdentitySource: the account is linked to an external
-// identity, so its display name is the identity source's and the account
-// cannot set its own (ADR 0135 decision 3).
-var ErrDisplayNameFromIdentitySource = errors.New("the account's display name comes from its identity source")
-
 // SetUserDisplayName sets the display name of the tenant's account id, as an
 // administrator asks: any account, administrators and linked accounts
 // included. "" (after trimming) clears it. A value outside the rule is
-// ErrDisplayNameInvalid; an account of another tenant is ErrNotFound.
-func (t *TenantStore) SetUserDisplayName(id uint, displayName string) (*User, error) {
-	return t.setDisplayName(id, displayName, false)
-}
-
-// SetOwnDisplayName sets the display name of the tenant's account id for the
-// account itself: only an account linked to no external identity may
-// (ErrDisplayNameFromIdentitySource otherwise), judged in the writing
-// transaction, so a link made a moment earlier is seen.
-func (t *TenantStore) SetOwnDisplayName(id uint, displayName string) (*User, error) {
-	return t.setDisplayName(id, displayName, true)
-}
-
-func (t *TenantStore) setDisplayName(id uint, displayName string, own bool) (*User, error) {
+// ErrDisplayNameInvalid; an account of another tenant is ErrNotFound. Setting
+// the name it has changes nothing and leaves no audit event.
+func (t *TenantStore) SetUserDisplayName(a Audit, id uint, displayName string) (*User, error) {
 	clean, err := displayname.Clean(displayName)
 	if err != nil {
 		return nil, err
 	}
-	var u User
-	err = t.db().Transaction(func(tx *gorm.DB) error {
-		if err := t.users(tx).First(&u, id).Error; err != nil {
-			return sessionLookupError(err)
+	var u *User
+	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		var changed bool
+		if u, changed, err = t.setDisplayNameTx(tx, id, clean); err != nil {
+			return err
 		}
-		if own {
-			linked, err := t.hasLinks(tx, u.ID)
-			if err != nil {
-				return err
-			}
-			if linked {
-				return ErrDisplayNameFromIdentitySource
-			}
+		if !changed {
+			rec.unchanged()
+			return nil
 		}
-		return t.writeDisplayNameTx(tx, &u, clean)
+		return rec.ok(UserAuditObject(u))
 	})
 	if err != nil {
 		return nil, err
 	}
-	return &u, nil
+	return u, nil
 }
 
-// MaySetOwnDisplayName reports whether the tenant's account id may set its
-// own display name: it is linked to no external identity. /auth/me sends it
-// to the console, which shows the entry by it alone.
-func (t *TenantStore) MaySetOwnDisplayName(id uint) (bool, error) {
-	linked, err := t.hasLinks(t.reader(), id)
-	return !linked, err
-}
-
-// hasLinks reports whether the account id has an external identity, read
-// in db (a transaction or the reader) by idx on user_identities.user_id.
-func (t *TenantStore) hasLinks(db *gorm.DB, id uint) (bool, error) {
-	var n int64
-	if err := t.identities(db).Where("user_id = ?", id).Limit(1).Count(&n).Error; err != nil {
-		return false, err
+// setDisplayNameTx sets the display name of the account id to clean in tx, and
+// says whether that changed it.
+func (t *TenantStore) setDisplayNameTx(tx *gorm.DB, id uint, clean string) (*User, bool, error) {
+	var u User
+	if err := t.users(tx).First(&u, id).Error; err != nil {
+		return nil, false, sessionLookupError(err)
 	}
-	return n > 0, nil
+	changed := u.DisplayName != clean
+	return &u, changed, t.writeDisplayNameTx(tx, &u, clean)
 }
 
 // SetLinkedAccountDisplayName sets the display name of the account linked to
 // (source, subject), as a connector's directory sync asks (ADR 0135 decision
 // 3). An administrator is ErrProtectedAccount, as for a rename, read in the
-// writing transaction; an unchanged value is not written.
-func (t *TenantStore) SetLinkedAccountDisplayName(source, subject, displayName string) (*User, error) {
+// writing transaction; an unchanged value is not written and leaves no audit
+// event.
+func (t *TenantStore) SetLinkedAccountDisplayName(a Audit, source, subject, displayName string) (*User, error) {
 	clean, err := displayname.Clean(displayName)
 	if err != nil {
 		return nil, err
 	}
 	var out *User
-	err = t.db().Transaction(func(tx *gorm.DB) error {
+	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		u, err := t.linkedAccountTx(tx, source, subject)
 		if err != nil {
 			return err
 		}
 		out = u
-		return t.writeDisplayNameTx(tx, u, clean)
+		changed := u.DisplayName != clean
+		if err := t.writeDisplayNameTx(tx, u, clean); err != nil {
+			return err
+		}
+		if !changed {
+			rec.unchanged()
+			return nil
+		}
+		return rec.ok(UserAuditObject(u))
 	})
 	if err != nil {
 		return nil, err

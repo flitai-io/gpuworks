@@ -164,7 +164,7 @@ func TestActionRestrictionsBindEveryKindOfRoute(t *testing.T) {
 		t.Fatalf("the restricted member's manifest = %s", rec.Body)
 	}
 	rec = rr.do(rr.session, "GET", "/api/v1/console/manifest", "")
-	if !strings.HasSuffix(strings.TrimSpace(rec.Body.String()), `"actions":`+actionsJSON(0)+`}`) {
+	if !strings.HasSuffix(strings.TrimSpace(rec.Body.String()), `"actions":`+actionsJSON(0)+`,"accounts_available":true}`) {
 		t.Fatalf("the administrator's manifest = %s", rec.Body)
 	}
 	// Rows withdrawn, the answers are the unrestricted ones again.

@@ -11,7 +11,7 @@ vLLM is the only engine on this platform that supports sleep/wake, so Hopper als
 | Profile | Cards | Context |
 | --- | --- | --- |
 | `fp8-vllm-nvidia-hopper-141g-tp8` | H200, H20 141 GB (each card >= 120 GiB) | the model's native 1M; no `--max-model-len` |
-| `fp8-vllm-nvidia-hopper-80-96g-tp8` | H100 80 GB, H20 96 GB | capped at 256K (`--max-model-len 262144`) |
+| `fp8-vllm-nvidia-hopper-80-96g-tp8` | H100 / H800 80 GB, H20 96 GB | capped at 256K (`--max-model-len 262144`) |
 
 Memory per card (TP8, `gpu_memory_utilization` at the deployment default 0.9; the 38.96 GiB of weights per card is measured, the other columns are derived from card capacity at 0.9 and are not measured):
 

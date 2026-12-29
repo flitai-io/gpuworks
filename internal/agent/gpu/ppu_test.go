@@ -333,3 +333,36 @@ func TestFirstAvailableSkipsStaleNVIDIA(t *testing.T) {
 		t.Fatalf("selected = %#v", p)
 	}
 }
+
+func TestPPUComputeProcessesReportsMemoryWhenAvailable(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		reply string
+		want  int64
+	}{
+		{"measured", "echo '7, python, worker, 00000001:81:00.0, 50550'", 50550 << 20},
+		{"unknown", "echo '7, python, worker, 00000001:81:00.0, [N/A]'", 0},
+		{"unavailable", "echo '7, python, worker, 00000001:81:00.0, N/A'", 0},
+		{"legacy driver", "exit 2", 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			bin := t.TempDir()
+			script := `#!/bin/sh
+case "$1" in
+--query-compute-apps=pid,process_name,pci.bus_id,used_memory) ` + tc.reply + ` ;;
+--query-compute-apps=pid,process_name,pci.bus_id) echo '7, python, worker, 00000001:81:00.0' ;;
+*) exit 1 ;;
+esac
+`
+			if err := os.WriteFile(filepath.Join(bin, "ppu-smi"), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", bin)
+			procs, err := (&PPUProber{}).ComputeProcesses(t.Context())
+			want := ComputeProcess{PID: 7, Name: "python, worker", PCIeBDF: "00000001:81:00.0", MemoryBytes: tc.want}
+			if err != nil || len(procs) != 1 || procs[0] != want {
+				t.Fatalf("PPU processes = %+v, %v, want %+v", procs, err, want)
+			}
+		})
+	}
+}

@@ -115,8 +115,8 @@ func compareEmptyStoreWithRealMigration(
 	if err != nil {
 		return err
 	}
-	if len(want) < len(migrations) {
-		return fmt.Errorf("real dump has %d statements, want at least one marker per migration (%d)", len(want), len(migrations))
+	if len(want) < len(plainMigrations) {
+		return fmt.Errorf("real dump has %d statements, want at least one marker per migration (%d)", len(want), len(plainMigrations))
 	}
 	// Open seeds rows after migrating (terminal settings, deployment policy);
 	// those come on top of the migrated state and are not part of the record.
@@ -138,7 +138,7 @@ func compareEmptyStoreWithRealMigration(
 
 func migrationsWithMeteringAt(t *testing.T, now time.Time) []migration {
 	t.Helper()
-	list := append([]migration(nil), migrations...)
+	list := append([]migration(nil), plainMigrations...)
 	found := false
 	for i := range list {
 		if list[i].Name == "metering_facts" {
@@ -171,7 +171,7 @@ func openRawMemory(t *testing.T, name string) *gorm.DB {
 func TestAnEmptyInMemoryStoreMatchesTheRealMigrationChain(t *testing.T) {
 	beforeReal := time.Now().UTC()
 	real := openRawMemory(t, "snapshot_real_chain")
-	if err := migrateDB(real, migrations); err != nil {
+	if err := migrateDB(real, plainMigrations); err != nil {
 		t.Fatalf("real migration chain: %v", err)
 	}
 	afterReal := time.Now().UTC()
@@ -184,8 +184,8 @@ func TestAnEmptyInMemoryStoreMatchesTheRealMigrationChain(t *testing.T) {
 	if err := compareEmptyStoreWithRealMigration(real, beforeReal, afterReal, s.db, beforeReplay, afterReplay); err != nil {
 		t.Fatal(err)
 	}
-	if v, err := s.CurrentMigration(); err != nil || v != migrations[len(migrations)-1].Version {
-		t.Fatalf("CurrentMigration = %d, %v; want %d", v, err, migrations[len(migrations)-1].Version)
+	if v, err := s.CurrentMigration(); err != nil || v != plainMigrations[len(plainMigrations)-1].Version {
+		t.Fatalf("CurrentMigration = %d, %v; want %d", v, err, plainMigrations[len(plainMigrations)-1].Version)
 	}
 }
 
@@ -269,7 +269,7 @@ func TestAnEmptyInMemoryStoreMatchesTheRealMigrationChainAcrossAnHourBoundary(t 
 func TestAReplayAfterAnHourBoundaryAnchorsMeteringAtTheNextHour(t *testing.T) {
 	recorded := time.Date(2026, 12, 16, 7, 59, 59, 0, time.UTC)
 	stale := openRawMemory(t, "snapshot_anchor_record")
-	if err := migrateDB(stale, migrations); err != nil {
+	if err := migrateDB(stale, plainMigrations); err != nil {
 		t.Fatal(err)
 	}
 	if err := stale.Exec(`UPDATE metering_periods SET hour_ms = ?`, meteringAnchorMS(recorded)).Error; err != nil {
@@ -315,12 +315,12 @@ func TestReplayedSchemaKeepsAutoincrementAndUniqueness(t *testing.T) {
 func TestAnInMemoryStoreThatAlreadyHasTablesRunsTheRealChain(t *testing.T) {
 	// Make sure the process-wide record exists before this database is
 	// opened, so markers stamped later can only come from a real run.
-	if _, err := migratedSchemaStatements(); err != nil {
+	if _, err := migratedSchemas.statements(false); err != nil {
 		t.Fatal(err)
 	}
 	keep := openRawMemory(t, "snapshot_nonempty")
 	// A database left at an early version: only the first migration applied.
-	if err := migrateDB(keep, migrations[:1]); err != nil {
+	if err := migrateDB(keep, plainMigrations[:1]); err != nil {
 		t.Fatal(err)
 	}
 	before := time.Now().UTC()
@@ -333,12 +333,111 @@ func TestAnInMemoryStoreThatAlreadyHasTablesRunsTheRealChain(t *testing.T) {
 	if err := s.db.Order("version").Find(&markers).Error; err != nil {
 		t.Fatal(err)
 	}
-	if len(markers) != len(migrations) {
-		t.Fatalf("markers = %d, want %d", len(markers), len(migrations))
+	if len(markers) != len(plainMigrations) {
+		t.Fatalf("markers = %d, want %d", len(markers), len(plainMigrations))
 	}
 	for _, m := range markers[1:] {
 		if m.AppliedAt.Before(before) {
 			t.Fatalf("migration %d applied at %v, before Open started at %v: it came from the record, not the real chain", m.Version, m.AppliedAt, before)
 		}
+	}
+}
+
+func TestJoinSchemaStatementsHandlesCommentsSemicolonsLiteralsAndChunking(t *testing.T) {
+	src := openRawMemory(t, "join_schema_src")
+	setupSQL := []string{
+		`CREATE TABLE notes (id INTEGER PRIMARY KEY, body TEXT NOT NULL) -- trailing ddl comment`,
+		`CREATE TABLE audit_log (id INTEGER PRIMARY KEY, note_id INTEGER NOT NULL)`,
+		`CREATE TRIGGER notes_after_insert AFTER INSERT ON notes BEGIN
+			INSERT INTO audit_log (note_id) VALUES (NEW.id);
+			UPDATE notes SET body = body WHERE id = NEW.id;
+		END -- trailing trigger comment`,
+	}
+	for _, stmt := range setupSQL {
+		if err := src.Exec(stmt).Error; err != nil {
+			t.Fatalf("setup %q: %v", stmt, err)
+		}
+	}
+	trickyLiterals := []string{
+		"plain; with; semicolons;",
+		"contains -- sql comment\nand newline",
+		"has ) VALUES ( inside string",
+		"INSERT INTO notes (id, body) VALUES (999, 'nested')",
+		"trailing comment -- no newline",
+	}
+	for i, body := range trickyLiterals {
+		if err := src.Exec(`INSERT INTO notes (id, body) VALUES (?, ?)`, i+1, body).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Add > 200 rows to exercise multi-row INSERT chunking.
+	for i := len(trickyLiterals) + 1; i <= 250; i++ {
+		if err := src.Exec(`INSERT INTO notes (id, body) VALUES (?, ?)`, i, fmt.Sprintf("row-%d", i)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	stmts, err := dumpDatabase(src)
+	if err != nil {
+		t.Fatalf("dumpDatabase: %v", err)
+	}
+	script := joinSchemaStatements(stmts)
+	if count := strings.Count(script, `INSERT INTO "notes" ("id", "body") VALUES `); count != 2 {
+		t.Fatalf("notes INSERT statement count = %d, want 2 chunks for 250 rows", count)
+	}
+
+	dst := openRawMemory(t, "join_schema_dst")
+	if err := dst.Transaction(func(tx *gorm.DB) error {
+		return tx.Exec(script).Error
+	}); err != nil {
+		t.Fatalf("replay joined script: %v", err)
+	}
+
+	var got []struct {
+		ID   int
+		Body string
+	}
+	if err := dst.Raw(`SELECT id, body FROM notes ORDER BY id`).Scan(&got).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 250 {
+		t.Fatalf("replayed notes count = %d, want 250", len(got))
+	}
+	for i, want := range trickyLiterals {
+		if got[i].Body != want {
+			t.Fatalf("note[%d] = %q, want %q", i+1, got[i].Body, want)
+		}
+	}
+	// Verify the trigger with internal semicolons and trailing comment was recreated and fires.
+	var beforeLog int64
+	if err := dst.Raw(`SELECT count(*) FROM audit_log`).Scan(&beforeLog).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := dst.Exec(`INSERT INTO notes (id, body) VALUES (251, 'after-replay')`).Error; err != nil {
+		t.Fatal(err)
+	}
+	var afterLog int64
+	if err := dst.Raw(`SELECT count(*) FROM audit_log`).Scan(&afterLog).Error; err != nil {
+		t.Fatal(err)
+	}
+	if afterLog != beforeLog+1 {
+		t.Fatalf("audit_log count = %d after insert, want %d (trigger missing)", afterLog, beforeLog+1)
+	}
+
+	// An INSERT with a trailing comment (not ending in ')') must not be coalesced
+	// with the next INSERT and must still terminate cleanly with a semicolon on a new line.
+	commented := joinSchemaStatements([]string{
+		`INSERT INTO notes (id, body) VALUES (300, 'a') -- trailing comment`,
+		`INSERT INTO notes (id, body) VALUES (301, 'b')`,
+	})
+	if err := dst.Exec(commented).Error; err != nil {
+		t.Fatalf("exec commented INSERT script failed: %v\nscript:\n%s", err, commented)
+	}
+	var added int64
+	if err := dst.Raw(`SELECT count(*) FROM notes WHERE id IN (300, 301)`).Scan(&added).Error; err != nil {
+		t.Fatal(err)
+	}
+	if added != 2 {
+		t.Fatalf("commented INSERT rows = %d, want 2", added)
 	}
 }

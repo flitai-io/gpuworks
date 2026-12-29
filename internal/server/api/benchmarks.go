@@ -29,10 +29,13 @@ import (
 type benchmarkMetaDTO struct {
 	benchmeta.Meta
 	QueueMaxWaitS int64 `json:"queue_max_wait_s"`
+	// ServerOriginOnly: this caller's evaluations run from the server only
+	// (benchmarkOrigin), so a form offers no node.
+	ServerOriginOnly bool `json:"server_origin_only,omitempty"`
 }
 
-func (a *apiHandlers) getBenchmarkMeta(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, benchmarkMetaDTO{Meta: benchmeta.Dictionary(), QueueMaxWaitS: a.d.Store.BenchmarkQueuePolicy().MaxWaitSeconds})
+func (a *apiHandlers) getBenchmarkMeta(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, benchmarkMetaDTO{Meta: benchmeta.Dictionary(), QueueMaxWaitS: a.d.Store.BenchmarkQueuePolicy().MaxWaitSeconds, ServerOriginOnly: benchmarkServerOriginOnly(r)})
 }
 
 func (a *apiHandlers) getBenchmark(w http.ResponseWriter, r *http.Request) {
@@ -129,6 +132,11 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBodyAs(w, r, &req, jsonBody{Limit: benchmarkCreateBodyLimit}) {
 		return
 	}
+	loadOrigin, ok := benchmarkOrigin(w, r, req.LoadOrigin, req.InstanceUUID)
+	if !ok {
+		return
+	}
+	req.LoadOrigin = loadOrigin
 	if !validateName(w, req.Name) {
 		return
 	}
@@ -286,7 +294,7 @@ func (a *apiHandlers) createBenchmark(w http.ResponseWriter, r *http.Request) {
 	// caller's tenant's and records the caller as its creator (ADR 0099
 	// decision 1).
 	claims, _ := a.claimsFromRequest(r)
-	run, err := a.inTenant(r).CreateBenchmarkRunContext(r.Context(), &store.BenchmarkRun{CreatedBy: claims.UserID, Name: req.Name, TargetKind: req.TargetKind, DeploymentID: req.DeploymentID, InstanceUUID: instanceUUID, BaseURL: req.BaseURL, APIKey: encryptedKey, Model: req.Model, LoadOrigin: req.LoadOrigin, PriorityClass: req.PriorityClass, NumGPUs: req.NumGPUs, Dataset: string(req.Dataset), Mode: req.Mode, Search: string(req.Search), TokenizerRef: req.TokenizerRef, TargetSnapshot: targetSnapshot, KeepDetail: req.KeepDetail, DetailCapMB: req.DetailCapMB}, policy)
+	run, err := a.inTenant(r).CreateBenchmarkRunContext(r.Context(), a.audit(r), &store.BenchmarkRun{CreatedBy: claims.UserID, Name: req.Name, TargetKind: req.TargetKind, DeploymentID: req.DeploymentID, InstanceUUID: instanceUUID, BaseURL: req.BaseURL, APIKey: encryptedKey, Model: req.Model, LoadOrigin: req.LoadOrigin, PriorityClass: req.PriorityClass, NumGPUs: req.NumGPUs, Dataset: string(req.Dataset), Mode: req.Mode, Search: string(req.Search), TokenizerRef: req.TokenizerRef, TargetSnapshot: targetSnapshot, KeepDetail: req.KeepDetail, DetailCapMB: req.DetailCapMB}, policy)
 	var conflict *store.BenchmarkConflictError
 	if errors.As(err, &conflict) {
 		writeBenchmarkConflict(w, req.LoadOrigin, conflict)
@@ -356,7 +364,7 @@ func (a *apiHandlers) probeExternalBenchmark(ctx context.Context, origin, baseUR
 }
 
 func (a *apiHandlers) probeBenchmark(w http.ResponseWriter, r *http.Request) {
-	if a.d.CallNode == nil {
+	if a.d.CallNode == nil && !benchmarkServerOriginOnly(r) {
 		writeUnavailable(w, ErrorBenchmarkAgentRPCUnavailable, "agent RPC unavailable", nil)
 		return
 	}
@@ -368,12 +376,20 @@ func (a *apiHandlers) probeBenchmark(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
+	if _, ok := benchmarkOrigin(w, r, req.NodeUUID, ""); !ok {
+		return
+	}
+	if benchmarkServerOriginOnly(r) {
+		a.probeBenchmarkFromServer(w, r, req.URL, req.APIKey)
+		return
+	}
 	normalizedURL, _ := loadgen.NormalizeBaseURL(req.URL)
 	raw, err := a.d.CallNode(r.Context(), req.NodeUUID, proto.RPCBenchProbe, map[string]string{"url": normalizedURL, "api_key": req.APIKey})
 	if err != nil {
 		writeBenchmarkProbeError(w, err, normalizedURL)
 		return
 	}
+	a.appendAudit(r, store.AuditObject{})
 	writeJSON(w, 200, json.RawMessage(raw))
 }
 
@@ -386,6 +402,11 @@ func (a *apiHandlers) listBenchmarkModels(w http.ResponseWriter, r *http.Request
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
+	origin, ok := benchmarkOrigin(w, r, req.NodeUUID, "")
+	if !ok {
+		return
+	}
+	req.NodeUUID = origin
 	if strings.TrimSpace(req.URL) == "" {
 		writeProductError(w, 400, ErrorBenchmarkURLRequired, "url required", nil)
 		return
@@ -421,6 +442,7 @@ func (a *apiHandlers) listBenchmarkModels(w http.ResponseWriter, r *http.Request
 			writeProductError(w, 409, ErrorBenchmarkModelsEmpty, "models endpoint returned no models", nil)
 			return
 		}
+		a.appendAudit(r, store.AuditObject{})
 		writeJSON(w, 200, out)
 		return
 	}
@@ -437,6 +459,7 @@ func (a *apiHandlers) listBenchmarkModels(w http.ResponseWriter, r *http.Request
 			out.Models = append(out.Models, m.ID)
 		}
 	}
+	a.appendAudit(r, store.AuditObject{})
 	writeJSON(w, 200, out)
 }
 
@@ -478,5 +501,6 @@ func (a *apiHandlers) importBenchmarkTokenizer(w http.ResponseWriter, r *http.Re
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	a.appendAudit(r, store.AuditObject{})
 	writeJSON(w, http.StatusOK, map[string]string{"tokenizer_ref": benchrun.ArtifactTokenizerRef(name), "name": name})
 }

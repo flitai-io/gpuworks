@@ -1,5 +1,5 @@
+import { TableAction } from "@/components/resourceTable/TableAction";
 import { Button } from "../../components/ui/button";
-import { Input } from "../../components/ui/input";
 import { DropdownMenu, DropdownTrigger, DropdownContent } from "../../components/ui/dropdown";
 import { MenuItem } from "../../components/ui/menu-item";
 import { SideDrawer } from "../../ui-kit/SideDrawer";
@@ -85,8 +85,7 @@ function QueueCard<T extends { deployment_id: number; deployment: string }>({ id
           columns={columns}
           data={data}
           rowKey={rowKey}
-          pagination={data.length > 10 ? undefined : false}
-          columnSettings={false}
+          embedded
           emptyDescription={empty}
         />
       </SideDrawer>
@@ -103,10 +102,8 @@ export function PendingCard({ rows }: { rows: BoardPending[] }) {
   const reasonText = (row: BoardPending) => render(reasonWithFirst(row.reason ?? {}, (first) => render(first).replace(/[。.]$/, ""))) || t("pending.noReason");
   const [selection, setSelection] = useState<{ reason?: string } | null>(null);
   const [tooltipHost, setTooltipHost] = useState<HTMLDivElement | null>(null);
-  const [search, setSearch] = useState("");
   const openDetails = (reason?: string) => {
     setSelection({ reason });
-    setSearch("");
   };
   const groups = new Map<string, { key: string; label: string; rows: BoardPending[] }>();
   const nameCounts = new Map<string, number>();
@@ -131,11 +128,7 @@ export function PendingCard({ rows }: { rows: BoardPending[] }) {
   const causes = [...groups.values()].sort((a, b) => b.rows.length - a.rows.length || a.key.localeCompare(b.key));
   const selectedGroup = selection?.reason ? groups.get(selection.reason) : undefined;
   const visibleRows = selection?.reason ? selectedGroup?.rows ?? [] : rows;
-  const query = search.trim().toLowerCase();
-  const filteredRows = query ? visibleRows.filter((row) =>
-    row.deployment.toLowerCase().includes(query) || `#${row.deployment_id}`.includes(query) || reasonText(row).toLowerCase().includes(query)
-  ) : visibleRows;
-  const newestFirst = [...filteredRows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
+  const newestFirst = [...visibleRows].sort((a, b) => Date.parse(b.at) - Date.parse(a.at));
   const columns: ResourceColumn<BoardPending>[] = [
     {
       key: "deployment", title: t("pending.columns.deployment"), width: 180, ellipsis: false, sortValue: (row) => row.deployment,
@@ -186,11 +179,10 @@ export function PendingCard({ rows }: { rows: BoardPending[] }) {
         </div>}
         <div ref={setTooltipHost} />
         <TooltipPortalContainer value={tooltipHost}>
-        <Input type="search" placeholder={t("pending.search")} aria-label={t("pending.search")}
-          className="mb-2" value={search} onChange={(event) => setSearch(event.target.value)} />
         <ResourceTable<BoardPending>
-          key={JSON.stringify([selection?.reason, query])} tableId="scheduling-pending" columns={columns} data={newestFirst} rowKey="deployment_id"
-          columnSettings={false} emptyDescription={t(query ? "pending.noMatches" : "pending.empty")}
+          key={selection?.reason ?? ""} tableId="scheduling-pending" columns={columns} data={newestFirst} rowKey="deployment_id"
+          embedded emptyDescription={t("pending.empty")}
+          search={{ label: t("pending.search"), emptyDescription: t("pending.noMatches"), text: (row) => [row.deployment, `#${row.deployment_id}`, reasonText(row)] }}
         />
         </TooltipPortalContainer>
       </SideDrawer>
@@ -213,8 +205,8 @@ export function WaitingWakesCard({ rows, heldRequests, busyID, onCancel }: { row
     {
       key: "actions",
       role: "actions",
-      width: 160,
-      render: (_: unknown, row) => cancelButton(row),
+      width: 100,
+      render: (_: unknown, row) => <TableAction icon="close" label={t("waiting.cancelOf", { name: row.deployment })} loading={busyID === row.deployment_id} onClick={() => onCancel(row)} />,
     },
   ];
   return (

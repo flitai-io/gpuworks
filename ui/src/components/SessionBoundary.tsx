@@ -1,12 +1,15 @@
-import { Alert, Button, Modal, Spin, Typography } from "antd";
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useTranslation } from "react-i18next";
 import { APIError, apiResponseError } from "../apiError";
-import LoginPage, { LoginForm, signInPageTenant } from "../pages/LoginPage";
+import LoginPage, { SignInMethods, signInPageTenant } from "../pages/LoginPage";
 import type { AuthUser } from "../api";
 import { SessionUserContext, SessionUserUpdateContext } from "./sessionUser";
 import { forgetConsoleManifest, loadConsoleManifest } from "../extensions/featureAccess";
-import { notifySessionAuthenticated, notifySessionExpired, startSessionActivity, subscribeSessionChanges } from "../session";
+import { announceAuthenticatedIfExpired, notifySessionAuthenticated, notifySessionExpired, startSessionActivity, subscribeSessionChanges } from "../session";
+import { Button } from "./ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "./ui/dialog";
+import { Notice } from "../ui-kit/Notice";
+import { Spinner } from "../ui-kit/Spinner";
 
 /**
  * SessionBoundary shows the sign-in page until a session exists and the
@@ -21,6 +24,7 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
   const [checking, setChecking] = useState(false);
   const [user, setUser] = useState<AuthUser>();
   const request = useRef<AbortController>(undefined);
+  const externalSignInOpened = useRef(false);
   // signedIn is who /auth/me last said is signed in, kept through a sign-out
   // or an expiry, so a sign-in as someone else is noticed however it came:
   // this page's form, the expired-session modal or another tab.
@@ -57,6 +61,8 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
       setUser(me && typeof me.username === "string" ? me : undefined);
       setAuthenticated(true);
       setExpired(false);
+      externalSignInOpened.current = false;
+      announceAuthenticatedIfExpired();
     } catch {
       if (!controller.signal.aborted) setError("sessionUnavailable");
     } finally {
@@ -79,6 +85,18 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
   useEffect(() => {
     if (authenticated && !expired) return startSessionActivity();
   }, [authenticated, expired]);
+
+  useEffect(() => {
+    if (!expired) { externalSignInOpened.current = false; return; }
+    // Fallback when browser storage events are unavailable: once the viewer
+    // opened an identity source in another tab and returns here, check whether
+    // the session is valid again.
+    const onVisible = () => {
+      if (document.visibilityState === "visible" && externalSignInOpened.current) void checkSession();
+    };
+    document.addEventListener("visibilitychange", onVisible);
+    return () => document.removeEventListener("visibilitychange", onVisible);
+  }, [checkSession, expired]);
 
   async function logout() {
     try {
@@ -109,17 +127,46 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
 
   if (authenticated === null) return (
     <main className="auth-page">
-      {error ? <Alert type="error" showIcon message={t(error)} role="alert" action={<Button onClick={() => void checkSession()} loading={checking}>{t("retry")}</Button>} /> : <Spin tip={t("checkingSession")}><div style={{ minHeight: 80, minWidth: 240 }} /></Spin>}
+      {error ? (
+        <Notice
+          tone="danger"
+          role="alert"
+          title={t(error)}
+          action={<Button type="button" variant="tertiary" size="sm" onClick={() => void checkSession()} loading={checking}>{t("retry")}</Button>}
+        />
+      ) : (
+        <Spinner label={t("checkingSession")} />
+      )}
     </main>
   );
   if (!authenticated) return <LoginPage onLogin={loggedIn} />;
 
   return <>
-    {error && <Alert type="error" showIcon role="alert" message={t(error)} action={<Button onClick={() => void checkSession()} loading={checking}>{t("retry")}</Button>} />}
+    {error && (
+      <Notice
+        tone="danger"
+        role="alert"
+        className="rounded-none"
+        title={t(error)}
+        action={<Button type="button" variant="tertiary" size="sm" onClick={() => void checkSession()} loading={checking}>{t("retry")}</Button>}
+      />
+    )}
     <SessionUserUpdateContext.Provider value={setUser}><SessionUserContext.Provider value={user}>{children(logout)}</SessionUserContext.Provider></SessionUserUpdateContext.Provider>
-    <Modal open={expired} title={t("sessionExpiredTitle")} footer={null} closable={false} maskClosable={false} keyboard={false} destroyOnHidden>
-      <Typography.Paragraph>{t("sessionExpiredDescription")}</Typography.Paragraph>
-      <LoginForm onLogin={loggedIn} tenant={user?.tenant?.slug ?? signInPageTenant()} />
-    </Modal>
+    <Dialog open={expired} disablePointerDismissal onOpenChange={(next, details) => { if (!next) details.cancel(); }}>
+      <DialogContent nestedBackdrop size="md" showCloseButton={false}>
+        <DialogHeader className="pr-0">
+          <DialogTitle>{t("sessionExpiredTitle")}</DialogTitle>
+          <DialogDescription>{t("sessionExpiredDescription")}</DialogDescription>
+        </DialogHeader>
+        {expired && (
+          <SignInMethods
+            mode="modal"
+            onLogin={loggedIn}
+            tenant={user?.tenant?.sign_in_path === "/login" ? undefined : (user?.tenant?.slug ?? signInPageTenant())}
+            onExternalStart={() => { externalSignInOpened.current = true; }}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
   </>;
 }

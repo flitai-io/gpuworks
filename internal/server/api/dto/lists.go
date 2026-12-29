@@ -115,6 +115,8 @@ type DeploymentListItem struct {
 	Health        DeploymentHealth      `json:"health"`
 	Operations    []DeploymentOperation `json:"operations"`
 	CreatedAt     time.Time             `json:"created_at"`
+	// CloneEligible is Deployment.CloneEligible.
+	CloneEligible Eligibility `json:"clone_eligible"`
 }
 
 // NodePage is one page of GET /api/v1/nodes?page=…, newest first. Total
@@ -233,11 +235,11 @@ type DashboardSummary struct {
 }
 
 // DashboardCards is the scheduling overview's summary (its fields inline)
-// and Allocated, the cards a deployment holds: Awake+Asleep, a card a
+// and Allocated, the cards a deployment or a compute container
+// holds: Awake+Asleep+ComputeContainer, a card a
 // sleeper keeps counting as allocated because its memory is reserved for
 // the wake. Cards held outside the platform, unhealthy or offline are not
-// allocated, so Allocated/Cards is the share of the fleet given to
-// deployments.
+// allocated, so Allocated/Cards is the share of the fleet in use.
 type DashboardCards struct {
 	OverviewSummary
 	Allocated int `json:"allocated"`

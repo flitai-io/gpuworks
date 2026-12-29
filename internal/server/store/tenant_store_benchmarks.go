@@ -55,19 +55,20 @@ func pointsOf(db *gorm.DB, runID uint) *gorm.DB {
 //
 // A run whose State the caller already set is a recorded run (a fixture, a
 // restored row): it is inserted as it is, neither admitted nor queued.
-func (t *TenantStore) CreateBenchmarkRun(run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
-	return t.CreateBenchmarkRunContext(context.Background(), run, policy)
+func (t *TenantStore) CreateBenchmarkRun(a Audit, run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
+	return t.CreateBenchmarkRunContext(context.Background(), a, run, policy)
 }
 
 // CreateBenchmarkRunContext is CreateBenchmarkRun on ctx: a request's write
 // reaches its write ledger (ADR 0147 decision 3 B).
-func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
+func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, a Audit, run *BenchmarkRun, policy BenchmarkConflictPolicy) (*BenchmarkRun, error) {
 	if !policy.Valid() {
 		return nil, fmt.Errorf("unknown benchmark conflict policy %q", policy)
 	}
 	run.TenantID = t.id
 	recorded := run.State != ""
 	given := *run
+	began := time.Now().UTC()
 	// Share one pre-work admission window across all busy-writer retry
 	// attempts so retries never multiply AdmissionWaitBudget (GWKS-904).
 	ctx, _, deadline, hasWait := rpccontext.BeginAdmissionWait(ctx)
@@ -76,7 +77,11 @@ func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, run *Benchm
 		// What a transaction that did not commit decided, and the id its
 		// insert took, belong to it.
 		*run = given
-		err = t.s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		cur := a
+		if attempt > 1 {
+			cur = a.RetriedSince(began)
+		}
+		err = t.s.auditedTx(ctx, cur, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 			if err := requirePriorityClass(tx, run.PriorityClass); err != nil {
 				return err
 			}
@@ -91,7 +96,13 @@ func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, run *Benchm
 					return err
 				}
 			}
-			return t.mark(tx).Create(run).Error
+			if err := t.mark(tx).Create(run).Error; err != nil {
+				return err
+			}
+			rec.afterCommit(func() {
+				t.s.publishOwned(t.id, "benchmark", fmt.Sprint(run.ID), "created")
+			})
+			return rec.ok(BenchmarkRunAuditObject(run))
 		})
 		if err == nil || !t.s.writerBusy(err) {
 			break
@@ -103,9 +114,6 @@ func (t *TenantStore) CreateBenchmarkRunContext(ctx context.Context, run *Benchm
 	if err != nil {
 		*run = given
 		return nil, err
-	}
-	if t.s.Bus != nil {
-		t.s.Bus.PublishChange("benchmark", fmt.Sprint(run.ID), "created")
 	}
 	return run, nil
 }
@@ -128,17 +136,91 @@ func (t *TenantStore) GetBenchmarkRunContext(ctx context.Context, id uint) (*Ben
 }
 
 // BenchmarkRunFilter narrows a page of runs: a run matches when its state is
-// one of States, an empty list matching every state. Only what an index of
-// (tenant_id, …) answers is a filter here: counting the matches of any other
-// column would read the tenant's whole history on every poll of the list.
+// one of States, an empty list matching every state, and its name or its
+// target (the deployment's name, an external endpoint's address) contains
+// Search, an empty one matching every run.
+// An index of (tenant_id, …) answers States alone; Search reads the tenant's
+// history, so only a list someone is searching pays for it.
 type BenchmarkRunFilter struct {
 	States []string
+	Search string
+}
+
+// benchmarkedDeploymentsNamed is the deployments the tenant's runs target
+// whose name matches pattern. A deleted deployment keeps its name, which its
+// runs still show.
+func (t *TenantStore) benchmarkedDeploymentsNamed(pattern string) ([]uint, error) {
+	var targets, named []uint
+	if err := t.benchmarkRuns(t.reader()).Where("deployment_id > 0").Distinct().Pluck("deployment_id", &targets).Error; err != nil {
+		return nil, err
+	}
+	for ids := range slices.Chunk(targets, 500) {
+		for _, names := range []*gorm.DB{t.deployments(t.reader()), t.deletedDeployments(t.reader())} {
+			var found []uint
+			if err := names.Where(`id IN ? AND name LIKE ? ESCAPE '\'`, ids, pattern).Pluck("id", &found).Error; err != nil {
+				return nil, err
+			}
+			named = append(named, found...)
+		}
+	}
+	return named, nil
+}
+
+// searchBenchmarkRuns is BenchmarkRunPage with a search text. A run without a
+// name is found by the one the console shows for it, "Run #<id>". Matching ids
+// are gathered in chunks so a large matching deployment set never exceeds
+// SQLite's bind-variable limit.
+func (t *TenantStore) searchBenchmarkRuns(states []string, search string, offset, limit int) ([]BenchmarkRun, int64, error) {
+	pattern := likeContains(search)
+	targets, err := t.benchmarkedDeploymentsNamed(pattern)
+	if err != nil {
+		return nil, 0, err
+	}
+	scoped := func() *gorm.DB {
+		q := t.benchmarkRuns(t.reader())
+		if len(states) > 0 {
+			q = q.Where("state IN ?", states)
+		}
+		return q
+	}
+	var ids []uint
+	if err := scoped().Where(`(CASE WHEN name = '' THEN 'Run #' || id ELSE name END LIKE ? ESCAPE '\'
+		OR (target_kind <> 'instance' AND base_url LIKE ? ESCAPE '\'))`, pattern, pattern).Pluck("id", &ids).Error; err != nil {
+		return nil, 0, err
+	}
+	for chunk := range slices.Chunk(targets, 500) {
+		var matched []uint
+		if err := scoped().Where("deployment_id IN ?", chunk).Pluck("id", &matched).Error; err != nil {
+			return nil, 0, err
+		}
+		ids = append(ids, matched...)
+	}
+	slices.SortFunc(ids, func(a, b uint) int { return cmp.Compare(b, a) })
+	ids = slices.Compact(ids)
+	total := int64(len(ids))
+	out := []BenchmarkRun{}
+	if offset < 0 {
+		offset = 0
+	}
+	if limit <= 0 || offset >= len(ids) {
+		return out, total, nil
+	}
+	pageIDs := ids[offset:min(offset+limit, len(ids))]
+	for chunk := range slices.Chunk(pageIDs, 500) {
+		var rows []BenchmarkRun
+		if err := t.benchmarkRuns(t.reader()).Where("id IN ?", chunk).Find(&rows).Error; err != nil {
+			return nil, 0, err
+		}
+		out = append(out, rows...)
+	}
+	slices.SortFunc(out, func(a, b BenchmarkRun) int { return cmp.Compare(b.ID, a.ID) })
+	return out, total, nil
 }
 
 // BenchmarkRunPage reads limit of the tenant's runs matching filter, newest
 // first, after skipping offset of them, and counts every match.
 //
-// Every statement is an equality walk of idx_benchmark_runs_tenant or
+// Without a search text, every statement is an equality walk of idx_benchmark_runs_tenant or
 // idx_benchmark_runs_tenant_state in id order, cut by LIMIT, so the rows a
 // page reads do not depend on how long the history is. Several states are
 // never one "state IN (…)" query: with no planner statistics (the store
@@ -151,6 +233,9 @@ type BenchmarkRunFilter struct {
 // row, but it does read one index entry per matching run.
 func (t *TenantStore) BenchmarkRunPage(filter BenchmarkRunFilter, offset, limit int) ([]BenchmarkRun, int64, error) {
 	states := slices.Compact(slices.Sorted(slices.Values(filter.States)))
+	if filter.Search != "" {
+		return t.searchBenchmarkRuns(states, filter.Search, offset, limit)
+	}
 	out := []BenchmarkRun{}
 	if len(states) == 0 {
 		var total int64
@@ -303,38 +388,41 @@ func upsertBenchmarkPointResult(db *gorm.DB, p *BenchmarkPoint, withDetail bool)
 // CancelBenchmarkRun ends one of the tenant's runs that has not finished
 // as canceled; a finished run is left as it is, and a run of another tenant
 // is ErrNotFound.
-func (t *TenantStore) CancelBenchmarkRun(id uint, reason string) error {
+func (t *TenantStore) CancelBenchmarkRun(a Audit, id uint, reason string) error {
 	run, err := t.GetBenchmarkRun(id)
 	if err != nil {
 		return err
 	}
 	if terminalBenchmarkState(run.State) {
+		a.Mark.NoteUnchanged()
 		return nil
 	}
 	now := time.Now().UTC()
 	updates := map[string]any{"state": "canceled", "error": reason, "ended_at": now, "updated_at": now}
-	applied := false
-	if err := t.s.db.Transaction(func(tx *gorm.DB) error {
+	return t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 		result := t.benchmarkRuns(t.mark(tx)).
 			Where("id = ? AND state IN ?", id, []string{"", "queued", "pending", "running"}).Updates(updates)
-		if result.Error != nil || result.RowsAffected == 0 {
+		if result.Error != nil {
 			return result.Error
 		}
-		applied = true
-		return closeBenchmarkProgress(tx, t.id, id, "canceled", reason, "")
-	}); err != nil {
-		return err
-	}
-	if applied && t.s.Bus != nil {
-		t.s.Bus.PublishChange("benchmark", fmt.Sprint(id), "canceled")
-	}
-	return nil
+		if result.RowsAffected == 0 {
+			rec.unchanged()
+			return nil
+		}
+		if err := closeBenchmarkProgress(tx, t.id, id, "canceled", reason, ""); err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			t.s.publishOwned(t.id, "benchmark", fmt.Sprint(id), "canceled")
+		})
+		return rec.ok(BenchmarkRunAuditObject(run))
+	})
 }
 
 // DeleteBenchmarkRun deletes one of the tenant's finished runs and its
 // points; a run not finished is ErrBenchmarkActive, and a run of another
 // tenant is ErrNotFound.
-func (t *TenantStore) DeleteBenchmarkRun(id uint) error {
+func (t *TenantStore) DeleteBenchmarkRun(a Audit, id uint) error {
 	run, err := t.GetBenchmarkRun(id)
 	if err != nil {
 		return err
@@ -342,16 +430,16 @@ func (t *TenantStore) DeleteBenchmarkRun(id uint) error {
 	if BenchmarkRunOpen(run.State) {
 		return ErrBenchmarkActive
 	}
-	if err := t.s.db.Transaction(func(tx *gorm.DB) error {
+	return t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 		if err := pointsOf(t.mark(tx), id).Delete(&BenchmarkPoint{}).Error; err != nil {
 			return err
 		}
-		return t.benchmarkRuns(t.mark(tx)).Where("id = ?", id).Delete(&BenchmarkRun{}).Error
-	}); err != nil {
-		return err
-	}
-	if t.s.Bus != nil {
-		t.s.Bus.PublishChange("benchmark", fmt.Sprint(id), "deleted")
-	}
-	return nil
+		if err := t.benchmarkRuns(t.mark(tx)).Where("id = ?", id).Delete(&BenchmarkRun{}).Error; err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			t.s.publishOwned(t.id, "benchmark", fmt.Sprint(id), "deleted")
+		})
+		return rec.ok(BenchmarkRunAuditObject(run))
+	})
 }

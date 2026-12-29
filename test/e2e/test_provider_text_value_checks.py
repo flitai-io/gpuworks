@@ -23,12 +23,13 @@ class ValueOracleTests(unittest.TestCase):
         calls, after = case.registration_calls(existing, [platform])
         self.assertEqual(existing, ['ssh-ed25519 AAAAforeign foreign@example'])
         self.assertEqual(after, [*existing, platform])
-        self.assertEqual([call['method'] for call in calls], ['GET', 'GET', 'PUT'])
-        self.assertEqual(calls[-1]['body'], {'keys': after})
+        self.assertEqual([call['method'] for call in calls], ['GET', 'GET', 'PUT', 'GET'])
+        self.assertEqual(calls[-1], case.pods_call())
+        self.assertEqual(calls[-2]['body'], {'keys': after})
         comments_differ = [*existing, 'ssh-ed25519 AAAAplatform another-comment']
         calls, after = case.registration_calls(comments_differ, [platform], '/v2')
         self.assertEqual(after, comments_differ)
-        self.assertEqual([call['path'] for call in calls], ['/v2/pods', '/v2/account/ssh-keys'])
+        self.assertEqual([call['path'] for call in calls], ['/v2/pods', '/v2/account/ssh-keys', '/v2/pods'])
         with self.assertRaises(AssertionError):
             case.registration_calls(existing, [])
 

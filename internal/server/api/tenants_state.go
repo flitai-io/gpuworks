@@ -25,7 +25,7 @@ func (a *apiHandlers) disableTenant(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	t, err := a.d.Store.DisableTenant(r.Context(), store.TenantID(id), req.Reason)
+	t, err := a.d.Store.DisableTenant(r.Context(), a.audit(r), store.TenantID(id), req.Reason)
 	switch {
 	case errors.Is(err, store.ErrTenantDefaultProtected):
 		writeProductError(w, http.StatusConflict, ErrorTenantDefaultProtected, "the default tenant cannot be disabled", nil)
@@ -45,7 +45,7 @@ func (a *apiHandlers) enableTenant(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	t, err := a.d.Store.EnableTenant(r.Context(), store.TenantID(id))
+	t, err := a.d.Store.EnableTenant(r.Context(), a.audit(r), store.TenantID(id))
 	a.answerTenantState(w, r, id, t, err, "enable")
 }
 
