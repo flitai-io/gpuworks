@@ -2,7 +2,9 @@ package planning
 
 import (
 	"context"
+	"errors"
 
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
@@ -67,6 +69,10 @@ func (t UnitTrial) Unit(ctx context.Context, role string, original, unit PDUnit,
 		}
 		_, refusal, err := PlanTemplateLaunch(ctx, t.Store, t.Networks, node, launch, layer)
 		if err != nil {
+			var product *messages.ProductError
+			if errors.As(err, &product) && product.Code() == messages.ErrorRankTransportEnvInvalid {
+				return node.UUID, &scheduler.Reason{Code: product.Code(), Params: product.Params()}, nil
+			}
 			return "", nil, err
 		}
 		if refusal != nil {

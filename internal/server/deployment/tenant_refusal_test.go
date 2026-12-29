@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -223,5 +224,150 @@ func TestTenantRankTransportInvalidHidesRailsAndIPs(t *testing.T) {
 	}
 	if got, _ := adminProduct.Params()["available"].(string); got != "ens1f0, ens1f1" {
 		t.Fatalf("default-tenant edit available = %q, want %q", got, "ens1f0, ens1f1")
+	}
+}
+
+func TestKunlunUnitSuggestRejectsHeterogeneousNICsAndScrubsTenant(t *testing.T) {
+	ifaces := map[string][]proto.NetInterface{
+		"node-a": {
+			{Name: "ens1f0", State: "up", SpeedMbps: 200000, Addrs: []string{"198.51.100.10/24"}},
+			{Name: "ens1f1", State: "up", SpeedMbps: 200000, Addrs: []string{"198.51.100.11/24"}},
+		},
+		"node-b": {
+			{Name: "ens1f0", State: "up", SpeedMbps: 200000, Addrs: []string{"198.51.100.12/24"}},
+			{Name: "ens1f1", State: "up", SpeedMbps: 200000, Addrs: []string{"198.51.100.13/24"}},
+		},
+	}
+	ports := map[string][]proto.RDMAPort{
+		"node-a": {
+			{Device: "mlx5_0", Port: 1, State: "ACTIVE", LinkLayer: "Ethernet", RateGbps: 200, NetDev: "ens1f0"},
+			{Device: "mlx5_1", Port: 1, State: "ACTIVE", LinkLayer: "Ethernet", RateGbps: 200, NetDev: "ens1f1"},
+		},
+		"node-b": {
+			{Device: "mlx5_0", Port: 1, State: "ACTIVE", LinkLayer: "Ethernet", RateGbps: 200, NetDev: "ens1f0"},
+			{Device: "mlx5_1", Port: 1, State: "ACTIVE", LinkLayer: "Ethernet", RateGbps: 200, NetDev: "ens1f1"},
+		},
+	}
+	svc, model := setupMultiNodeHostRDMA(t, "kunlunxin", ports, ifaces)
+	st := svc.d.Store
+	netSvc := network.New(st, network.StoreCatalog{Store: st})
+	nets, err := st.ListNetworks()
+	if err != nil || len(nets) == 0 {
+		t.Fatalf("list networks: %v (len=%d)", err, len(nets))
+	}
+	rdmaNetID := nets[0].ID
+
+	addNode := func(uuid, mgmtIP, nic0, nic1, ip0, ip1 string) {
+		t.Helper()
+		if _, err := st.RegisterNode(uuid, store.HashToken("token"), uuid); err != nil {
+			t.Fatal(err)
+		}
+		inv := testManagement(mgmtIP)
+		inv.CrossHostDevices = map[string]bool{"/dev/xdrdrv": true}
+		inv.Interfaces = append(inv.Interfaces,
+			proto.NetInterface{Name: nic0, State: "up", SpeedMbps: 200000, Addrs: []string{ip0}},
+			proto.NetInterface{Name: nic1, State: "up", SpeedMbps: 200000, Addrs: []string{ip1}},
+		)
+		inv.RDMAPorts = []proto.RDMAPort{
+			{Device: "mlx5_0", Port: 1, State: "ACTIVE", LinkLayer: "Ethernet", RateGbps: 200, NetDev: nic0},
+			{Device: "mlx5_1", Port: 1, State: "ACTIVE", LinkLayer: "Ethernet", RateGbps: 200, NetDev: nic1},
+		}
+		if err := st.UpdateNodeStatus(uuid, proto.NodeStatus{
+			Sys:     proto.SysInfo{Hostname: uuid, OS: "linux", Arch: "amd64", RuntimeDriver: "docker", GPUVendor: "kunlunxin", Framework: "xre"},
+			Network: inv,
+			GPUs: []proto.GPUInfo{
+				{Index: 0, Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true},
+				{Index: 1, Name: "P800 OAM", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotalBytes: 96 << 30, Healthy: true},
+			},
+		}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := netSvc.Attach(rdmaNetID, network.AttachmentSpec{NodeUUID: uuid}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Heterogeneous pair (different NIC names) + compatible pair (matching NIC names).
+	addNode("node-c", "192.0.2.12", "enp8s0f0", "enp8s0f1", "198.51.100.20/24", "198.51.100.21/24")
+	addNode("node-d", "192.0.2.13", "enp8s0f0", "enp8s0f1", "198.51.100.22/24", "198.51.100.23/24")
+	addNode("node-e", "192.0.2.14", "ens1f0", "ens1f1", "198.51.100.30/24", "198.51.100.31/24")
+	addNode("node-f", "192.0.2.15", "ens1f0", "ens1f1", "198.51.100.32/24", "198.51.100.33/24")
+
+	createReq := dto.DeployRequest{
+		Name: "kunlun-suggest-tenant", ModelID: model.ID, Engine: "sglang",
+		TargetVendor: "kunlunxin", Image: "example/kunlun:sglang",
+		NNodes: 2, NodeUUIDs: []string{"node-a", "node-b"},
+		Placement:          &placement.Document{TP: degree(4), PP: degree(1)},
+		ContainerOverrides: map[string]any{"env": map[string]any{"BKCL_RDMA_NICS": "ens1f0,ens1f1"}},
+	}
+	tenantDep, err := svc.Create(t.Context(), Caller{Tenant: store.TenantID(2), Account: 9}, createReq)
+	if err != nil {
+		t.Fatalf("create tenant deployment: %v", err)
+	}
+	adminReq := createReq
+	adminReq.Name = "kunlun-suggest-admin"
+	adminDep, err := svc.Create(t.Context(), Caller{Tenant: store.DefaultTenantID, Account: 1}, adminReq)
+	if err != nil {
+		t.Fatalf("create admin deployment: %v", err)
+	}
+
+	suggestFor := func(tenant store.TenantID, depID uint, listed []dto.UnitInput) *UnitProposal {
+		t.Helper()
+		s, err := NewUnitSuggestions(UnitSuggestionDeps{
+			Read:     st.InTenant(tenant),
+			Store:    st,
+			Networks: netSvc,
+			Trials:   LaunchTrials{Store: st, Networks: netSvc},
+			Online:   func(string) bool { return true },
+		}).Of(depID)
+		if err != nil {
+			t.Fatalf("UnitSuggestions.Of: %v", err)
+		}
+		proposal, err := s.Propose(t.Context(), listed)
+		if err != nil {
+			t.Fatalf("UnitSuggestion.Propose returned error (expected skip or unit_no_fit): %v", err)
+		}
+		return proposal
+	}
+
+	// 1. With node-a/node-b already listed, node-c/node-d fail rail env validation
+	// and are skipped cleanly instead of aborting with 500; node-e/node-f are proposed.
+	proposal := suggestFor(store.TenantID(2), tenantDep.ID, []dto.UnitInput{listedUnit("node-a", "node-b")})
+	if proposal.Reason != nil || len(proposal.Ranks) != 2 {
+		t.Fatalf("proposal = %+v, want 2 compatible ranks", proposal)
+	}
+	gotUUIDs := map[string]bool{proposal.Ranks[0].Node.UUID: true, proposal.Ranks[1].Node.UUID: true}
+	if !gotUUIDs["node-e"] || !gotUUIDs["node-f"] {
+		t.Fatalf("proposed nodes = %v, want node-e and node-f", gotUUIDs)
+	}
+
+	// 2. When only heterogeneous node-c/node-d remain, non-default tenant receives
+	// unit_no_fit with RANK_TRANSPORT_ENV_INVALID and params.available scrubbed.
+	onlyHetero := []dto.UnitInput{listedUnit("node-a", "node-b"), listedUnit("node-e", "node-f")}
+	tenantNoFit := suggestFor(store.TenantID(2), tenantDep.ID, onlyHetero)
+	if tenantNoFit.Reason == nil || tenantNoFit.Reason.Code != "unit_no_fit" {
+		t.Fatalf("tenant no-fit reason = %+v, want unit_no_fit", tenantNoFit.Reason)
+	}
+	firstReason, ok := tenantNoFit.Reason.Params["first_reason"].(*dto.ScheduleReason)
+	if !ok || firstReason == nil || firstReason.Code != messages.ErrorRankTransportEnvInvalid {
+		t.Fatalf("tenant first_reason = %#v, want %s", tenantNoFit.Reason.Params["first_reason"], messages.ErrorRankTransportEnvInvalid)
+	}
+	if _, leaked := firstReason.Params["available"]; leaked {
+		t.Fatalf("tenant suggest unit_no_fit leaked available param: %+v", firstReason.Params)
+	}
+	if firstReason.Params["env"] != "BKCL_RDMA_NICS" || firstReason.Params["netdev"] != "ens1f0" {
+		t.Fatalf("tenant first_reason params = %+v, want env=BKCL_RDMA_NICS netdev=ens1f0", firstReason.Params)
+	}
+
+	// 3. Default tenant keeps params.available for platform operators.
+	adminNoFit := suggestFor(store.DefaultTenantID, adminDep.ID, onlyHetero)
+	if adminNoFit.Reason == nil || adminNoFit.Reason.Code != "unit_no_fit" {
+		t.Fatalf("admin no-fit reason = %+v, want unit_no_fit", adminNoFit.Reason)
+	}
+	adminFirst, ok := adminNoFit.Reason.Params["first_reason"].(*dto.ScheduleReason)
+	if !ok || adminFirst == nil || adminFirst.Code != messages.ErrorRankTransportEnvInvalid {
+		t.Fatalf("admin first_reason = %#v, want %s", adminNoFit.Reason.Params["first_reason"], messages.ErrorRankTransportEnvInvalid)
+	}
+	if got, _ := adminFirst.Params["available"].(string); got != "enp8s0f0, enp8s0f1" {
+		t.Fatalf("admin first_reason available = %q, want %q", got, "enp8s0f0, enp8s0f1")
 	}
 }
