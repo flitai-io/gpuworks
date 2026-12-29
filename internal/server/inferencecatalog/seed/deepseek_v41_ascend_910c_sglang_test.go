@@ -1,0 +1,204 @@
+package seed
+
+import (
+	"context"
+	"encoding/json"
+	"path/filepath"
+	"slices"
+	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/parallelism"
+	"gpuworks.ai/gpuworks/internal/server/placement"
+	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/scheduler"
+	"gpuworks.ai/gpuworks/internal/server/store"
+)
+
+func TestDeepSeekV41Ascend910CSGLang2NodeDPLaunchAndAdmission(t *testing.T) {
+	model, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", "w4a8-sglang-ascend-910c-dp2-tp4-dspark")
+
+	if spec.MultiNode == nil || spec.MultiNode.Nodes != 2 || spec.MultiNode.TP != 8 || spec.MultiNode.PP != 1 {
+		t.Fatalf("multi_node = %+v, want {Nodes:2 TP:8 PP:1}", spec.MultiNode)
+	}
+
+	makeGPU := func(nnodes, count, pp, tp int, memGiB float64) placement.GPU {
+		names := make([]string, count)
+		mems := make([]float64, count)
+		idxs := make([]int, count)
+		for i := 0; i < count; i++ {
+			names[i] = "Ascend 910C"
+			mems[i] = memGiB
+			idxs[i] = i
+		}
+		return placement.GPU{
+			Count: count, Vendor: "ascend", Names: names, MemoriesGiB: mems, MinMemoryGiB: memGiB, Indexes: idxs,
+			NNodes: nnodes, PipelineParallel: pp, TensorParallel: tp, DataParallel: 1,
+		}
+	}
+
+	// Reject unsupported topologies (1-node, PP=2, TP=4, <60 GiB).
+	for _, bad := range []struct {
+		name string
+		gpu  placement.GPU
+	}{
+		{"single-node 8 dies rejected", makeGPU(1, 8, 1, 8, 64)},
+		{"PP=2 rejected", makeGPU(2, 4, 2, 4, 64)},
+		{"TP=4 rejected", makeGPU(2, 4, 1, 4, 64)},
+		{"<60 GiB HBM rejected", makeGPU(2, 4, 1, 8, 56)},
+	} {
+		t.Run(bad.name, func(t *testing.T) {
+			res, err := placement.Resolve(context.Background(), spec.Placement.Resolver, bad.gpu)
+			if err != nil {
+				t.Fatalf("placement.Resolve error: %v", err)
+			}
+			if res.Reason == "" {
+				t.Fatalf("expected reject for %s, got accepted: %+v", bad.name, res)
+			}
+		})
+	}
+
+	// Accept 2 nodes x 4 dies and verify rank-0 / rank-1 SGLang launch assembly.
+	res, err := placement.Resolve(context.Background(), spec.Placement.Resolver, makeGPU(2, 4, 1, 8, 64))
+	if err != nil || res.Reason != "" {
+		t.Fatalf("2x4 resolve = %+v, err=%v", res, err)
+	}
+	if res.GPUMemoryMiBPerDevice != 50176 {
+		t.Fatalf("gpu_memory_mib_per_device = %d, want 50176", res.GPUMemoryMiBPerDevice)
+	}
+
+	eng, err := deploy.SelectEngine(spec.Engine)
+	if err != nil {
+		t.Fatalf("SelectEngine(%q): %v", spec.Engine, err)
+	}
+	cards := make([]deploy.CardFacts, 4)
+	for i := range cards {
+		cards[i] = deploy.CardFacts{Name: "Ascend 910C", MemoryTotalBytes: 64 << 30}
+	}
+	mat, err := deploy.Materialize(deploy.MaterializeInput{Engine: spec.Engine, TemplateArgs: spec.Args, Cards: cards})
+	if err != nil {
+		t.Fatalf("Materialize: %v", err)
+	}
+
+	for rank := 0; rank < 2; rank++ {
+		nodeAddr := "172.20.13.57"
+		apiPort := 30000
+		if rank == 1 {
+			nodeAddr = "172.20.47.25"
+			apiPort = 0
+		}
+		launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
+			Engine:                  eng,
+			Image:                   spec.Image,
+			PreStartScript:          spec.PreStartScript,
+			TemplateStartTimeoutSec: spec.StartTimeoutSec,
+			PlacementVariables:      res.Variables,
+			Params: deploy.Params{
+				ModelPath:        "/model",
+				ServedName:       "deepseek-v4.1-flash-1214",
+				Vendor:           "ascend",
+				Host:             "127.0.0.1",
+				APIPort:          apiPort,
+				AssignedGPUs:     4,
+				TensorParallel:   8,
+				PipelineParallel: 1,
+				DataParallel:     1,
+				NNodes:           2,
+				NodeRank:         rank,
+				Headless:         rank == 1,
+				MasterAddr:       "172.20.13.57",
+				MasterPort:       29500,
+				NodeAddress:      nodeAddr,
+				Quick:            mat.Quick,
+				TemplateArgs:     mat.TemplateResidual,
+				TemplateEnv:      spec.Env,
+			},
+		})
+		if err != nil {
+			t.Fatalf("rank %d ResolveLaunch: %v", rank, err)
+		}
+		// BuildSGLang places all flags in Entrypoint after "python -m sglang.launch_server".
+		args := launch.Entrypoint
+		assertSGLangFlagValue(t, rank, args, "--tp-size", "8")
+		assertSGLangFlagValue(t, rank, args, "--ep-size", "8")
+		assertSGLangFlagValue(t, rank, args, "--attn-dp-size", "2")
+		assertSGLangFlagValue(t, rank, args, "--shared-experts-tp-size", "4")
+		assertSGLangFlagValue(t, rank, args, "--nnodes", "2")
+		assertSGLangFlagValue(t, rank, args, "--dist-init-addr", "172.20.13.57:29500")
+		assertSGLangFlagValue(t, rank, args, "--mem-fraction-static", "0.83")
+		assertSGLangFlagValue(t, rank, args, "--reasoning-parser", "auto")
+		assertSGLangFlagValue(t, rank, args, "--tool-call-parser", "auto")
+		if !slices.Contains(args, "--enable-dp-attention") {
+			t.Errorf("rank %d missing --enable-dp-attention: %v", rank, args)
+		}
+		if slices.Contains(args, "--dp-size") {
+			t.Errorf("rank %d must not pass --dp-size alongside --tp-size 8 --attn-dp-size 2: %v", rank, args)
+		}
+		if rank == 0 {
+			assertSGLangFlagValue(t, rank, args, "--node-rank", "0")
+			assertSGLangFlagValue(t, rank, args, "--port", "30000")
+		} else {
+			assertSGLangFlagValue(t, rank, args, "--node-rank", "1")
+			assertSGLangFlagValue(t, rank, args, "--port", "0")
+		}
+	}
+
+	// Scheduler admission & KV pool estimate on 60 GiB and 64 GiB 910C dies.
+	st, err := store.Open(filepath.Join(t.TempDir(), "910c-sglang.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	meta, err := json.Marshal(model.ModelConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, hbmGiB := range []int64{60, 64} {
+		node := &store.Node{UUID: "910c-sglang-node", GPUVendor: "ascend"}
+		for i := 0; i < 4; i++ {
+			node.GPUs = append(node.GPUs, store.GPU{
+				Index:       i,
+				Name:        "Ascend 910C",
+				Vendor:      "ascend",
+				MemoryTotal: hbmGiB << 30,
+			})
+		}
+		gpu := scheduler.GPU{Index: 0, MemoryTotal: hbmGiB << 30}
+		capBytes := gpu.CapacityFor(scheduler.Request{GPUMemUtil: 0.83})
+		needBytes := res.GPUMemoryMiBPerDevice << 20
+		if capBytes < needBytes {
+			t.Fatalf("%d GiB 910C die capacity at 0.83 util = %d < need %d", hbmGiB, capBytes, needBytes)
+		}
+		out := (planning.Input{
+			Model:              &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},
+			Node:               node,
+			Engine:             spec.Engine,
+			Quick:              mat.Quick,
+			Parallel:           parallelism.Spec{TP: 8, PP: 1, DP: 1, NNodes: 2},
+			ExpertParallel:     true,
+			PlacementResolver:  spec.Placement.Resolver,
+			RuntimeWeightBytes: spec.RuntimeWeightBytes,
+			EngramInHostMemory: deploy.EngramTablesStatedInHostMemory(spec.Engine, spec.Args, nil),
+		}).Evaluate(st)
+		if !out.Result.OK {
+			t.Fatalf("%d GiB 910C SGLang evaluation refused: %+v", hbmGiB, out.Result.Explain.Rejected)
+		}
+		if hbmGiB == 64 && out.Breakdown.KVPoolBytes < (2<<30) {
+			t.Fatalf("64 GiB 910C SGLang KVPoolBytes = %d, want >= 2 GiB/die", out.Breakdown.KVPoolBytes)
+		}
+	}
+}
+
+func assertSGLangFlagValue(t *testing.T, rank int, argv []string, flag, want string) {
+	t.Helper()
+	for i := 0; i < len(argv)-1; i++ {
+		if argv[i] == flag {
+			if argv[i+1] != want {
+				t.Errorf("rank %d %s = %q, want %q (argv=%v)", rank, flag, argv[i+1], want, argv)
+			}
+			return
+		}
+	}
+	t.Errorf("rank %d missing %s %q (argv=%v)", rank, flag, want, argv)
+}
