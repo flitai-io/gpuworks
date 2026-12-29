@@ -138,8 +138,7 @@ const (
 	// container CPU and memory limits (ResolvedLaunch.Resources, ADR 0121). An
 	// agent without it says why in Hello.ResourceLimitsUnavailable.
 	CapLaunchResourceLimits = "launch.resource_limits"
-	// CapNVLinkGroup is advertised by agents that grant a deployment's exclusive
-	// NVLink group while binding a worker's computation to its own cards.
+	// CapNVLinkGroup grants the exclusive NVLink group but pins computation per worker.
 	CapNVLinkGroup = "launch.nvlink_group"
 	// CapHealthProbeResponds: the agent reads a launch's HealthProbe, so a
 	// launch that takes any answer below 500 as ready is not held to 200.

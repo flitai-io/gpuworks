@@ -492,7 +492,7 @@ func (a *apiHandlers) editedDeployment(ctx context.Context, dep *store.Deploymen
 			return bad(err)
 		}
 		if mode, ok := pdmode.Lookup(pd.Mode); ok && mode.NVLink {
-			if err := deploy.ValidateNVLinkDockerArgs(snapshot.DockerArgs, overrides.DockerArgs); err != nil {
+			if err := deploy.ValidateNVLinkDockerArgs(snapshot.DockerArgs, overrides); err != nil {
 				return bad(err)
 			}
 		}

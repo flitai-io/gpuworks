@@ -262,28 +262,31 @@ func NVLinkHostAccess() []HostAccess { return DockerArgHostAccess(nvlinkHostArgs
 
 var nvlinkHostArgs = [...]string{"--ipc=host", "--pid=host"}
 
-// ValidateNVLinkDockerArgs checks both layers before an edit can persist incompatible flags.
-func ValidateNVLinkDockerArgs(template, own []string) error {
-	_, err := nvlinkNamespaceArgs(template, own)
-	return err
+// ValidateNVLinkDockerArgs checks the effective host namespaces before saving or cloning.
+func ValidateNVLinkDockerArgs(template []string, overrides ContainerOverrides) error {
+	if _, err := nvlinkNamespaceArgs(template, overrides.DockerArgs); err != nil {
+		return err
+	}
+	return ValidateShmWithTemplate(overrides.ShmBytes, nvlinkHostArgs[:])
 }
 
 // nvlinkNamespaceArgs adds the two namespaces SGLang's CUDA IPC transport
 // needs. A conflicting user or template setting cannot silently win.
 func nvlinkNamespaceArgs(template, own []string) ([]string, error) {
-	args := splitDockerArgRows(append(append([]string{}, template...), own...))
+	args := launchedDockerArgs(append(append([]string{}, template...), own...))
 	result := append([]string{}, template...)
 	host := map[string]bool{}
 	for i, arg := range args {
-		flag := dockerOptionName(arg)
+		flag := dockerOptionName(arg.option())
 		switch flag {
 		case "--ipc", "--pid":
-			if dockerOptionValue(args, i) != "host" {
+			value, _ := launchedOptionValue(args, i)
+			if normalized, _ := hostAccessValue(flag, value); normalized != "host" {
 				return nil, messages.NewProductError(messages.ErrorPDNVLinkNamespace, flag+" must be host for NVLink IPC", map[string]any{"flag": flag})
 			}
 			host[flag] = true
 		case "--privileged", "--device", "--device-cgroup-rule", "--gpus", "--runtime":
-			if value, stated := writtenOptionValue(arg); flag == "--privileged" && stated && value == "false" {
+			if value, stated := writtenOptionValue(arg.option()); flag == "--privileged" && stated && strings.EqualFold(value, "false") {
 				continue
 			}
 			return nil, messages.NewProductError(messages.ErrorPDNVLinkDeviceOverride, flag+" overrides the exclusive NVLink device grant", map[string]any{"flag": flag})

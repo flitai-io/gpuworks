@@ -531,6 +531,15 @@ func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
 		t.Fatalf("automatic placement would discard GPU pins: %d %s", rec.Code, rec.Body)
 	}
 	base, _ := getDraft(t, h, id)
+	editShm := base.Deployment
+	editShm.Placement = nil
+	editShm.ContainerOverrides = map[string]any{"shm_bytes": 1 << 30}
+	if status, out := putEdit(t, h, id, dto.DeploymentEditRequest{Deployment: editShm, BaseRevision: base.Revision}, false); status != http.StatusBadRequest || !strings.Contains(out, "SHM_SIZE_WITH_HOST_IPC") {
+		t.Fatalf("edit requiring shared memory with implicit host IPC: %d %.200s", status, out)
+	}
+	if after, _ := getDraft(t, h, id); after.Revision != base.Revision {
+		t.Fatal("rejected shared-memory edit changed the running configuration")
+	}
 	for flag, code := range map[string]string{
 		"--ipc=private":         "PD_NVLINK_NAMESPACE",
 		"--device=/dev/nvidia7": "PD_NVLINK_DEVICE_OVERRIDE",

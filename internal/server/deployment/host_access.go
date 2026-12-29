@@ -224,10 +224,19 @@ func (s *Service) CheckClonedHostAccess(tenant store.TenantID, original *store.D
 	if err != nil {
 		return internal(err)
 	}
-	if overrides.ShmBytes > 0 {
-		if err := deploy.ValidateShmWithTemplate(overrides.ShmBytes, template.DockerArgs); err != nil {
-			return invalid(err)
-		}
+	pd := storedPD(original)
+	nvlink := false
+	if pd != nil {
+		mode, _ := pdmode.Lookup(pd.Mode)
+		nvlink = mode.NVLink
+	}
+	if nvlink {
+		err = deploy.ValidateNVLinkDockerArgs(template.DockerArgs, overrides)
+	} else if overrides.ShmBytes > 0 {
+		err = deploy.ValidateShmWithTemplate(overrides.ShmBytes, template.DockerArgs)
+	}
+	if err != nil {
+		return invalid(err)
 	}
 	specSource := strings.TrimSpace(template.SpecSource)
 	if specSource == "" && original != nil {
@@ -236,7 +245,7 @@ func (s *Service) CheckClonedHostAccess(tenant store.TenantID, original *store.D
 	if err := s.CheckUntrustedTemplateHostAccess(specSource, template.DockerArgs, template.Env, nil); err != nil {
 		return err
 	}
-	return s.checkContainerHostAccess(tenant, overrides, storedPD(original), nil)
+	return s.checkContainerHostAccess(tenant, overrides, pd, nil)
 }
 
 // judgeContainerHostAccess reports the request's own host access items on

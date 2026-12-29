@@ -203,3 +203,14 @@ func TestNVLinkManualDecodeExpandsRendezvous(t *testing.T) {
 		t.Fatalf("decode address not expanded: %s", script)
 	}
 }
+
+func TestNVLinkHostNamespacesCannotBeSuppressedByLabels(t *testing.T) {
+	args, err := nvlinkNamespaceArgs(nil, []string{"--label --ipc=host", "--label --pid=host"})
+	if err != nil || !hasDockerArgValue(args, "--ipc", "host") || !hasDockerArgValue(args, "--pid", "host") {
+		t.Fatalf("labels are not namespace options: args=%v err=%v", args, err)
+	}
+	args, err = nvlinkNamespaceArgs(nil, []string{"--ipc host", "--pid=host", "--privileged=FALSE"})
+	if err != nil || len(args) != 0 {
+		t.Fatalf("existing namespaces duplicated or rejected: %v %v", args, err)
+	}
+}
