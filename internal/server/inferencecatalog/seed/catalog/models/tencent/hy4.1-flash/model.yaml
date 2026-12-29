@@ -2203,8 +2203,7 @@ specs:
   - --moe-backend
   - humming
   env:
-    # The Hopper INT4 recipe disables this linear kernel to avoid a hang in
-    # DFly logit correction on image requests. Recheck when upgrading vLLM.
+    # Follow the upstream Hopper INT4 kernel selection on both profiles.
     VLLM_DISABLED_KERNELS: CutlassW4A8LinearKernel
     HF_HUB_OFFLINE: '1'
     TRANSFORMERS_OFFLINE: '1'

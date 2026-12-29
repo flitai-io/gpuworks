@@ -2,13 +2,20 @@ package seed
 
 import (
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/placement"
+	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 // The GPU selector handles names. Both recipes place Engram according to
@@ -150,6 +157,76 @@ func TestHy41HopperEngramPlacement(t *testing.T) {
 					t.Errorf("incorrect DFly parameters on %s: %s", tc.card, args[i+1])
 				}
 			}
+		}
+	}
+}
+
+func TestHy41HopperDefaultPlacement(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, "hy41_hopper_default"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	paths, err := json.Marshal([]proto.PathUsage{{Kind: "models", AvailableBytes: 2 << 40}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"int4-vllm-nvidia-h20-h200-tp4-ep4", "int4-vllm-nvidia-h20-h200-tp4-ep4-latency"} {
+		model, spec := catalogSpec(t, "tencent/hy4.1-flash", name)
+		meta, err := json.Marshal(model.ModelConfig)
+		if err != nil {
+			t.Fatal(err)
+		}
+		engine, err := deploy.SelectEngine(spec.Engine)
+		if err != nil {
+			t.Fatal(err)
+		}
+		launch, err := deploy.Materialize(deploy.MaterializeInput{Engine: spec.Engine, TemplateArgs: spec.Args})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, tc := range []struct {
+			card   string
+			mib    int64
+			engram string
+		}{
+			{"NVIDIA H20-3e", 143771, `{"cpu_offload":false}`},
+			{"NVIDIA H20", 96 * 1024, `{"cpu_offload":true}`},
+			{"NVIDIA H20", 94 * 1024, `{"cpu_offload":true}`},
+			{"NVIDIA H20", 94*1024 - 1, ""},
+		} {
+			t.Run(fmt.Sprintf("%s/%s/%dMiB", name, tc.card, tc.mib), func(t *testing.T) {
+				node := &store.Node{UUID: "hopper", GPUVendor: "nvidia", PathUsage: string(paths)}
+				for i := range 4 {
+					node.GPUs = append(node.GPUs, store.GPU{Index: i, Name: tc.card, Vendor: node.GPUVendor, ComputeCapability: "9.0", MemoryTotal: tc.mib << 20})
+				}
+				input := planning.Input{
+					Model: &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},
+					Node:  node, Engine: spec.Engine, Quick: launch.Quick,
+					PlacementResolver: spec.Placement.Resolver, RuntimeWeightBytes: spec.RuntimeWeightBytes,
+				}
+				out := input.Evaluate(st)
+				if tc.engram == "" {
+					if out.Result.OK || out.Result.Plan != nil {
+						t.Fatalf("accepted less than 94 GiB for Engram offload: %+v", out.Result)
+					}
+					return
+				}
+				if out.PlacementError != nil || !out.Result.OK || out.Result.Plan == nil || len(out.Result.Plan.GPUIndexes) != 4 {
+					t.Fatalf("default placement must select four cards: %+v, error: %v", out.Result, out.PlacementError)
+				}
+				cards := len(out.Result.Plan.GPUIndexes)
+				tp := input.Parallel.Assigned(cards).TP
+				vars := placement.RuntimeVariables(out.Placement, cards, tp, deploy.DefaultModelMount)
+				cmd := builtinLaunchInput(engine, node.GPUVendor, spec, launchOption{runtimeDriver: proto.RuntimePreferenceDocker}, cards, tp, vars)
+				resolved, err := deploy.ResolveLaunch(cmd)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !containsArgumentPair(resolved.Argv, "--tensor-parallel-size", "4") || !containsArgumentPair(resolved.Argv, "--engram-config", tc.engram) || !slices.Contains(resolved.Argv, "--enable-expert-parallel") {
+					t.Fatalf("expected TP4, expert parallelism and Engram %s, got %v", tc.engram, resolved.Argv)
+				}
+			})
 		}
 	}
 }
