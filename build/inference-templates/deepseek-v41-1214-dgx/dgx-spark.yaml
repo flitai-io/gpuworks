@@ -68,6 +68,9 @@ models:
     - ${GPUWORKS_NNODES}
     - --rank
     - ${GPUWORKS_NODE_RANK}
+    # HyperFlare keeps embedding tables on disk. The 108 GiB admission
+    # threshold is below the 108.5 GiB reported for model allocation alone.
+    # See README.md for the limits of the memory measurements.
     placement:
       language: starlark
       resolver: |
@@ -138,6 +141,9 @@ models:
     - ${GPUWORKS_NODE_RANK}
     - --peers
     - ${GPUWORKS_PEERS_FILE}
+    # Each rank loads its TP3 shard and reads Engram rows from NVMe.
+    # Rank 0 reserved 98.8 GiB in its allocator. This single reading
+    # cannot establish whether the 103 GiB admission threshold is sufficient.
     placement:
       language: starlark
       resolver: |
@@ -205,6 +211,9 @@ models:
     - ${GPUWORKS_NODE_RANK}
     - --peers
     - ${GPUWORKS_PEERS_FILE}
+    # The 120.5 GiB rank directory includes disk-backed Engram tables.
+    # Whole-node usage rose by 98.63–98.88 GiB per node. The 95 GiB
+    # admission threshold still needs a per-device peak measurement.
     placement:
       language: starlark
       resolver: |
