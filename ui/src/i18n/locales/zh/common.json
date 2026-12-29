@@ -961,6 +961,7 @@
     "RANK_COMPUTE_INTERFACE_REQUIRED": "节点“{{node}}”需要可路由的计算网口。",
     "RANK_TRANSPORT_DEVICE_REQUIRED": "节点“{{node}}”需要设备 {{device}}。",
     "RANK_TRANSPORT_ENV_REQUIRED": "请为节点“{{node}}”设置环境变量 {{env}}。",
+    "RANK_TRANSPORT_ENV_INVALID": "节点“{{node}}”的 {{env}} 指定了“{{netdev}}”，不在所选 RDMA 端口网卡（{{available}}）范围内。",
     "LAUNCH_TOPOLOGY_MISMATCH": "节点“{{node}}”的启动命令使用 {{nnodes}} 个节点的 TP{{tp}}/PP{{pp}}/DP{{dp}}，放置设置要求 {{expected_nnodes}} 个节点的 TP{{expected_tp}}/PP{{expected_pp}}/DP{{expected_dp}}。",
     "LAUNCH_TOPOLOGY_UNVERIFIABLE": "请使用 {{engine}} 自动生成的启动命令并指定并行度。",
     "COMPUTE_NETWORK_RUNTIME": "节点“{{node}}”使用 {{runtime}}，无法向容器暴露参数网络 {{network}} 需要的 RDMA 设备。",

@@ -61,7 +61,7 @@ func checkRankTransport(node store.Node, group netplan.Group, transport accelera
 	rank := group.Ranks[node.ID]
 	params := map[string]any{"node": node.DisplayName()}
 	if transport.NeedsHostRDMA {
-		if group.Network.Type != netplan.TypeHostRDMA || len(rank.HCAs) == 0 {
+		if group.Network.Type != netplan.TypeHostRDMA || len(rank.HCAs) == 0 || (transport.NICsEnv != "" && len(rank.RailNetDevs) == 0) {
 			return messages.NewProductError(messages.ErrorRankHostRDMA, "an active host RDMA rail is required", params)
 		}
 		if rank.Interface == "" || rank.Interface == "lo" {

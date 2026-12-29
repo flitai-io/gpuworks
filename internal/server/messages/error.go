@@ -197,6 +197,7 @@ const (
 	ErrorRankComputeInterface       = "RANK_COMPUTE_INTERFACE_REQUIRED"
 	ErrorRankTransportDevice        = "RANK_TRANSPORT_DEVICE_REQUIRED"
 	ErrorRankTransportEnv           = "RANK_TRANSPORT_ENV_REQUIRED"
+	ErrorRankTransportEnvInvalid    = "RANK_TRANSPORT_ENV_INVALID"
 	ErrorLaunchTopologyMismatch     = "LAUNCH_TOPOLOGY_MISMATCH"
 	ErrorLaunchTopologyUnverifiable = "LAUNCH_TOPOLOGY_UNVERIFIABLE"
 	// ErrorTemplateSpecNameRequired asks a deployment to name the only kind

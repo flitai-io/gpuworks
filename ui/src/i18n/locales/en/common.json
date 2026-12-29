@@ -961,6 +961,7 @@
     "RANK_COMPUTE_INTERFACE_REQUIRED": "Node “{{node}}” requires a routable compute interface.",
     "RANK_TRANSPORT_DEVICE_REQUIRED": "Node “{{node}}” requires device {{device}}.",
     "RANK_TRANSPORT_ENV_REQUIRED": "Set {{env}} for node “{{node}}”.",
+    "RANK_TRANSPORT_ENV_INVALID": "{{env}} on “{{node}}” names “{{netdev}}”, which is not among the selected RDMA rail netdevs ({{available}}).",
     "LAUNCH_TOPOLOGY_MISMATCH": "On {{node}}, the command uses TP{{tp}}/PP{{pp}}/DP{{dp}} on {{nnodes}} nodes. Placement requests TP{{expected_tp}}/PP{{expected_pp}}/DP{{expected_dp}} on {{expected_nnodes}} nodes.",
     "LAUNCH_TOPOLOGY_UNVERIFIABLE": "Use an engine-generated command with explicit parallel degrees for {{engine}}.",
     "COMPUTE_NETWORK_RUNTIME": "Node “{{node}}” uses {{runtime}}, which cannot expose the RDMA devices compute network {{network}} needs.",

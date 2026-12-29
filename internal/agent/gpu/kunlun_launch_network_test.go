@@ -25,8 +25,8 @@ func TestKunlunConsumesResolvedHostRDMA(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, finite := range []bool{false, true} {
-		params := deploy.Params{Vendor: "kunlunxin", ModelPath: "/model", AssignedGPUs: 1, TensorParallel: 2, NNodes: 2, MasterAddr: "192.0.2.1", MasterPort: 29500, ComputeNetwork: deploy.ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_1:1"}}}
-		in := deploy.ResolveLaunchInput{Engine: engine, Params: params}
+		params := deploy.Params{Vendor: "kunlunxin", ModelPath: "/model", AssignedGPUs: 1, TensorParallel: 2, NNodes: 2, MasterAddr: "192.0.2.1", MasterPort: 29500, ComputeNetwork: deploy.ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_1:1"}, RailNetDevs: []string{"bond0"}}}
+		in := deploy.ResolveLaunchInput{Engine: engine, Params: params, ContainerOverrides: deploy.ContainerOverrides{Env: map[string]string{"BKCL_RDMA_NICS": "bond0,bond0"}}}
 		if finite {
 			in.ContainerOverrides.DockerArgs = []string{"--ulimit", "memlock=4096"}
 		}
@@ -34,7 +34,9 @@ func TestKunlunConsumesResolvedHostRDMA(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		launch.Env["BKCL_RDMA_NICS"] = "bond0,bond0"
+		if launch.Env["BKCL_RDMA_NICS"] != "bond0,bond0" {
+			t.Fatalf("final rail mapping = %q", launch.Env["BKCL_RDMA_NICS"])
+		}
 		p, _ := kunlunFixture(t)
 		if _, err := p.Probe(t.Context()); err != nil {
 			t.Fatal(err)

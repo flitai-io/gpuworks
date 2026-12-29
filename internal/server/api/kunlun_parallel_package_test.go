@@ -105,7 +105,9 @@ func TestKunlunParallelTemplateImportedTopology(t *testing.T) {
 						node = "p800-four"
 						req["node_uuids"] = []string{"p800-a", node}
 					}
-					if tc.name != "missing-netdev" {
+					if tc.name == "missing-netdev" {
+						req["container_overrides"] = map[string]any{"env_unset": []string{"BKCL_RDMA_NICS"}}
+					} else {
 						req["container_overrides"] = rdma
 					}
 					body, err := json.Marshal(req)

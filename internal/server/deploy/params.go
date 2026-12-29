@@ -440,6 +440,8 @@ type Params struct {
 	MasterAddr string
 	MasterPort int
 	Headless   bool
+	// NodeName is this rank's display name for operator-facing errors.
+	NodeName string
 	// NodeAddress is this rank's routable host/IP. vLLM uses it to advertise
 	// the local worker endpoint; it must not be replaced by the leader address.
 	NodeAddress string
