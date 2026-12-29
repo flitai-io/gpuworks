@@ -113,40 +113,50 @@ func (p *AscendProber) detectDockerAscendRuntime(ctx context.Context) (bool, err
 	return detectDockerAscendRuntime(ctx)
 }
 
-// ascendRuncOwner returns the UID of the runc executable Docker will run.
-// It is a variable so tests can model a host whose runc belongs to another user.
+// ascendRuncOwner returns the UID that owns the runc executable Docker will
+// run. It checks both the resolved file and the path entry: statTool follows
+// symlinks, while lstatTool sees the link itself, and a non-root owner of
+// either fails the Ascend runtime prerequisite. It is a variable so tests can
+// replace the host lookup without root-owned fixtures.
 var ascendRuncOwner = func(path string) (uint32, error) {
 	info, err := statTool(path)
 	if err != nil {
 		return 0, err
 	}
+	uid, err := statOwnerUID(info)
+	if err != nil || uid != 0 {
+		return uid, err
+	}
+	link, err := lstatTool(path)
+	if err != nil {
+		return 0, err
+	}
+	return statOwnerUID(link)
+}
+
+// statOwnerUID reads the Unix owner of a file or symlink entry.
+func statOwnerUID(info os.FileInfo) (uint32, error) {
 	stat, ok := info.Sys().(*syscall.Stat_t)
 	if !ok {
-		return 0, errors.New("runc ownership is unavailable")
+		return 0, errors.New("file ownership is unavailable")
 	}
 	return stat.Uid, nil
 }
 
-// checkAscendRuncOwner rejects a runc executable owned by a non-root user.
-// Docker's Ascend runtime can leave such a container stuck in Created, so the
-// optional runtime is treated as unusable and the existing direct-runc path is
-// used instead. An absent or unreadable runc is left to Docker's own lookup.
-func checkAscendRuncOwner(path string) error {
+// ascendRuncOwnedByNonRoot resolves path and reports a confirmed non-root
+// owner. A path or owner that cannot be resolved is left to Docker's own
+// lookup; the optional Ascend runtime is disabled only when the ownership is
+// known to violate its prerequisite.
+func ascendRuncOwnedByNonRoot(path string) (resolved string, uid uint32, nonRoot bool) {
 	resolved, err := lookCLI(path)
 	if err != nil {
-		return nil
+		return "", 0, false
 	}
-	uid, err := ascendRuncOwner(resolved)
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, os.ErrPermission) {
-		return nil
-	}
+	uid, err = ascendRuncOwner(resolved)
 	if err != nil {
-		return fmt.Errorf("inspect runc %s: %w", resolved, err)
+		return "", 0, false
 	}
-	if uid != 0 {
-		return fmt.Errorf("runc %s is owned by uid %d, want root (0)", resolved, uid)
-	}
-	return nil
+	return resolved, uid, uid != 0
 }
 
 func detectDockerAscendRuntime(ctx context.Context) (bool, error) {
@@ -183,8 +193,8 @@ func detectDockerAscendRuntime(ctx context.Context) (bool, error) {
 	if runcPath == "" {
 		runcPath = "runc"
 	}
-	if err := checkAscendRuncOwner(runcPath); err != nil {
-		slog.Warn("ascend docker runtime disabled", "runc", runcPath, "err", err)
+	if resolved, uid, nonRoot := ascendRuncOwnedByNonRoot(runcPath); nonRoot {
+		slog.Warn("ascend docker runtime disabled", "runc", resolved, "uid", uid)
 		return false, nil
 	}
 	return true, nil
