@@ -20,7 +20,8 @@
 | `w4a8-sglang-hygon-k100ai-tp4-dfly21-fp8kv` | **4 × 海光 K100_AI（64 GiB）** | W4A8 INT8-MFMA + CPU FP8 Engram · **847K FP8 LUT KV** · DFly2.1（`draft=6`） | **4 卡海光 K100_AI 超长上下文**：256 项 L1 LUT 加速 FP8 Online Flash Sparse MLA，KV 池扩容 +57% 至 **846,912 tokens**，GSM8K-100 **94%** |
 | `w4a8-sglang-hygon-k100ai-tp4-throughput` | **4 × 海光 K100_AI（64 GiB）** | W4A8 INT8-MFMA + CPU FP8 Engram · BF16 KV **465K** · 无投机（`max_bs=64`） | **4 卡海光 K100_AI 批量高并发吞吐**：64 路并发端到端 **682.2 tok/s**，稳态解码峰值 **834.1 tok/s**（单卡 **208.5 tok/s**），KV 仅占 4% |
 | `int4-vllm-rtx4090-48g-tp2-pp2-throughput` | **4 × RTX 4090（48 GB）** | INT4 + FP8 MLA，256K 上下文 | 短输入高并发，每副本 16 路 |
-| `int4-vllm-rtx4090-48g-tp2-pp2-1m` | **4 × RTX 4090（48 GB）** | INT4 + FP8 MLA，1M 上下文 | 长输入低首字延迟，每副本 1 路 || `int4-vllm-rtx4090-24g-tp4-pp2-throughput` | **8 × RTX 4090 (24 GB)** | INT4 · FP8 DS MLA · DFly × 3 | 256K 高并发，单副本最多同时运行 96 条序列 |
+| `int4-vllm-rtx4090-48g-tp2-pp2-1m` | **4 × RTX 4090（48 GB）** | INT4 + FP8 MLA，1M 上下文 | 长输入低首字延迟，每副本 1 路 |
+| `int4-vllm-rtx4090-24g-tp4-pp2-throughput` | **8 × RTX 4090 (24 GB)** | INT4 · FP8 DS MLA · DFly × 3 | 256K 高并发，单副本最多同时运行 96 条序列 |
 | `int4-vllm-rtx4090-24g-tp4-pp2-1m` | **8 × RTX 4090 (24 GB)** | INT4 · FP8 DS MLA · DFly × 5 | 1M 长输入，单副本一次运行 1 条序列 |
 | `w4a8-vllm-ascend-910b-tp8-dfly21` | **8 × 昇腾 910B（64 GiB）** | W4A8 + HBM INT8 Engram · BF16 KV **1.47M** · DFly2.1（`K=5`） | **8 卡昇腾 910B 极速单路 + 1.40× 原生 1M KV**：单路 JSON **112.5 tok/s**（3.10×）、数学 **90.8**、GSM8K 峰值 **125.7**（`K=7` 达 **140.9**），GSM8K-12 **12/12**、NIAH 4K–128K **5/5** |
 | `w4a8-vllm-ascend-910b-tp4-dfly21` | **4 × 昇腾 910B（64 GiB）** | W4A8 + CPU INT8 Engram · BF16 KV **1.42M** · DFly2.1（`K=5`） | **4 卡昇腾 910B 半机部署 + 1.35× 原生 1M KV**：单路 JSON **91.7**、数学 **76.7**、GSM8K-12 **12/12**、32 路 **289.6 tok/s**；8 卡机可设 `副本数=2` |
