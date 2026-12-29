@@ -19,6 +19,7 @@ type rankImageResolver func(*store.Node) string
 type imageCapabilitiesResolver func(image string) deploy.ImageCapabilities
 
 type rankPreflightChecks struct {
+	mixedSM90            func(image string) bool
 	variables            map[string]map[string]any
 	verify               func(*store.Node, deploy.ResolvedLaunch) error
 	keepMissingTransport func(envKey string) bool
@@ -32,7 +33,7 @@ type rankPreflightChecks struct {
 // here. An unpinned node (automatic placement) has no runtime yet, so the
 // checks that depend on one wait for the controller.
 func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[string]any, components []deploy.ComponentBinding, modelMount string, pinned *store.Node, distNodes []*store.Node, pdReq *pdRequest, imageFor rankImageResolver, capabilities imageCapabilitiesResolver, selection deploy.CatalogSelection, rankVariables []map[string]any, checks *rankPreflightChecks) error {
-	resolve := func(input deploy.ResolveLaunchInput, node *store.Node, context string) error {
+	resolve := func(input deploy.ResolveLaunchInput, node *store.Node, context string, crossesSM90 bool) error {
 		if err := selection.ValidatePlacementNodes(input.Params.NNodes); err != nil {
 			return err
 		}
@@ -50,6 +51,9 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 			if image := imageFor(node); image != "" {
 				input.Image = image
 			}
+		}
+		if crossesSM90 && checks != nil && checks.mixedSM90 != nil {
+			input.Params.VLLMMixedSM90 = checks.mixedSM90(input.Image)
 		}
 		if capabilities != nil {
 			input.Params.ImageCapabilities = capabilities(input.Image)
@@ -79,8 +83,9 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 		return preflightCreatePDRuntimes(base, pdReq, resolve)
 	}
 	if len(distNodes) == 0 {
-		return resolve(base, pinned, "")
+		return resolve(base, pinned, "", false)
 	}
+	crossesSM90 := planning.ReplicaCrossesSM90(distNodes)
 	for rank, node := range distNodes {
 		input := base
 		input.Params.NNodes = len(distNodes)
@@ -96,14 +101,14 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 			// either: it launches with both variables at zero, as it will.
 			input.Params.APIPort, input.Params.MetricsPort = 0, 0
 		}
-		if err := resolve(input, node, fmt.Sprintf("node %s rank %d", node.UUID, rank)); err != nil {
+		if err := resolve(input, node, fmt.Sprintf("node %s rank %d", node.UUID, rank), crossesSM90); err != nil {
 			return err
 		}
 	}
 	return nil
 }
 
-type createRankResolver func(deploy.ResolveLaunchInput, *store.Node, string) error
+type createRankResolver func(deploy.ResolveLaunchInput, *store.Node, string, bool) error
 
 func preflightCreatePDRuntimes(base deploy.ResolveLaunchInput, pdReq *pdRequest, resolve createRankResolver) error {
 	byUUID := make(map[string]*store.Node, len(pdReq.nodes))
@@ -113,9 +118,14 @@ func preflightCreatePDRuntimes(base deploy.ResolveLaunchInput, pdReq *pdRequest,
 	for _, role := range pdReq.mode.Roles {
 		for _, unit := range pdReq.pd.Units(role) {
 			ranks := unit.Ranks()
+			rankNodes := make([]*store.Node, 0, len(ranks))
+			for _, rank := range ranks {
+				rankNodes = append(rankNodes, byUUID[rank.NodeUUID])
+			}
+			crossesSM90 := planning.ReplicaCrossesSM90(rankNodes)
 			leaderAddress := ""
 			for index, rank := range ranks {
-				node := byUUID[rank.NodeUUID]
+				node := rankNodes[index]
 				if node == nil {
 					return fmt.Errorf("PD %s rank %d names unknown node %s", role, index, rank.NodeUUID)
 				}
@@ -159,7 +169,7 @@ func preflightCreatePDRuntimes(base deploy.ResolveLaunchInput, pdReq *pdRequest,
 				input.Params.MasterPort = launch.MasterPort
 				input.Params.PD = launch.PD
 				context := fmt.Sprintf("PD %s rank %d node %s", role, index, node.UUID)
-				if err := resolve(input, node, context); err != nil {
+				if err := resolve(input, node, context, crossesSM90); err != nil {
 					return err
 				}
 			}

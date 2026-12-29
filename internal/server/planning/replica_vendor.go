@@ -1,6 +1,7 @@
 package planning
 
 import (
+	"strconv"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
@@ -43,17 +44,26 @@ func ReplicaArchMismatch(nodes []*store.Node) *RankMismatch {
 
 // ReplicaCrossesSM90 reports when only part of a replica can enter SM90 collectives.
 func ReplicaCrossesSM90(nodes []*store.Node) bool {
+	if len(nodes) < 2 {
+		return false
+	}
 	var older, newer bool
 	for _, node := range nodes {
 		if node == nil {
 			continue
 		}
-		_, family, _ := strings.Cut(nodeArch(node), "/")
-		switch family {
-		case "volta", "turing", "ampere", "ada":
-			older = true
-		case "hopper", "blackwell":
-			newer = true
+		for _, gpu := range node.OwnedGPUs() {
+			if node.VendorOf(gpu) != accelerator.VendorNVIDIA || !node.CardTakesWork(gpu) {
+				continue
+			}
+			// ArchOf normalizes compute capability and falls back to the stored sm_XY.
+			id, ok := strings.CutPrefix(node.ArchOf(gpu).ID, "sm_")
+			sm, err := strconv.Atoi(id)
+			if !ok || err != nil || sm < 10 {
+				continue
+			}
+			older = older || sm < 90
+			newer = newer || sm >= 90
 		}
 	}
 	return older && newer

@@ -73,6 +73,11 @@ func TestReplicaCrossesSM90(t *testing.T) {
 		nodes []*store.Node
 		want  bool
 	}{
+		{[]*store.Node{vendorNode("mixed", "nvidia", nvidiaCard("8.6"), nvidiaCard("8.9")), hopper}, true},
+		{[]*store.Node{vendorNode("pascal", "nvidia", nvidiaCard("6.1")), hopper}, true},
+		{[]*store.Node{vendorNode("future", "nvidia", nvidiaCard("13.0")), ampere}, true},
+		{[]*store.Node{vendorNode("ascend", "ascend", store.GPU{Vendor: "ascend", ComputeCapability: "9.0"}), ampere}, false},
+		{[]*store.Node{vendorNode("drained", "nvidia", store.GPU{Vendor: "nvidia", ComputeCapability: "8.0", SchedulingStopped: true}), hopper}, false},
 		{[]*store.Node{ampere, hopper}, true}, {[]*store.Node{hopper, ampere}, true},
 		{[]*store.Node{ada, ampere, blackwell}, true}, {[]*store.Node{ampere, ada}, false},
 		{[]*store.Node{hopper, blackwell}, false}, {[]*store.Node{nil, card(""), hopper}, false},

@@ -75,3 +75,25 @@ func TestVLLMMixedSM90NoChangesOutsideScope(t *testing.T) {
 		}
 	}
 }
+
+func TestVLLMMixedSM90WithAutoContextAndEnvOverrides(t *testing.T) {
+	const symm = "VLLM_ALLREDUCE_USE_SYMM_MEM"
+	const flash = "VLLM_ALLREDUCE_USE_FLASHINFER"
+	for _, maxLen := range []int{-1, 0} {
+		p := Params{Vendor: "nvidia", ModelPath: "/model", VLLMMixedSM90: true, TensorParallel: 2, AssignedGPUs: 1, NNodes: 2, MasterAddr: "10.0.0.1", MasterPort: 29500, NodeAddress: "10.0.0.1", Quick: LaunchConfig{MaxModelLen: maxLen, EnableChunkedPrefill: boolp(false)}, TemplateEnv: map[string]string{symm: "1"}}
+		if args := BuildVLLM(p).Argv; slices.Contains(args, "--max-num-batched-tokens") {
+			t.Errorf("auto context %d should leave unchunked token limit to vLLM: %v", maxLen, args)
+		}
+		eng, err := SelectEngine(EngineVLLM)
+		if err != nil {
+			t.Fatal(err)
+		}
+		launch, err := ResolveLaunch(ResolveLaunchInput{Engine: eng, Params: p, Image: "gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1", ContainerOverrides: ContainerOverrides{Env: map[string]string{flash: "1"}}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if launch.Env[symm] != "1" || launch.Env[flash] != "1" {
+			t.Errorf("explicit overrides lost: %v", launch.Env)
+		}
+	}
+}
