@@ -72,7 +72,18 @@ func TestHy41RTX4090INT4Profiles(t *testing.T) {
 					t.Errorf("expected TP2, got %v", plan.Variables)
 				}
 			}
-			checkHy41RTX4090DefaultPlacement(t, entry, spec)
+			for _, tc := range []struct {
+				name   string
+				memory int64
+				accept bool
+			}{
+				{"driver-reported-47.4-GiB", 48537 << 20, true},
+				{"minimum-45-GiB", 45 << 30, true},
+				{"below-minimum", (45 << 30) - (1 << 20), false},
+				{"48-GiB", 48 << 30, true},
+			} {
+				t.Run(tc.name, func(t *testing.T) { checkHy41RTX4090DefaultPlacement(t, entry, spec, tc.memory, tc.accept) })
+			}
 			for flag, value := range map[string]string{
 				"--tensor-parallel-size":   "${TP_SIZE}",
 				"--pipeline-parallel-size": "2", "--max-model-len": p.context,
@@ -125,7 +136,7 @@ func TestHy41RTX4090INT4Profiles(t *testing.T) {
 }
 
 // Leave the parallelism and card selection unset, as on a fresh deployment form.
-func checkHy41RTX4090DefaultPlacement(t *testing.T, model inferencecatalog.InferenceModel, spec inferencecatalog.InferenceSpec) {
+func checkHy41RTX4090DefaultPlacement(t *testing.T, model inferencecatalog.InferenceModel, spec inferencecatalog.InferenceSpec, memory int64, accept bool) {
 	t.Helper()
 	st, err := store.Open(memdb.DSN(t, "hy41_default_placement"), bus.New())
 	if err != nil {
@@ -140,7 +151,7 @@ func checkHy41RTX4090DefaultPlacement(t *testing.T, model inferencecatalog.Infer
 	for i := range 8 {
 		node.GPUs = append(node.GPUs, store.GPU{
 			Index: i, Name: "NVIDIA GeForce RTX 4090", Vendor: node.GPUVendor,
-			ComputeCapability: "8.9", MemoryTotal: 48 << 30,
+			ComputeCapability: "8.9", MemoryTotal: memory,
 		})
 	}
 	meta, err := json.Marshal(model.ModelConfig)
@@ -157,6 +168,12 @@ func checkHy41RTX4090DefaultPlacement(t *testing.T, model inferencecatalog.Infer
 		PlacementResolver: spec.Placement.Resolver, RuntimeWeightBytes: spec.RuntimeWeightBytes,
 	}
 	out := input.Evaluate(st)
+	if !accept {
+		if out.Result.OK || out.Result.Plan != nil {
+			t.Fatalf("below the 45 GiB floor a replica must be rejected, got %+v", out.Result)
+		}
+		return
+	}
 	if out.PlacementError != nil || !out.Result.OK || out.Result.Plan == nil || len(out.Result.Plan.GPUIndexes) != 4 {
 		t.Fatalf("expected a four-card replica, got %+v, placement error: %v", out.Result, out.PlacementError)
 	}

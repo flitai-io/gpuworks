@@ -151,6 +151,7 @@ Single-node **4 × Hygon K100_AI** (`gfx928`, 64 GiB HBM2e/card, 832.2 GB/s meas
 Both profiles can download the Tencent INT4 weights from [Hugging Face](https://huggingface.co/tencent/Hy4.1-flash-INT4/tree/511b3709fccd1889fbc2f5abb8b957fbdbaf1872) or [ModelScope](https://modelscope.cn/models/Tencent-Hunyuan/Hy4.1-flash-INT4/files). All 132 weight shards have matching SHA-256 hashes across the pinned revisions. Both profiles passed text and image requests using the Hugging Face weights, the `v0.14.5-sm89` vLLM backport, FP8 MLA KV cache and DFly2.1.
 
 - Each replica uses four 48 GB RTX 4090 cards. Leave the parallelism fields empty to use the template's TP2 × PP2 defaults. To reproduce the host totals below, select **two replicas** on one eight-GPU host. Keep each group of four cards within one NUMA node. Both profiles require the 48 GB variant.
+- Both profiles use `lazymio/vllm-backport:v0.14.5-sm89`. The pinned Linux amd64 image declares CUDA 13.0.3.
 - The test host had two AMD EPYC 7K62 CPUs and PCIe 4.0 with no GPU peer access. Each replica keeps about 118 GiB of Engram tables in host RAM and has a 64 GiB shared memory limit. Check available RAM and locked memory limits before deployment.
 
 Each row covers one warm-up round and one measured round. Clients on the compute node sent independent random prompts to the two GPUWorks replicas in round-robin order. Prefix caching was enabled, with zero cached tokens reported. Concurrency counts simultaneous clients. Peak running and waiting requests were sampled separately and may include health probes.

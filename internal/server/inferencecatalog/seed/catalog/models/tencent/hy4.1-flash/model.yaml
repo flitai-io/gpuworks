@@ -1300,6 +1300,8 @@ specs:
       mode: stream
 # One replica spans four 48 GB cards within one NUMA node. For the tested
 # eight-card layout, request two replicas. TP_SIZE is per pipeline stage.
+# Each placement claim uses floor(45 GiB * utilization) in MiB so that
+# the scheduler and the resolver accept the same memory floor.
 - name: int4-vllm-rtx4090-48g-tp2-pp2-throughput
   display_name_zh_cn: RTX 4090 48 GB · INT4 · 4 卡 TP2 + PP2 · 256K 短输入高并发
   display_name_en: RTX 4090 48 GB · INT4 · TP2 + PP2 · 256K throughput
@@ -1318,7 +1320,7 @@ specs:
     - modelscope:
         repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
         revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
-  weight_bytes: 215401420050
+  weight_bytes: 215403528059
   gpus:
     vendor: nvidia
     cc: '>=8.9'
@@ -1377,7 +1379,7 @@ specs:
               return reject("Single node with 4 GeForce RTX 4090 required")
           if gpu.min_memory_gib < 45:
               return reject("48 GB cards required")
-          return accept(gpu_memory_mib_per_device=45208, prefer=100, variables={"TP_SIZE": 2})
+          return accept(gpu_memory_mib_per_device=42393, prefer=100, variables={"TP_SIZE": 2})
   api:
     health_endpoint: /health
     operations:
@@ -1407,7 +1409,7 @@ specs:
     - modelscope:
         repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
         revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
-  weight_bytes: 215401420050
+  weight_bytes: 215403528059
   gpus:
     vendor: nvidia
     cc: '>=8.9'
@@ -1480,7 +1482,7 @@ specs:
               return reject("Single node with 4 GeForce RTX 4090 required")
           if gpu.min_memory_gib < 45:
               return reject("48 GB cards required")
-          return accept(gpu_memory_mib_per_device=44226, prefer=100, variables={"TP_SIZE": 2})
+          return accept(gpu_memory_mib_per_device=41472, prefer=100, variables={"TP_SIZE": 2})
   api:
     health_endpoint: /health
     operations:
