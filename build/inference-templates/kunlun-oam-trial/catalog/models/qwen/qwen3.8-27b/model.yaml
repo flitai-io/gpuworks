@@ -6,7 +6,7 @@ specs:
   display_name_en: P800 OAM · Single-card or TP/PP trial · Text
   scenario: balanced
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r4
   weights:
     quantization: bf16
     sources:
@@ -88,8 +88,17 @@ specs:
     BKCL_INFERENCE: '1'
     BKCL_ENABLE_TREE: '1'
     BKCL_LAUNCH_TURBO: '1'
+    BKCL_SKIP_STREAM_SYNC: '0'
     Q38_IDXSEL: '1'
     XPU_USE_FAST_SWIGLU: '1'
+    ENABLE_KUNLUN_PERF_PATCHES: '1'
+    KL_OPT_KL_LINEAR: '1'
+    KL_OPT_KL_LMHEAD: '1'
+    KL_OPT_FUSED_SNR: '1'
+    KL_OPT_DIRECT_RMS_GATED: '1'
+    KL_OPT_PACKED_GDN: '1'
+    KL_OPT_FAST_EXP: '1'
+    KL_OPT_MTP_VERIFIER: '0'
   placement:
     language: starlark
     resolver: |
@@ -117,7 +126,7 @@ specs:
   display_name_en: P800 OAM · 32 sequences · Single-card or TP/PP trial · Text
   scenario: balanced
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r4
   weights:
     quantization: bf16
     sources:
