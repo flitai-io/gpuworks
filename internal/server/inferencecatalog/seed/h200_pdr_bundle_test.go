@@ -22,6 +22,9 @@ func testH200PrefillDecodePlacement(t *testing.T, name string) {
 	if spec.Engine != "callable" || spec.PDMode != "" {
 		t.Fatalf("want one callable instance with internal routing, got %s/%s", spec.Engine, spec.PDMode)
 	}
+	if wantExplicit := name == "fp4-callable-h200-1p1d"; spec.Placement.RequiresSpecName() != wantExplicit {
+		t.Fatalf("only the PD A baseline should require explicit selection: %s", name)
+	}
 	predicate := chipmatch.Predicate{Vendor: spec.GPUs.Vendor, CC: spec.GPUs.CC, Name: spec.GPUs.Name}
 	for name, want := range map[string]bool{"NVIDIA H200": true, "NVIDIA H20-3e": false, "NVIDIA H100": false} {
 		card := chipmatch.ReportedGPU(name, "nvidia", "sm_90", "9.0")

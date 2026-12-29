@@ -22,7 +22,7 @@ def launcher():
         root = Path(folder)
         for name, data in contents().items():
             (root / name).write_bytes(data)
-        # @@ Test imports from the generated asset in its real layout.
+        # Test imports from the generated asset in its real layout.
         sys.path.insert(0, folder)
         try:
             import configuration
@@ -70,7 +70,7 @@ class LauncherTest(unittest.TestCase):
                     patch.object(config, 'SITE', root):
                 config.build_overlay(root / 'overlay')
             self.assertEqual(source.read_bytes(), original)
-            # @@ Execute a fixed test fixture to check the resulting Python branch.
+            # Execute a fixed test fixture to check the resulting Python branch.
             scope = {}
             exec((root / 'overlay/humming/tune/sm90.py').read_text(), scope)
             for n, k, tile, expected in [(1152, 5120, 256, 128), (1152, 5120, 128, 128),
@@ -105,6 +105,8 @@ class LauncherTest(unittest.TestCase):
             self.assertEqual(ids, devices)
             folder = build.call_args.args[0]
             self.assertTrue(folder.is_dir())
+            self.assertNotIn(root.resolve(), folder.resolve().parents,
+                             "worker overlays must not survive in the engine cache")
             for role, expected in [('prefill', '0,1,2,3'), ('decode', '4,5,6,7')]:
                 self.assertEqual(updated[role]['env']['CUDA_VISIBLE_DEVICES'], expected)
                 self.assertEqual(updated[role]['env']['CUDA_DEVICE_ORDER'], 'PCI_BUS_ID')
@@ -308,7 +310,7 @@ class LauncherTest(unittest.TestCase):
                 scope = dict(torch=np, previous=None, all_indices=Namespace(shape=(32768, 24)),
                              local_tokens=8192, parallel=Namespace(tp_group=Namespace(device_group=rank)),
                              dist=Namespace(reduce_scatter_tensor=scatter), restore=restore)
-                # @@ Execute the same rewrite used by the optimized launcher.
+                # Execute the same rewrite used by the optimized launcher.
                 exec(tuning.engram_source(source), scope)
                 data, exponents = scope['lookup'](packet, values.size, packet.size, rank * 8192, 24, None)
                 np.testing.assert_array_equal(data, values[rank])

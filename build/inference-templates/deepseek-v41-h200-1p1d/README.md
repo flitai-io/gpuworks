@@ -1,7 +1,7 @@
 # DeepSeek-V4.1-Flash-1214 on a single eight-GPU H200 node
 
-Choose `fp4-callable-h200-1p1d` for PD A or
-`fp4-callable-h200-1p1d-optimized` for the tuned launch. Both start
+Use `fp4-callable-h200-1p1d-optimized` for the tuned launch. Select
+`fp4-callable-h200-1p1d` explicitly to run the PD A baseline. Both start
 one prefill group, one decode group and one router in a single instance. Four GPUs are assigned to each
 group in the order selected by the scheduler. The router uses prefill for
 KV usage and exposes the shared OpenAI endpoints.
@@ -58,7 +58,8 @@ precedence. Docker uses the runner's original loader and thread settings.
 ## Optimized launcher
 
 Only the second archive imports `tuning.py`. The adapter checks the pinned
-sources and stages the following changes in the instance cache.
+sources and stages the following changes in a private directory under `/tmp`
+inside the container. Persistent engine caches stay separate.
 
 * Use 128-row tiles for large indexed expert projections. A narrower
   warp tile on the up projection and regular K traversal on selected

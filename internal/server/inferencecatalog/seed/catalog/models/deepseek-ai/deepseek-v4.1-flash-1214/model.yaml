@@ -335,7 +335,7 @@ specs:
   start_timeout_sec: 7200
   assets:
   - file: assets/h200-1p1d-launcher.tar.gz
-    sha256: e91e13f48b991f8c8170d73db9f7279b5f2e011cdb466601d1fb37b1df35a9d1
+    sha256: 985e5be1649652da430a25b25e22755b27e1cbe133864a3d92d4b85117db74b8
     unpack_to: /opt/gpuworks/h200-pd-launcher
   dirs:
   - name: engine-cache
@@ -361,6 +361,7 @@ specs:
   - --nnodes
   - ${NNODES}
   placement:
+    require_spec_name: true
     language: starlark
     resolver: |
       def resolve(gpu):
@@ -417,7 +418,7 @@ specs:
   start_timeout_sec: 7200
   assets:
   - file: assets/h200-1p1d-optimized-launcher.tar.gz
-    sha256: c3aaa2d061ccbb1d7601c00afa92f3bf9705f806309f82b321fbf80c90c8ea03
+    sha256: 56841f7fdd9eb8963dd6533231c8799f5310a1b6439f06de995031c3c38319ca
     unpack_to: /opt/gpuworks/h200-pd-launcher
   dirs:
   - name: engine-cache

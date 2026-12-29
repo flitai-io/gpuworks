@@ -76,7 +76,7 @@ def sglang_tree(site, directory, overrides):
             name = child.relative_to(site)
             if child.name == '__pycache__' or name in parents or name in overrides:
                 continue
-            # @@ Workers import unmodified sibling modules from the image.
+            # Workers import unmodified sibling modules from the image.
             (directory / name).symlink_to(child, target_is_directory=child.is_dir())
     for name, data in overrides.items():
         (directory / name).write_bytes(data)
@@ -85,7 +85,7 @@ def sglang_tree(site, directory, overrides):
 def make_commands(args):
     commands, devices = common_configuration.make_commands(args)
     ordinals = cuda_ordinals(devices)
-    overlay = tempfile.TemporaryDirectory(prefix='h200-', dir=args.cache_dir)
+    overlay = tempfile.TemporaryDirectory(prefix='h200-', dir='/tmp')
     atexit.register(overlay.cleanup)
     build_overlay(Path(overlay.name))
     sites = {'prefill': PREFILL, 'decode': SITE}
@@ -100,7 +100,7 @@ def make_commands(args):
             overrides[role][MODEL] = synchronous_loader(site, role)
         env['CUDA_DEVICE_ORDER'] = 'PCI_BUS_ID'
         env['CUDA_VISIBLE_DEVICES'] = ordinals[role]
-        # @@ Workers import the shape-checked Humming copy before the installed package.
+        # Workers import the shape-checked Humming copy before the installed package.
         env['PYTHONPATH'] = os.pathsep.join(filter(None, (overlay.name, env['PYTHONPATH'])))
     for role, files in overrides.items():
         if files:

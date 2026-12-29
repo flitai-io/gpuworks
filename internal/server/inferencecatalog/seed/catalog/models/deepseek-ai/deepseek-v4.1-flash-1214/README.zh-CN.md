@@ -14,7 +14,8 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-vllm-nvidia-h200-dp8-ep` | H100 / H800 / H200 / H20 × 8 | vLLM 0.34，**高吞吐**：DP8 + EP8（注意力数据并行、每卡独立 KV，专家按 EP 分片），两张 Engram 表（188.8 GiB）在 `/dev/shm` 里只放一份、8 个副本共享（`shm_bytes` 224 GiB），每卡约 46 GiB 权重，每卡最多 128 个并发序列。H200 上 8 卡共约 2.6 亿 token 的 KV |
 | `fp4-vllm-nvidia-h200-tp8-dspark` | H200 / H20（141 GB）× 8 | vLLM 0.35（`cuda13.2-vllm0.35.0-r1`），**低延迟**：TP8，Engram 表放 GPU，DSpark 投机解码加自适应验证（最多 7 个草稿，随并发自动收窄），每卡约 72 GiB 权重，最多 256 个并发序列；64 路以内用这一档，256 路时吞吐低于 DP8 档位，但每个请求更快 |
 | `fp4-callable-h200-1p1d` | H200 SXM × 8 | SGLang PD A，4 卡预填充、4 卡解码，1M 上下文，支持图片输入 |
-| `fp4-callable-h200-1p1d-optimized` | H200 SXM × 8 | SGLang PD 优化版，4 卡预填充、4 卡解码，1M 上下文，支持图片输入 || `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80GB × 8 | vLLM 0.35（`cuda13.2-vllm0.35.0-r1`），**低延迟**：TP8，Engram 表放主机内存，DSpark 投机解码，草稿数随并发从 5 降到 1，每卡约 44 GiB 权重，最多 256 个并发序列；256 路以内用这一档 |
+| `fp4-callable-h200-1p1d-optimized` | H200 SXM × 8 | SGLang PD 优化版，4 卡预填充、4 卡解码，1M 上下文，支持图片输入 |
+| `fp4-vllm-nvidia-a100-tp8-dspark` | A100 / A800 80GB × 8 | vLLM 0.35（`cuda13.2-vllm0.35.0-r1`），**低延迟**：TP8，Engram 表放主机内存，DSpark 投机解码，草稿数随并发从 5 降到 1，每卡约 44 GiB 权重，最多 256 个并发序列；256 路以内用这一档 |
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80GB × 8 | vLLM 0.35，**高吞吐**：DP8 + EP8，Engram 表在 `/dev/shm` 里只放一份（`shm_bytes` 224 GiB），每卡约 58 GiB 权重，显存比例 0.95，8 卡共约 7,670 万 token 的 KV；适合 256 路以上、不在意首 token 的负载 |
 | `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16，两台、每台 8 卡 | vLLM 0.35：节点内 TP8、两台之间 PP2，前 14 层在第一台、后 26 层在第二台；Engram 表放主机内存，每卡 KV 4 GiB，128K 上下文，最多 64 个并发序列；见下文 |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
@@ -117,7 +118,7 @@ Vast 8 × H200 SXM（NVSwitch 全互联，2 × Xeon Platinum 8568Y+，2 TB 内�
 
 ## H200 八卡预填充与解码分离实测（2026-12-21 至 22 日）
 
-两套模板都以一个实例启动 Router 和两组 SGLang 进程。PD A（`fp4-callable-h200-1p1d`）用于复现基线。优化版（`fp4-callable-h200-1p1d-optimized`）针对 H200 调整了 MoE 分块和解码侧的专家矩阵对齐。针对已测的 FP8 投影，直接写入 DeepGEMM 所需的列主序缩放因子，省去单独的转置。完整的 32,768 token 分块使用精确校验过的 Engram 查表路径。预填充按索引排序，打包 FP8 值与指数，再用 ReduceScatter 将结果送回各 CP 分片。
+两套模板都以一个实例启动 Router 和两组 SGLang 进程。如需复现基线，请手动选择 PD A（`fp4-callable-h200-1p1d`）。优化版（`fp4-callable-h200-1p1d-optimized`）针对 H200 调整了 MoE 分块和解码侧的专家矩阵对齐。针对已测的 FP8 投影，直接写入 DeepGEMM 所需的列主序缩放因子，省去单独的转置。完整的 32,768 token 分块使用精确校验过的 Engram 查表路径。预填充按索引排序，打包 FP8 值与指数，再用 ReduceScatter 将结果送回各 CP 分片。
 
 P 端采用 TP4 和交错 CP4，D 端采用 TP4 和 Attention DP4。两端都启用 DSPARK，PD A 的块大小为 5，优化版为 4，通过 Mooncake 传输 KV。单请求输入与输出合计最多 1,000,000 token。Router 最多接受 128 个在途请求，每个请求体不超过 8 MiB。长请求的实际并发数还取决于 KV 容量。
 

@@ -5,7 +5,7 @@ import triton
 import triton.language as tl
 
 
-# @@ Triton specializes both kernels for the selected activation layout.
+# Triton specializes both kernels for the selected activation layout.
 @triton.jit
 def _scales(peak):
     # The input is BF16 and the largest finite E4M3 value is 448 = 1.75 * 256.
