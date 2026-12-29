@@ -8,6 +8,8 @@ models:
   - text
   context_length: 1048576
   release_date: '2026-12-12'
+  # Standalone imports serve text only. Keep the text dimensions that
+  # v26.13.0 can read. A seeded catalog retains its own model metadata.
   model_config:
     model_type: deepseek_v41_text
     num_hidden_layers: 40
@@ -18,8 +20,6 @@ models:
     max_position_embeddings: 1048576
     qk_rope_head_dim: 64
     sliding_window: 128
-    vision_config:
-      patch_size: 14
   specs:
   - name: exl3-hyperflare-gb10-x1-yaoning
     display_name_zh_cn: DGX Spark ×1 · HyperFlare · EXL3 1.60 bpw · 4 路
@@ -39,7 +39,6 @@ models:
       name: (^|[^A-Za-z0-9])GB10([^A-Za-z0-9]|$)
     runtime_weight_bytes: 115790990056
     memlock_unlimited: true
-    shm_bytes: 2147483648
     docker_args:
     - --security-opt
     - seccomp=unconfined
@@ -77,7 +76,7 @@ models:
         def resolve(gpu):
             if gpu.count != 1 or gpu.nnodes != 1:
                 return reject("HyperFlare requires one DGX Spark with one GB10")
-            return accept(gpu_memory_mib_per_device=110592, variables={"TP_SIZE": 1})
+            return accept(gpu_memory_mib_per_device=110592)
     api:
       health_endpoint: /v1/models
       operations:
@@ -110,7 +109,6 @@ models:
       pp: 3
       replicas: 1
     memlock_unlimited: true
-    shm_bytes: 2147483648
     docker_args:
     - --security-opt
     - seccomp=unconfined
@@ -150,7 +148,7 @@ models:
         def resolve(gpu):
             if gpu.count != 1 or gpu.nnodes != 3:
                 return reject("This preset requires 3 DGX Spark nodes, one GB10 per node")
-            return accept(gpu_memory_mib_per_device=105472, variables={"TP_SIZE": 1})
+            return accept(gpu_memory_mib_per_device=105472)
     api:
       health_endpoint: /health
       operations:
@@ -180,7 +178,6 @@ models:
       pp: 1
       replicas: 1
     memlock_unlimited: true
-    shm_bytes: 2147483648
     docker_args:
     - --security-opt
     - seccomp=unconfined
@@ -220,9 +217,11 @@ models:
         def resolve(gpu):
             if gpu.count != 1 or gpu.nnodes != 4:
                 return reject("This preset requires 4 DGX Spark nodes, one GB10 per node")
-            return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1})
+            return accept(gpu_memory_mib_per_device=97280)
     api:
       health_endpoint: /health
+      # The shard repository has a tokenizer only under rank0.
+      tokenizer_ref: ms://deepseek-ai/DeepSeek-V4.1-Flash-1214@71adb740d3f5f40f41592fe20bbcd31683f811da
       operations:
       - type: openai.chat
         endpoint: /v1/chat/completions

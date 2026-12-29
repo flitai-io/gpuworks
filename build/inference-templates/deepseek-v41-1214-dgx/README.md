@@ -21,7 +21,7 @@ Import [dgx-spark.yaml](dgx-spark.yaml) under **Inference templates → Import �
 
 **Three nodes.** Leave the GPUWorks layout at **TP1 × PP3** to allocate one device on each node. Selecting generic TP3 fails the scheduler's divisibility check for 64 attention heads. The callable launcher uses the node count and rank to run the engine's native TP3 partitioning. Each node reads the full checkpoint and builds its own shard on the first start.
 
-**Four nodes.** Keep **TP4 × PP1** and the rank-specific subfolder in the template. Each node needs its own `rankN` directory under the model mount, including its Engram files. The frontend on rank 0 also reads the tokenizer.
+**Four nodes.** Keep **TP4 × PP1** and the rank-specific subfolder in the template. Each node needs its own `rankN` directory under the model mount, including its Engram files. The frontend reads the tokenizer from `rank0`. Automatic benchmarks can fall back to the original DeepSeek tokenizer pinned by `api.tokenizer_ref` because the shard repository has no tokenizer at its root.
 
 Use a streaming request to `/v1/chat/completions` to check text generation. The profiles do not declare a metrics endpoint.
 
