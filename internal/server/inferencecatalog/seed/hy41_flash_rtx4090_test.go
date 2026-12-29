@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
@@ -65,6 +66,7 @@ func TestHy41GGUF4090Profiles(t *testing.T) {
 					t.Fatalf("wrong shard source for %s: %+v", c.Name, c.Weights.Sources)
 				}
 			}
+			checkHy41RTX4090Profile(t, s)
 			checkHy41ShardLinks(t, s)
 		})
 	}
@@ -110,6 +112,49 @@ func checkHy41ShardLinks(t *testing.T, s inferencecatalog.InferenceSpec) {
 		got, err := os.ReadFile(filepath.Join(work, "links", file))
 		if err != nil || string(got) != want {
 			t.Fatalf("read %s: %q, %v", file, got, err)
+		}
+	}
+}
+
+func TestHy41Fast4Import(t *testing.T) {
+	p := filepath.Join("..", "..", "..", "..", "build", "inference-templates", "hy41-flash-rtx4090", "fast4.yaml")
+	data, err := os.ReadFile(p)
+	if err != nil {
+		t.Fatal(err)
+	}
+	const token = "__FAST4_SHA256__"
+	if strings.Count(string(data), token) != 1 {
+		t.Fatal("the build must replace exactly one runtime digest")
+	}
+	built := strings.ReplaceAll(string(data), token, strings.Repeat("a", 64))
+	flat, err := inferencecatalog.ParseYAML([]byte(built))
+	if err != nil {
+		t.Fatalf("operator-built fast4 file must pass the catalog importer: %v", err)
+	}
+	if len(flat.Models) != 1 || len(flat.Models[0].Specs) != 1 {
+		t.Fatal("expected a single optional fast4 profile")
+	}
+	checkHy41RTX4090Profile(t, flat.Models[0].Specs[0])
+}
+func checkHy41RTX4090Profile(t *testing.T, s inferencecatalog.InferenceSpec) {
+	t.Helper()
+	const repo = "ghcr.io/ggml-org/llama.cpp@sha256:"
+	if !strings.HasPrefix(s.Image, repo) {
+		t.Fatalf("the CUDA build requires a pinned llama.cpp image, got %q", s.Image)
+	}
+	mirror := strings.Replace(s.Image, "ghcr.io/", "ghcr.nju.edu.cn/", 1)
+	if !slices.Equal(s.ImageSources, []string{mirror}) {
+		t.Fatalf("mirror and upstream must pin the same CUDA build: %v", s.ImageSources)
+	}
+	pred := chipmatch.Predicate{Vendor: s.GPUs.Vendor, Name: s.GPUs.Name, CC: s.GPUs.CC}
+	for _, tc := range []struct {
+		name string
+		want bool
+	}{
+		{"NVIDIA GeForce RTX 4090", true}, {"RTX-4090", true}, {"RTX 4090D", false}, {"NOTRTX 4090", false}, {"RTX 40900", false},
+	} {
+		if got := chipmatch.Evaluate(chipmatch.GPU{Vendor: "nvidia", Name: tc.name, CC: 8.9}, pred); got.Matched != tc.want {
+			t.Errorf("RTX 4090 selector on %q matched %t, want %t", tc.name, got.Matched, tc.want)
 		}
 	}
 }

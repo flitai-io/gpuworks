@@ -16,6 +16,8 @@ models:
     scenario: latency
     engine: callable
     image: ghcr.io/ggml-org/llama.cpp@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
+    image_sources:
+    - ghcr.nju.edu.cn/ggml-org/llama.cpp@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
     weights:
       quantization: Q3_K_M
       sources:
@@ -26,7 +28,7 @@ models:
     gpus:
       vendor: nvidia
       cc: '>=8.9'
-      name: (?i)RTX[ _-]*4090([^A-Za-z0-9]|$)
+      name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
     shm_bytes: 4294967296
     start_timeout_sec: 3600
     placement:
@@ -119,13 +121,12 @@ models:
         timings.predicted_ms:
           to: decode_seconds
           scale: 0.001
-  readme_zh_cn: |-
-    只支持文本。将两个 Q3_K_M 分片和由管理员构建的 hy41-fast4 目录一起登记为 local/Hy41-Q3KM-IQ4NL。
-    每个副本四张 48GB RTX 4090，单槽 1,048,576 token。八卡部署两个副本，额外请求排队。
-    200,000 输入、220 输出，C1 实测平均 TTFT 148.420 秒，TPOT 18.590 ms。C8 为 379.464 秒、18.720 ms。
-    优先首字或短回复时请同时对比标准档。
-  readme_en: |-
-    Text only. Register both Q3_K_M shards and the operator-built hy41-fast4 directory as local/Hy41-Q3KM-IQ4NL.
-    Each replica needs four 48GB RTX 4090s and offers one slot with 1,048,576 tokens. Two replicas on eight GPUs queue excess requests.
-    At 200,000 input and 220 output tokens, mean TTFT / TPOT were 148.420 s / 18.590 ms at C1 and 379.464 s / 18.720 ms at C8.
-    Compare the standard profile for time to first token or short answers.
+
+# 只支持文本。将两个 Q3_K_M 分片和由管理员构建的 hy41-fast4 目录一起登记为 local/Hy41-Q3KM-IQ4NL。
+# 每个副本四张 48GB RTX 4090，单槽 1,048,576 token。八卡部署两个副本，额外请求排队。
+# 200,000 输入、220 输出，C1 实测平均 TTFT 148.420 秒，TPOT 18.590 ms。C8 为 379.464 秒、18.720 ms。
+# 优先首字或短回复时请同时对比标准档。
+# Text only. Register both Q3_K_M shards and the operator-built hy41-fast4 directory as local/Hy41-Q3KM-IQ4NL.
+# Each replica needs four 48GB RTX 4090s and offers one slot with 1,048,576 tokens. Two replicas on eight GPUs queue excess requests.
+# At 200,000 input and 220 output tokens, mean TTFT / TPOT were 148.420 s / 18.590 ms at C1 and 379.464 s / 18.720 ms at C8.
+# Compare the standard profile for time to first token or short answers.

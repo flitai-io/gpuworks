@@ -15,6 +15,8 @@ specs:
   scenario: balanced
   engine: callable
   image: ghcr.io/ggml-org/llama.cpp@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
+  image_sources:
+  - ghcr.nju.edu.cn/ggml-org/llama.cpp@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
   weights:
     quantization: Q3_K_M
     sources:
@@ -49,7 +51,7 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.9'
-    name: (?i)RTX[ _-]*4090([^A-Za-z0-9]|$)
+    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
   shm_bytes: 4294967296
   start_timeout_sec: 3600
   placement:
@@ -136,6 +138,8 @@ specs:
   scenario: throughput
   engine: callable
   image: ghcr.io/ggml-org/llama.cpp@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
+  image_sources:
+  - ghcr.nju.edu.cn/ggml-org/llama.cpp@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
   weights:
     quantization: Q3_K_M
     sources:
@@ -170,7 +174,7 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.9'
-    name: (?i)RTX[ _-]*4090([^A-Za-z0-9]|$)
+    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
   shm_bytes: 4294967296
   start_timeout_sec: 3600
   placement:
@@ -259,6 +263,8 @@ specs:
   scenario: balanced
   engine: callable
   image: ghcr.io/ggml-org/llama.cpp@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
+  image_sources:
+  - ghcr.nju.edu.cn/ggml-org/llama.cpp@sha256:8ea427ae20c168110d9c6cbbcb0bc9f0d4578ca9223d402906aa1910103e69e5
   weights:
     quantization: Q3_K_M
     sources:
@@ -293,7 +299,7 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.9'
-    name: (?i)RTX[ _-]*4090([^A-Za-z0-9]|$)
+    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
   shm_bytes: 4294967296
   start_timeout_sec: 3600
   placement:

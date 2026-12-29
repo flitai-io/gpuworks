@@ -147,56 +147,14 @@
              top_k->nb[0]/si, top_k->nb[1]/si, top_k->nb[2]/si, top_k->nb[3]/si,
 --- a/src/llama-context.cpp
 +++ b/src/llama-context.cpp
-@@ -1,3 +1,8 @@
+@@ -1,3 +1,6 @@
 +#include "llama-kv-cache-dsa-iswa.h"
 +#include "llama-kv-cache-dsa.h"
 +#include "llama-kv-cache.h"
-+#include <cstdlib>
-+#include <cstdio>
  #include "llama-context.h"
 
  #include "ggml.h"
-@@ -2126,6 +2131,10 @@
-         return nullptr;
-     }
-
-+    static const bool timer = std::getenv("HY41_PROFILE_ENABLED") != nullptr;
-+    const bool diag = timer && ubatch.n_tokens == 1;
-+    const int64_t ts0 = diag ? ggml_time_us() : 0;
-+    const int64_t last_reused = n_reused;
-     auto * res = get_gf_res_prev();
-     auto * gf  = res->get_gf();
-
-@@ -2174,6 +2183,7 @@
-
-         gf_res_prev_active = res;
-     }
-+    const int64_t ts1 = diag ? ggml_time_us() : 0;
-
-     // set the input data for the input tensors
-     {
-@@ -2189,13 +2199,32 @@
-         //LLAMA_LOG_INFO("graph set inputs time: %.3f ms\n", (ggml_time_us() - t_start_us)/1000.0);
-     }
-
-+    const int64_t ts2 = diag ? ggml_time_us() : 0;
-     const auto status = graph_compute(res->get_gf(), ubatch.n_tokens > 1);
-+    if (diag) {
-+        static thread_local int num = 0, reused = 0;
-+        static thread_local int64_t build_us = 0, inputs_us = 0, submit_us = 0;
-+        build_us += ts1 - ts0;
-+        inputs_us += ts2 - ts1;
-+        submit_us += ggml_time_us() - ts2;
-+        reused += n_reused > last_reused;
-+        if (++num == 32) {
-+            std::fprintf(stderr, "HY41_HOST_US_32 build=%d inputs=%d submit=%d reuse=%d\n",
-+                    int(build_us/32),int(inputs_us/32),int(submit_us/32),reused);
-+            num = reused = 0; build_us = inputs_us = submit_us = 0;
-+        }
-+    }
-     if (status != GGML_STATUS_SUCCESS) {
-         LLAMA_LOG_ERROR("%s: failed to compute graph, compute status: %d\n", __func__, status);
-         ret = status;
+@@ -2196,6 +2199,11 @@
          return nullptr;
      }
 
@@ -208,55 +166,40 @@
      ret = GGML_STATUS_SUCCESS;
 
      return res;
---- a/src/llama-graph.cpp
-+++ b/src/llama-graph.cpp
-@@ -1,3 +1,5 @@
-+#include <cstdlib>
-+#include <cstdio>
- #include "llama-graph.h"
-
- #include "llama-impl.h"
-@@ -1668,8 +1670,30 @@
- }
-
- void llm_graph_result::set_inputs(const llama_ubatch * ubatch) {
-+    static const bool diag = std::getenv("HY41_PROFILE_ENABLED") != nullptr;
-+    if (!diag || ubatch->n_tokens != 1 || inputs.size() > 32) {
-+        for (auto & input : inputs) {
-+            input->set_input(ubatch);
-+        }
-+        return;
-+    }
-+    static thread_local int samples = 0;
-+    static thread_local int64_t us[32] = {};
-+    unsigned pos = 0;
-     for (auto & input : inputs) {
-+        const auto t = ggml_time_us();
-         input->set_input(ubatch);
-+        us[pos++] += ggml_time_us()-t;
-+    }
-+    if (++samples == 32) {
-+        char msg[512] = {};
-+        unsigned off = 0;
-+        for (unsigned i = 0; i < pos && off < 448; ++i) {
-+            off += std::snprintf(msg + off, 512-off, " %d", int(us[i]/32));
-+            us[i] = 0;
-+        }
-+        std::fprintf(stderr,"HY41_INPUT_US_32%s\n", msg);
-+        samples = 0;
-     }
- }
-
 --- a/src/llama-kv-cache.cpp
 +++ b/src/llama-kv-cache.cpp
 @@ -1,3 +1,6 @@
 +#include <numeric>
 +#include <cstdlib>
-+#include <string>
++#include <cstring>
  #include "llama-kv-cache.h"
 
  #include "llama-impl.h"
-@@ -114,7 +117,7 @@
+@@ -13,6 +16,23 @@
+ #include <map>
+ #include <stdexcept>
+ #include <unordered_map>
++
++static const bool hy41_dense_pool_enabled = [] {
++    const char * value = std::getenv("HY41_DENSE_POOL");
++    return value && std::strcmp(value, "1") == 0;
++}();
++static const bool hy41_inc_pool_enabled = [] {
++    const char * value = std::getenv("HY41_INC_POOL");
++    return value && std::strcmp(value, "1") == 0;
++}();
++static const bool hy41_mask_fast_enabled = [] {
++    const char * value = std::getenv("HY41_MASK_FAST");
++    return value && std::strcmp(value, "1") == 0;
++}();
++static const bool hy41_pool4_enabled = [] {
++    const char * value = std::getenv("HY41_POOL4");
++    return value && std::strcmp(value, "1") == 0;
++}();
+
+ static bool ggml_is_power_of_2(int n) {
+     return (n & (n - 1)) == 0;
+@@ -114,7 +134,7 @@
          auto it = ctx_map.find(buft);
          if (it == ctx_map.end()) {
              ggml_init_params params = {
@@ -265,16 +208,16 @@
                  /*.mem_buffer =*/ NULL,
                  /*.no_alloc   =*/ true,
              };
-@@ -234,6 +237,17 @@
+@@ -234,6 +254,17 @@
          ggml_tensor * v = has_v ? ggml_new_tensor_3d(ctx, type_v, n_embd_v_gqa, kv_size, n_stream) : nullptr;
 
          has_k && ggml_format_name(k, "cache_%sk_l%d", name_tag, il);
 +        if (is_indexer && !other && n_stream == 1 && n_seq_max == 1 &&
 +            model.arch == LLM_ARCH_HY_V4_FLASH && hparams.indexer_kpool == 4 &&
 +            hparams.indexer_head_size == 128 && n_embd_k_gqa == 256 && type_k == GGML_TYPE_F16 &&
-+            std::getenv("HY41_INC_POOL") && std::string(std::getenv("HY41_INC_POOL")) == "1" &&
-+            std::getenv("HY41_POOL4") && std::string(std::getenv("HY41_POOL4")) == "1" &&
-+            std::getenv("HY41_DENSE_POOL") && std::string(std::getenv("HY41_DENSE_POOL")) == "1") {
++            hy41_inc_pool_enabled &&
++            hy41_pool4_enabled &&
++            hy41_dense_pool_enabled) {
 +            auto * derived = ggml_new_tensor_2d(ctx, GGML_TYPE_F32, 128, (kv_size + 3)/4 + 1);
 +            ggml_format_name(derived, "hy41_pool_l%d", il);
 +            hy_keys.emplace(il, derived);
@@ -283,7 +226,7 @@
          has_v && ggml_format_name(v, "cache_%sv_l%d", name_tag, il);
 
          std::vector<ggml_tensor *> k_stream;
-@@ -422,6 +436,7 @@
+@@ -422,6 +453,7 @@
  }
 
  void llama_kv_cache::clear(bool data) {
@@ -291,7 +234,7 @@
      for (uint32_t s = 0; s < n_stream; ++s) {
          v_cells[s].reset();
          v_heads[s] = 0;
-@@ -435,6 +450,7 @@
+@@ -435,6 +467,7 @@
  }
 
  bool llama_kv_cache::seq_rm(llama_seq_id seq_id, llama_pos p0, llama_pos p1) {
@@ -299,7 +242,7 @@
      // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
      if (other) {
          return true;
-@@ -492,6 +508,7 @@
+@@ -492,6 +525,7 @@
  }
 
  void llama_kv_cache::seq_cp(llama_seq_id seq_id_src, llama_seq_id seq_id_dst, llama_pos p0, llama_pos p1) {
@@ -307,7 +250,7 @@
      // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
      if (other) {
          return;
-@@ -584,6 +601,7 @@
+@@ -584,6 +618,7 @@
  }
 
  void llama_kv_cache::seq_keep(llama_seq_id seq_id) {
@@ -315,7 +258,7 @@
      // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
      if (other) {
          return;
-@@ -611,6 +629,7 @@
+@@ -611,6 +646,7 @@
  }
 
  void llama_kv_cache::seq_add(llama_seq_id seq_id, llama_pos p0, llama_pos p1, llama_pos shift) {
@@ -323,7 +266,7 @@
      // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
      if (other) {
          return;
-@@ -661,6 +680,7 @@
+@@ -661,6 +697,7 @@
  }
 
  void llama_kv_cache::seq_div(llama_seq_id seq_id, llama_pos p0, llama_pos p1, int d) {
@@ -331,7 +274,7 @@
      // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
      if (other) {
          return;
-@@ -849,6 +869,7 @@
+@@ -849,6 +886,7 @@
  }
 
  bool llama_kv_cache::update(llama_context * lctx, bool do_shift, const stream_copy_info & sc_info) {
@@ -339,7 +282,7 @@
      // TODO: refactor [TAG_KV_CACHE_SHARE_CELLS]
      if (other) {
          return true;
-@@ -1966,6 +1987,39 @@
+@@ -1966,6 +2004,39 @@
 
          //const int64_t t_start = ggml_time_us();
 
@@ -350,7 +293,7 @@
 +                n_tokens == 1 && n_stream == 1 && this->n_stream == 1 && n_seq_max == 1 &&
 +                ubatch->n_seqs_unq == 1 && ubatch->n_seq_id[0] == 1 &&
 +                !hparams.use_alibi && swa_type == LLAMA_SWA_TYPE_NONE && ggml_is_contiguous(dst) &&
-+                std::getenv("HY41_MASK_FAST") && std::string(std::getenv("HY41_MASK_FAST")) == "1") {
++                hy41_mask_fast_enabled) {
 +            const auto & cells = v_cells[0];
 +            const auto & pos = cells.seq_pos_get(ubatch->seq_id[0][0]);
 +            const uint32_t used = cells.get_used();
@@ -379,7 +322,7 @@
          const args_set_input_attn_mask args = {
              /*.hparams          =*/ hparams,
              /*.ubatch           =*/ ubatch,
-@@ -2027,10 +2081,55 @@
+@@ -2027,10 +2098,55 @@
      const auto & cells = v_cells[0];
 
      const int64_t  n_tokens = ubatch->n_tokens;
@@ -396,7 +339,7 @@
 +    // Only accelerate a single, gapless, position-ordered sequence.
 +    // Preserve the reference algorithm for shared, shifted, or fragmented KV.
 +    if (n_tokens == 1 && ubatch->n_seqs_unq == 1 && ubatch->n_seq_id[0] == 1 &&
-+            std::getenv("HY41_DENSE_POOL") && std::string(std::getenv("HY41_DENSE_POOL")) == "1") {
++            hy41_dense_pool_enabled) {
 +        const uint32_t used = cells.get_used();
 +        const int32_t last = sinfo.idxs[0][0];
 +        const llama_seq_id seq_id = ubatch->seq_id[0][0];
@@ -438,7 +381,7 @@
      // one pool per kpool consecutive tokens of each sequence of the ubatch, in sequence order
      // the order is the position, then the cell: the tokens of an image share their position with M-RoPE
      // sequences that share a prefix share its pools, a lone sequence has nothing to share
-@@ -2465,6 +2564,7 @@
+@@ -2465,6 +2581,7 @@
  }
 
  void llama_kv_cache::state_read(llama_io_read_i & io, llama_seq_id seq_id, llama_state_seq_flags flags) {
@@ -446,7 +389,7 @@
      state_read_sinfo(io, seq_id, flags, nullptr, nullptr);
  }
 
-@@ -3184,6 +3284,41 @@
+@@ -3184,6 +3301,41 @@
      return true;
  }
 
@@ -488,7 +431,7 @@
  bool llama_kv_cache_context::apply() {
      assert(!llama_memory_status_is_fail(status));
 
-@@ -3197,6 +3332,7 @@
+@@ -3197,6 +3349,7 @@
      kv->apply_ubatch(sinfos[i_cur], ubatches[i_cur]);
      n_kv      = kv->get_n_kv(sinfos[i_cur]);
      n_kv_rows = kv->get_n_kv_rows(ubatches[i_cur]);
@@ -533,11 +476,27 @@
 +++ b/src/models/hy-v4-flash.cpp
 @@ -1,3 +1,5 @@
 +#include <cstdlib>
-+#include <string>
++#include <cstring>
  #include "models.h"
 
  #include "llama-kv-cache.h"
-@@ -694,7 +696,8 @@
+@@ -5,6 +7,15 @@
+ #include "llama-kv-cache-dsa-iswa.h"
+
+ #include <cmath>
++
++static const bool hy41_compact_enabled = [] {
++    const char * value = std::getenv("HY41_COMPACT");
++    return value && std::strcmp(value, "1") == 0;
++}();
++static const bool hy41_pool4_enabled = [] {
++    const char * value = std::getenv("HY41_POOL4");
++    return value && std::strcmp(value, "1") == 0;
++}();
+
+ // hy_v4 iHC, gated MLA and sinks, plus: sparse and sliding-window layers over one MLA geometry,
+ // sandwich norms, and routed experts at n_expert_latent instead of n_embd
+@@ -694,7 +705,8 @@
          mctx = static_cast<const llama_kv_cache_dsa_iswa_context *>(params.mctx)->get_dsa()->get_lid();
 
          bool res = true;
@@ -547,7 +506,7 @@
          res &= tail_idxs->ne[1] == params.ubatch.n_tokens;
          return res;
      }
-@@ -704,6 +707,8 @@
+@@ -704,6 +716,8 @@
          return mctx->get_n_kv()/kpool + n_seq_max;
      }
 
@@ -556,7 +515,7 @@
      ggml_tensor * pool_idxs = nullptr; // I32 [kpool, n_pool]
      ggml_tensor * pool_pos  = nullptr; // I32 [n_pool*n_pos_per_embd]
      ggml_tensor * pool_mask = nullptr; // F16 [n_pool, n_tokens]
-@@ -721,9 +726,15 @@
+@@ -721,9 +735,15 @@
      const int64_t  n_pool = llm_graph_input_pool::n_pool(mctx_lid, cparams.n_seq_max, kpool);
 
      auto inp = std::make_unique<llm_graph_input_pool>(mctx_lid, kpool);
@@ -565,7 +524,7 @@
 -    inp->pool_pos  = ggml_new_tensor_1d(ctx0, GGML_TYPE_I32, n_pool*hparams.n_pos_per_embd());
 +    inp->skip = n_tokens == 1 ? mctx_lid->hy_skip() : 0;
 +    inp->compact = inp->skip > 0 && kpool == 4 && cparams.fused_top_k_mask &&
-+                    std::getenv("HY41_COMPACT") && std::string(std::getenv("HY41_COMPACT")) == "1";
++                    hy41_compact_enabled;
 +    const int64_t moved_pools = inp->compact ? n_pool - inp->skip : n_pool;
 +    GGML_ASSERT(moved_pools > 0);
 +
@@ -575,7 +534,7 @@
      inp->pool_mask = ggml_new_tensor_2d(ctx0, GGML_TYPE_F16, n_pool, n_tokens);
      inp->tail_idxs = ggml_new_tensor_2d(ctx0, GGML_TYPE_I32, kpool, n_tokens);
 
-@@ -774,7 +785,7 @@
+@@ -774,7 +794,7 @@
      const int64_t n_idx_head = hparams.indexer_n_head;
      const int64_t n_idx      = hparams.indexer_head_size;
      const int64_t kpool      = hparams.indexer_kpool;
@@ -584,7 +543,7 @@
      const int64_t n_kv       = mctx_lid->get_n_kv();
 
      // the query comes from the q lora residual of the main attention
-@@ -801,27 +812,58 @@
+@@ -801,27 +821,57 @@
      GGML_ASSERT(k_lid->ne[0] == 2*n_idx && k_lid->ne[1] == 1 && k_lid->ne[2] == n_kv && k_lid->ne[3] == 1);
      k_lid = ggml_view_2d(ctx0, k_lid, 2*n_idx, n_kv, k_lid->nb[2], 0);
 
@@ -619,12 +578,11 @@
 +        work_pos = ggml_reshape_1d(ctx0, ggml_cont(ctx0, work_pos), n_work*planes);
 +    }
 +    ggml_tensor * pooled;
-+    const bool run_pool4 = std::getenv("HY41_POOL4") && std::string(std::getenv("HY41_POOL4")) == "1" &&
++    const bool run_pool4 = hy41_pool4_enabled &&
 +        n_idx == 128 && kpool == 4 && n_work > 0 && k_lid->type == GGML_TYPE_F16 &&
 +        k_lid->nb[0] == 2 && layer.indexer_kpool_ape->type == GGML_TYPE_F32 &&
 +        ggml_is_contiguous(layer.indexer_kpool_ape) && ggml_is_contiguous(work_ids);
 +    if (run_pool4) {
-+        // @@ ggml dispatches this internal op by ID in the CUDA and CPU backend tables.
 +        ggml_tensor * args[] = { k_lid, work_ids, layer.indexer_kpool_ape };
 +        pooled = ggml_custom_4d(ctx0, GGML_TYPE_F32, n_idx, n_work, 1, 1, args, 3, nullptr,
 +                              GGML_N_TASKS_MAX, const_cast<char *>("ggml_internal_hy41_pool4"));
@@ -661,7 +619,7 @@
      cb(pooled, "indexer_pool_k", il);
 
      ggml_tensor * weights = build_lora_mm(layer.indexer_proj, cur);
-@@ -839,6 +881,7 @@
+@@ -839,7 +889,8 @@
 
      if (cparams.fused_top_k_mask) {
          // a pick scored -inf (another sequence, a later or unused pool) is dropped
@@ -670,6 +628,7 @@
 +        if (inp_pool->compact) { sel->op_params[0] = 0x48593431; } // HY41: expand pool p as 4*p + {0,1,2,3}
          res->add_fused_node({LLM_FUSED_OP_TOP_K_MASK, sel, il});
          cb(sel, "indexer_sel", il);
+
 --- /dev/null
 +++ b/tests/test-hy41-pool4.cpp
 @@ -0,0 +1,70 @@
