@@ -225,12 +225,7 @@ func (c *Conn) runYamuxClient(ctx context.Context, netConn net.Conn, lane string
 	c.deferImageInventory()
 	c.requestStatus(ctx)
 	err = c.serve(sctx)
-	// The caller's cancellation closes the transport. Its read error can
-	// reach serve before cancellation propagates to the session context.
-	if ctx.Err() != nil {
-		return nil
-	}
-	if cause := context.Cause(sctx); err == nil {
+	if cause := context.Cause(sctx); err == nil && ctx.Err() == nil {
 		switch {
 		case errors.Is(cause, errServerEndedSession):
 			return &connectionFailure{reason: proto.RejectStaleSession, cause: cause, stage: "session"}
