@@ -1,0 +1,19 @@
+ht-smi  version: 3.100.0
+
+=================== Mars System Management Interface Log ===================
+Timestamp                                         : Wed Dec 30 17:21:10 2026
+
+Attached GPUs                                     : 1
+GPU#0  X203  0001:05:00.0
+    Version
+        HPCC                                      : 3.8.2.5
+        BIOS                                      : 1.38.4.0
+        KMD                                       : 3.100.0
+
+    Memory
+        vis_vram total                            : 67108864 KB
+        vis_vram used                             : 885952 KB
+        vram total                                : 67108864 KB
+        vram used                                 : 885952 KB
+
+End of Log

@@ -43,6 +43,7 @@ The table below is generated from each vendor's definition (`internal/accelerato
 | Ascend | `cann` | `npu-smi info` | any | `docker`, `nerdctl`, `udocker`, `kube` | `cpu_weight_offload` | `ascend-dgpu` (`docker`, `nerdctl`, `udocker`, `kube`) |
 | T-Head | `hggc` | `ppu-smi` | any | `docker`, `nerdctl`, `udocker`, `kube` | none | `ppu-dgpu` (`docker`, `kube`) |
 | Hygon | `dtk` | `hy-smi` | any | `docker`, `nerdctl`, `udocker`, `kube` | none | `hygon-dgpu` (`docker`, `udocker`) |
+| Mars | `hpcc` | `ht-smi` | `linux/arm64` | `udocker` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 | MetaX | `maca`, `cu-bridge` | `mx-smi` | `linux/amd64` | `docker` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 | Apple | `metal` | none | any | `host` | `engine_sleep`, `multi_node`, `prefill_decode_disaggregation`, `kv_disk_tier`, `pipeline_parallelism`, `data_parallelism`, `external_kv_cache`, `cpu_weight_offload` | none |
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`, `nerdctl`, `kube` | `engine_sleep`, `prefill_decode_disaggregation`, `cpu_weight_offload` | none |
@@ -172,7 +173,7 @@ Container options follow the common administrator template contract. Scheduled d
 
 <!-- translation-source-sha256: c1c6a780704800fe631bb23402fb20e2b944ec0592950199b20ff10cfbd0135e # Vendor Support Matrix -->
 
-<!-- translation-source-sha256: d747eca07a640918cc00a37b915f4bbac679413a063e36fa63b4c4cafb8c24fd ## Support Declared in the Definitions -->
+<!-- translation-source-sha256: bd9e5a2c7255fdd372486e583f32338820b1bc73c1bf3437776a4aad728be33e ## Support Declared in the Definitions -->
 
 <!-- translation-source-sha256: 6964ffed4400f853715fb4b3e5eb090ca10e86f445836ae7702b695ba55c78c2 ## dGPU Capability Comparison -->
 

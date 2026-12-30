@@ -43,6 +43,7 @@ Slurm 节点（线下 Slurm 集群，或阿里云 E-HPC 集群，见[接入 Slur
 | Ascend | `cann` | `npu-smi info` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | `cpu_weight_offload` | `ascend-dgpu`（`docker`、`nerdctl`、`udocker`、`kube`） |
 | T-Head | `hggc` | `ppu-smi` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `ppu-dgpu`（`docker`、`kube`） |
 | Hygon | `dtk` | `hy-smi` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `hygon-dgpu`（`docker`、`udocker`） |
+| Mars | `hpcc` | `ht-smi` | `linux/arm64` | `udocker` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 | MetaX | `maca`、`cu-bridge` | `mx-smi` | `linux/amd64` | `docker` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 | Apple | `metal` | 无 | 不限 | `host` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`、`nerdctl`、`kube` | `engine_sleep`、`prefill_decode_disaggregation`、`cpu_weight_offload` | 无 |

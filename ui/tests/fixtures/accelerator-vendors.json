@@ -120,6 +120,17 @@
       "partition_backend": "hygon-dgpu"
     },
     {
+      "id": "mars",
+      "brand": "Mars",
+      "frameworks": [
+        "hpcc"
+      ],
+      "runtimes": [
+        "udocker"
+      ],
+      "features": []
+    },
+    {
       "id": "metax",
       "brand": "MetaX",
       "frameworks": [
@@ -190,5 +201,5 @@
       ]
     }
   ],
-  "total": 10
+  "total": 11
 }

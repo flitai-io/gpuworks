@@ -13,6 +13,7 @@ const (
 	VendorHygon     = "hygon"
 	VendorApple     = "apple"
 	VendorKunlunxin = "kunlunxin"
+	VendorMars      = "mars"
 	VendorMetaX     = "metax"
 	VendorIluvatar  = "iluvatar"
 	// VendorMooreThreads is Moore Threads, whose runtime is MUSA.

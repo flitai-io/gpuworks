@@ -9,7 +9,7 @@ import { vendorName as vendorDisplayName } from "../vendorName";
 // independent of the console brand, or a neutral ring for an unknown vendor.
 const initials: Record<string, string> = {
   nvidia: "N", amd: "A", ascend: "A", ppu: "P", hygon: "H", kunlunxin: "K",
-  iluvatar: "I", metax: "M", apple: "M", mthreads: "T",
+  iluvatar: "I", metax: "M", mars: "M", apple: "M", mthreads: "T",
 };
 export { vendorForFramework };
 

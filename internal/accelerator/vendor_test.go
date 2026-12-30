@@ -77,7 +77,7 @@ func TestVendorKeyKeepsUnknownVendorsVerbatim(t *testing.T) {
 
 func TestKnownVendorsIsTheClosedSetNormalizeVendorProduces(t *testing.T) {
 	known := KnownVendors()
-	if !reflect.DeepEqual(known, []string{VendorNVIDIA, VendorAMD, VendorAscend, VendorPPU, VendorHygon, VendorMetaX, VendorApple, VendorKunlunxin, VendorIluvatar, VendorMooreThreads}) {
+	if !reflect.DeepEqual(known, []string{VendorNVIDIA, VendorAMD, VendorAscend, VendorPPU, VendorHygon, VendorMars, VendorMetaX, VendorApple, VendorKunlunxin, VendorIluvatar, VendorMooreThreads}) {
 		t.Fatalf("KnownVendors() = %v", known)
 	}
 	set := make(map[string]struct{}, len(known))
@@ -87,7 +87,7 @@ func TestKnownVendorsIsTheClosedSetNormalizeVendorProduces(t *testing.T) {
 			t.Fatalf("NormalizeVendor(%q) = %q; a canonical name must normalize to itself", vendor, got)
 		}
 	}
-	for _, alias := range []string{"cuda", "rocm", "gfx942", "dcu", "haiguang", "huawei", "npu", "thead", "t-head", "alibaba", "beethoven", "metal", "musa", "moore threads", "mtt s4000"} {
+	for _, alias := range []string{"cuda", "rocm", "gfx942", "dcu", "haiguang", "huawei", "npu", "thead", "t-head", "alibaba", "beethoven", "metal", "musa", "moore threads", "mtt s4000", "mars", "hpcc"} {
 		got := NormalizeVendor(alias)
 		if _, ok := set[got]; !ok {
 			t.Fatalf("NormalizeVendor(%q) = %q, which is outside KnownVendors()", alias, got)
@@ -103,6 +103,7 @@ func TestFrameworkVendorDerivesTheClosedFrameworkSet(t *testing.T) {
 		"cann":  VendorAscend,
 		"dtk":   VendorHygon,
 		"hggc":  VendorPPU,
+		"hpcc":  VendorMars,
 		"metal": VendorApple,
 		"":      "",
 		"cuda2": "",

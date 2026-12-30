@@ -61,15 +61,17 @@ test("the image reference uses a human-readable label instead of its wire key", 
   assert.ok(screen.getByPlaceholderText("Leave blank to group automatically by the image repository"));
 });
 
-test("the custom image form can select Kunlun XRE and MetaX MACA without losing existing frameworks", async () => {
+test("the custom image form can select Kunlun XRE, MetaX MACA, and Mars HPCC without losing existing frameworks", async () => {
   render(React.createElement(I18nextProvider, { i18n }, React.createElement(Harness)));
 
   const field = screen.getByRole("combobox", { name: "Framework", exact: true });
-  assert.deepEqual(await openSelect(field), ["CUDA", "CANN", "ROCm", "HGGC", "DTK", "Metal", "XRE", "MACA"]);
+  assert.deepEqual(await openSelect(field), ["CUDA", "CANN", "ROCm", "HGGC", "DTK", "Metal", "XRE", "MACA", "HPCC"]);
   const user = (await import("@testing-library/user-event")).default.setup();
   await user.keyboard("{Escape}");
   await chooseOption(field, "XRE");
   assert.equal(field.textContent, "XRE");
   await chooseOption(field, "MACA");
   assert.equal(field.textContent, "MACA");
+  await chooseOption(field, "HPCC");
+  assert.equal(field.textContent, "HPCC");
 });

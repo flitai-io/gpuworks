@@ -196,6 +196,10 @@ elif [ -e "$D/davinci_manager" ]; then
   set -- 'davinci[0-9]*' davinci_manager devmm_svm hisi_hdc ummu uburma
 elif [ -e "$D/alixpu_ctl" ]; then
   set -- alixpu alixpu_ctl 'alixpu_ppu[0-9]*'
+elif [ -e "$D/htcd" ]; then
+  set -- htcd 'dri/renderD*'
+elif [ -e "$D/mxcd" ]; then
+  set -- mxcd 'dri/renderD*'
 elif [ -e "$D/kfd" ] || [ -e "$D/mkfd" ]; then
   set -- kfd mkfd 'dri/card*' 'dri/renderD*'
 else
@@ -513,6 +517,10 @@ elif command -v ppu-smi >/dev/null 2>&1 && out="$(ppu-smi -L 2>&1)"; then
 elif command -v hy-smi >/dev/null 2>&1 && out="$(hy-smi -L 2>&1 || hy-smi 2>&1)"; then
   printf '%s\n' "$out" | head -20
 elif command -v amd-smi >/dev/null 2>&1 && out="$(amd-smi list 2>&1 || amd-smi 2>&1)"; then
+  printf '%s\n' "$out" | head -20
+elif command -v ht-smi >/dev/null 2>&1 && out="$(ht-smi -L 2>&1)"; then
+  printf '%s\n' "$out" | head -20
+elif command -v mx-smi >/dev/null 2>&1 && out="$(mx-smi -L 2>&1)"; then
   printf '%s\n' "$out" | head -20
 elif command -v mthreads-gmi >/dev/null 2>&1 && out="$(mthreads-gmi -L 2>&1)"; then
   printf '%s\n' "$out" | head -20

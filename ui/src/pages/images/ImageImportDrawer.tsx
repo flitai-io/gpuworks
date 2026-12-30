@@ -35,7 +35,7 @@ const frameworks = [
   { value: "cuda", label: "CUDA" }, { value: "cann", label: "CANN" },
   { value: "rocm", label: "ROCm" }, { value: "hggc", label: "HGGC" },
   { value: "dtk", label: "DTK" }, { value: "metal", label: "Metal" }, { value: "xre", label: "XRE" },
-  { value: "maca", label: "MACA" },
+  { value: "maca", label: "MACA" }, { value: "hpcc", label: "HPCC" },
 ];
 
 type Props = {

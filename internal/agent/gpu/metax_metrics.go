@@ -90,7 +90,11 @@ func (p *MetaXProber) Metrics(ctx context.Context) ([]Metric, error) {
 // sample is a missing sample, while the alternative to an unlabeled one is a
 // card whose numbers are wrong.
 func identifyMetaXMetrics(raw string, gpus []proto.GPUInfo) []Metric {
-	metrics := parseMetaXCSV(raw)
+	return identifyMetaXMetricsFor(raw, gpus, accelerator.VendorMetaX)
+}
+
+func identifyMetaXMetricsFor(raw string, gpus []proto.GPUInfo, vendor string) []Metric {
+	metrics := parseMetaXCSVFor(raw, vendor)
 	if len(metrics) == 0 {
 		return nil
 	}
@@ -185,6 +189,10 @@ func metaxCSVAddresses(raw string) (map[int]string, map[int]bool) {
 // is addressed by name: the order changes with the flags given, and a parser
 // that assumed one produced the wrong card's numbers silently.
 func parseMetaXCSV(out string) []Metric {
+	return parseMetaXCSVFor(out, accelerator.VendorMetaX)
+}
+
+func parseMetaXCSVFor(out, vendor string) []Metric {
 	lines := strings.Split(out, "\n")
 	headerIndex := -1
 	for i, line := range lines {
@@ -233,7 +241,7 @@ func parseMetaXCSV(out string) []Metric {
 		if hasBDF {
 			bdf = accelerator.NormalizeBDF(fields[bdfColumn])
 		}
-		m := Metric{Index: index, Vendor: accelerator.VendorMetaX, Values: map[string]float64{}}
+		m := Metric{Index: index, Vendor: vendor, Values: map[string]float64{}}
 		valid := true
 		for _, field := range []struct {
 			column, name string
