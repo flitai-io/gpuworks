@@ -1019,11 +1019,13 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `usage_report.go` `usageLifecycle`（c）：同上，实例的生命周期事件。
 - `usage_query.go` `UsageEarliestAcrossTenants`（a）：用量分析的整台安装视图读所有租户最早的小时与天。
 - `usage_query.go` `usageBucketsAcrossTenants`（a）：`UsageHourBucketsAcrossTenants`、`UsageDayBucketsAcrossTenants` 的读：用量分析的整台安装视图（`GET /api/v1/analytics/usage`）按小时或天汇总所有租户的用量（ADR 0099 决策 6 只把各 key 的用量改到租户句柄）。
+- `usage_query.go` `cardTimeByAccountAcrossTenants`（a）：`CardTimeByAccountAcrossTenants`、`CardTimeDayByAccountAcrossTenants` 的读：整台安装的卡时视图按租户与账号汇总计量的卡时。
 - `usage_query.go` `usageByDeploymentAcrossTenants`（a）：`UsageByDeploymentAcrossTenants`、`UsageDayByDeploymentAcrossTenants` 的读：卡时（`GET /api/v1/analytics/gpu-time`）按部署读所有租户的 token。
 - `usage_query.go` `usageGroupsAcrossTenants`（a）：`UsageHourGroupsAcrossTenants`、`UsageDayGroupsAcrossTenants` 的读：整台安装视图按 key、账号、部署与来源分组。
 - `usage_stats.go` `DeletedDeployments`（c）：用量按部署 id 取删掉的部署的名字。
 - `usage_stats.go` `GPUTimeSnapshot`（c）：卡时快照读所有活的实例。
 - `usage_stats.go` `RetainUsage`（c）：保留期删除所有租户过期的小时与天（决策 6）。
+- `usage_stats.go` `addDeploymentOwners`（c）：卡时快照按部署 id 取显存上限、租户与所有者账号。
 - `usage_stats.go` `UsageRowCounts`（c）：数据保留的状态数整台安装的用量行。
 - `usage_stats.go` `backfillTenants`（c）：从请求日志补历史用量时，日志不记租户（决策 5），按部署 id 读部署（删掉的读 `deleted_deployments`）、按 key id 读 key 的租户；行经各租户的句柄写。
 - `usage_stats.go` `usageDayTenants`（c）：按天汇总先读这一天有小时或天行的租户，再经各租户的句柄汇总（决策 6）。
@@ -1032,6 +1034,7 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `wake_waiting.go` `MarkWakeWaiting`（c）：记下等待唤醒的实例。
 - `yield_policy.go` `SetDeploymentYieldPolicy`（c）：按 id 改部署的让出策略；调用方按 id 读出了部署。
 - `yield_policy.go` `SharingDeployments`（c）：规划与共卡读所有让出策略不是 never 的部署；卡由所有租户共用。设出让策略的回答（`deployment/yield_policy.go` 的 `idleNeighbours`）只点名其中与该部署同租户的。
+- `card_claims.go` `computeContainerHoldings`（c）：卡时快照读所有租户的算力容器持有的卡与它们的归属。
 - `card_claims.go` `heldClaims`（c）：卡账本：部署放置、舰队视图与认领读所有租户整卡持有的卡，卡是平台共用的。
 - `card_claims.go` `crashedLately`（c）：刚失败的实例的卡先留给它的部署，卡由所有租户共用，要看各租户的部署是否仍要运行。
 - `card_claims.go` `takenCards`（c）：认领时读节点上所有租户实例占着的卡。
@@ -1061,8 +1064,10 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `tenant_store_compute_container_claim.go` `memoryGiven`（c）：节点的内存由所有租户的计算容器共用，认领前按节点汇总已分出的内存。
 - `tenant_store_compute_container_claim.go` `queueClaim`（c）：等待队列是全平台共用的，按总长限流。
 - `tenant_store_compute_container_claim.go` `readQueue`（c）：认领时读所有租户排在前面的请求。
+- `tenant_store_compute_container_move.go` `movesFrom`（c）：读计算容器时查谁正在取它的文件，调用方已确认能读这些容器，来源与去向总是同一租户。
 - `compute_container_delete.go` `deleteComputeContainersTx`（c）：删除集函数：节点删除跨租户删计算容器。
 - `compute_container_images.go` `DeletingSavedImagesAcrossTenants`（a）：清理任务读所有租户待删除文件的保存镜像。
+- `compute_container_image_push.go` `PushingSavedImagesAcrossTenants`（a）：后台任务读所有租户正在推送的保存镜像。
 - `compute_container_images.go` `SavedImagesAcrossTenants`（a）：管理员的保存镜像列表。
 - `compute_container_images.go` `deleteSavedImagesTx`（c）：删除平台镜像目录行时一并删掉保存者记录。
 - `compute_container_ports.go` `AssignComputeContainerEntryPortsAcrossTenants`（c）：入口端口池是全平台共用的，一次给所有租户缺端口的容器分配。
@@ -1431,11 +1436,14 @@ CGO_ENABLED=0 go run ./scripts/sessionreach -members   # 每个成员与它的�
 - `api_routes_session`：归 `session` 的路由数，只降不升。新路由要归 `session` 时先看能否让它不经会话；
   确需放宽，按本文开头的格式写 `- 放宽` 行，原因写明它为什么必须调用会话（ADR 0126 决策 4：范围随分类走）。
 
+调整记录：
+
 - 放宽 `api_routes_session` 127→137（GWKS-1113）：网关新增部署地址 `/serve/*`（[ADR 0139](../docs/adr/0139-template-declared-routes-and-deployment-address.md)），与 `/v1/*` 同一个处理函数，按路由清单每个方法一条，共 10 条；它把请求经 agent 隧道转发到实例，必须调用会话，没有不经会话的做法；回落条件：网关入口的路由按入口而不是按方法计数（`/v1/*` 与 `/serve/*` 各算一条）后，降回 127 以下
 - 放宽 `api_routes_session` 137→138（GWKS-1289）：新增 `GET /api/v1/compute-containers/{id}/logs`，算力容器的日志只在它所在的节点上，读它必须经 agent 会话向节点实时取，没有不经会话的做法；回落条件：算力容器的日志随实例日志一样上送并入库，这条路由改为读库后，降回 137
 - 放宽 `api_routes_session` 138→139（GWKS-1289）：新增 `GET /api/v1/compute-containers/{id}/terminal`，算力容器里的交互 shell 只存在于它所在的节点上，按键与输出必须经 agent 会话实时往返，没有不经会话的做法；回落条件：节点、实例与算力容器的终端合并为一条路由后，降回 138 以下
 - 放宽 `api_routes_session` 139→140（GWKS-939）：P800 OAM 接入的后续功能（#809）新增管理员切分及恢复整卡共用的 POST 路由，需由目标 Agent 读取实时占用、操作本机 SR-IOV 并核对设备，控制端缓存无法完成；回落条件：节点维护统一为持久化任务、该路由不再直接调用 Agent 时降回 139
 - 放宽 `api_routes_session` 140→141（GWKS-1289）：新增 `POST /api/v1/compute-containers/image-program`，新建算力容器时显示镜像自带的启动命令；要拉取镜像的节点才有到镜像仓库的网络与凭据，用户保存的镜像也只在节点上，由 server 按用户填写的地址直接访问则等于让普通用户指使 server 连接任意主机，没有不经会话的做法；回落条件：镜像自带的启动命令随节点镜像清单上报并入库，这条路由改为读库后，降回 140
+- 放宽 `api_routes_session` 141→142（GWKS-843）：下载单次已结束的调试会话时，Server 通过 `diagnostics.read` 读取当时参与节点本地保留的会话日志，旧会话的节点文件同样只保存在 Agent；回落条件：会话日志在结束后已可靠归集至 Server 且历史会话也可直接从本地下载时，将该路由归为 control_plane 并降回 141
 
 图的规则（`scripts/sessionreach/graph.go`）：边是静态调用，以及对本包函数、方法值、闭包的任何引用；构造本包类型的值
 （复合字面量、`new`、类型转换）引用它的全部方法；写进本包变量（局部变量、包级变量）与结构字段的值，从读它的地方都可到达，

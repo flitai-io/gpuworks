@@ -12,18 +12,18 @@ import (
 )
 
 func TestCatalogOwnsDGPUMemoryQuotaDeclaration(t *testing.T) {
-	testImageDeclaration(t, "gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r1", "dgpu")
+	testImageDeclaration(t, "gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r1", "dgpu", nil)
 }
 
 func TestCatalogOwnsMooncakeDeclaration(t *testing.T) {
-	testImageDeclaration(t, "gpuworks/gpuworks-runner:dtk26.04-vllm0.18.1-r2", "mooncake")
+	testImageDeclaration(t, "gpuworks/gpuworks-runner:dtk26.04-vllm0.18.1-r2", "mooncake", new(false))
 }
 
 func TestCatalogOwnsPDIPCDeclaration(t *testing.T) {
-	testImageDeclaration(t, "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1", "pd_ipc")
+	testImageDeclaration(t, "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1", "pd_ipc", new(false))
 }
 
-func testImageDeclaration(t *testing.T, image, capability string) {
+func testImageDeclaration(t *testing.T, image, capability string, seedValue *bool) {
 	st, err := store.Open(memdb.DSN(t, "imagecatalog_capability"), bus.New())
 	if err != nil {
 		t.Fatal(err)
@@ -54,8 +54,8 @@ func testImageDeclaration(t *testing.T, image, capability string) {
 			t.Fatalf("capability declaration for %q: row=%+v, want %v", ref, row, want)
 		}
 	}
-	check(image, new(false))
-	check(mirror, new(false))
+	check(image, seedValue)
+	check(mirror, seedValue)
 	check("swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1", nil)
 
 	importCapability := func(version string, support *bool) {
@@ -90,4 +90,10 @@ func testImageDeclaration(t *testing.T, image, capability string) {
 	}
 	importCapability("test-supported", new(true))
 	importCapability("test-cleared", nil)
+	importCapability("test-unsupported", new(false))
+	if _, err := ImportManifest(st.ImageCatalogRepo(), SeedJSON()); err != nil {
+		t.Fatal(err)
+	}
+	check(image, seedValue)
+	check(mirror, seedValue)
 }

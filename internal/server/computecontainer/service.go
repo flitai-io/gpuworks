@@ -15,10 +15,11 @@ import (
 type Config struct {
 	Store Store
 	// InTenant is a tenant's part of Store.
-	InTenant func(tenantID uint) TenantStore
-	Nodes    Nodes
-	Metrics  Metrics
-	Entry    Entry // nil while the site has none
+	InTenant  func(tenantID uint) TenantStore
+	Nodes     Nodes
+	Transfers Transfers
+	Metrics   Metrics
+	Entry     Entry // nil while the site has none
 	// ServerPorts are the server's own TCP ports. Compute containers may reach them
 	// on any node: the server may run on it, and elsewhere nothing answers.
 	ServerPorts func() []int
@@ -45,6 +46,7 @@ type Service struct {
 	Config
 	fleet *fleetView
 	live  *liveReports
+	moves *moves
 }
 
 // New makes a Service.
@@ -58,7 +60,7 @@ func New(c Config) *Service {
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &Service{Config: c, fleet: newFleetView(c.nodes, c.Now), live: newLiveReports()}
+	return &Service{Config: c, fleet: newFleetView(c.nodes, c.Now), live: newLiveReports(), moves: newMoves()}
 }
 
 // WithStore is s over another handle of the same store, sharing what s keeps

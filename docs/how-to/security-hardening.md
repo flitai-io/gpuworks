@@ -13,19 +13,29 @@ GPUWorks 的安全架构遵循四条基本原则：
 3. **收紧永远零阻力，放宽才触发核验**：关闭 Web 终端总开关、断开在途会话、关闭 MCP、缩紧出站或会话策略、吊销令牌、停用插件及日常模型部署永不弹出额外验证，确保应急止血零卡顿；只有放宽策略、打开宿主机终端或提权时才触发高危二次确认。
 4. **默认值分层设定，保障平滑升级**：对常规推理无需开放且风险极高的路径默认从严，如 `/v1` 强制鉴权、`allow_container_host_access: false` 与 `console_upgrade: signed_only`；对强依赖小团队使用习惯的能力默认保持平滑并支持一键收紧，如 `webterm_max_mode: host`、`step_up_mode: off` 与节点默认允许终端。
 
-下图展示了当 Web 控制面失陷时的三条直达宿主机 `root` 扩权通路，以及 GPUWorks 的硬边界拦截闭环：
+下图展示了三层控制权分离（Web 控制台 / 控制面 `server.yaml` / 计算节点本地 CLI），说明为何即使管理员凭据泄露也无法通过网页抬高底层安全上限：
 
-![红蓝推演：拿到 Web 管理员密码后，三条暗道如何逐一撞上 server.yaml 硬墙](../assets/diagrams/security/zh/security-escalation.png)
+![三层控制权分离：为何网页无法抬高宿主机与节点底线](../assets/diagrams/security/zh/security-escalation.png)
 
-## 整体安全架构与五道信任边界
+## 整体安全架构与三道信任边界
 
-GPUWorks 由控制面 `gpuworks` 与计算节点 `gpuworks-agent` 两个静态单二进制组成。整个平台划分为控制面、数据面、节点接入面与计算节点四类平面，由五道信任边界逐层隔离：
+GPUWorks 由控制面 `gpuworks` 与计算节点 `gpuworks-agent` 两个静态单二进制组成。系统以三道清晰的信任边界隔离网络入口、控制面、计算节点与推理容器，同时诚实划定边界终点——若攻击者已取得宿主机 `root`，该宿主机上的软件层不再构成边界：
 
-![为什么一个密码就能打穿整片 GPU 集群：传统扁平架构与 GPUWorks 水密隔舱爆炸半径对比](../assets/diagrams/security/zh/security-architecture.png)
+![GPUWorks 的三道信任边界与边界终点](../assets/diagrams/security/zh/security-architecture.png)
+
+> **公网与高危环境上线前必做 5 件事**
+>
+> GPUWorks 默认面向可信内网开箱即用；若对外暴露 `/v1` 推理服务或处于公网可达的高危网络，上线前请务必逐项完成：
+>
+> 1. **分端口与反代隔离**：将管理控制台与 `/v1` 推理网关拆至不同监听端口，管理面放 VPN / 内网或 IP 白名单 + HTTPS 反代之后，并正确配置 `trusted_proxies` 防止登录限流误伤全员。
+> 2. **强制两步验证与二次确认**：为所有管理员账号绑定 TOTP，并在「设置 → 安全」开启 `step_up_mode`（`totp` 或 `password_and_totp`）。
+> 3. **控制面与计算节点双向关闭 Web Terminal**：在控制面 `server.yaml` 将 `webterm_max_mode` 设为 `off` 并重启；同时在计算节点安装时传 `--enable-web-terminal-host no --enable-web-terminal-container no`，或在存量节点免重启执行 `sudo gpuworks-agent web-terminal --disable-host --disable-container`（确需保留容器排障时至少将控制面收紧为 `container`、节点禁用宿主机终端，按需临时 `--enable-host 30m`）。
+> 4. **锁死容器宿主机访问与升级入口**：保持 `allow_container_host_access: false`，公网环境将 `console_upgrade` 设为 `off`（或至少保持默认 `signed_only`，严禁设为 `all`）。
+> 5. **最小权限令牌与审计巡检**：按需签发最小范围平台令牌，定期巡检审计日志并熟悉文末 30 秒止血步骤。
 
 ## 网络架构与流量隔离
 
-![网络防线图解：三面网卡隔离与反代真实 IP 限流正反示例](../assets/diagrams/security/zh/security-network.png)
+![公网与高危环境的最小暴露拓扑](../assets/diagrams/security/zh/security-network.png)
 
 ### 控制面、节点面与推理面三面分流
 
@@ -92,7 +102,7 @@ GPUWorks 绝不按用户名或邮箱自动合并外部身份，防止外部身�
 
 管理员可在「设置 → 安全」开启高危操作二次身份确认，选择 `password`、`totp` 或 `password_and_totp`。
 
-![同一后台的红绿双通道：应急止血零弹窗，高危放宽才核验](../assets/diagrams/security/zh/security-stepup.png)
+![三条高危路径的逐层校验机制](../assets/diagrams/security/zh/security-stepup.png)
 
 关键行为与边界：
 
@@ -143,8 +153,6 @@ console_upgrade: signed_only
 GPUWorks 支持无 SSH 接入计算节点，节点通过一次性安装命令主动外连控制面，无需将计算节点 SSH 密码存入平台或下发平台 SSH 公钥。节点独立 Token 仅保存在权限为 `0600` 的 `<state>/gpuworks-agent.conf` 中，绝不出现在 `ps` 进程列表、`systemd unit` 或启动脚本里。
 
 ### Agent 本地终端主权与热控制 CLI
-
-![计算节点本地主权图解：免重启 30 分钟临时放行生命周期](../assets/diagrams/security/zh/security-upgrade-node.png)
 
 对于跨团队共享节点或核心生产节点，节点运维可通过两步把终端主权留在节点本机：
 

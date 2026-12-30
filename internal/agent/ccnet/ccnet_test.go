@@ -208,14 +208,13 @@ func TestAFilterLoadedInAnotherOrderIsLoadedAgain(t *testing.T) {
 // A rule that accepts or returns would open the forward chain, were the order
 // of its rules ever another than the one written.
 func TestTheForwardChainOnlyRefuses(t *testing.T) {
-	for _, rules := range []string{render(Policy{Allow: []netip.Prefix{netip.MustParsePrefix("10.1.0.0/16")},
-		Deny: []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8")}, Resolvers: []netip.Addr{netip.MustParseAddr("10.2.0.53")}, NodePorts: []int{8800}}), render6()} {
-		got := targets(rules, forwardChain)
+	for _, rules := range []string{render(Policy{Reach: Reach{Allow: prefixes("10.1.0.0/16"), Deny: prefixes("10.0.0.0/8")}, Own: map[netip.Addr]Reach{netip.MustParseAddr("100.96.0.5"): {Deny: prefixes("0.0.0.0/0")}}, Resolvers: []netip.Addr{netip.MustParseAddr("10.2.0.53")}, NodePorts: []int{8800}}), render6()} {
+		got := append(targets(rules, forwardChain), targets(rules, ownChain)...)
 		if len(got) == 0 {
 			t.Fatal("no rules")
 		}
 		for _, target := range got {
-			if target != "REJECT" && target != "DROP" {
+			if target != "REJECT" && target != "DROP" && target != ownChain {
 				t.Fatalf("targets = %v", got)
 			}
 		}
@@ -223,15 +222,25 @@ func TestTheForwardChainOnlyRefuses(t *testing.T) {
 }
 
 func TestPolicyRendersDeniedNetworksAndNodePorts(t *testing.T) {
-	got := render(Policy{Deny: []netip.Prefix{netip.MustParsePrefix("10.9.8.7/16"), netip.MustParsePrefix("10.9.0.0/16"), netip.MustParsePrefix("fd00::/8")},
+	got := render(Policy{Reach: Reach{Deny: prefixes("10.9.8.7/16", "10.9.0.0/16", "fd00::/8")},
+		Own:       map[netip.Addr]Reach{netip.MustParseAddr("100.96.0.7"): {}, netip.MustParseAddr("100.96.0.5"): {Allow: prefixes("128.0.0.0/1"), Deny: prefixes("0.0.0.0/0")}},
 		NodePorts: []int{8800, 443, 8800, 0}})
 	want := `*filter
 :GPUWORKS-CC-FWD - [0:0]
+:GPUWORKS-CC-OWN - [0:0]
 :GPUWORKS-CC-IN - [0:0]
 -A GPUWORKS-CC-FWD -o gwcc0 -j REJECT --reject-with icmp-admin-prohibited
+-A GPUWORKS-CC-FWD -s 100.96.0.5/32 -g GPUWORKS-CC-OWN
+-A GPUWORKS-CC-FWD -s 100.96.0.7/32 -g GPUWORKS-CC-OWN
 -A GPUWORKS-CC-FWD -d 169.254.0.0/16 -j REJECT --reject-with icmp-admin-prohibited
 -A GPUWORKS-CC-FWD -d 100.100.100.200/32 -j REJECT --reject-with icmp-admin-prohibited
 -A GPUWORKS-CC-FWD -d 10.9.0.0/16 -j REJECT --reject-with icmp-admin-prohibited
+-A GPUWORKS-CC-OWN -o gwcc0 -j REJECT --reject-with icmp-admin-prohibited
+-A GPUWORKS-CC-OWN -s 100.96.0.5/32 -d 169.254.0.0/16 -j REJECT --reject-with icmp-admin-prohibited
+-A GPUWORKS-CC-OWN -s 100.96.0.5/32 -d 100.100.100.200/32 -j REJECT --reject-with icmp-admin-prohibited
+-A GPUWORKS-CC-OWN -s 100.96.0.5/32 -d 0.0.0.0/1 -j REJECT --reject-with icmp-admin-prohibited
+-A GPUWORKS-CC-OWN -s 100.96.0.7/32 -d 169.254.0.0/16 -j REJECT --reject-with icmp-admin-prohibited
+-A GPUWORKS-CC-OWN -s 100.96.0.7/32 -d 100.100.100.200/32 -j REJECT --reject-with icmp-admin-prohibited
 -A GPUWORKS-CC-IN -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 -A GPUWORKS-CC-IN -p udp --dport 53 -j ACCEPT
 -A GPUWORKS-CC-IN -p tcp --dport 53 -j ACCEPT

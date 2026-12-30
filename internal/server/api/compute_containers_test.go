@@ -222,7 +222,7 @@ func TestComputeContainerWire(t *testing.T) {
 	got := strings.ReplaceAll(strings.TrimSpace(rec.Body.String()), cc.ID, "ID")
 	got = regexp.MustCompile(`"\d{4}-\d\d-\d\dT[^"]*"`).ReplaceAllString(got, `"TIME"`)
 	got = regexp.MustCompile(`"owner_id":\d+`).ReplaceAllString(got, `"owner_id":N`)
-	const want = `{"id":"ID","name":"train","owner_id":N,"owner":"ann","state":"pending","node_uuid":"cc-node","node":"cc-node","image":"ubuntu:24.04","template":"","gpu":{"vendor":"nvidia","model":"H100","count":1,"indexes":[0]},"cpu_millis":8000,"memory_bytes":85899345920,"volume":null,"mounts":[],"ports":[{"port":8888,"name":"jupyter","protocol":"http","visibility":"public","url":"","address":""}],"snapshot":null,"ssh_keys":[],"ssh_command":"","ssh_config":"","system_disk_bytes":null,"unisolated":false,"program_exit_code":null,"queue_ahead":null,"wait_deadline":null,"idle_since":null,"idle_stop_at":null,"idle_stop_soon":false,"actions":["delete","edit_ports","edit_ssh_keys","stop"],"created_at":"TIME","started_at":null,"stopped_at":null}`
+	const want = `{"id":"ID","name":"train","owner_id":N,"owner":"ann","state":"pending","node_uuid":"cc-node","node":"cc-node","image":"ubuntu:24.04","template":"","gpu":{"vendor":"nvidia","model":"H100","count":1,"indexes":[0]},"cpu_millis":8000,"memory_bytes":85899345920,"volume":null,"mounts":[],"ports":[{"port":8888,"name":"jupyter","protocol":"http","visibility":"public","url":"","address":""}],"snapshot":null,"move":null,"ssh_keys":[],"network":{"mode":"site","allow_networks":[],"deny_networks":[]},"ssh_command":"","ssh_config":"","system_disk_bytes":null,"unisolated":false,"program_exit_code":null,"limits_hidden":"","queue_ahead":null,"wait_deadline":null,"idle_since":null,"idle_stop_at":null,"idle_stop_soon":false,"actions":["delete","edit_ports","edit_ssh_keys","stop"],"created_at":"TIME","started_at":null,"stopped_at":null}`
 	if got != want {
 		t.Fatalf("wire =\n%s\nwant\n%s", got, want)
 	}
@@ -246,6 +246,33 @@ func TestAProgramRunsOnlyWhenAsked(t *testing.T) {
 	for _, spec := range specs {
 		if !spec.RunProgram {
 			t.Errorf("%s does not run its program", spec.Name)
+		}
+	}
+}
+
+// Of the official images those with a web interface run it unless told not to,
+// and a client that does not know them needs no rule of its own.
+func TestAnOfficialImageRunsItsWebInterfaceUnlessToldNotTo(t *testing.T) {
+	site := newComputeContainerSite(t)
+	ann, bob := site.signIn(store.DefaultTenantID, "ann", "user"), site.signIn(store.DefaultTenantID, "bob", "user")
+	var offers dto.ComputeContainerOffers
+	if err := json.Unmarshal(site.do(ann, "GET", "/api/v1/compute-containers/offers", "").Body.Bytes(), &offers); err != nil || len(offers.Images) == 0 {
+		t.Fatalf("%d official images (%v)", len(offers.Images), err)
+	}
+	want := map[string]bool{}
+	for _, image := range offers.Images {
+		byDefault, told := image.ID+"-default", image.ID+"-told"
+		want[byDefault], want[told] = image.WebPort != 0, false
+		site.decode(site.do(ann, "POST", "/api/v1/compute-containers", `{"name":"`+byDefault+`","image":"`+image.Image+`","gpu":{"count":0}}`), http.StatusCreated)
+		site.decode(site.do(bob, "POST", "/api/v1/compute-containers", `{"name":"`+told+`","image":"`+image.Image+`","run_program":false,"gpu":{"count":0}}`), http.StatusCreated)
+	}
+	specs, _, err := computeContainersOn(site.st).NodeState(site.node)
+	if err != nil || len(specs) != len(want) {
+		t.Fatalf("the node is told %d containers of %d (%v)", len(specs), len(want), err)
+	}
+	for _, spec := range specs {
+		if spec.RunProgram != want[spec.Name] {
+			t.Errorf("%s runs its program: %v", spec.Name, spec.RunProgram)
 		}
 	}
 }
@@ -300,7 +327,7 @@ func TestOffersSayWhatTheSiteAllows(t *testing.T) {
 	})
 	ann := site.signIn(store.DefaultTenantID, "ann", "user")
 	rec := site.do(ann, "GET", "/api/v1/compute-containers/offers", "")
-	const want = `"usable_nodes":1,"cpu_only":{"cpu_millis":4000,"memory_bytes":17179869184},"max_cpu_only":{"cpu_millis":8000,"memory_bytes":34359738368},"public_ports":false,"max_keep_hours":12}`
+	const want = `"usable_nodes":1,"cpu_only":{"cpu_millis":4000,"memory_bytes":17179869184},"max_cpu_only":{"cpu_millis":8000,"memory_bytes":34359738368},"public_ports":false,"max_keep_hours":12,"volume_limit_bytes":214748364800,"volume_hard_limit":true,"images":[{"id":"torch","image":"gpuworks/gpuworks-compute-container:torch2.13.0-cuda12.9-r1","web_port":8888,"run_program":true,"vendor":"nvidia"},`
 	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.HasPrefix(body, `{"items":[{"vendor":"nvidia","model":"H100"`) || !strings.Contains(body, want) {
 		t.Fatalf("offers = %d %s", rec.Code, body)
 	}
@@ -359,10 +386,10 @@ func TestAPolicyChangeNamesOnlyItsFields(t *testing.T) {
 		t.Fatalf("env = %s", got["env"])
 	}
 	got = put(`{"entry":{"ssh_listen":["0.0.0.0:2222"],"ssh_address":"","http_listen":"","http_address":""}}`, http.StatusOK)
-	if string(got["env"]) != `{"B":"3"}` || string(got["entry"]) != `{"ssh_listen":["0.0.0.0:2222"],"ssh_address":"","http_address":"","http_listen":""}` {
+	if string(got["env"]) != `{"B":"3"}` || string(got["entry"]) != `{"ssh_listen":["0.0.0.0:2222"],"ssh_address":"","http_address":"","http_listen":"","tcp_listen":"","tcp_address":""}` {
 		t.Fatalf("policy = env %s, entry %s", got["env"], got["entry"])
 	}
-	const state = `{"from_file":true,"ssh":null,"http":{"host":"*.apps.example.com","port":"","listening":true,"failures":[]},"http_on_console_host":false,"suggested_ssh_listen":"0.0.0.0:2222","suggested_http_listen":"0.0.0.0:20000-20099"}`
+	const state = `{"from_file":true,"ssh":null,"http":{"host":"*.apps.example.com","port":"","listening":true,"failures":[]},"tcp":null,"http_on_console_host":false,"suggested_ssh_listen":"0.0.0.0:2222","suggested_http_listen":"0.0.0.0:20000-20099","suggested_tcp_listen":"0.0.0.0:21000-21099"}`
 	if string(got["entry_state"]) != state {
 		t.Fatalf("entry_state = %s, want %s", got["entry_state"], state)
 	}

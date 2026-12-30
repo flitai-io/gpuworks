@@ -15,6 +15,8 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/computecontainer"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -169,6 +171,32 @@ func TestOpeningAPort(t *testing.T) {
 	site.want(site.do(ann, "POST", path+"/ports/9999/open", ""), 404, "COMPUTE_CONTAINER_NOT_FOUND")
 	site.want(site.do(ann, "POST", path+"/ports/5432/open", ""), 404, "COMPUTE_CONTAINER_NOT_FOUND")
 
+	// One with a password: whoever is signed in to the console needs none.
+	rec := site.do(ann, "PATCH", path+"/ports/7860", `{"visibility":"password","password":"open sesame"}`)
+	if strings.Contains(rec.Body.String(), "sesame") || strings.Contains(rec.Body.String(), "argon2") {
+		t.Errorf("the password is answered: %s", rec.Body)
+	}
+	for _, p := range site.decode(rec, http.StatusOK).Ports {
+		if p.Port == 7860 && p.Visibility != ccrow.VisibilityPassword {
+			t.Errorf("shown as %s", p.Visibility)
+		}
+	}
+	if got := open(ann, "7860"); got.URL != enter || got.Ticket == "" {
+		t.Errorf("with a password: %+v", got)
+	}
+	guard := func() (bool, bool) {
+		t.Helper()
+		public, hash, err := site.deps.ComputeContainers.(*computecontainer.Service).PortGuard(cc.ID, 7860)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return public, auth.VerifyPassword("open sesame", hash)
+	}
+	if public, asks := guard(); public || !asks {
+		t.Errorf("guarded by public=%v password=%v", public, asks)
+	}
+	site.want(site.do(ann, "PATCH", path+"/ports/7860", `{"visibility":"password"}`), 400, "COMPUTE_CONTAINER_REQUEST_INVALID")
+
 	// Without public ports on the site, those declared so are private at once.
 	p := site.st.ComputeContainerPolicy()
 	p.PublicPorts = false
@@ -178,6 +206,10 @@ func TestOpeningAPort(t *testing.T) {
 	if got := open(ann, "8888"); got.Ticket == "" {
 		t.Errorf("public ports are off: %+v", got)
 	}
+	if public, asks := guard(); public || asks {
+		t.Errorf("public ports are off: public=%v password=%v", public, asks)
+	}
+	site.want(site.do(ann, "PATCH", path+"/ports/7860", `{"visibility":"password","password":"open sesame"}`), 403, "COMPUTE_CONTAINER_PUBLIC_PORTS_OFF")
 	for _, p := range site.decode(site.do(ann, "GET", path, ""), http.StatusOK).Ports {
 		if p.Protocol == ccrow.PortHTTP && p.Visibility != ccrow.VisibilityPrivate {
 			t.Errorf("shown as %s", p.Visibility)

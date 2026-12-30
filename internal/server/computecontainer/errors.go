@@ -62,11 +62,24 @@ func refusal(cc ccrow.ComputeContainer, err error) error {
 	return err
 }
 
+// imageRefusal is refusal for a request about saved image i itself.
+func imageRefusal(i ccrow.SavedImage, err error) error {
+	switch {
+	case errors.Is(err, ccrow.ErrNotFound):
+		return notFound("image")
+	case errors.Is(err, ccrow.ErrState):
+		return messages.WrapProductError(messages.ErrorComputeContainerImagePushState, "the image is being pushed or deleted, was pushed already, or is on no node", nil, err)
+	}
+	return refusal(ccrow.ComputeContainer{Name: i.Name}, err)
+}
+
 // volumeRefusal is refusal for a request about volume v itself.
 func volumeRefusal(v ccrow.Volume, err error) error {
 	switch {
 	case errors.Is(err, ccrow.ErrNotFound):
 		return notFound("volume")
+	case errors.Is(err, ccrow.ErrVolumeShrinks):
+		return invalid("limit_bytes", ReasonShrinks)
 	case errors.Is(err, ccrow.ErrState):
 		return messages.WrapProductError(messages.ErrorComputeContainerState, "the data volume is "+string(v.State)+", which does not allow this",
 			map[string]any{"state": string(v.State)}, err)

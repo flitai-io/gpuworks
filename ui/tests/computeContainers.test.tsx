@@ -140,6 +140,23 @@ test("the drawer of a running container gives the ways in", async () => {
   assert.ok(within(drawer).getByRole("button", { name: fill(t.port.open, { port: 8888 }) }));
 });
 
+test("a container that reads the whole machine's numbers says so beside its node, and only then", async () => {
+  for (const [hidden, text] of [["cpu_memory", t.drawer.limitsHiddenAll], ["cpu", t.drawer.limitsHiddenCPU], ["", ""]] as const) {
+    serve([container({ limits_hidden: hidden })]);
+    const user = mount("/compute-containers?detail=cc-0123456789ab");
+    const drawer = await screen.findByRole("dialog");
+    await within(drawer).findByRole("link", { name: t.action.terminal });
+    const warning = within(drawer).queryByRole("button", { name: t.drawer.limitsHidden });
+    assert.equal(warning !== null, hidden !== "");
+    if (warning) {
+      await user.hover(warning);
+      const [first] = text.split("\n");
+      await waitFor(() => assert.ok(screen.getAllByText((_, node) => node?.textContent?.startsWith(first!) ?? false).length > 0));
+    }
+    cleanup();
+  }
+});
+
 test("a start refused for lack of cards offers the server's other ways", async () => {
   serve([container({ state: "stopped", actions: ["start", "delete"] })]);
   computeContainerApi.start = async (id, request) => {
@@ -197,6 +214,58 @@ test("saving as an image asks for a name and sends it", async () => {
   await waitFor(() => assert.deepEqual(calls.filter((call) => call[0] === "save"), [["save", "cc-0123456789ab", "my-env"]]));
 });
 
+test("a stopped container is moved to another node, and the new one is shown", async () => {
+  const old = container({ state: "stopped", actions: ["start", "move", "delete"], volume: volume({ shared: false }) });
+  const moved = container({ id: "cc-ba9876543210", name: "train-b", state: "moving", node_uuid: "node-2", node: "gpu-02", actions: ["delete"],
+    move: { from: old.id, step: "system_disk", bytes_done: 2 * 1024 ** 3, bytes_total: 5 * 1024 ** 3 } });
+  serve([old, moved]);
+  computeContainerApi.offers = async () => offers({ items: [offer({ nodes: [...offer().nodes, { uuid: "node-2", name: "gpu-02", gpus_by_memory: 4, gpus: [{ index: 0, free: true }] }] })] });
+  computeContainerApi.move = async (id, request) => { calls.push(["move", id, request]); return moved; };
+  const user = mount(`/compute-containers?detail=${old.id}`);
+  await user.click(await screen.findByRole("button", { name: t.action.move }));
+  const dialog = await screen.findByRole("dialog", { name: fill(t.move.title, { name: old.name }) });
+  assert.ok(within(dialog).getByText(t.move.bodyVolume));
+  within(dialog).getByRole("combobox", { name: t.create.node }).focus();
+  await user.keyboard("{Enter}");
+  assert.equal(screen.queryByRole("option", { name: /gpu-01/ }), null, "the node it is on");
+  (await screen.findByRole("option", { name: /gpu-02/ })).focus();
+  await user.keyboard("{Enter}");
+  assert.equal(within(dialog).queryByLabelText(t.create.gpus), null, "no card is held before the files are there");
+  await user.type(within(dialog).getByLabelText(t.move.name), "train-b");
+  await user.click(within(dialog).getByRole("button", { name: t.move.submit }));
+  await screen.findByText(fill(t.move.system_disk, { progress: fill(t.move.of, { done: "2.0 GiB", total: "5.0 GiB" }) }));
+  assert.deepEqual(calls.filter(([name]) => name === "move"), [["move", old.id,
+    { name: "train-b", gpu: { vendor: "nvidia", model: "RTX 4090", count: 2, node_uuid: "node-2" }, size: {} }]]);
+});
+
+test("moving a container with a shared volume says who has the volume afterwards", async () => {
+  const old = container({ state: "stopped", actions: ["start", "move", "delete"], volume: volume({ shared: true }) });
+  serve([old]);
+  const user = mount(`/compute-containers?detail=${old.id}`);
+  await user.click(await screen.findByRole("button", { name: t.action.move }));
+  assert.ok(within(await screen.findByRole("dialog", { name: fill(t.move.title, { name: old.name }) })).getByText(t.move.bodyShared));
+});
+
+test("a move under way and one that failed say what is going on", async () => {
+  const rest = { bytes_done: 0, bytes_total: null };
+  serve([
+    container({ state: "moving", cpu_millis: 0, memory_bytes: 0, actions: ["delete"], move: { from: "cc-1", step: "saving", ...rest } }),
+    container({ id: "cc-1", state: "stopped", actions: [], moving_to: "cc-0123456789ab" }),
+    container({ id: "cc-2", state: "failed", code: "COMPUTE_CONTAINER_MOVE_FAILED", message: "no space left on device", actions: ["start", "delete"], move: { from: "cc-3", step: "", ...rest } }),
+  ]);
+  mount("/compute-containers?detail=cc-0123456789ab");
+  await screen.findByText(t.move.saving);
+  assert.ok(screen.getByText(t.move.keepStopped));
+  assert.equal(screen.queryByText(t.drawer.resources), null, "it was given nothing yet");
+  cleanup();
+  mount("/compute-containers?detail=cc-1");
+  await screen.findByText(t.move.source);
+  cleanup();
+  mount("/compute-containers?detail=cc-2");
+  await screen.findByText("no space left on device");
+  assert.ok(screen.getByRole("button", { name: t.action.start }));
+});
+
 test("a data volume is resized in GiB, and 0 is no limit", async () => {
   computeContainerApi.resizeVolume = async (id, limit) => { calls.push(["resize", id, limit]); return volume({ id }); };
   const user = mount("/compute-containers?tab=volumes");
@@ -229,8 +298,101 @@ test("a container is created from the keyboard, with the default storage", async
   await user.keyboard("{Enter}");
   await waitFor(() => assert.equal(calls.filter((call) => call[0] === "create").length, 1));
   assert.deepEqual(calls.find((call) => call[0] === "create")?.[1], {
-    name: "train-b", image: "ubuntu:24.04", gpu: { vendor: "nvidia", model: "RTX 4090", count: 1 }, volume: { name: "", storage_id: 2 }, ssh_key_ids: [7],
+    name: "train-b", image: "ubuntu:24.04", run_program: false, gpu: { vendor: "nvidia", model: "RTX 4090", count: 1 }, volume: { name: "", storage_id: 2 }, ssh_key_ids: [7],
   });
+});
+
+test("an official image brings the port and the password of its web interface, and another image takes them back", async () => {
+  serve([]);
+  computeContainerApi.create = async (request) => { calls.push(["create", request]); return container({ name: request.name }); };
+  const user = mount();
+  await user.click((await screen.findAllByRole("button", { name: t.action.create }))[0]);
+  const dialog = await screen.findByRole("dialog");
+  await user.type(await within(dialog).findByRole("textbox", { name: new RegExp(`^${t.create.name}`) }), "lab");
+  await user.click(within(dialog).getByRole("combobox", { name: new RegExp(`^${t.create.model}`) }));
+  await user.click(await screen.findByRole("option", { name: /RTX 4090/ }));
+  const image = within(dialog).getByRole("combobox", { name: new RegExp(`^${t.create.image}`) });
+  const choose = async (title: string) => {
+    await user.clear(image);
+    await user.click(image);
+    await user.click(await screen.findByRole("option", { name: title }));
+  };
+  const submit = async () => {
+    await user.click(within(dialog).getByRole("button", { name: t.create.submit }));
+    await waitFor(() => assert.ok(calls.some(([kind]) => kind === "create")));
+    return calls.find(([kind]) => kind === "create")?.[1] as { image: string; ports?: unknown; web_password?: string; run_program?: boolean };
+  };
+  assert.equal(within(dialog).queryByLabelText(new RegExp(`^${t.create.webPassword}`)), null);
+
+  await choose(t.create.official.torch);
+  await user.type(within(dialog).getByLabelText(new RegExp(`^${t.create.webPassword}`)), "correct horse");
+  await choose(t.create.official.code);
+  assert.equal((within(dialog).getByLabelText(new RegExp(`^${t.create.webPassword}`)) as HTMLInputElement).value, "correct horse");
+  const sent = await submit();
+  assert.equal(sent.image, "gpuworks/cc:code");
+  assert.equal(sent.web_password, "correct horse");
+  assert.equal(sent.run_program, true);
+  assert.deepEqual(sent.ports, [{ port: 8080, name: t.create.official.code, protocol: "http", visibility: "public" }]);
+});
+
+test("an image without a web interface is sent without a port or a password", async () => {
+  serve([]);
+  computeContainerApi.create = async (request) => { calls.push(["create", request]); return container({ name: request.name }); };
+  const user = mount();
+  await user.click((await screen.findAllByRole("button", { name: t.action.create }))[0]);
+  const dialog = await screen.findByRole("dialog");
+  await user.type(await within(dialog).findByRole("textbox", { name: new RegExp(`^${t.create.name}`) }), "shell");
+  await user.click(within(dialog).getByRole("combobox", { name: new RegExp(`^${t.create.model}`) }));
+  await user.click(await screen.findByRole("option", { name: /RTX 4090/ }));
+  const image = within(dialog).getByRole("combobox", { name: new RegExp(`^${t.create.image}`) });
+  await user.click(image);
+  await user.click(await screen.findByRole("option", { name: t.create.official.torch }));
+  await user.type(within(dialog).getByLabelText(new RegExp(`^${t.create.webPassword}`)), "correct horse");
+  await user.clear(image);
+  await user.type(image, "ubuntu:24.04");
+  assert.equal(within(dialog).queryByLabelText(new RegExp(`^${t.create.webPassword}`)), null);
+  await user.click(within(dialog).getByRole("button", { name: t.create.submit }));
+  await waitFor(() => assert.ok(calls.some(([kind]) => kind === "create")));
+  const sent = calls.find(([kind]) => kind === "create")?.[1] as Record<string, unknown>;
+  assert.equal(sent.image, "ubuntu:24.04");
+  assert.ok(!("ports" in sent) && !("web_password" in sent));
+  assert.equal(sent.run_program, false);
+});
+
+test("a volume that is a disk is only made larger", async () => {
+  computeContainerApi.volumes = async () => ({ items: [volume({ min_limit_bytes: 100 * 1024 ** 3 })], total: 1 });
+  computeContainerApi.resizeVolume = async (id, limit) => { calls.push(["resize", id, limit]); return volume({ id }); };
+  const user = mount("/compute-containers?tab=volumes");
+  await user.click(await screen.findByRole("button", { name: t.volumes.resize }));
+  const dialog = await screen.findByRole("dialog");
+  const size = within(dialog).getByRole("spinbutton");
+  await user.clear(size);
+  await user.type(size, "50");
+  await user.click(within(dialog).getByRole("button", { name: t.volumes.save }));
+  assert.equal(calls.filter(([kind]) => kind === "resize").length, 0);
+  await user.clear(size);
+  await user.type(size, "150");
+  await user.click(within(dialog).getByRole("button", { name: t.volumes.save }));
+  await waitFor(() => assert.deepEqual(calls.at(-1), ["resize", "vol-0123456789ab", 150 * 1024 ** 3]));
+});
+
+test("a new volume keeps the site's hard limit unless the user switches it off", async () => {
+  computeContainerApi.createVolume = async (request) => { calls.push(["createVolume", request]); return volume(); };
+  const user = mount("/compute-containers?tab=volumes");
+  const create = async (name: string, change?: (dialog: HTMLElement) => Promise<void>) => {
+    await user.click((await screen.findAllByRole("button", { name: t.volumes.create }))[0]);
+    const dialog = await screen.findByRole("dialog");
+    const hard = await within(dialog).findByRole("switch", { name: t.create.hardLimit });
+    assert.equal(hard.getAttribute("aria-checked"), "true");
+    await user.type(within(dialog).getByRole("textbox", { name: new RegExp(t.create.volumeName) }), name);
+    if (change) await change(hard);
+    await user.click(within(dialog).getByRole("button", { name: t.volumes.create }));
+    await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+  };
+  await create("data");
+  assert.deepEqual(calls.at(-1), ["createVolume", { name: "data", storage_id: 2 }]);
+  await create("scratch", (hard) => user.click(hard));
+  assert.deepEqual(calls.at(-1), ["createVolume", { name: "scratch", storage_id: 2, hard_limit: false }]);
 });
 
 /** Opens the create dialog and fills in all it needs but the keys. */
@@ -266,7 +428,7 @@ test("the command starts out as the image's own, and only a changed one is sent"
   assert.ok(within(dialog).getByText(t.create.launchNoneHelp));
   await user.click(submit);
   const none = await sent(1);
-  assert.deepEqual([none.run_program, none.entrypoint], [undefined, undefined]);
+  assert.deepEqual([none.run_program, none.entrypoint], [false, undefined]);
   assert.deepEqual(asked, []);
 
   await user.click(within(dialog).getByRole("tab", { name: t.create.launchCommand }));
@@ -369,6 +531,34 @@ test("everybody changes their own keys on a container and sees the others'", asy
   await waitFor(() => assert.deepEqual(calls.find((call) => call[0] === "setKeys"), ["setKeys", "cc-0123456789ab", [7, 8]]));
 });
 
+test("one container's network is set by whom the server lets, and a list the mode has no use for is not asked", async () => {
+  serve([container({ actions: ["edit_network"], network: { mode: "internet", allow_networks: ["10.0.8.0/24"], deny_networks: [] } })]);
+  computeContainerApi.setNetwork = async (id, network) => { calls.push(["setNetwork", id, network]); return container(); };
+  const user = mount("/compute-containers?detail=cc-0123456789ab");
+  const drawer = await screen.findByRole("dialog");
+  const section = await within(drawer).findByRole("region", { name: t.reach.title });
+  assert.ok(within(section).getByText(t.reach.modes.internet) && within(section).getByText("10.0.8.0/24"));
+  await user.click(within(section).getByRole("button", { name: t.reach.edit }));
+  const dialog = await screen.findByRole("dialog", { name: t.reach.edit });
+  const choose = async (mode: string) => {
+    await user.click(within(dialog).getByRole("combobox"));
+    await user.click(await screen.findByRole("option", { name: mode }));
+  };
+  await choose(t.reach.modes.allowlist);
+  assert.equal(within(dialog).queryByRole("textbox", { name: new RegExp(`^${t.reach.deny}`) }), null);
+  await user.type(within(dialog).getByRole("textbox", { name: new RegExp(`^${t.reach.allow}`) }), "{End}{Enter}10.0.9.0/24");
+  await user.click(within(dialog).getByRole("button", { name: t.reach.save }));
+  await waitFor(() => assert.deepEqual(calls.find((call) => call[0] === "setNetwork"), ["setNetwork", "cc-0123456789ab", { mode: "allowlist", allow_networks: ["10.0.8.0/24", "10.0.9.0/24"], deny_networks: [] }]));
+});
+
+test("an owner sees the network of the container and does not change it", async () => {
+  serve([container()]);
+  mount("/compute-containers?detail=cc-0123456789ab");
+  const section = await within(await screen.findByRole("dialog")).findByRole("region", { name: t.reach.title });
+  assert.ok(within(section).getByText(t.reach.modes.site));
+  assert.equal(within(section).queryByRole("button"), null);
+});
+
 test("data volumes offer what each one's actions list", async () => {
   computeContainerApi.volumes = async () => ({
     items: [volume(), volume({ id: "ccv-2", name: "old", state: "trashed", purge_at: "2027-01-01T00:00:00Z", actions: ["restore", "purge"] })], total: 2,
@@ -398,6 +588,20 @@ test("a saved image is deleted only when the server lists it, and one being dele
   const confirm = await screen.findByRole("dialog");
   await user.click(within(confirm).getByRole("button", { name: t.images.delete }));
   await waitFor(() => assert.deepEqual(calls.at(-1), ["remove image", 41]));
+});
+
+test("a saved image is pushed where the server offers it, and says how that went", async () => {
+  computeContainerApi.savedImages = async () => ({ items: [savedImage({ actions: ["delete", "push"] }),
+    savedImage({ id: 42, name: "there", push_state: "pushed", registry_image: "r.example.com/a:x" }),
+    savedImage({ id: 43, name: "denied", push_state: "failed", push_message: "denied: no access" })], total: 3 });
+  computeContainerApi.pushSavedImage = async (id) => { calls.push(["push image", id]); };
+  const user = mount("/compute-containers?tab=images");
+  await screen.findByText(t.images.push.pushed);
+  assert.ok(screen.getByText(t.images.push.failed.replace("{{message}}", "denied: no access")));
+  await user.click(screen.getByRole("button", { name: t.images.push.action }));
+  const confirm = await screen.findByRole("dialog");
+  await user.click(within(confirm).getByRole("button", { name: t.images.push.confirm }));
+  await waitFor(() => assert.deepEqual(calls.at(-1), ["push image", 41]));
 });
 
 test("creating from a saved image opens the dialog with it filled in, and the next one is empty again", async () => {
@@ -538,4 +742,50 @@ test("the only GPU model is chosen at first, and one of several is left to the u
     await waitFor(() => assert.equal(model.textContent?.includes(offer().model), chosen));
     cleanup();
   }
+});
+
+test("a port gets a password when it is made, when its access changes, and anew", async () => {
+  let shown = container();
+  const sent: unknown[][] = [];
+  computeContainerApi.addPort = async (id, request) => { sent.push(["add", id, request]); return shown; };
+  computeContainerApi.setPortVisibility = async (id, port, change) => {
+    sent.push(["change", id, port, change]);
+    if (change.password === "short") throw new APIError("too short", { status: 400 } as never);
+    shown = container({ ports: [{ ...shown.ports[0], visibility: change.visibility }] });
+    serve([shown]);
+    return shown;
+  };
+  serve([shown]);
+  mount("/compute-containers?detail=cc-0123456789ab");
+  const choose = async (name: string, value: string) => {
+    await userEvent.click(await screen.findByRole("combobox", { name }));
+    await userEvent.click(await screen.findByRole("option", { name: value }));
+  };
+
+  await userEvent.type(await screen.findByRole("spinbutton", { name: t.port.number }), "7860");
+  assert.equal(screen.queryByLabelText(t.port.password), null);
+  await choose(t.port.visibility, t.port.withPassword);
+  const add = screen.getByRole("button", { name: t.port.add });
+  assert.ok((add as HTMLButtonElement).disabled || add.getAttribute("aria-disabled") === "true");
+  await userEvent.type(screen.getByLabelText(t.port.password), "open sesame");
+  await userEvent.click(add);
+  await waitFor(() => assert.deepEqual(sent, [["add", shown.id, { port: 7860, protocol: "http", visibility: "password", password: "open sesame" }]]));
+
+  const answer = async (password: string) => {
+    const dialog = await screen.findByRole("dialog", { name: fill(t.port.passwordTitle, { port: 8888 }) });
+    const field = within(dialog).getByLabelText(new RegExp(`^${t.port.password}`));
+    await userEvent.clear(field);
+    await userEvent.type(field, password);
+    await userEvent.click(within(dialog).getByRole("button", { name: t.port.passwordSubmit }));
+    return dialog;
+  };
+  const change = fill(t.port.changePassword, { port: 8888 });
+  assert.equal(screen.queryByRole("button", { name: change }), null);
+  await choose(fill(t.port.visibilityOf, { port: 8888 }), t.port.withPassword);
+  const dialog = await answer("short");
+  await within(dialog).findByRole("alert");
+  await answer("open sesame");
+  await userEvent.click(await screen.findByRole("button", { name: change }));
+  await answer("another one");
+  await waitFor(() => assert.deepEqual(sent.at(-1), ["change", shown.id, 8888, { visibility: "password", password: "another one" }]));
 });

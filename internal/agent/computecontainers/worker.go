@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
@@ -39,10 +40,13 @@ type worker struct {
 	cpu          *float64
 	memory       *int64
 	initPID      int                                   // of the running container, 0 until asked for
+	limitsHidden string                                // proto.ComputeContainerStatus.LimitsHidden, "" until looked at
+	limitsWarned bool                                  // a failed ShowLimits was logged, the ones after it are not
 	programExit  *int                                  // how its program ended, nil while it has not
 	snapshot     *proto.ComputeContainerSnapshotStatus // resent with every status
-	quotaApplied *int64                                // the volume limit last handed to the filesystem
-	quota        bool                                  // and whether it holds it
+	limitApplied *int64                                // the volume limit last put into force
+	limited      bool                                  // and whether the volume cannot grow over it
+	limitWarned  bool                                  // a failed try was logged, the ones after it are not
 }
 
 type cardSet struct {
@@ -254,11 +258,12 @@ func (w *worker) report(spec proto.ComputeContainer, st proto.ComputeContainerSt
 	}
 	if st.State == proto.ComputeContainerRunning {
 		st.CPUPercent, st.MemoryBytes, st.ProgramExitCode = w.cpu, w.memory, w.programExit
+		st.LimitsHidden = w.limitsHidden
 	}
 	w.m.mu.Lock()
 	st.SystemDiskBytes, st.VolumeBytes = w.disk.system, w.disk.volume
 	w.m.mu.Unlock()
-	st.VolumeQuota = w.quota
+	st.VolumeQuota = w.limited
 	st.Unisolated = w.m.unisolated(w.m.ctx)
 	if w.last != nil && reflect.DeepEqual(*w.last, st) {
 		return
@@ -290,12 +295,17 @@ func (w *worker) setExists(exists bool) {
 	w.m.mu.Unlock()
 }
 
-// sourcesOf are the host directories of a container's storage and model
-// mounts.
-func sourcesOf(mounts []runtime.Mount) []string {
-	out := make([]string, 0, len(mounts))
-	for _, m := range mounts {
-		out = append(out, m.Source)
+// boundOn are the host directories the mounts of spec keep in use. A volume that
+// is a disk is bound where it is attached, but uses its storage too.
+func (m *Manager) boundOn(spec proto.ComputeContainer, mounts []runtime.Mount) []string {
+	out := make([]string, 0, len(mounts)+1)
+	for _, mount := range mounts {
+		out = append(out, mount.Source)
+	}
+	if mount := volumeMount(spec); mount != nil {
+		if dir, err := m.storageDir(*mount, false, unknownUser); err == nil && !slices.Contains(out, dir) {
+			out = append(out, dir)
+		}
 	}
 	return out
 }

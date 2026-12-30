@@ -12,7 +12,7 @@ export default function OpenEntriesDialog({ state, save, onClose }: { state: Com
   const form = useForm({ defaultValues: { ssh: true, http: true } });
   return (
     <FormDialog title={t("computeContainers.offer.title")} submitLabel={t("computeContainers.offer.submit")} form={form} onClose={onClose} onSubmit={({ ssh, http }) => save({
-      entry: { ssh_listen: ssh ? [state.suggested_ssh_listen] : [], ssh_address: "", http_listen: http ? state.suggested_http_listen : "", http_address: "" },
+      entry: { ssh_listen: ssh ? [state.suggested_ssh_listen] : [], ssh_address: "", http_listen: http ? state.suggested_http_listen : "", http_address: "", tcp_listen: "", tcp_address: "" },
     })}>
       <p className="m-0 text-fg-muted">{t("computeContainers.offer.description")}</p>
       <FormField control={form.control} name="ssh" label={<span className="sr-only">{t("computeContainers.entry.ssh")}</span>}>

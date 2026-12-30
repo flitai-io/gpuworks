@@ -52,14 +52,15 @@ type Config struct {
 const (
 	suggestedSSHListen  = "0.0.0.0:2222"
 	suggestedHTTPListen = "0.0.0.0:20000-20099"
+	suggestedTCPListen  = "0.0.0.0:21000-21099"
 )
 
 // lookEvery bounds how long a change of the settings made on another member
 // goes unnoticed.
 const lookEvery = 15 * time.Second
 
-// Doors are the ways into compute containers from outside: the SSH gateway and
-// the HTTP ports. They follow the settings while the server runs; what a
+// Doors are the ways into compute containers from outside: the SSH gateway, the
+// HTTP ports and the TCP ports. They follow the settings while the server runs; what a
 // change does not touch keeps its connections.
 type Doors struct {
 	Config
@@ -78,6 +79,7 @@ type doorway struct {
 	addresses Addresses
 	ssh       *sshDoor // nil without
 	http      *httpDoor
+	tcp       *tcpDoor
 }
 
 // NewDoors makes doors that are shut until Open.
@@ -108,7 +110,7 @@ func (d *Doors) doorway(last *doorway, settings serverconfig.ComputeContainers) 
 		d.Log.Error("the ways into compute containers are not open", "err", err)
 		settings = serverconfig.ComputeContainers{}
 	}
-	out.addresses = Addresses{HTTP: settings.HTTPEntry(d.Machine, d.ServerTLS), Keys: d.keys}
+	out.addresses = Addresses{HTTP: settings.HTTPEntry(d.Machine, d.ServerTLS), TCP: settings.TCPEntry(d.Machine), Keys: d.keys}
 	out.addresses.SSHHost, out.addresses.SSHPort = settings.SSHEndpoint(d.Machine)
 	switch {
 	case len(settings.SSHListen) == 0:
@@ -123,6 +125,13 @@ func (d *Doors) doorway(last *doorway, settings serverconfig.ComputeContainers) 
 		out.http = last.http
 	default:
 		out.http = d.newHTTPDoor(entry)
+	}
+	switch pool := out.addresses.TCP; {
+	case pool.First == 0:
+	case last.tcp != nil && reflect.DeepEqual(last.tcp.pool, pool):
+		out.tcp = last.tcp
+	default:
+		out.tcp = d.newTCPDoor(pool)
 	}
 	return out
 }
@@ -142,13 +151,17 @@ func (d *Doors) Ticket(cc ccrow.ComputeContainer, p ccrow.Port, login string) (a
 	return d.now.Load().addresses.Ticket(cc, p, login)
 }
 
-// Pool are the ports of the pool, and those this server could not listen on.
-func (d *Doors) Pool() (ccrow.PortRange, []int) {
-	h := d.now.Load().http
-	if h == nil {
-		return ccrow.PortRange{}, nil
+// Pools are the ports that are given to declared ports.
+func (d *Doors) Pools() []ccrow.EntryPool {
+	var out []ccrow.EntryPool
+	at := d.now.Load()
+	if at.http != nil && at.http.entry.Domain == "" {
+		out = append(out, at.http.entryPool(ccrow.PortHTTP))
 	}
-	return ccrow.PortRange{First: h.entry.First, Last: h.entry.Last}, h.unserved()
+	if at.tcp != nil {
+		out = append(out, at.tcp.entryPool(ccrow.PortTCP))
+	}
+	return out
 }
 
 // Check refuses settings this server cannot serve. It does not try the
@@ -161,13 +174,17 @@ func (d *Doors) Check(settings serverconfig.ComputeContainers) error {
 // are now: whoever just changed them must not be told of the last ones.
 func (d *Doors) State() dto.ComputeContainerEntryState {
 	d.look()
-	out := dto.ComputeContainerEntryState{FromFile: !d.File.Empty(), SuggestedSSHListen: suggestedSSHListen, SuggestedHTTPListen: suggestedHTTPListen}
+	out := dto.ComputeContainerEntryState{FromFile: !d.File.Empty(),
+		SuggestedSSHListen: suggestedSSHListen, SuggestedHTTPListen: suggestedHTTPListen, SuggestedTCPListen: suggestedTCPListen}
 	at := d.now.Load()
 	if at.ssh != nil {
 		out.SSH = at.ssh.state(at.addresses.SSHHost, at.addresses.SSHPort, at.ssh.addrs)
 	}
 	if h := at.http; h != nil {
 		out.HTTP = h.doorState()
+	}
+	if at.tcp != nil {
+		out.TCP = at.tcp.doorState()
 	}
 	return out
 }
@@ -190,13 +207,14 @@ func (d *Doors) Serve(ctx context.Context) {
 	defer sub.Close()
 	look := time.NewTicker(lookEvery)
 	defer look.Stop()
-	var ssh, ports served
-	defer func() { ssh.stop(); ports.stop() }()
+	var ssh, ports, tcp served
+	defer func() { ssh.stop(); ports.stop(); tcp.stop() }()
 	d.look() // what changed before the subscription
 	for {
 		at := d.now.Load()
 		ssh.follow(ctx, doorOf(at.ssh))
 		ports.follow(ctx, doorOf(at.http))
+		tcp.follow(ctx, doorOf(at.tcp))
 		select {
 		case <-ctx.Done():
 			return
@@ -215,6 +233,7 @@ func (d *Doors) Serve(ctx context.Context) {
 				}
 				ssh.recheck(ctx, container)
 				ports.recheck(ctx, container)
+				tcp.recheck(ctx, container)
 			}
 		}
 	}

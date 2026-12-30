@@ -38,9 +38,11 @@ const (
 
 	// VisibilityPublic: whoever reaches the address gets through, unless
 	// the site turned public ports off. VisibilityPrivate: the owner and
-	// administrators, signed in to the console.
-	VisibilityPublic  = "public"
-	VisibilityPrivate = "private"
+	// administrators, signed in to the console. VisibilityPassword: whoever
+	// knows the port's password too, unless the site turned public ports off.
+	VisibilityPublic   = "public"
+	VisibilityPrivate  = "private"
+	VisibilityPassword = "password"
 )
 
 // Mount kinds besides the data volume.
@@ -63,7 +65,9 @@ type Port struct {
 	Name       string
 	Protocol   string
 	Visibility string
-	EntryPort  int
+	// PasswordHash (auth.HashPassword) is there for VisibilityPassword only.
+	PasswordHash string
+	EntryPort    int
 }
 
 // Env is one environment variable the user set.
@@ -109,8 +113,8 @@ type ComputeContainer struct {
 	// UserID owns it: a name is unique among an owner's compute containers.
 	UserID uint
 	Name   string
-	// NodeID is 0 until it was first placed. With a local volume it never
-	// changes afterwards.
+	// NodeID is 0 until it was first placed. Once its container was created it
+	// never changes: to be elsewhere it is moved (Move), which makes another.
 	NodeID   uint
 	Template string
 	Desired  string // proto.ComputeContainerDesired*
@@ -131,6 +135,8 @@ type ComputeContainer struct {
 	Env        []Env
 	Mounts     []Mount
 	Ports      []Port
+	// Reach is what it reaches, NetworkSite for what the site's others do.
+	Reach Reach
 	// Keys are the keys that log in to it over SSH: some of its owner's, and
 	// those administrators added of their own.
 	Keys     []sshkeys.Key
@@ -160,6 +166,22 @@ type ComputeContainer struct {
 	StoppedAt *time.Time
 
 	Snapshot Snapshot
+
+	// MovesFrom is the compute container this one takes the files of, "" once
+	// it has them; MovingTo is the one that takes this one's now.
+	MovesFrom string
+	MovingTo  string
+}
+
+// MaxName is how long the name of a compute container or a volume may be.
+const MaxName = 63
+
+// Move asks for a compute container like another on the node Want names, with
+// copies of its files.
+type Move struct {
+	Name  string // "" for the other's with a number
+	Want  Want
+	Quota Quota
 }
 
 // Snapshot is the last "save as image" of a compute container (Seq 0: none).
@@ -245,6 +267,7 @@ var (
 	ErrState         = errors.New("not in a state that allows this")
 	ErrVolumeInUse   = errors.New("another compute container mounts the volume")
 	ErrVolumeMissing = errors.New("no such volume")
+	ErrVolumeShrinks = errors.New("a volume that is a disk does not shrink")
 	ErrImageMissing  = errors.New("no such saved image")
 	ErrTooManyPorts  = errors.New("it declares as many ports as it may")
 	ErrQueueFull     = errors.New("too many compute containers wait for cards")
@@ -305,8 +328,13 @@ type NodeSet struct {
 	Volumes           map[string]Volume // by ID, those the compute containers mount
 }
 
-// PortRange are the ports First to Last; the zero value is none.
-type PortRange struct{ First, Last int }
+// EntryPool are the server's ports First to Last, at which the declared ports of
+// Protocol are reached. Those in Unserved lead nowhere and are given to none.
+type EntryPool struct {
+	Protocol    string
+	First, Last int
+	Unserved    []int
+}
 
 // SavedImage is an image a user saved from a compute container.
 type SavedImage struct {
@@ -317,7 +345,32 @@ type SavedImage struct {
 	Name               string
 	Ref                string
 	SizeBytes          int64
-	NodeID             uint // that holds it, 0 when none does any more
-	Deleting           bool // no container may start from it; its files are still to go
-	CreatedAt          time.Time
+	NodeIDs            []uint // that hold it
+	Deleting           bool   // no container may start from it; its files are still to go
+	// RegistryRef is where it was last pushed or is being pushed to.
+	RegistryRef string
+	PushState   ImagePushState
+	PushMessage string // why the push failed
+	CreatedAt   time.Time
+}
+
+// ImagePushState is how the last push of a saved image to a registry went, ""
+// for none.
+type ImagePushState string
+
+const (
+	ImagePushing    ImagePushState = "pushing"
+	ImagePushed     ImagePushState = "pushed"
+	ImagePushFailed ImagePushState = "failed"
+)
+
+// PushTarget is what the image is called in repository, "" while it cannot be
+// pushed there: it is being deleted or pushed, is there, or no node holds it.
+func (i SavedImage) PushTarget(repository string) string {
+	_, tag, _ := strings.Cut(i.Ref, ":")
+	target := repository + ":" + tag
+	if repository == "" || i.Deleting || len(i.NodeIDs) == 0 || i.PushState == ImagePushing || (i.PushState == ImagePushed && i.RegistryRef == target) {
+		return ""
+	}
+	return target
 }

@@ -88,6 +88,11 @@ func prepareImage(ctx context.Context, puller ImagePuller, driver runtime.Driver
 				return errors.New("canonical image tag failed: " + err.Error())
 			}
 			launch = image
+			if proto.IsComputeContainerImage(image) {
+				// Deleting a saved image names it by image alone: under a
+				// second name its files would stay.
+				removeImage(ctx, driver, ref, log)
+			}
 			return nil
 		},
 		// A pull can fail after it delivered what is needed.

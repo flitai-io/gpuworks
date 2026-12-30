@@ -273,3 +273,32 @@ func (t *TenantStore) writeClaims(tx *gorm.DB, id string, nodeID uint, picked []
 	}
 	return t.mark(tx).Create(&rows).Error
 }
+
+// computeContainerHoldings are the cards every compute container holds, one
+// holding a container: from the claim that gives it the cards to the release
+// that takes them back, whether its image is still being pulled or it runs.
+func computeContainerHoldings(db *gorm.DB) ([]GPUHolding, error) {
+	var claims []CardClaim
+	if err := heldClaims(db).Order("compute_container_id, gpu_index").Find(&claims).Error; err != nil || len(claims) == 0 {
+		return nil, err
+	}
+	var owners []ComputeContainer
+	if err := acrossTenants(db).db.Select("ID", "TenantID", "UserID").
+		Where("id IN (?)", heldClaims(db).Select("compute_container_id")).Find(&owners).Error; err != nil {
+		return nil, err
+	}
+	byID := make(map[string]ComputeContainer, len(owners))
+	for _, c := range owners {
+		byID[c.ID] = c
+	}
+	var out []GPUHolding
+	for i, claim := range claims {
+		if i == 0 || claims[i-1].ComputeContainerID != claim.ComputeContainerID {
+			owner := byID[claim.ComputeContainerID]
+			out = append(out, GPUHolding{NodeID: claim.NodeID, TenantID: owner.TenantID, OwnerAccountID: owner.UserID})
+		}
+		held := &out[len(out)-1]
+		held.Idents = append(held.Idents, claim.Ident)
+	}
+	return out, nil
+}

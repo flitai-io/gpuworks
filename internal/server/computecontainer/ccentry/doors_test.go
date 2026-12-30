@@ -5,6 +5,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -79,13 +80,13 @@ func TestTheDoorsFollowTheSettings(t *testing.T) {
 
 	set(serverconfig.ComputeContainers{SSHListen: []string{loop(sshPort)}, HTTPListen: loop(second)})
 	eventually(t, "the pool moves", func() bool {
-		pool, _ := d.Pool()
+		pools := d.Pools()
 		c, err := net.Dial("tcp", loop(second))
 		if err != nil {
 			return false
 		}
 		c.Close()
-		return pool.First == second
+		return len(pools) == 1 && pools[0].First == second
 	})
 	if l, err := net.Listen("tcp", loop(first)); err != nil {
 		t.Fatalf("the old port is still taken: %v", err)
@@ -133,7 +134,7 @@ func TestADoorTellsWhichPortsItCouldNotTake(t *testing.T) {
 		Master: "secret", TLS: func() (*tls.Config, error) { return nil, nil }, Bus: bus.New(), SettingsTopic: "setting", Log: slog.New(slog.DiscardHandler)})
 	d.Open(nil)
 	go d.Serve(t.Context())
-	eventually(t, "the port is reported", func() bool { _, unserved := d.Pool(); return len(unserved) == 1 && unserved[0] == port })
+	eventually(t, "the port is reported", func() bool { p := d.Pools(); return len(p) == 1 && slices.Equal(p[0].Unserved, []int{port}) })
 	st := d.State()
 	if !st.FromFile || st.HTTP.Listening || len(st.HTTP.Failures) != 1 || st.HTTP.Failures[0].Reason != dto.ListenInUse || st.HTTP.Failures[0].Address != busy.Addr().String() {
 		t.Fatalf("state = %+v", st.HTTP)

@@ -93,6 +93,7 @@ func (w *worker) existing(ctx context.Context, driver runtime.Driver, spec proto
 		fallthrough
 	case actReportStopped:
 		w.ran = false
+		w.closeStopped(ctx, spec)
 		w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerStopped}, gen, binding)
 		return -1
 	case actRebind:
@@ -112,6 +113,7 @@ func (w *worker) existing(ctx context.Context, driver runtime.Driver, spec proto
 		w.ran = true
 		w.sample(ctx, driver, name)
 		w.watchProgram(ctx, driver, name)
+		w.showLimits(ctx, driver, name)
 		w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerRunning}, gen, binding)
 		return w.m.cfg.Poll
 	case actEnded:
@@ -125,7 +127,7 @@ func (w *worker) existing(ctx context.Context, driver runtime.Driver, spec proto
 }
 
 // observe takes note of a container that stays: the marker, the cards it
-// holds while it runs and the volume's quota.
+// holds while it runs and the volume's limit.
 func (w *worker) observe(ctx context.Context, driver runtime.Driver, spec proto.ComputeContainer, mk *marker, st runtime.Status, gen, binding int64) {
 	w.adopt(ctx, driver, spec, mk, gen, binding)
 	w.setExists(true)
@@ -135,7 +137,7 @@ func (w *worker) observe(ctx context.Context, driver runtime.Driver, spec proto.
 	} else {
 		w.hold(nil)
 	}
-	w.applyQuota(spec)
+	w.limitVolume(ctx, spec)
 }
 
 func (w *worker) stop(ctx context.Context, driver runtime.Driver, name string) bool {
@@ -148,6 +150,14 @@ func (w *worker) stop(ctx context.Context, driver runtime.Driver, name string) b
 	w.hold(nil)
 	w.forgetProgram()
 	return true
+}
+
+// closeStopped closes the data volume of a stopped container; one that will not
+// close stays open until the next start or the delete.
+func (w *worker) closeStopped(ctx context.Context, spec proto.ComputeContainer) {
+	if err := w.m.closeVolume(ctx, spec); err != nil && ctx.Err() == nil {
+		w.m.log.Warn("data volume of a stopped compute container stays open", "compute_container", w.id, "err", err)
+	}
 }
 
 // start starts the stopped container again.
@@ -237,6 +247,10 @@ func (w *worker) absent(ctx context.Context, driver runtime.Driver, spec proto.C
 	}
 	if err := w.settleAbsent(ctx, driver, spec, &mk); err != nil {
 		return w.fail(spec, proto.ErrorComputeContainerStart, "record the compute container's container: "+err.Error())
+	}
+	switch {
+	case next == actReportStopped:
+		w.closeStopped(ctx, spec)
 	}
 	switch {
 	case next == actReportStopped && mk.RebindImage != "" && mk.Generation == spec.Generation:

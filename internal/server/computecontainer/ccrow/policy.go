@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 
@@ -21,21 +20,10 @@ const (
 	OpenList  = "list"  // those of Policy.Nodes
 )
 
-// What compute containers reach (Policy.NetworkMode). Policy.AllowNetworks
-// stay open in every mode.
-const (
-	NetworkOpen      = "open"      // everything but Policy.DenyNetworks
-	NetworkInternet  = "internet"  // no private address either
-	NetworkAllowlist = "allowlist" // nothing else
-)
-
-// maxAllowNetworks: a node cuts each out of what it denies, which takes up to
-// 32 packet filter rules.
-const maxAllowNetworks = 32
-
-// privateNetworks are the addresses that are not of the internet: private ones
-// (RFC 1918) and those of carriers (RFC 6598), which clouds use inside.
-var privateNetworks = []string{"10.0.0.0/8", "100.64.0.0/10", "172.16.0.0/12", "192.168.0.0/16"}
+// Reach is what the site's compute containers reach that have none of their own.
+func (p Policy) Reach() Reach {
+	return Reach{Mode: p.NetworkMode, Allow: p.AllowNetworks, Deny: p.DenyNetworks}
+}
 
 // Policy is what administrators decide about compute containers: the value of the
 // setting "compute containers", read and written whole.
@@ -81,11 +69,18 @@ type Policy struct {
 	// the most a saved image may add; 0 is no limit.
 	VolumeLimitBytes int64 `json:"volume_limit_bytes"`
 	ImageLimitBytes  int64 `json:"image_limit_bytes"`
+	// ImageRepository is where saved images are pushed to for every node to
+	// pull, such as registry.example.com/team/saved; "" for nowhere.
+	ImageRepository string `json:"image_repository"`
+	// VolumeHardLimit makes new data volumes disks, which cannot grow over
+	// their limit, unless the request says otherwise.
+	VolumeHardLimit bool `json:"volume_hard_limit"`
 	// VolumeTrashHours is how long a deleted data volume can be restored; 0
 	// deletes for good at once.
 	VolumeTrashHours int `json:"volume_trash_hours"`
 
-	// PublicPorts allows HTTP ports anyone may open without signing in.
+	// PublicPorts allows ports that open without a console login: HTTP ports
+	// that are public or have a password, and every TCP port of the entry.
 	PublicPorts bool `json:"public_ports"`
 	// NetworkMode is Network*; DenyNetworks are prefixes no compute container
 	// may reach but where AllowNetworks open them.
@@ -117,13 +112,17 @@ func DefaultPolicy() Policy {
 		CPUMillisPerCard: 8000, MemoryPercent: 100, MinMemoryBytesPerCard: 32 * gib, MaxSizePercent: 200,
 		ReservePercent: 10, CPUOnlyMillis: 2000, CPUOnlyMemoryBytes: 8 * gib,
 		MaxVolumes: 10, MaxSavedImages: 10,
-		VolumeLimitBytes: 200 * gib, ImageLimitBytes: 50 * gib, VolumeTrashHours: 72,
+		VolumeLimitBytes: 200 * gib, VolumeHardLimit: true, ImageLimitBytes: 50 * gib, VolumeTrashHours: 72,
 		PublicPorts: true, NetworkMode: NetworkOpen,
 		// Of the range for carriers (RFC 6598): sites use 10, 172.16 and
 		// 192.168, and a bridge on their addresses cuts a node off.
 		ContainerNetwork: "100.96.0.0/16",
 	}
 }
+
+// repositoryRE is a repository with its registry's host: without one it would be
+// Docker Hub's, which is no place to send users' files by accident.
+var repositoryRE = regexp.MustCompile(`^[a-z0-9-]+(\.[a-z0-9-]+)*(:[0-9]{1,5})?(/[a-z0-9]+((\.|_{1,2}|-+)[a-z0-9]+)*)+$`)
 
 var labelRE = regexp.MustCompile(`^[^=\s]{1,128}(=[^=\s]{0,128})?$`)
 
@@ -172,45 +171,17 @@ func (p Policy) Check() error {
 	if p.IdleHours > 0 && p.IdleNoticeMinutes >= p.IdleHours*60 {
 		return errors.New("idle_notice_minutes must be shorter than idle_hours")
 	}
-	switch p.NetworkMode {
-	case NetworkOpen, NetworkInternet, NetworkAllowlist:
-	default:
-		return fmt.Errorf("network_mode must be %s, %s or %s", NetworkOpen, NetworkInternet, NetworkAllowlist)
+	if host, _, _ := strings.Cut(p.ImageRepository, "/"); p.ImageRepository != "" &&
+		(len(p.ImageRepository) > 200 || !repositoryRE.MatchString(p.ImageRepository) || !strings.ContainsAny(host, ".:")) {
+		return fmt.Errorf("image_repository: %q is not a repository with its registry and without a tag, such as registry.example.com/team/saved", p.ImageRepository)
 	}
-	if err := checkNetworks("allow_networks", p.AllowNetworks, maxAllowNetworks); err != nil {
-		return err
-	}
-	if err := checkNetworks("deny_networks", p.DenyNetworks, 256); err != nil {
+	if err := p.Reach().Check(); err != nil {
 		return err
 	}
 	if n, err := netip.ParsePrefix(p.ContainerNetwork); err != nil || !n.Addr().Is4() || n.Bits() < 8 || n.Bits() > 28 {
 		return fmt.Errorf("container_network: %q is not an IPv4 prefix of 8 to 28 bits, such as 100.96.0.0/16", p.ContainerNetwork)
 	}
 	return nil
-}
-
-func checkNetworks(field string, list []string, most int) error {
-	if len(list) > most {
-		return fmt.Errorf("%s holds more than %d prefixes", field, most)
-	}
-	for _, n := range list {
-		if prefix, err := netip.ParsePrefix(n); err != nil || !prefix.Addr().Is4() {
-			return fmt.Errorf("%s: %q is not an IPv4 prefix such as 10.0.0.0/8", field, n)
-		}
-	}
-	return nil
-}
-
-// Denied are the prefixes a node refuses compute containers by the mode; those
-// of AllowNetworks come before them.
-func (p Policy) Denied() []string {
-	switch p.NetworkMode {
-	case NetworkInternet:
-		return append(slices.Clone(privateNetworks), p.DenyNetworks...)
-	case NetworkAllowlist:
-		return []string{"0.0.0.0/0"}
-	}
-	return p.DenyNetworks
 }
 
 // DecodePolicy reads the setting's value: a JSON object laid over the
@@ -271,8 +242,11 @@ func (p Policy) Quota() Quota {
 	return Quota{MaxCards: p.MaxCards, MaxComputeContainers: p.MaxComputeContainers, MaxVolumes: p.MaxVolumes, MaxSavedImages: p.MaxSavedImages}
 }
 
-// Public reports whether p is open to everybody: declared so, on a site that
-// allows it.
-func (p Policy) Public(port Port) bool {
-	return p.PublicPorts && port.Protocol == PortHTTP && port.Visibility == VisibilityPublic
+// Visibility is that of a port on this site: as declared, unless the site
+// opens no port without a console login.
+func (p Policy) Visibility(port Port) string {
+	if !p.PublicPorts {
+		return VisibilityPrivate
+	}
+	return port.Visibility
 }

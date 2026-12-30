@@ -7,7 +7,10 @@ import (
 
 // CardTimeKey is one row of the metered card time (ADR 0103 decision 1): an
 // hour, the tenant and owner account of the deployment that held the cards
-// at the sample, the deployment and the cards' model.
+// at the sample, the deployment and the cards' model. The compute containers
+// of an account share the row of DeploymentID 0: it is by account that their
+// card time is asked for, and a row each would make one for every container
+// ever started.
 type CardTimeKey struct {
 	HourMS         int64
 	TenantID       uint
@@ -16,7 +19,8 @@ type CardTimeKey struct {
 	GPUModel       string
 }
 
-// CardTime is the cards a deployment held, in integers: integer sums do not
+// CardTime is the cards a deployment, or an account's compute containers,
+// held, in integers: integer sums do not
 // depend on their order, so every copy and re-read of a span agrees to the
 // unit, which the float sums of GPUTime do not.
 type CardTime struct {
@@ -38,7 +42,7 @@ func (c *CardTime) Add(o CardTime) {
 }
 
 // CardHolding is an instance that held cards at a sample, with the owner of
-// its deployment then.
+// its deployment then, or a compute container (DeploymentID 0) with its own.
 type CardHolding struct {
 	TenantID       uint
 	OwnerAccountID uint

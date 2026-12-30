@@ -119,6 +119,8 @@ export interface GPUCardRow extends GPUFigures {
   gpu_model: string;
   /** Deployments holding the card now. */
   deployments: string[];
+  /** A compute container holds the card now. */
+  compute_container: boolean;
   /** The card is in the inventory now, whether its node is online or not. */
   present: boolean;
 }
@@ -145,8 +147,10 @@ export interface GPUGroupRow extends GPUFigures {
   models: string[];
   /** Deployments holding the group's cards now, with how many each. */
   deployments: { name: string; cards: number }[];
-  /** Cards no deployment holds now. */
+  /** Cards nothing holds now. */
   unassigned: number;
+  /** Cards compute containers hold now. */
+  compute_container_cards: number;
 }
 
 export interface GPUAnalytics {
@@ -168,6 +172,8 @@ export interface GPUAnalytics {
 }
 
 export interface GPUTimeRow {
+  /** The row of all compute containers together: it names no deployment. */
+  compute_containers: boolean;
   deployment_id: number;
   deployment_name: string;
   served_name: string;
@@ -185,6 +191,7 @@ export interface GPUTimeRow {
 }
 
 export interface GPUTimeSeries {
+  compute_containers: boolean;
   deployment_id: number;
   deployment_name: string;
   gpu_hours: number[];
@@ -197,11 +204,26 @@ export interface GPUCapacity {
   allocated_gpu_hours: number;
 }
 
+/** An account's card time, held by its deployments and its compute containers. */
+export interface GPUTimeAccount {
+  tenant_id: number;
+  tenant_name: string;
+  /** 0 for deployments with no recorded owner. */
+  user_id: number;
+  user_name: string;
+  user_deleted: boolean;
+  deployment_gpu_hours: number;
+  compute_container_gpu_hours: number;
+  gpu_hours: number;
+  whole_gpu_hours: number;
+}
+
 export interface GPUTimeAnalytics {
   range: AnalyticsRange;
   rows: GPUTimeRow[];
   series: GPUTimeSeries[];
   capacity: GPUCapacity[];
+  accounts: GPUTimeAccount[];
 }
 
 export interface KeyUsage {

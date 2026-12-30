@@ -26,6 +26,7 @@ growth GET /install.sh
 growth GET /kube/manifest.yaml
 growth GET /slurm/setup.sh
 growth POST /api/v1/compute-containers
+growth POST /api/v1/compute-containers/{id}/move
 growth POST /api/v1/compute-containers/{id}/start
 growth POST /api/v1/deployments
 growth POST /api/v1/deployments/{id}/clone
@@ -156,6 +157,7 @@ served POST /api/v1/community/copies/{id}/clone
 served POST /api/v1/community/imports
 served POST /api/v1/community/imports/preview
 served POST /api/v1/community/imports/resolve-link
+served POST /api/v1/compute-container-images/{id}/push
 served POST /api/v1/compute-container-shared-dirs
 served POST /api/v1/compute-container-volumes
 served POST /api/v1/compute-container-volumes/{id}/restore
@@ -304,6 +306,7 @@ served PUT /api/v1/apikeys/{prefix}/priority
 served PUT /api/v1/apikeys/{prefix}/scope
 served PUT /api/v1/compute-container-policy
 served PUT /api/v1/compute-container-shared-dirs/{id}
+served PUT /api/v1/compute-containers/{id}/network
 served PUT /api/v1/compute-containers/{id}/ssh-keys
 served PUT /api/v1/data-retention
 served PUT /api/v1/deployments/{id}/dgpu
@@ -315,6 +318,7 @@ served PUT /api/v1/deployments/{id}/routing
 served PUT /api/v1/deployments/{id}/schedule/{sid}
 served PUT /api/v1/deployments/{id}/tokenize
 served PUT /api/v1/deployments/{id}/yield-policy
+served PUT /api/v1/diagnostics/background-policy
 served PUT /api/v1/experience/enabled
 served PUT /api/v1/kube/clusters/{uuid}
 served PUT /api/v1/kube/clusters/{uuid}/pools

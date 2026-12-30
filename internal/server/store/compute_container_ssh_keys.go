@@ -43,9 +43,20 @@ func addSSHKeysTo(db *gorm.DB, out []ccrow.ComputeContainer, at map[string]int, 
 	return nil
 }
 
-// attachSSHKeys adds the keys ids of account userID to compute container id;
-// one the account has not is sshkeys.ErrMissing.
-func (t *TenantStore) attachSSHKeys(tx *gorm.DB, id string, userID uint, ids []uint) error {
+// attachSSHKeys adds the keys ids, whosever they are, to compute container id.
+func (t *TenantStore) attachSSHKeys(tx *gorm.DB, id string, ids []uint) error {
+	if len(ids) == 0 {
+		return nil
+	}
+	rows := make([]ComputeContainerSSHKey, 0, len(ids))
+	for _, key := range sortedUnique(ids) {
+		rows = append(rows, ComputeContainerSSHKey{ComputeContainerID: id, SSHKeyID: key})
+	}
+	return t.mark(tx).Create(&rows).Error
+}
+
+// ownSSHKeys refuses (sshkeys.ErrMissing) ids that account userID has not.
+func ownSSHKeys(tx *gorm.DB, userID uint, ids []uint) error {
 	if len(ids) == 0 {
 		return nil
 	}
@@ -53,14 +64,20 @@ func (t *TenantStore) attachSSHKeys(tx *gorm.DB, id string, userID uint, ids []u
 	if err != nil {
 		return err
 	}
-	rows := make([]ComputeContainerSSHKey, 0, len(ids))
-	for _, key := range sortedUnique(ids) {
-		if !slices.Contains(own, key) {
+	for _, id := range ids {
+		if !slices.Contains(own, id) {
 			return sshkeys.ErrMissing
 		}
-		rows = append(rows, ComputeContainerSSHKey{ComputeContainerID: id, SSHKeyID: key})
 	}
-	return t.mark(tx).Create(&rows).Error
+	return nil
+}
+
+func sshKeyIDs(keys []sshkeys.Key) []uint {
+	ids := make([]uint, 0, len(keys))
+	for _, k := range keys {
+		ids = append(ids, k.ID)
+	}
+	return ids
 }
 
 func accountSSHKeyIDs(tx *gorm.DB, userID uint) ([]uint, error) {
@@ -73,6 +90,9 @@ func accountSSHKeyIDs(tx *gorm.DB, userID uint) ([]uint, error) {
 // AuditedTenantComputeContainers.SetComputeContainerSSHKeys.
 func (t *TenantStore) setComputeContainerSSHKeys(by *Audit, id string, userID uint, ids []uint) (ccrow.ComputeContainer, error) {
 	return t.changeComputeContainer(by, id, func(tx *gorm.DB, _ *ComputeContainer) (computeContainerChange, error) {
+		if err := ownSSHKeys(tx, userID, ids); err != nil {
+			return unchanged, err
+		}
 		own, err := accountSSHKeyIDs(tx, userID)
 		if err != nil {
 			return unchanged, err
@@ -80,7 +100,7 @@ func (t *TenantStore) setComputeContainerSSHKeys(by *Audit, id string, userID ui
 		if err := computeContainerChildren(t.mark(tx), []string{id}).Where("ssh_key_id IN ?", own).Delete(&ComputeContainerSSHKey{}).Error; err != nil {
 			return unchanged, err
 		}
-		return bodyChanged, t.attachSSHKeys(tx, id, userID, ids)
+		return bodyChanged, t.attachSSHKeys(tx, id, ids)
 	})
 }
 

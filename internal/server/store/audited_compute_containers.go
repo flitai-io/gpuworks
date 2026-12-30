@@ -78,6 +78,21 @@ func (a *AuditedTenantComputeContainers) StartComputeContainer(id string, claim 
 	return a.t.startComputeContainer(&a.by, id, claim)
 }
 
+// MoveComputeContainer makes a compute container like id, which is stopped, on
+// the node m.Want names and has the files of id copied to it; the platform then
+// starts it (ArriveComputeContainer). Errors: ccrow.ErrState, ErrNameTaken,
+// *QuotaError, and ErrTenantDisabled.
+func (a *AuditedTenantComputeContainers) MoveComputeContainer(id string, m ccrow.Move) (ccrow.ComputeContainer, error) {
+	return a.t.moveComputeContainer(&a.by, id, m)
+}
+
+// RetryComputeContainerMove has a compute container whose move failed take the
+// files again, saving the system disk again when it was not or may have changed
+// (most as RequestComputeContainerSnapshot). Errors: ccrow.ErrState, *QuotaError.
+func (a *AuditedTenantComputeContainers) RetryComputeContainerMove(id string, most int) (ccrow.ComputeContainer, error) {
+	return a.t.retryComputeContainerMove(&a.by, id, most)
+}
+
 // RestartComputeContainer starts the container of a compute container that is
 // to run again, with the cards it holds.
 func (a *AuditedTenantComputeContainers) RestartComputeContainer(id string) (ccrow.ComputeContainer, error) {
@@ -112,6 +127,12 @@ func (a *AuditedTenantComputeContainers) DeleteSavedImage(id uint) error {
 	return a.t.deleteSavedImage(&a.by, id)
 }
 
+// PushSavedImage asks for a saved image to be pushed to repository. Errors:
+// ccrow.ErrNotFound, ccrow.ErrState (ccrow.SavedImage.PushTarget).
+func (a *AuditedTenantComputeContainers) PushSavedImage(id uint, repository string) error {
+	return a.t.pushSavedImage(&a.by, id, repository)
+}
+
 // KeepComputeContainerUntil puts the idle stop of a compute container off until
 // then, nil to stop putting it off.
 func (a *AuditedTenantComputeContainers) KeepComputeContainerUntil(id string, until *time.Time) (ccrow.ComputeContainer, error) {
@@ -129,9 +150,15 @@ func (a *AuditedTenantComputeContainers) RemoveComputeContainerPort(id string, p
 	return a.t.removeComputeContainerPort(&a.by, id, port)
 }
 
-// SetComputeContainerPortVisibility makes a declared port public or private.
-func (a *AuditedTenantComputeContainers) SetComputeContainerPortVisibility(id string, port int, visibility string) (ccrow.ComputeContainer, error) {
-	return a.t.setComputeContainerPortVisibility(&a.by, id, port, visibility)
+// SetComputeContainerPortVisibility changes who may open a declared port;
+// passwordHash is as ccrow.Port.
+func (a *AuditedTenantComputeContainers) SetComputeContainerPortVisibility(id string, port int, visibility, passwordHash string) (ccrow.ComputeContainer, error) {
+	return a.t.setComputeContainerPortVisibility(&a.by, id, port, visibility, passwordHash)
+}
+
+// SetComputeContainerReach makes r what compute container id reaches.
+func (a *AuditedTenantComputeContainers) SetComputeContainerReach(id string, r ccrow.Reach) (ccrow.ComputeContainer, error) {
+	return a.t.setComputeContainerReach(&a.by, id, r)
 }
 
 // SetComputeContainerSSHKeys makes ids those of account userID's keys that log
@@ -156,7 +183,8 @@ func (a *AuditedTenantComputeContainers) CreateComputeContainerVolume(v ccrow.Vo
 }
 
 // ResizeComputeContainerVolume sets a volume's size limit (0: none). The
-// compute container that mounts it gets a new body.
+// compute container that mounts it gets a new body. ccrow.ErrVolumeShrinks for
+// a disk that would become smaller.
 func (a *AuditedTenantComputeContainers) ResizeComputeContainerVolume(id string, limitBytes int64) error {
 	return a.t.resizeComputeContainerVolume(&a.by, id, limitBytes)
 }

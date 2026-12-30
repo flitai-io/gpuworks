@@ -7,6 +7,9 @@ const (
 	ErrorModelFileSharedMount = "MODEL_FILE_SHARED_MOUNT"
 	ErrorModelFileChanged     = "MODEL_FILE_CHANGED"
 
+	ErrorDebugPolicyInvalid     = "DEBUG_POLICY_INVALID"
+	ErrorDebugPolicyApplyFailed = "DEBUG_POLICY_APPLY_FAILED"
+
 	// ErrorRPCUnknownMethod: this agent does not implement the method; it
 	// predates it.
 	ErrorRPCUnknownMethod = "RPC_UNKNOWN_METHOD"
@@ -68,6 +71,9 @@ func (e *RPCError) Is(target error) bool {
 }
 
 var (
+	ErrDebugPolicyInvalid     = &RPCError{Code: ErrorDebugPolicyInvalid, Message: "invalid rolling DEBUG policy"}
+	ErrDebugPolicyApplyFailed = &RPCError{Code: ErrorDebugPolicyApplyFailed, Message: "could not apply rolling DEBUG policy"}
+
 	// ErrRPCUnknownMethod matches an RPCError with code ErrorRPCUnknownMethod.
 	ErrRPCUnknownMethod = &RPCError{Code: ErrorRPCUnknownMethod, Message: "unknown rpc method"}
 	// ErrAgentUpgradeInProgress matches an RPCError with code

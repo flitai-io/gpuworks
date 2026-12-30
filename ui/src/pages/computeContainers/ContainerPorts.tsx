@@ -11,13 +11,15 @@ import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { message } from "../../ui-kit/feedback";
 import { codeText } from "./containerDisplay";
 import { openContainerPort } from "./openPort";
-import PortFields, { emptyPort, portRequest, visibilityOptions } from "./PortFields";
+import PortPasswordDialog from "./PortPasswordDialog";
+import PortFields, { emptyPort, portComplete, portRequest, visibilityOptions } from "./PortFields";
 
 export default function ContainerPorts({ container, publicPorts, onChanged }: { container: ComputeContainer; publicPorts: boolean; onChanged: () => void }) {
   const { t } = useTranslation("computeContainers");
   const { t: tCommon } = useTranslation("common");
   const [draft, setDraft] = useState(() => emptyPort(publicPorts));
   const [adding, setAdding] = useState(false);
+  const [passwordOf, setPasswordOf] = useState<number | null>(null);
   const canEdit = container.actions.includes("edit_ports");
   const canOpen = container.actions.includes("open_port");
 
@@ -48,18 +50,19 @@ export default function ContainerPorts({ container, publicPorts, onChanged }: { 
     {
       key: "visibility", title: t("port.visibility"), width: 130,
       render: (_: unknown, row) => {
-        if (row.protocol !== "http") return "—";
-        if (!canEdit) return t(row.visibility === "public" ? "port.public" : "port.private");
-        return <OptionSelect size="sm" aria-label={t("port.visibilityOf", { port: row.port })} value={row.visibility} options={visibilityOptions(t, publicPorts)}
-          onChange={(value) => void attempt(() => computeContainerApi.setPortVisibility(container.id, row.port, value as PortVisibility))} />;
+        if (!canEdit || row.protocol !== "http") return visibilityOptions(t, true).find((option) => option.value === row.visibility)?.label;
+        const options = visibilityOptions(t, publicPorts);
+        return <OptionSelect size="sm" aria-label={t("port.visibilityOf", { port: row.port })} value={row.visibility} options={options}
+          onChange={(value) => value === "password" ? setPasswordOf(row.port) : void attempt(() => computeContainerApi.setPortVisibility(container.id, row.port, { visibility: value as PortVisibility }))} />;
       },
     },
     {
-      key: "actions", title: t("columns.actions"), width: 110, role: "actions",
+      key: "actions", title: t("columns.actions"), width: 140, role: "actions",
       render: (_: unknown, row) => (
         <span className="inline-flex items-center gap-1">
           {canOpen && row.url && <TableAction icon="external" label={t("port.open", { port: row.port })} onClick={() => void attempt(() => openContainerPort(container.id, row.port))} />}
           {(row.url || row.address) && <CopyButton size="small" label={t("port.copy", { port: row.port })} text={row.url || row.address} />}
+          {canEdit && row.visibility === "password" && <TableAction icon="apiKeys" label={t("port.changePassword", { port: row.port })} onClick={() => setPasswordOf(row.port)} />}
           {canEdit && (
             <ConfirmPopover destructive title={t("port.removeTitle", { port: row.port })} onConfirm={async () => { await computeContainerApi.removePort(container.id, row.port); onChanged(); }}
               trigger={<TableAction icon="delete" label={t("port.remove", { port: row.port })} />} />
@@ -75,9 +78,10 @@ export default function ContainerPorts({ container, publicPorts, onChanged }: { 
       <ResourceTable<ComputeContainerPort> embedded tableId="compute-container-ports" rowKey="port" columns={columns} data={container.ports} emptyDescription={t("port.none")} />
       {canEdit && (
         <PortFields value={draft} onChange={setDraft} publicPorts={publicPorts}>
-          <Button variant="secondary" loading={adding} disabled={draft.port === null} onClick={() => void add()}>{t("port.add")}</Button>
+          <Button variant="secondary" loading={adding} disabled={!portComplete(draft)} onClick={() => void add()}>{t("port.add")}</Button>
         </PortFields>
       )}
+      {passwordOf !== null && <PortPasswordDialog id={container.id} port={passwordOf} onClose={() => setPasswordOf(null)} onDone={onChanged} />}
     </section>
   );
 }

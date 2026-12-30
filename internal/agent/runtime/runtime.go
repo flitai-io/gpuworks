@@ -492,6 +492,12 @@ type ImageTagger interface {
 	TagImage(ctx context.Context, source, target string) error
 }
 
+// ImagePusher pushes a local image to the registry its reference names, with
+// the login of the context (WithRegistryAuth).
+type ImagePusher interface {
+	PushImage(ctx context.Context, image string) error
+}
+
 // ImageRemover is implemented by runtimes that can delete a local image.
 //
 // It is a capability of its own rather than part of Driver because running

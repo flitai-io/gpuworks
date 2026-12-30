@@ -114,12 +114,7 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 		}
 	}
 	for name, version := range versions {
-		dgpu := version.Capabilities.DGPU
-		if name == "cann9.2-910b-vllm0.32.0rc1-r1" {
-			if dgpu == nil || *dgpu {
-				t.Errorf("%s: want explicit capabilities.dgpu=false", name)
-			}
-		} else if dgpu != nil {
+		if version.Capabilities.DGPU != nil {
 			t.Errorf("%s: want capabilities.dgpu absent", name)
 		}
 	}

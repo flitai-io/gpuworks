@@ -437,7 +437,7 @@
     "controlPlaneName": "Name of this gpuworks",
     "controlPlaneNameHelp": "Other gpuworks sharing a storage see this name in their list of who is using it.",
     "reserve": "Reserved disk space",
-    "reserveHelp": "Free space kept on every node disk; model caches are evicted before they eat into it. Leave empty for the default.",
+    "reserveHelp": "Free space kept on every node disk; model caches are evicted before they eat into it. Below it, data volumes cannot be created or grown, and compute containers that use one cannot start. Leave empty for the default.",
     "reserveDefault": "Default: 10% of the disk, at most 50 GiB",
     "controlPlaneId": "Identifier: {{id}}",
     "save": "Save settings",
@@ -601,6 +601,12 @@
     "previewLoading": "Loading node cache facts; capacity impact is not known yet.",
     "previewFailed": "Could not load node cache facts. Capacity impact is unknown; retry to preview it.",
     "previewIncomplete": "The response did not include all node cache facts."
+  },
+  "lowSpace": {
+    "nodes_one": "On {{count}} node less is free than the disk reserve: data volumes cannot be created or grown, and compute containers that use one cannot start.",
+    "nodes_other": "On {{count}} nodes less is free than the disk reserve: data volumes cannot be created or grown, and compute containers that use one cannot start.",
+    "node": "Less is free than the disk reserve: data volumes cannot be created or grown here, and compute containers that use one cannot start. Remove files, or lower the reserve in the storage settings.",
+    "filter": "Low on space"
   },
   "sharedFS": {
     "someNodes_one": "Found on {{count}} node: the directory is on a shared filesystem; suggestion: add it as NFS or a shared directory",

@@ -61,14 +61,14 @@ func (w *worker) takeSnapshot(ctx context.Context, driver runtime.Driver, name s
 		// size found before the commit; with none known it cannot be held,
 		// and the image goes.
 		if !knownBefore {
-			w.m.removeImage(context.WithoutCancel(ctx), driver, snap.Ref)
+			removeImage(context.WithoutCancel(ctx), driver, snap.Ref, w.m.log)
 			return failed(proto.ErrorComputeContainerSnapshotFailed,
 				"the runtime reports no size for the container or the image; the size cap cannot be checked, and the image was removed")
 		}
 		size = before
 	}
 	if snap.MaxBytes > 0 && size > snap.MaxBytes {
-		w.m.removeImage(context.WithoutCancel(ctx), driver, snap.Ref)
+		removeImage(context.WithoutCancel(ctx), driver, snap.Ref, w.m.log)
 		return tooLarge(size, "the snapshot is %d bytes, more than %d; it was removed")
 	}
 	return proto.ComputeContainerSnapshotStatus{State: proto.ComputeContainerSnapshotSucceeded, ImageID: id, SizeBytes: size}

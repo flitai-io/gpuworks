@@ -7,12 +7,12 @@ specs:
   display_name_en: P800 OAM · 1 GPU · MTP3 · auto context (trial)
   scenario: balanced
   engine: vllm
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r4
   performance_tradeoffs:
   - param: --max-num-seqs
     reason: hardware_plugin_requires
-    detail_en: The r2 request graph supports a single active sequence. Concurrent requests queue.
-    detail_zh: r2 的请求图只支持一个活跃序列，其余并发请求需要排队。
+    detail_en: The r4 request graph supports a single active sequence. Concurrent requests queue.
+    detail_zh: r4 的请求图只支持一个活跃序列，其余并发请求需要排队。
   weights:
     quantization: fp8
     sources:

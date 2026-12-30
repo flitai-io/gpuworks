@@ -4,11 +4,17 @@ import type { PortProtocol, PortRequest, PortVisibility } from "../../computeCon
 import { Input } from "../../components/ui/input";
 import { NumberInput } from "../../ui-kit/NumberInput";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
+import { PasswordInput } from "../../ui-kit/PasswordInput";
 
-export type PortDraft = { port: number | null; name: string; protocol: PortProtocol; visibility: PortVisibility };
+export type PortDraft = { port: number | null; name: string; protocol: PortProtocol; visibility: PortVisibility; password: string };
 
 /** A port is public unless the site allows none, as the server has it. */
-export const emptyPort = (publicPorts: boolean): PortDraft => ({ port: null, name: "", protocol: "http", visibility: publicPorts ? "public" : "private" });
+export const emptyPort = (publicPorts: boolean): PortDraft => ({ port: null, name: "", protocol: "http", visibility: publicPorts ? "public" : "private", password: "" });
+
+/** Whether the draft has all a port needs. */
+export const portComplete = (draft: PortDraft) => draft.port !== null && !(asksPassword(draft) && !draft.password);
+
+const asksPassword = (draft: PortDraft) => draft.protocol === "http" && draft.visibility === "password";
 
 /** The request for a port as typed. A TCP connection says nothing about who opened it, so it has no access choice. */
 export function portRequest(draft: PortDraft): PortRequest {
@@ -17,11 +23,12 @@ export function portRequest(draft: PortDraft): PortRequest {
     ...(draft.name.trim() ? { name: draft.name.trim() } : {}),
     protocol: draft.protocol,
     ...(draft.protocol === "http" ? { visibility: draft.visibility } : {}),
+    ...(asksPassword(draft) ? { password: draft.password } : {}),
   };
 }
 
-export const visibilityOptions = (t: (key: "port.private" | "port.public") => string, publicPorts: boolean) => [
-  ...(publicPorts ? [{ value: "public", label: t("port.public") }] : []),
+export const visibilityOptions = (t: (key: "port.private" | "port.public" | "port.withPassword") => string, publicPorts: boolean) => [
+  ...(publicPorts ? [{ value: "public", label: t("port.public") }, { value: "password", label: t("port.withPassword") }] : []),
   { value: "private", label: t("port.private") },
 ];
 
@@ -40,6 +47,11 @@ export default function PortFields({ value, onChange, publicPorts, children }: {
       {value.protocol === "http" && (
         <div className="w-32">
           <OptionSelect aria-label={t("port.visibility")} value={value.visibility} onChange={(visibility) => set({ visibility: visibility as PortVisibility })} options={visibilityOptions(t, publicPorts)} />
+        </div>
+      )}
+      {asksPassword(value) && (
+        <div className="w-48">
+          <PasswordInput aria-label={t("port.password")} placeholder={t("port.password")} title={t("port.passwordRule")} autoComplete="new-password" value={value.password} onChange={(event) => set({ password: event.target.value })} />
         </div>
       )}
       {children}

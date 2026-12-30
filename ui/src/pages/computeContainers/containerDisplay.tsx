@@ -1,17 +1,17 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../components/ui/badge";
-import type { ComputeContainer, ComputeContainerState } from "../../computeContainerApi";
+import type { ComputeContainer, ComputeContainerMove, ComputeContainerState } from "../../computeContainerApi";
 import { productMessageText } from "../../apiError";
 import { formatBytes } from "../../format";
 
 /** Every state the list can be filtered by, in a container's own order. */
 export const CONTAINER_STATES: ComputeContainerState[] = [
-  "waiting", "pending", "pulling", "starting", "running", "stopping", "stopped", "failed", "snapshotting", "deleting",
+  "moving", "waiting", "pending", "pulling", "starting", "running", "stopping", "stopped", "failed", "snapshotting", "deleting",
 ];
 
 const STATE_STATUS: Record<ComputeContainerState, "success" | "danger" | "info" | "neutral"> = {
-  waiting: "info", pending: "info", pulling: "info", starting: "info", running: "success",
+  moving: "info", waiting: "info", pending: "info", pulling: "info", starting: "info", running: "success",
   stopping: "info", stopped: "neutral", failed: "danger", snapshotting: "info", deleting: "info",
 };
 
@@ -28,6 +28,13 @@ export const cpuCores = (millis: number) => Math.round(millis / 100) / 10;
 
 export function resourcesText(t: TFunction<"computeContainers">, cpuMillis: number, memoryBytes: number): string {
   return t("resources.value", { cpu: cpuCores(cpuMillis), memory: formatBytes(memoryBytes, { compact: true }) });
+}
+
+/** How far the copy of another container's files is. */
+export function moveText(t: TFunction<"computeContainers">, { step, bytes_done, bytes_total }: ComputeContainerMove): string {
+  if (step !== "system_disk" && step !== "volume") return t(step === "saving" ? "move.saving" : "move.queued");
+  const done = formatBytes(bytes_done, { compact: true });
+  return t(`move.${step}`, { progress: bytes_total ? t("move.of", { done, total: formatBytes(bytes_total, { compact: true }) }) : done });
 }
 
 /** The server's failure or stop code in the reader's language, its English text when the code is unknown. */

@@ -1,0 +1,141 @@
+models:
+- model_id: deepseek-ai/deepseek-v4-flash
+  display_title: DeepSeek-V4-Flash
+  specs:
+  - name: w8a8-vllm-metax-n260-tp8
+    display_name_zh_cn: 沐曦 N260 · W8A8 · 8 卡保守档（待真机验证与调优）
+    display_name_en: MetaX N260 · W8A8 · 8 GPUs Conservative (unverified, pending tuning)
+    scenario: balanced
+    engine: vllm
+    image: gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+    image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+    weights:
+      quantization: w8a8
+      sources:
+      - modelscope:
+          repo_id: metax-tech/DeepSeek-V4-Flash-FlexSMQ-AWQ-W8A8
+          revision: fd2806572dfa97c1b119bdd0fb95f6a478e3a1f2
+    weight_bytes: 297384457950
+    shm_bytes: 17179869184
+    memlock_unlimited: true
+    gpus:
+      vendor: metax
+      name: '^(?:MetaX )?(?:MX)?N260$'
+    entrypoint:
+    - /opt/conda/bin/vllm
+    - serve
+    args:
+    - --trust-remote-code
+    - --tensor-parallel-size
+    - '8'
+    - --max-model-len
+    - '131072'
+    - --gpu-memory-utilization
+    - '0.9'
+    - --max-num-batched-tokens
+    - '16384'
+    - --max-num-seqs
+    - '16'
+    - --block-size
+    - '256'
+    - --enable-prefix-caching
+    - --tokenizer-mode
+    - deepseek_v4
+    - --enable-auto-tool-choice
+    - --tool-call-parser
+    - deepseek_v4
+    - --reasoning-parser
+    - deepseek_v4
+    - --reasoning-config
+    - '{"reasoning_parser":"deepseek_v4","reasoning_start_str":"","reasoning_end_str":""}'
+    env:
+      MACA_SMALL_PAGESIZE_ENABLE: '1'
+      OMP_NUM_THREADS: '4'
+      VLLM_ENGINE_READY_TIMEOUT_S: '1800'
+    placement:
+      max_nodes: 1
+      language: starlark
+      resolver: |-
+        def resolve(gpu):
+            if gpu.nnodes != 1 or gpu.count != 8:
+                return reject("MetaX N260 DeepSeek-V4-Flash W8A8 profile requires 8 GPUs on one node (TP=8)")
+            if gpu.min_memory_gib < 60:
+                return reject("MetaX N260 DeepSeek-V4-Flash W8A8 profile requires 64 GiB HBM per card")
+            return accept(gpu_memory_mib_per_device=40000)
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream
+- model_id: deepseek-ai/deepseek-v4-flash-0731
+  display_title: DeepSeek-V4-Flash-0731
+  specs:
+  - name: w8a8-vllm-metax-n260-tp8
+    display_name_zh_cn: 沐曦 N260 · W8A8 · 8 卡保守档（待真机验证与调优）
+    display_name_en: MetaX N260 · W8A8 · 8 GPUs Conservative (unverified, pending tuning)
+    scenario: balanced
+    engine: vllm
+    image: gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+    image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+    weights:
+      quantization: w8a8
+      sources:
+      - modelscope:
+          repo_id: metax-tech/DeepSeek-V4-Flash-0731-W8A8
+          revision: d657939f0fda8be6a8572339bc1e2b2db0a897ab
+    weight_bytes: 307608992082
+    shm_bytes: 17179869184
+    memlock_unlimited: true
+    gpus:
+      vendor: metax
+      name: '^(?:MetaX )?(?:MX)?N260$'
+    entrypoint:
+    - /opt/conda/bin/vllm
+    - serve
+    args:
+    - --trust-remote-code
+    - --tensor-parallel-size
+    - '8'
+    - --max-model-len
+    - '131072'
+    - --gpu-memory-utilization
+    - '0.9'
+    - --max-num-batched-tokens
+    - '16384'
+    - --max-num-seqs
+    - '16'
+    - --block-size
+    - '256'
+    - --enable-prefix-caching
+    - --tokenizer-mode
+    - deepseek_v4
+    - --enable-auto-tool-choice
+    - --tool-call-parser
+    - deepseek_v4
+    - --reasoning-parser
+    - deepseek_v4
+    - --reasoning-config
+    - '{"reasoning_parser":"deepseek_v4","reasoning_start_str":"","reasoning_end_str":""}'
+    env:
+      MACA_SMALL_PAGESIZE_ENABLE: '1'
+      OMP_NUM_THREADS: '4'
+      VLLM_ENGINE_READY_TIMEOUT_S: '1800'
+    placement:
+      max_nodes: 1
+      language: starlark
+      resolver: |-
+        def resolve(gpu):
+            if gpu.nnodes != 1 or gpu.count != 8:
+                return reject("MetaX N260 DeepSeek-V4-Flash-0731 W8A8 profile requires 8 GPUs on one node (TP=8)")
+            if gpu.min_memory_gib < 60:
+                return reject("MetaX N260 DeepSeek-V4-Flash-0731 W8A8 profile requires 64 GiB HBM per card")
+            return accept(gpu_memory_mib_per_device=41000)
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream

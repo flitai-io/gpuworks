@@ -27,7 +27,12 @@ function NoNodes() {
   );
 }
 
-export default function GpuFields({ form, site }: { form: UseFormReturn<CreateValues>; site: ComputeContainerOffers }) {
+export default function GpuFields({ form, site, pickCards = true }: {
+  form: UseFormReturn<CreateValues>;
+  site: ComputeContainerOffers;
+  /** Whether the cards themselves can be named, not only their node. */
+  pickCards?: boolean;
+}) {
   const { t } = useTranslation("computeContainers");
   const [model, count, node, gpuIndexes] = useWatch({ control: form.control, name: ["model", "count", "node", "gpuIndexes"] });
   const offers = site.items;
@@ -63,7 +68,7 @@ export default function GpuFields({ form, site }: { form: UseFormReturn<CreateVa
                 label: t("create.nodeOption", { name: item.name, free: item.gpus.filter((gpu) => gpu.free).length }),
               }))]} />}
           </FormField>
-          {chosen && (
+          {chosen && pickCards && (
             <FormField control={form.control} name="gpuIndexes" label={t("create.gpus")}>
               {(binding) => <MultiSelect id={binding.id} value={binding.value} onChange={binding.onChange} placeholder={t("create.gpusAuto")}
                 options={chosen.gpus.map((gpu) => ({ value: String(gpu.index), label: t(gpu.free ? "create.gpuFree" : "create.gpuBusy", { index: gpu.index }) }))} />}

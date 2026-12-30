@@ -43,6 +43,9 @@ func (t *TenantStore) createComputeContainer(by *Audit, w ccrow.ComputeContainer
 		if err := t.admitComputeContainer(tx, w, claim.Quota); err != nil {
 			return err
 		}
+		if err := ownSSHKeys(tx, w.UserID, sshKeyIDs(w.Keys)); err != nil {
+			return err
+		}
 		if err := t.requireSavedImage(tx, w.Image); err != nil {
 			return err
 		}
@@ -180,11 +183,10 @@ func (t *TenantStore) createComputeContainerRows(tx *gorm.DB, w ccrow.ComputeCon
 	for pos, p := range w.Ports {
 		rows = append(rows, portRow(w.ID, pos, p))
 	}
-	keys := make([]uint, 0, len(w.Keys))
-	for _, k := range w.Keys {
-		keys = append(keys, k.ID)
+	if err := t.createNetworks(tx, w.ID, w.Reach); err != nil {
+		return err
 	}
-	if err := t.attachSSHKeys(tx, w.ID, w.UserID, keys); err != nil {
+	if err := t.attachSSHKeys(tx, w.ID, sshKeyIDs(w.Keys)); err != nil {
 		return err
 	}
 	for _, row := range rows {

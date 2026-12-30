@@ -79,6 +79,7 @@ var tenantChildTables = []tenantChildTable{
 	{table: "compute_container_mounts", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
 	{table: "compute_container_ports", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
 	{table: "compute_container_ssh_keys", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
+	{table: "compute_container_networks", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
 	{table: "compute_container_bound_cards", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
 	{table: "card_claims", keys: []tenantParentKey{{column: "compute_container_id", parents: []string{"compute_containers"}, text: true}}},
 	{table: "user_compute_container_quotas", keys: []tenantParentKey{{column: "user_id", parents: []string{"users"}}}},

@@ -65,9 +65,11 @@ const (
 )
 
 // ComputeContainer states (ComputeContainerStatus.State, and the ones the
-// server sets: ComputeContainerWaiting before the cards are claimed,
+// server sets: ComputeContainerMoving while the files come from the compute
+// container it replaces, ComputeContainerWaiting before the cards are claimed,
 // ComputeContainerDeleting while the node removes it).
 const (
+	ComputeContainerMoving       = "moving"
 	ComputeContainerWaiting      = "waiting"
 	ComputeContainerPending      = "pending"
 	ComputeContainerPulling      = "pulling"
@@ -82,7 +84,7 @@ const (
 
 // ComputeContainerStates are all of them.
 func ComputeContainerStates() []string {
-	return []string{ComputeContainerWaiting, ComputeContainerPending, ComputeContainerPulling, ComputeContainerStarting, ComputeContainerRunning,
+	return []string{ComputeContainerMoving, ComputeContainerWaiting, ComputeContainerPending, ComputeContainerPulling, ComputeContainerStarting, ComputeContainerRunning,
 		ComputeContainerStopping, ComputeContainerStopped, ComputeContainerFailed, ComputeContainerSnapshotting, ComputeContainerDeleting}
 }
 
@@ -153,6 +155,9 @@ type ComputeContainer struct {
 	// mounts read-only at ComputeContainerAccessDir and rewrites it in place: a
 	// change needs no restart, and a committed image does not contain it.
 	Access ComputeContainerAccess `json:"access"`
+	// Reach is what this one reaches instead of what ComputeContainerNetwork
+	// says; nil for that. It can change while the container runs.
+	Reach *ComputeContainerReach `json:"reach,omitempty"`
 
 	// Snapshot asks for the container to be committed to an image; nil
 	// for none. The agent commits once per Snapshot.Seq and reports the
@@ -167,12 +172,24 @@ type ComputeContainerMount struct {
 	Rel       string `json:"rel"`
 	Target    string `json:"target"`
 	ReadOnly  bool   `json:"read_only,omitempty"`
-	// Volume marks the compute container's data volume: the agent creates the
-	// directory when missing, measures its size, and applies LimitBytes
-	// (0: none) as a project quota where the filesystem has them.
-	Volume     bool  `json:"volume,omitempty"`
-	LimitBytes int64 `json:"limit_bytes,omitempty"`
+	// Volume marks the compute container's data volume: the agent creates it
+	// when missing, measures its size, and holds it to LimitBytes (0: none)
+	// as its Format (ComputeContainerVolume*) can.
+	Volume     bool   `json:"volume,omitempty"`
+	Format     string `json:"format,omitempty"`
+	LimitBytes int64  `json:"limit_bytes,omitempty"`
 }
+
+// How a data volume keeps its files, fixed when it is made.
+const (
+	// ComputeContainerVolumeDirectory: a directory of the storage. LimitBytes
+	// holds where the file system has project quotas.
+	ComputeContainerVolumeDirectory = "directory"
+	// ComputeContainerVolumeDisk: a disk image of LimitBytes in that directory.
+	// It holds on any storage, grows and never shrinks, and one node has it
+	// at a time.
+	ComputeContainerVolumeDisk = "disk"
+)
 
 // ComputeContainerModelMount is a platform model's directory on the node.
 type ComputeContainerModelMount struct {
@@ -192,8 +209,9 @@ type ComputeContainerAccess struct {
 	// SSHHostKey is the private host key of the container's SSH server, in
 	// PEM. It is the container's as long as it exists, wherever it runs.
 	SSHHostKey string `json:"ssh_host_key,omitempty"`
-	// WebPasswordHash is the web interface's login password as
-	// "sha256:<hex salt>:<hex sha256(password+salt)>", empty for none.
+	// WebPasswordHash is the web interface's login password as an encoded
+	// argon2id hash ("$argon2id$v=…"), which JupyterLab and code-server both
+	// check, empty for none.
 	WebPasswordHash string `json:"web_password_hash,omitempty"`
 }
 
@@ -204,11 +222,17 @@ type ComputeContainerNetwork struct {
 	// Pool is the IPv4 prefix the node takes the compute containers' own subnet from
 	// when it creates their network.
 	Pool string `json:"pool,omitempty"`
+	// What those reach that have no ComputeContainer.Reach.
+	ComputeContainerReach
+	NodePorts []int `json:"node_ports,omitempty"`
+}
+
+// ComputeContainerReach is what compute containers may not reach.
+type ComputeContainerReach struct {
 	// Allow are the prefixes they reach although Deny covers them. An agent
 	// that does not know Allow keeps to Deny alone, which only denies more.
-	Allow     []string `json:"allow,omitempty"`
-	Deny      []string `json:"deny,omitempty"`
-	NodePorts []int    `json:"node_ports,omitempty"`
+	Allow []string `json:"allow,omitempty"`
+	Deny  []string `json:"deny,omitempty"`
 }
 
 // ComputeContainerSnapshot is one snapshot the server asks for.
@@ -283,14 +307,26 @@ type ComputeContainerStatus struct {
 	MemoryBytes *int64   `json:"memory_bytes,omitempty"`
 	// SystemDiskBytes is the writable layer's size, VolumeBytes the data
 	// volume's, measured now and then (nil otherwise); VolumeQuota says the
-	// filesystem enforces the volume's limit.
+	// volume cannot grow over its limit.
 	SystemDiskBytes *int64 `json:"system_disk_bytes,omitempty"`
 	VolumeBytes     *int64 `json:"volume_bytes,omitempty"`
 	VolumeQuota     bool   `json:"volume_quota,omitempty"`
 	// Unisolated is why the container's network rules are not in force on
 	// this node (ErrorComputeContainerUnisolated's English detail), "" when they are.
 	Unisolated string `json:"unisolated,omitempty"`
+	// LimitsHidden is which of the machine's numbers programs in the running
+	// container read in place of its own (ComputeContainerLimitsHidden*), for
+	// want of an lxcfs on the node; "" for none, or not known. The limits hold
+	// all the same.
+	LimitsHidden string `json:"limits_hidden,omitempty"`
 }
+
+// What a container without lxcfs, or with one that leaves out the CPU limit,
+// reads of the machine (ComputeContainerStatus.LimitsHidden).
+const (
+	ComputeContainerLimitsHiddenAll = "cpu_memory"
+	ComputeContainerLimitsHiddenCPU = "cpu"
+)
 
 // Snapshot outcomes (ComputeContainerSnapshotStatus.State).
 const (
@@ -326,6 +362,9 @@ const (
 	// to run (the message names its exit code); its files are kept, start
 	// it again.
 	ErrorComputeContainerExited = "COMPUTE_CONTAINER_EXITED"
+	// ErrorComputeContainerMove: the files of the compute container it moves
+	// from did not arrive; those are kept, start it to try again.
+	ErrorComputeContainerMove = "COMPUTE_CONTAINER_MOVE_FAILED"
 	// ErrorComputeContainerRebind: committing the stopped container to change its
 	// cards failed; the container is kept as it was.
 	ErrorComputeContainerRebind = "COMPUTE_CONTAINER_REBIND_FAILED"

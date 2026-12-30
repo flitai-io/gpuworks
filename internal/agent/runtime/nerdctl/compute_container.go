@@ -3,6 +3,8 @@ package nerdctl
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strconv"
@@ -10,6 +12,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/internal/commandlog"
 )
 
 // What compute containers need of nerdctl (runtime/compute_container.go).
@@ -23,6 +26,7 @@ var (
 	_ runtime.ContainerSizer    = (*Driver)(nil)
 	_ runtime.ContainerStatser  = (*Driver)(nil)
 	_ runtime.ImageLayerCounter = (*Driver)(nil)
+	_ runtime.ImagePusher       = (*Driver)(nil)
 )
 
 // commitTimeout bounds a commit: a large writable layer takes minutes.
@@ -56,6 +60,23 @@ func (d *Driver) Commit(ctx context.Context, id, ref string, pause bool) error {
 	out, err := d.outputMutating(ctx, commitTimeout, append(args, id, ref)...)
 	if err != nil {
 		return fmt.Errorf("nerdctl commit: %w: %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// PushImage pushes image (nerdctl push), through the proxy of the context. The
+// login rides in a private configuration of this one command.
+func (d *Driver) PushImage(ctx context.Context, image string) error {
+	slog.Info("runtime command", "runtime", "nerdctl", "args", commandlog.Argv([]string{"-n", d.ns, "push", image}))
+	env, cleanup, err := runtime.PullAuthEnvIn(ctx, image, runtime.PullProxyEnv(ctx, os.Environ()), d.authDir)
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	cmd := exec.CommandContext(ctx, "nerdctl", "-n", d.ns, "push", image)
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("nerdctl push: %w: %s", err, lastLine(string(out)))
 	}
 	return nil
 }

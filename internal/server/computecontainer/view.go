@@ -21,10 +21,9 @@ type Entry interface {
 	// Ticket signs login, a console session, in to a private port: where the
 	// browser posts it, and the ticket.
 	Ticket(cc ccrow.ComputeContainer, p ccrow.Port, login string) (address, ticket string)
-	// Pool are the server's ports the HTTP ports are reached at, none when
-	// each has a host name, and those of them this server could not listen
-	// on, which are given to no container.
-	Pool() (pool ccrow.PortRange, unserved []int)
+	// Pools are the server's ports that declared ports are reached at, at most
+	// one pool a protocol. Ports with host names of their own need none.
+	Pools() []ccrow.EntryPool
 	// Check refuses settings of the entry this server cannot serve.
 	Check(settings serverconfig.ComputeContainers) error
 	// State is what became of the settings on this server.
@@ -44,7 +43,7 @@ func (noEntry) Ticket(ccrow.ComputeContainer, ccrow.Port, string) (address, tick
 	return "", ""
 }
 
-func (noEntry) Pool() (ccrow.PortRange, []int) { return ccrow.PortRange{}, nil }
+func (noEntry) Pools() []ccrow.EntryPool { return nil }
 
 func (noEntry) Check(serverconfig.ComputeContainers) error { return nil }
 
@@ -169,13 +168,17 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 	if sn := cc.Snapshot; sn.Seq > 0 {
 		out.Snapshot = &dto.ComputeContainerSnapshot{Name: sn.Name, State: sn.State, Code: sn.Code, Message: sn.Message, SizeBytes: sn.SizeBytes}
 	}
+	out.MovingTo, out.Network = cc.MovingTo, showReach(cc.Reach)
+	if cc.MovesFrom != "" {
+		out.Move = &dto.ComputeContainerMove{From: cc.MovesFrom, ComputeContainerMoveProgress: s.moves.progress(cc.ID)}
+	}
 	if at, stops := StopAt(policy, cc); stops {
 		out.IdleStopAt, out.IdleStopSoon = &at, stopsSoon(policy, at, s.Now())
 	}
 	if st, ok := s.live.get(cc.ID); ok {
 		out.SystemDiskBytes, out.Unisolated = st.SystemDiskBytes, st.Unisolated != ""
 		if cc.State == proto.ComputeContainerRunning {
-			out.ProgramExitCode = st.ProgramExitCode
+			out.ProgramExitCode, out.LimitsHidden = st.ProgramExitCode, st.LimitsHidden
 		}
 	}
 	for _, a := range Actions(c, cc) {
@@ -193,10 +196,13 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 
 func (s *Service) showPort(policy ccrow.Policy, cc ccrow.ComputeContainer, p ccrow.Port) dto.ComputeContainerPort {
 	out := dto.ComputeContainerPort{Port: p.Port, Name: p.Name, Protocol: p.Protocol, Visibility: p.Visibility}
-	if p.Protocol == ccrow.PortHTTP && !policy.Public(p) {
-		out.Visibility = ccrow.VisibilityPrivate // also when the site turned public ports off
+	if p.Protocol == ccrow.PortHTTP {
+		out.Visibility = policy.Visibility(p)
 	}
 	address, unavailable := s.Entry.Port(cc, p)
+	if address != "" && p.Protocol == ccrow.PortTCP && policy.Visibility(p) != ccrow.VisibilityPublic {
+		address, unavailable = "", messages.ErrorComputeContainerPublicPortsOff
+	}
 	if out.Unavailable = unavailable; p.Protocol == ccrow.PortHTTP {
 		out.URL = address
 	} else {
@@ -247,7 +253,7 @@ func showVolume(n names, v ccrow.Volume) dto.ComputeContainerVolume {
 	return dto.ComputeContainerVolume{
 		ID: v.ID, Name: v.Name, OwnerID: v.UserID, Owner: n.users[v.UserID],
 		StorageID: v.StorageID, Storage: storage.Name, Shared: storage.Shared, NodeUUID: node.UUID, Node: node.Name,
-		LimitBytes: v.LimitBytes, UsedBytes: v.UsedBytes, MeasuredAt: v.MeasuredAt, Enforced: v.Enforced,
+		LimitBytes: v.LimitBytes, UsedBytes: v.UsedBytes, MeasuredAt: v.MeasuredAt, Enforced: v.HoldsLimit(), MinLimitBytes: v.MinLimitBytes(),
 		ComputeContainerID: v.ComputeContainerID, CreatedAt: v.CreatedAt,
 		State: string(v.State), PurgeAt: v.PurgeAt, Actions: volumeActions(v),
 	}

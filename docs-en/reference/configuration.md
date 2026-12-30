@@ -149,7 +149,20 @@ Give `http_address` a host name other than the console's, one more DNS record fo
 container can write a cookie with the name of the console's sign-in, and the user has to sign in again. A port of the pool that
 the server could not listen on is given to no container.
 
-Whoever reaches the address of a public port can open it. A private port is opened from the console; connections that are open end within
+```yaml
+compute_containers:
+  tcp_listen: 0.0.0.0:21000-21099
+  tcp_address: gpu.example.com
+```
+
+**TCP port pool**: for databases and other services that are not HTTP. There is none by default, and it works beside either of the above. Ports
+are given out as in the HTTP pool, and the two ranges may not overlap. `tcp_address` is the host name or IP users connect to, without a port;
+without it the listen address is shown. A TCP connection does not say who opened it: whoever reaches the address can connect, and a site that
+allows no public ports opens none of these either. Without this entry SSH forwarding still works.
+
+Whoever reaches the address of a public port can open it. A port with a password shows a password page first, for people without an account on
+the platform: one address may try 10 times a minute, the right password lasts 12 hours, and a new password ends the old one at once. Behind a
+reverse proxy the tries are counted together, under the proxy's address. A private port is opened from the console; connections that are open end within
 30 seconds of signing out, of the account being disabled or of losing access. The platform takes its own cookies out of what it forwards to
 the container.
 
@@ -508,7 +521,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: 849b5267e899bd1d61b15a41a261367c1e2bd2cd8feabbbf69549477fe6dff74 ### SSH gateway for compute containers -->
 
-<!-- translation-source-sha256: 41fc5724ede8b7c8bfdf798d781ee11faedf81e0cbefe773858be1d349bcd4e4 ### HTTP ports of compute containers -->
+<!-- translation-source-sha256: b7ea24413d90a700671ed3097356e510d4cd4164ef8c12f2341a77e359b92e0a ### HTTP ports of compute containers -->
 
 <!-- translation-source-sha256: b4b7537ec834f28badc079be352e1fbbd35c58bfe41c8f0d8b432a738119d30e ### Peer Relay Resource Limits -->
 

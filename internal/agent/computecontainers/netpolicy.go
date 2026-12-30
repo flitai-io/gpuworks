@@ -3,9 +3,11 @@ package computecontainers
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/netip"
 	"os/exec"
 	"reflect"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -45,10 +47,15 @@ func (m *Manager) setPolicy(p proto.ComputeContainerNetwork) {
 	m.net.policy = p
 	m.net.mu.Unlock()
 	if changed {
-		select {
-		case m.net.kick <- struct{}{}:
-		default:
-		}
+		m.net.changed()
+	}
+}
+
+// changed has keepFilter apply the filter now.
+func (n *netKeeper) changed() {
+	select {
+	case n.kick <- struct{}{}:
+	default:
 	}
 }
 
@@ -90,12 +97,19 @@ func (m *Manager) applyFilterLocked(ctx context.Context) {
 		}
 		return out
 	}
-	p := ccnet.Policy{NodePorts: policy.NodePorts, Allow: prefixes(policy.Allow), Deny: prefixes(policy.Deny)}
-	run := func(ctx context.Context, stdin, name string, args ...string) (string, error) {
-		ctx, cancel := context.WithTimeout(ctx, commandTimeout)
-		defer cancel()
-		return m.cfg.Command(ctx, stdin, name, args...)
+	reach := func(r proto.ComputeContainerReach) ccnet.Reach {
+		return ccnet.Reach{Allow: prefixes(r.Allow), Deny: prefixes(r.Deny)}
 	}
+	p := ccnet.Policy{NodePorts: policy.NodePorts, Reach: reach(policy.ComputeContainerReach), Own: map[netip.Addr]ccnet.Reach{}}
+	own := m.ownReach()
+	addresses, err := m.addresses(ctx, slices.Sorted(maps.Keys(own)))
+	if err != nil {
+		problems = append(problems, err.Error())
+	}
+	for name, addr := range addresses {
+		p.Own[addr] = reach(own[name])
+	}
+	run := m.command(nil)
 	p.Resolvers = ccnet.Resolvers(ctx, run)
 	if err := ccnet.EnsureFilter(ctx, run, p); err != nil {
 		if ctx.Err() != nil {
@@ -124,6 +138,42 @@ func (m *Manager) applyFilterLocked(ctx context.Context) {
 	m.mu.Unlock()
 }
 
+// ownReach are, by container name, the compute containers whose reach is not
+// the site's.
+func (m *Manager) ownReach() map[string]proto.ComputeContainerReach {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	out := map[string]proto.ComputeContainerReach{}
+	for id, w := range m.workers {
+		if w.spec.Reach != nil {
+			out[ContainerName(id)] = *w.spec.Reach
+		}
+	}
+	return out
+}
+
+func (m *Manager) addresses(ctx context.Context, names []string) (map[string]netip.Addr, error) {
+	commander, ok := m.cfg.Driver().(runtime.NetworkCommander)
+	if len(names) == 0 || !ok {
+		return nil, nil
+	}
+	cli := commander.NetworkCommand()
+	return ccnet.Addresses(ctx, m.command(cli), cli[0], names)
+}
+
+// command runs commands on the node, each for commandTimeout at most; cli is
+// how the runtime's own is called.
+func (m *Manager) command(cli []string) ccnet.Runner {
+	return func(ctx context.Context, stdin, name string, args ...string) (string, error) {
+		ctx, cancel := context.WithTimeout(ctx, commandTimeout)
+		defer cancel()
+		if len(cli) > 0 && name == cli[0] {
+			args = append(append([]string(nil), cli[1:]...), args...)
+		}
+		return m.cfg.Command(ctx, stdin, name, args...)
+	}
+}
+
 // ensureNetwork puts the network and the filter in place before a container
 // runs. A failed filter does not stop the container; a failed network does.
 func (m *Manager) ensureNetwork(ctx context.Context, driver runtime.Driver) error {
@@ -139,14 +189,7 @@ func (m *Manager) ensureNetwork(ctx context.Context, driver runtime.Driver) erro
 	if !networked {
 		pool, _ := netip.ParsePrefix(policy.Pool) // none is refused when it is needed
 		command := commander.NetworkCommand()
-		run := func(ctx context.Context, stdin, name string, args ...string) (string, error) {
-			ctx, cancel := context.WithTimeout(ctx, commandTimeout)
-			defer cancel()
-			if name == command[0] {
-				args = append(append([]string(nil), command[1:]...), args...)
-			}
-			return m.cfg.Command(ctx, stdin, name, args...)
-		}
+		run := m.command(command)
 		ensure := func() error { return ccnet.EnsureNetwork(ctx, run, command[0], pool) }
 		if cni, ok := driver.(runtime.CNINetworker); ok {
 			ensure = func() error { return ccnet.EnsureCNINetwork(ctx, run, command[0], cni.CNIConfigFile, pool) }

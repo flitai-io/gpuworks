@@ -35,20 +35,39 @@ export default function ImagesTab({ canCreate, onCreateFrom, pollMs }: {
       },
     },
     { key: "size", title: t("columns.size"), width: 110, render: (_: unknown, row) => formatBytes(row.size_bytes), sortValue: (row) => row.size_bytes },
-    { key: "node", title: t("columns.node"), width: 140, render: (_: unknown, row) => row.node || "—" },
+    {
+      key: "node", title: t("columns.node"), width: 200, lines: 2,
+      render: (_: unknown, row) => (
+        <>
+          <div>{row.node || "—"}</div>
+          {row.push_state && (
+            <div className={row.push_state === "failed" ? "text-label text-fg-danger" : "text-label text-fg-muted"} title={row.push_state === "failed" ? row.push_message : row.registry_image}>
+              {t(`images.push.${row.push_state}`, { message: row.push_message })}
+            </div>
+          )}
+        </>
+      ),
+    },
     { key: "source", title: t("columns.savedFrom"), width: 150, render: (_: unknown, row) => row.compute_container_id },
     { key: "owner", title: t("columns.owner"), width: 110, render: (_: unknown, row) => row.owner },
     { key: "created_at", title: t("columns.created"), width: 150, render: (_: unknown, row) => formatTime(row.created_at), sortValue: (row) => row.created_at },
     {
-      key: "actions", title: t("columns.actions"), width: 150, role: "actions",
+      key: "actions", title: t("columns.actions"), width: 260, role: "actions",
       render: (_: unknown, row) => (
         <span className="inline-flex items-center gap-1">
           {canCreate && !row.deleting && <TableAction label={t("images.createFrom")} onClick={() => onCreateFrom(row.image)} />}
+          {row.actions.includes("push") && (
+            <ConfirmPopover title={t("images.push.title", { name: row.name })} confirmText={t("images.push.confirm")}
+              onConfirm={async () => { await computeContainerApi.pushSavedImage(row.id); void list.refresh(); }}
+              trigger={<TableAction label={t("images.push.action")} />}>
+              <p>{t("images.push.body")}</p>
+            </ConfirmPopover>
+          )}
           {row.actions.includes("delete") && (
             <ConfirmPopover destructive title={t("images.deleteTitle", { name: row.name })} confirmText={t("images.delete")}
               onConfirm={async () => { await computeContainerApi.removeSavedImage(row.id); void list.refresh(); }}
               trigger={<TableAction icon="delete" label={t("images.delete")} />}>
-              <p>{t("images.deleteBody")}</p>
+              <p>{t(row.push_state === "pushed" ? "images.deleteBodyPushed" : "images.deleteBody")}</p>
             </ConfirmPopover>
           )}
         </span>

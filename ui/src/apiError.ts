@@ -131,6 +131,14 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // The mount's reason in the words the storage pages use for it.
     params.reason = t(`storageReason.${params.reason}`, { ns: ["common", "storage"], defaultValue: params.reason });
   }
+  if (error.code === "COMPUTE_CONTAINER_REQUEST_INVALID") {
+    // "ports.password", or "env.NAME" with a name of the user's.
+    const field = String(params.field ?? "");
+    const [, name] = /^env\.(.+)$/.exec(field) ?? [];
+    params.field = name
+      ? `${t("computeContainers:requestField.env", { defaultValue: "env" })} ${name}`
+      : t(`computeContainers:requestField.${field.replaceAll(".", "_")}`, { defaultValue: field });
+  }
   if (error.code === "PULL_SETTING_INVALID") {
     const field = String(params.field ?? "");
     params.field = t(`pullSettingField.${field}`, { defaultValue: field });

@@ -26,10 +26,17 @@ func (a *apiHandlers) listStorages(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	lowOnly, err := storageSpaceFilterOf(r.URL.Query())
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err)
+		return
+	}
 	nodes, _ := a.d.Store.NodesForStorageStatus()
 	out := make([]dto.Storage, 0, len(rows))
 	for i := range rows {
-		out = append(out, a.storageDTO(&rows[i], nodes, false))
+		if row := a.storageDTO(&rows[i], nodes, false); !lowOnly || row.Nodes.LowSpace > 0 {
+			out = append(out, row)
+		}
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(out))
 }
@@ -80,6 +87,7 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 		}
 	}
 	out.Writable = row.Type == proto.StorageLocal
+	policy := a.d.Store.StoragePolicy()
 	for i := range nodes {
 		view := a.nodeConnectionView(nodes[i])
 		node := &view
@@ -109,6 +117,9 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 		online := node.State != store.NodeStateOffline && node.State != store.NodeStateConnecting
 		if !online {
 			status.State, status.NeedsOwnDirectory = "offline", false
+		}
+		if status.LowSpace = online && status.TotalBytes > 0 && policy.Room(status.TotalBytes, status.AvailableBytes) < 0; status.LowSpace {
+			out.Nodes.LowSpace++
 		}
 		status.Checks = []dto.StorageNodeCheck{mountOptionsCheck(row, onNode.Existing, online, reported)}
 		out.Nodes.Total++

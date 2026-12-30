@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/stallwatch"
@@ -53,6 +54,40 @@ func TestFlushLeavesNothingQueuedInAnOpenLogger(t *testing.T) {
 	if left != 0 {
 		t.Fatalf("%d queues still tracked after the logger closed", left)
 	}
+}
+
+func TestFlushDrainsDiagnosticRecordsBeforeProcessHandover(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		sink := newGate()
+		q := NewRecordQueue(sink, "rolling DEBUG")
+		defer q.Close(time.Second)
+		defer sink.release()
+		const line = "replacing agent executable\n"
+		_, _ = q.Write([]byte(line))
+		done := make(chan bool, 4)
+		for range 2 {
+			go func() { done <- Flush() }()
+			go func() { done <- q.Close(time.Second) }()
+		}
+		synctest.Wait()
+		select {
+		case <-done:
+			t.Fatal("Flush or Close returned while the diagnostic record was still queued")
+		default:
+		}
+		sink.release()
+		for range cap(done) {
+			if !<-done || sink.String() != line {
+				t.Fatalf("diagnostic output at handover = %q", sink.String())
+			}
+		}
+		live.mu.Lock()
+		left := len(live.queues)
+		live.mu.Unlock()
+		if left != 0 {
+			t.Fatalf("%d queues still tracked after the diagnostic queue closed", left)
+		}
+	})
 }
 
 // gate is an output that takes nothing while it is shut, the way a file does
@@ -261,6 +296,9 @@ func TestCloseWaitsNoLongerThanItsBoundForAnOutputThatTakesNothing(t *testing.T)
 	if flushed {
 		t.Fatal("Close reported a flush the output never took")
 	}
+	if !Flush() {
+		t.Fatal("process-wide Flush still waited on an output whose Close timed out")
+	}
 	// A timer never fires early, so the lower bound holds on any runner.
 	if took := time.Since(begin); took < 200*time.Millisecond {
 		t.Fatalf("Close gave up after %v, before its 200ms bound", took)
@@ -395,8 +433,6 @@ func TestARecordLargerThanTheByteBoundIsTakenByAnEmptyQueue(t *testing.T) {
 func TestFlushReportsRecordsDroppedSinceTheLastOneThatFit(t *testing.T) {
 	sink := newGate()
 	q := gatedQueue(t, sink, "file", StallSite, 1, 1<<20)
-	track(q, true)
-	defer track(q, false)
 	_, _ = q.Write([]byte("kept\n"))
 	_, _ = q.Write([]byte("lost one\n"))
 	_, _ = q.Write([]byte("lost two\n"))

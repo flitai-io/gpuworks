@@ -83,6 +83,8 @@ export interface StorageNodeStatus {
   updated_at?: string;
   /** The node cannot use the storage's directory and needs one of its own (the server decides). */
   needs_own_directory?: boolean;
+  /** Less is free on this node than the site keeps in reserve (the server decides). */
+  low_space?: boolean;
   cache?: StorageNodeCache;
   /** A local storage's directory sits on a shared filesystem on this node, as its mountinfo names it (type "network" when it did not say). */
   shared_fs?: { type: string; source?: string };
@@ -115,6 +117,8 @@ export interface StorageNodes {
   ready: number;
   /** Nodes on which a local storage's directory sits on a shared filesystem. */
   on_shared_fs: number;
+  /** Connected nodes with less free than the site's reserve. */
+  low_space: number;
   problems: StorageNodeStatus[];
   all?: StorageNodeStatus[];
 }

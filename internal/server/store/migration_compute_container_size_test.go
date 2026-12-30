@@ -2,8 +2,6 @@ package store
 
 import (
 	"testing"
-
-	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 )
 
 func TestTheSizeAndDeletionColumnsAreAddedOnce(t *testing.T) {
@@ -25,8 +23,15 @@ func TestTheSizeAndDeletionColumnsAreAddedOnce(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	got, err := f.s.GetComputeContainerAcrossTenants(cc.ID)
-	if err != nil || got.Want.Size != (ccrow.Size{}) || got.Name != "old" {
+	// By name: the columns moved behind those of later migrations, and the
+	// store's connections still hold statements made for the order before.
+	var got struct {
+		Name            string
+		WantCPUMillis   int64
+		WantMemoryBytes int64
+	}
+	err := db.Model(&ComputeContainer{}).Select("name", "want_cpu_millis", "want_memory_bytes").Where("id = ?", cc.ID).Take(&got).Error
+	if err != nil || got.Name != "old" || got.WantCPUMillis != 0 || got.WantMemoryBytes != 0 {
 		t.Fatalf("%+v %v", got, err)
 	}
 	if err := db.Create(&ComputeContainerImage{ImageID: 1, TenantID: 1, UserID: f.alice, ComputeContainerID: cc.ID, Deleting: true}).Error; err != nil {

@@ -46,11 +46,15 @@ func TestDebugStatusHydratesFromDiskManifestAfterRestart(t *testing.T) {
 	if err := w.Close(); err != nil {
 		t.Fatal(err)
 	}
+	requestInfo, err := os.Stat(filepath.Join(m1.DebugDir(), s.ID, "requests", "7-req-1.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	before, ok := m1.StopDebug()
 	if !ok || before.Open || before.Ended != EndedStopped {
 		t.Fatalf("before restart = %+v, ok=%v", before, ok)
 	}
-	if before.MaxBytes != 2097152 || !slices.Equal(before.DeploymentIDs, []uint{7}) || before.Requests != 1 || before.RequestBytes != int64(len(payload)) {
+	if before.MaxBytes != 2097152 || !slices.Equal(before.DeploymentIDs, []uint{7}) || before.Requests != 1 || before.RequestBytes != requestInfo.Size() {
 		t.Fatalf("unexpected pre-restart session = %+v", before)
 	}
 
@@ -96,6 +100,7 @@ func TestDebugStatusAndRunTermRecoverAfterUncleanCrash(t *testing.T) {
 	s, err := m1.StartDebug(context.Background(), DebugRequest{
 		Duration:      10 * time.Minute,
 		MaxBytes:      10 << 20,
+		NodeUUIDs:     []string{"n-pick"},
 		DeploymentIDs: []uint{7},
 		StartedBy:     "admin",
 	})
@@ -109,6 +114,10 @@ func TestDebugStatusAndRunTermRecoverAfterUncleanCrash(t *testing.T) {
 	payload := `{"t":"request","prompt":"before sigkill"}` + "\n"
 	_, _ = w.Write([]byte(payload))
 	_ = w.Close()
+	requestInfo, err := os.Stat(filepath.Join(m1.DebugDir(), s.ID, "requests", "7-crash-req.jsonl"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	// Also write extra bytes directly to server.log to simulate logs flushed
 	// before SIGKILL after StartDebug wrote the initial session.json.
 	serverLogPath := filepath.Join(m1.DebugDir(), s.ID, "server.log")
@@ -165,8 +174,8 @@ func TestDebugStatusAndRunTermRecoverAfterUncleanCrash(t *testing.T) {
 	if len(got.Nodes) == 0 {
 		t.Errorf("Nodes should be preserved from session.json, got empty")
 	}
-	if got.Requests != 1 || got.RequestBytes != int64(len(payload)) {
-		t.Errorf("requests/bytes = %d/%d, want 1/%d", got.Requests, got.RequestBytes, len(payload))
+	if got.Requests != 1 || got.RequestBytes != requestInfo.Size() {
+		t.Errorf("requests/bytes = %d/%d, want 1/%d", got.Requests, got.RequestBytes, requestInfo.Size())
 	}
 	if got.ServerLogBytes < logInfo.Size() {
 		t.Errorf("ServerLogBytes = %d, want >= %d", got.ServerLogBytes, logInfo.Size())
@@ -184,7 +193,7 @@ func TestDebugStatusAndRunTermRecoverAfterUncleanCrash(t *testing.T) {
 	if disk.Open || disk.Ended != EndedServerStopped || disk.EndedAt == nil {
 		t.Fatalf("repaired disk session.json still open or missing end: %+v", disk)
 	}
-	if disk.Requests != 1 || disk.RequestBytes != int64(len(payload)) || disk.ServerLogBytes < logInfo.Size() {
+	if disk.Requests != 1 || disk.RequestBytes != requestInfo.Size() || disk.ServerLogBytes < logInfo.Size() {
 		t.Fatalf("repaired disk session.json counters = %+v", disk)
 	}
 }
@@ -369,14 +378,14 @@ func TestRepairSessionManifestNoOpsOnMissingOrAlreadyClosed(t *testing.T) {
 	}
 	origEnded := time.Date(2026, 12, 27, 12, 0, 0, 0, time.UTC)
 	orig := DebugSession{
-		ID: id, StartedBy: "admin", MaxBytes: 1 << 20, Open: false,
+		ID: id, StartedBy: "admin", StartedAt: origEnded.Add(-time.Minute), MaxBytes: 1 << 20, Open: false,
 		Ended: EndedStopped, EndedAt: &origEnded, Requests: 5, RequestBytes: 500,
 	}
 	m.writeManifest(sessDir, orig)
 
 	m.repairSessionManifest(id, EndedServerStopped, endedAt)
-	got, ok := m.readSessionManifest(id)
-	if !ok {
+	got, err := m.readSession(id)
+	if err != nil {
 		t.Fatal("failed to read closed manifest")
 	}
 	if got.Ended != EndedStopped || got.EndedAt == nil || !got.EndedAt.Equal(origEnded) || got.Requests != 5 {

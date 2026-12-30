@@ -1,6 +1,6 @@
 # ADR 0103: Metering Facts: Card Time and Tokens Recorded by Owner, Unchanged Once a Period Closes; Pricing Is Not in the Core
 
-Date: 2026-12-02 · Status: Accepted (2026-12-09, see "Owner's decisions (2026-12-09)"; depends on the resource ownership of [ADR 0099](0099-resource-ownership-classified.md); revises the part of [ADR 0055](0055-long-term-statistics.md) decision 5 that keeps card time only in `stats.db`; revises [ADR 0094](0094-tenant-as-ownership-scope.md) decision 9.4: extension reads are bounded by the calling request, and a cross-tenant read with no calling request needs a privileged grant, a rule the whole set shares (decision 4); adds to [ADR 0071](0071-installable-extensions.md) decision 5: opening the reads to plugin packages needs a new publisher certificate format to grant privileged reads; is the basis for extensions under [ADR 0102](0102-count-limits-and-resource-scope.md) and [ADR 0105](0105-held-actions.md)). Partly implemented. Addendum (2026-12-04, [ADR 0120](0120-member-local-data-in-a-cluster.md)) confirmed; decision 2 amended on 2026-12-10, decisions 4 and 6 on 2026-12-13
+Date: 2026-12-02 · Status: Accepted (2026-12-09, see "Owner's decisions (2026-12-09)"; depends on the resource ownership of [ADR 0099](0099-resource-ownership-classified.md); revises the part of [ADR 0055](0055-long-term-statistics.md) decision 5 that keeps card time only in `stats.db`; revises [ADR 0094](0094-tenant-as-ownership-scope.md) decision 9.4: extension reads are bounded by the calling request, and a cross-tenant read with no calling request needs a privileged grant, a rule the whole set shares (decision 4); adds to [ADR 0071](0071-installable-extensions.md) decision 5: opening the reads to plugin packages needs a new publisher certificate format to grant privileged reads; is the basis for extensions under [ADR 0102](0102-count-limits-and-resource-scope.md) and [ADR 0105](0105-held-actions.md)). Partly implemented. Addendum (2026-12-04, [ADR 0120](0120-member-local-data-in-a-cluster.md)) confirmed; decision 2 amended on 2026-12-10, decisions 4 and 6 on 2026-12-13, decision 1 on 2026-12-29
 
 ## Background
 
@@ -93,7 +93,7 @@ Prices, plans, invoices, balances and prepaid stops differ by site and by publis
 
 ## Implementation status
 
-Steps 1 and 2 are implemented, though step 2's scale comparison has not run; step 6 is partly implemented; the rest are not. The reads and the topic of this ADR do not depend on ADR 0084's implementation steps; an extension that uses them to stop work goes through ADR 0102 and 0105, which depend on ADR 0084 implementation steps 1–2 (the registry and in-process push for compiled modules). Order:
+Steps 1, 2 and 3 are implemented, though step 2's scale comparison has not run; step 6 is partly implemented; the rest are not. The reads and the topic of this ADR do not depend on ADR 0084's implementation steps; an extension that uses them to stop work goes through ADR 0102 and 0105, which depend on ADR 0084 implementation steps 1–2 (the registry and in-process push for compiled modules). Order:
 
 1. Tables and migration, after ADR 0099 has added `tenant_id` to deployments and keys: `card_time_hourly`, `card_time_daily`, `metering_periods`, `metering_writers`, and `usage_rolled_days.card_samples`, with the core marker `metering` written in the same transaction and added to `compat.CoreMarkers`; the entities carry their ownership comment and join the lists of ADR 0094 decision 9 (budget `store_entities_without_ownership` stays 0). Migration tests: the resulting schema, the version marker and the `metering` marker, an idempotent re-open, an injected mid-migration failure rolling back schema and marker in one transaction, and a table definition after upgrading from the previous release identical to a new database's. An `EXPLAIN QUERY PLAN` test for the read pages (no whole-table sort).
 2. Sampling and flushing: a metering accumulator in `rollup`, `GPUTimeSnapshot` also reading `tenant_id` and `owner_account_id`; a flush every minute (empty deltas included), writers registered at start, card time sampled only by the scheduling leader and written through `WithSchedulingTx`, closing decided only by the leader; metering keeps recording with `GPUTime` off. Tests: with two writers an hour closes at the slower watermark, a writer silent for more than 5 minutes no longer holds closing back, a process just started and not yet flushed does hold it back, a stale leader's card-time write is refused and not recorded twice, idle hours still close, when an hour closes after a failed flush gave its delta back, no reopening after a restart and a wall clock moved back (fake clock), late deltas counted in the open hour and counted, a minute whose snapshot read failed counting 0, the migration's hour not being a period. The usage analytics status gains the late row count (DTO and [API reference](../reference/api.md)). Per the repository's scale rule, run the churn cases with `GPUWORKS_FLEET_NODES=200` and compare the server's CPU-seconds.
@@ -133,7 +133,18 @@ The owner answered the eight questions asked before implementation (Q0–Q7), ta
    9. **Liveness is judged by the scheduling leader's clock**: a writer whose `last_flush_ms` differs from the leader's clock by more than 5 minutes (behind or ahead) is not alive; once an hour closes, its deltas are recorded as late rows, not lost. Members therefore need synchronized clocks (NTP).
    10. **A minute key may lead the leader's clock; the lead is recorded, neither clamped nor refused**: clamping would make rows silently miss a minute, and refusing would drop every minute until the clock caught up. A lead of more than 5 minutes (item 9's bound) logs a server warning, and the usage analytics status gives the lead.
 
-<!-- translation-source-sha256: 2ad0bce0ab2b6a6a27177f56547b3e6f662d32562f23ef56e22db4dd83eb29cc # ADR 0103: Metering Facts: Card Time and Tokens Recorded by Owner, Unchanged Once a Period Closes; Pricing Is Not in the Core -->
+## Amendment (2026-12-29): card time includes compute containers
+
+Compute containers ([ADR 0173](0173-native-compute-containers.md)) use the same cards as deployments, so the measure of card time in decision 1 now covers them, still from the one sample:
+
+- **What is recorded.** From the moment a compute container is given its cards until they are released, each card it holds on an online node counts whole for the sampling interval. Pulling the image counts, and so does a failed start that still holds the cards, because nobody else can use them. Waiting for cards does not. `instance_seconds` counts each container once, under its first card's model.
+- **Under whom.** The tenant and the account the container belongs to.
+- **An account's compute containers share one row, with `deployment_id` 0.** Deployment ids start at 1, so 0 never names a deployment, and the tables keep their shape. The copy in `stats.db` for analysis uses 0 as well, for all compute containers of the installation. There is no row per container: the question is how much a tenant or an account used, and containers come and go, so a row each would grow with every container ever created. The cost is that what one deleted container used cannot be told afterwards; a column can be added if that is needed.
+- **Earlier releases can read it.** A downgrade to a release that does not know the row shows it as deployment number 0, with the same figures.
+
+Step 3 is implemented with it. The metering days v26.13 had already rolled up have no sample counts (`card_samples` is null); they are recognised by that and rolled up once more, which works while their hour rows are still within the retention.
+
+<!-- translation-source-sha256: 864fd64b001b9717cae6c1751830e2eb697f2df046580e70eaf1cfd372990459 # ADR 0103: Metering Facts: Card Time and Tokens Recorded by Owner, Unchanged Once a Period Closes; Pricing Is Not in the Core -->
 
 <!-- translation-source-sha256: fd91b6ee4e55381d081ae5d202767169678a7e7a9527611fb0b3c26532117669 ## Background -->
 
@@ -143,8 +154,10 @@ The owner answered the eight questions asked before implementation (Q0–Q7), ta
 
 <!-- translation-source-sha256: 80cd344ac982a73f8ad63a8f60e7a97374468aef80833014660a5d7c3e951392 ## Trade-offs -->
 
-<!-- translation-source-sha256: 328092b4b906476e8ca9e2c327e0e7e557d94267ddc85aca692ee82ba7a0d63c ## Implementation status -->
+<!-- translation-source-sha256: 999c6f02713cabfd0021ce8ec8c4312bc127fbb302c0a83a46bf6f703187f841 ## Implementation status -->
 
 <!-- translation-source-sha256: 84cfbd04c5bf3133fcfc2eb521a1ee91949e3bb9738fddd4e5a023934628a946 ## Addendum (2026-12-04, ADR 0120): when a write-out's outcome is unknown, the writer row says whether it committed -->
 
-<!-- translation-source-sha256: d54e281cfbb351b95f4e1ee165f7e273f03a95f84823155a9fe438c0e6837425 ## Owner's decisions (2026-12-09) -->
+<!-- translation-source-sha256: 6fc7c663324260e5c3b980dea027227cae68f1f6ddc2f5aedd79f8892a4fd731 ## Owner's decisions (2026-12-09) -->
+
+<!-- translation-source-sha256: 5b0e583887185e97abbc4ac07662dfc0b0051d9e53a07189c2d2441e57021af0 ## Amendment (2026-12-29): card time includes compute containers -->

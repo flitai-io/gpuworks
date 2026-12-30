@@ -26,6 +26,10 @@ const syncRetry = time.Second
 // request for a session that has closed is dropped: the node's next session
 // starts with a full replay.
 func (s *Session) request(w *syncWorker, push func() error, what string) {
+	s.requestWithBackoff(w, push, what, syncRetry)
+}
+
+func (s *Session) requestWithBackoff(w *syncWorker, push func() error, what string, maxRetry time.Duration) {
 	select {
 	case <-s.closed:
 		return
@@ -33,7 +37,7 @@ func (s *Session) request(w *syncWorker, push func() error, what string) {
 	}
 	w.once.Do(func() {
 		w.notify = make(chan struct{}, 1)
-		s.hub.trackSessionWork(func() { s.runSyncWorker(w, push, what) })
+		s.hub.trackSessionWork(func() { s.runSyncWorker(w, push, what, maxRetry) })
 	})
 	select {
 	case w.notify <- struct{}{}:
@@ -42,10 +46,10 @@ func (s *Session) request(w *syncWorker, push func() error, what string) {
 }
 
 // runSyncWorker pushes each time it is asked until the session closes. A
-// failed push is tried again after syncRetry, or at once on a new request: a
+// failed push is retried up to maxRetry apart, or at once on a new request: a
 // transient store failure must not lose the only request. What failed is
 // logged by node only; a push may carry credentials.
-func (s *Session) runSyncWorker(w *syncWorker, push func() error, what string) {
+func (s *Session) runSyncWorker(w *syncWorker, push func() error, what string, maxRetry time.Duration) {
 	for {
 		select {
 		case <-s.closed:
@@ -60,12 +64,14 @@ func (s *Session) runSyncWorker(w *syncWorker, push func() error, what string) {
 			return
 		case <-s.initialPushDone:
 		}
+		delay := syncRetry
 		for {
 			// Requests received before this push's read are answered by it.
 			// One that comes during the read or the write leaves another
 			// notification for the next iteration.
 			select {
 			case <-w.notify:
+				delay = syncRetry
 			default:
 			}
 			if err := push(); err == nil {
@@ -76,15 +82,19 @@ func (s *Session) runSyncWorker(w *syncWorker, push func() error, what string) {
 				return
 			default:
 			}
-			s.hub.log.Warn(what+" failed; retrying", "node", s.NodeUUID)
-			timer := time.NewTimer(syncRetry)
+			if delay == syncRetry {
+				s.hub.log.Warn(what+" failed; retrying", "node", s.NodeUUID)
+			}
+			timer := time.NewTimer(delay)
 			select {
 			case <-s.closed:
 				timer.Stop()
 				return
 			case <-w.notify:
 				timer.Stop()
+				delay = syncRetry
 			case <-timer.C:
+				delay = min(2*delay, maxRetry)
 			}
 		}
 	}

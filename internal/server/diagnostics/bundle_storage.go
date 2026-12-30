@@ -48,6 +48,10 @@ func isStorageFullError(err error) bool {
 // the diagnostics directory path and filesystem room (ADR 0067). Already-coded
 // errors and non-storage errors pass through unchanged.
 func (m *Manager) classifyBundleError(err error) error {
+	return classifyStorageError(m.BundleDir(), err)
+}
+
+func classifyStorageError(dir string, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -58,7 +62,6 @@ func (m *Manager) classifyBundleError(err error) error {
 	if !isStorageFullError(err) {
 		return err
 	}
-	dir := m.BundleDir()
 	params := map[string]any{"path": dir}
 	if total, avail, statErr := bundleFilesystemUsage(dir); statErr == nil {
 		params["available_bytes"] = avail

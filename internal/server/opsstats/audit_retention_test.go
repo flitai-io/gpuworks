@@ -44,7 +44,7 @@ func (s *stubAuditTermStore) CommitMeteringMinute(context.Context, MeteringMinut
 func (s *stubAuditTermStore) StatsRolledDays(context.Context, rollup.Day, rollup.Day) (map[rollup.Day]bool, error) {
 	return map[rollup.Day]bool{}, nil
 }
-func (s *stubAuditTermStore) UsageDayRolled(context.Context, rollup.Day) (bool, error) {
+func (s *stubAuditTermStore) UsageDayRolled(context.Context, rollup.Day, *time.Location) (bool, error) {
 	return true, nil
 }
 func (s *stubAuditTermStore) RollupUsageDay(context.Context, rollup.Day, *time.Location) error {

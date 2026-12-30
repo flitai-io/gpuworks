@@ -47,7 +47,7 @@ func (s *Service) settleVolumes(ctx context.Context) error {
 // notes it once they are there. Without a node there are no files.
 func (s *Service) settleVolume(ctx context.Context, node string, v ccrow.Volume) error {
 	if node != "" {
-		if done, err := s.moveVolumeFiles(ctx, node, v); err != nil || !done {
+		if done, err := s.askVolumeFiles(ctx, node, v, wantedFiles[v.State]); err != nil || !done {
 			return err
 		}
 	}
@@ -57,11 +57,12 @@ func (s *Service) settleVolume(ctx context.Context, node string, v ccrow.Volume)
 	return s.InTenant(v.TenantID).SettleComputeContainerVolume(v.ID, v.State)
 }
 
-func (s *Service) moveVolumeFiles(ctx context.Context, node string, v ccrow.Volume) (done bool, err error) {
+// askVolumeFiles has node bring v's files to where want says.
+func (s *Service) askVolumeFiles(ctx context.Context, node string, v ccrow.Volume, want string) (done bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, volumeFilesTimeout)
 	defer cancel()
 	raw, err := s.Nodes.CallNode(ctx, node, proto.RPCComputeContainerVolumeFiles,
-		proto.ComputeContainerVolumeFilesParams{StorageID: v.StorageID, VolumeID: v.ID, Want: wantedFiles[v.State]})
+		proto.ComputeContainerVolumeFilesParams{StorageID: v.StorageID, VolumeID: v.ID, Want: want})
 	if err != nil {
 		return false, err
 	}

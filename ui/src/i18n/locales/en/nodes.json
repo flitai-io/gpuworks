@@ -864,6 +864,11 @@
         "summary": "Docker gives new networks addresses from {{pools}}, which overlap addresses this node uses: {{used}}.",
         "impact": "A new Docker network can cut the node off from these addresses. Merge daemon_json into /etc/docker/daemon.json and restart Docker; without live-restore the restart stops all containers."
       },
+      "LXCFS_HIDES_CPU": {
+        "label": "Compute containers see the machine's CPUs",
+        "summary": "lxcfs on this node runs without --enable-cfs.",
+        "impact": "Compute containers see their own memory, but the CPUs of the whole machine. Write drop_in from the evidence to {{path}}, then reload systemd and restart lxcfs."
+      },
       "MOUNT_TABLE_UNREADABLE": {
         "label": "Mounts not checked",
         "summary": "The mount table could not be read, so no path was checked for noexec, read-only or container-layer mounts."

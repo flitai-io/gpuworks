@@ -4,15 +4,24 @@
 import { getJSON, listQueryString, sendJSON, type List, type ListPage, type ListQuery } from "./api";
 
 export type ComputeContainerState =
-  | "waiting" | "pending" | "pulling" | "starting" | "running"
+  | "moving" | "waiting" | "pending" | "pulling" | "starting" | "running"
   | "stopping" | "stopped" | "failed" | "snapshotting" | "deleting";
 
 export type ComputeContainerAction =
-  | "start" | "stop" | "restart" | "delete" | "save_image"
-  | "edit_ports" | "edit_ssh_keys" | "keep" | "connect" | "logs" | "open_port";
+  | "start" | "stop" | "restart" | "delete" | "save_image" | "move"
+  | "edit_ports" | "edit_ssh_keys" | "edit_network" | "keep" | "connect" | "logs" | "open_port";
 
 export type PortProtocol = "http" | "tcp";
-export type PortVisibility = "public" | "private";
+export type PortVisibility = "public" | "private" | "password";
+
+/** What containers reach; `site` is one container's alone and follows the site's policy. */
+export type NetworkMode = "site" | "open" | "internet" | "allowlist";
+
+export interface ComputeContainerReach {
+  mode: NetworkMode;
+  allow_networks: string[];
+  deny_networks: string[];
+}
 
 export interface ComputeContainerPort {
   port: number;
@@ -43,6 +52,8 @@ export interface ComputeContainerVolume {
   used_bytes: number | null;
   measured_at: string | null;
   enforced: boolean;
+  /** The least limit_bytes can be changed to. */
+  min_limit_bytes: number;
   /** The container that has it mounted, if any. */
   compute_container_id: string;
   state: "active" | "trashing" | "trashed" | "restoring" | "deleting";
@@ -51,7 +62,7 @@ export interface ComputeContainerVolume {
   created_at: string;
 }
 
-/** An image saved from a container; only the node that saved it holds it. */
+/** An image saved from a container; `node` is the one that saved it, another has it once a container was moved there. */
 export interface ComputeContainerSavedImage {
   id: number;
   name: string;
@@ -67,7 +78,12 @@ export interface ComputeContainerSavedImage {
   in_use: boolean;
   /** Deleted, while its node still has files to remove. */
   deleting: boolean;
-  actions: "delete"[];
+  /** Where it was last pushed or is being pushed to. A pushed image starts on every node. */
+  registry_image: string;
+  push_state: "" | "pushing" | "pushed" | "failed";
+  /** Why the push failed, in the runtime's words. */
+  push_message: string;
+  actions: ("delete" | "push")[];
   created_at: string;
 }
 
@@ -97,14 +113,21 @@ export interface ComputeContainer {
   volume: ComputeContainerVolume | null;
   mounts: { kind: "model" | "shared"; id: number; target: string }[];
   ports: ComputeContainerPort[];
+  /** Another container's files are being copied to this one, or that failed. */
+  move: ComputeContainerMove | null;
+  /** The container this one's files are being copied to. */
+  moving_to?: string;
   snapshot: { name: string; state: string; code?: string; message?: string; size_bytes: number } | null;
   /** The keys that open it over SSH, each with the account it belongs to. */
   ssh_keys: ComputeContainerSSHKey[];
+  network: ComputeContainerReach;
   /** Empty while the site has no SSH gateway. */
   ssh_command: string;
   ssh_config: string;
   system_disk_bytes: number | null;
   unisolated: boolean;
+  /** Which numbers it reads of the whole machine: programs see these, its limits hold all the same. */
+  limits_hidden: "" | "cpu" | "cpu_memory";
   /** How the program of the running container ended; the container stays up. */
   program_exit_code: number | null;
   /** Earlier requests for the same card, while it waits. */
@@ -117,6 +140,21 @@ export interface ComputeContainer {
   created_at: string;
   started_at: string | null;
   stopped_at: string | null;
+}
+
+export interface ComputeContainerMove {
+  from: string;
+  /** Empty while it waits for a node or for its turn. */
+  step: "" | "saving" | "system_disk" | "volume";
+  bytes_done: number;
+  /** About; null when it is not known. */
+  bytes_total: number | null;
+}
+
+export interface ComputeContainerMoveRequest {
+  name?: string;
+  gpu?: GPURequest;
+  size?: Partial<ComputeContainerSize>;
 }
 
 /** CPU and memory; 0 or left out in a request is the site's own. */
@@ -138,6 +176,8 @@ export interface PortRequest {
   name?: string;
   protocol?: PortProtocol;
   visibility?: PortVisibility;
+  /** With the visibility password only. */
+  password?: string;
 }
 
 export interface ComputeContainerCreateRequest {
@@ -147,7 +187,7 @@ export interface ComputeContainerCreateRequest {
   gpu: GPURequest;
   size?: Partial<ComputeContainerSize>;
   /** An existing volume by id, or a new one by name and storage. */
-  volume?: { id: string } | { name: string; storage_id: number; limit_bytes?: number };
+  volume?: { id: string } | { name: string; storage_id: number; limit_bytes?: number; hard_limit?: boolean };
   mounts?: { kind: "model" | "shared"; id: number }[];
   ports?: PortRequest[];
   env?: Record<string, string>;
@@ -210,6 +250,22 @@ export interface ComputeContainerOffers {
   public_ports: boolean;
   /** The longest an idle stop can be put off at a time. */
   max_keep_hours: number;
+  /** What a new data volume gets unless the request says otherwise. */
+  volume_limit_bytes: number;
+  volume_hard_limit: boolean;
+  images: OfficialImage[];
+}
+
+/** An image GPUWorks builds for containers. */
+export interface OfficialImage {
+  id: string;
+  image: string;
+  /** Its web interface starts only when the request has a web_password. */
+  web_port?: number;
+  /** What a create request without run_program gets. */
+  run_program?: boolean;
+  /** The only vendor whose cards its software uses. */
+  vendor?: string;
 }
 
 export interface ComputeContainerPolicy {
@@ -233,10 +289,14 @@ export interface ComputeContainerPolicy {
   max_volumes: number;
   max_saved_images: number;
   volume_limit_bytes: number;
+  /** New data volumes cannot grow over their limit, unless the user says otherwise. */
+  /** Where saved images are pushed to, "" for nowhere. */
+  image_repository: string;
+  volume_hard_limit: boolean;
   image_limit_bytes: number;
   volume_trash_hours: number;
   public_ports: boolean;
-  network_mode: "open" | "internet" | "allowlist";
+  network_mode: Exclude<NetworkMode, "site">;
   allow_networks: string[];
   deny_networks: string[];
   container_network: string;
@@ -252,6 +312,8 @@ export interface ComputeContainerEntry {
   ssh_address: string;
   http_listen: string;
   http_address: string;
+  tcp_listen: string;
+  tcp_address: string;
 }
 
 /** What became of them on the server that answers. */
@@ -260,10 +322,12 @@ export interface ComputeContainerEntryState {
   from_file: boolean;
   ssh: ComputeContainerDoorState | null;
   http: ComputeContainerDoorState | null;
+  tcp: ComputeContainerDoorState | null;
   /** HTTP ports share the console's host name, and with it its cookies. */
   http_on_console_host: boolean;
   suggested_ssh_listen: string;
   suggested_http_listen: string;
+  suggested_tcp_listen: string;
 }
 
 export interface ComputeContainerDoorState {
@@ -322,14 +386,17 @@ export const computeContainerApi = {
   restart: (id: string) => sendJSON<ComputeContainer>("POST", `${one(containers, id)}/restart`),
   remove: (id: string) => sendJSON<void>("DELETE", one(containers, id)),
   saveImage: (id: string, name: string) => sendJSON<ComputeContainer>("POST", `${one(containers, id)}/images`, { name }),
+  /** Answers the new container, on the other node. */
+  move: (id: string, request: ComputeContainerMoveRequest) => sendJSON<ComputeContainer>("POST", `${one(containers, id)}/move`, request),
   keep: (id: string, hours: number) => sendJSON<ComputeContainer>("POST", `${one(containers, id)}/keep`, { hours }),
   addPort: (id: string, request: PortRequest) => sendJSON<ComputeContainer>("POST", `${one(containers, id)}/ports`, request),
   /** What the image runs by itself, as one shell line; empty when it runs nothing. */
   imageProgram: (image: string) => sendJSON<{ command: string }>("POST", `${containers}/image-program`, { image }),
+  setNetwork: (id: string, network: ComputeContainerReach) => sendJSON<ComputeContainer>("PUT", `${one(containers, id)}/network`, network),
   /** Replaces the caller's own keys on the container; other accounts' stay. */
   setSSHKeys: (id: string, keys: number[]) => sendJSON<ComputeContainer>("PUT", `${one(containers, id)}/ssh-keys`, { ssh_key_ids: keys }),
-  setPortVisibility: (id: string, port: number, visibility: PortVisibility) =>
-    sendJSON<ComputeContainer>("PATCH", `${one(containers, id)}/ports/${port}`, { visibility }),
+  setPortVisibility: (id: string, port: number, change: { visibility: PortVisibility; password?: string }) =>
+    sendJSON<ComputeContainer>("PATCH", `${one(containers, id)}/ports/${port}`, change),
   removePort: (id: string, port: number) => sendJSON<ComputeContainer>("DELETE", `${one(containers, id)}/ports/${port}`),
   openPort: (id: string, port: number) => sendJSON<{ url: string; ticket?: string }>("POST", `${one(containers, id)}/ports/${port}/open`),
 
@@ -342,6 +409,7 @@ export const computeContainerApi = {
 
   savedImages: (mine = false) => getJSON<List<ComputeContainerSavedImage>>(`${savedImages}${mine ? "?mine=true" : ""}`),
   removeSavedImage: (id: number) => sendJSON<void>("DELETE", one(savedImages, id)),
+  pushSavedImage: (id: number) => sendJSON<void>("POST", `${one(savedImages, id)}/push`),
 
   policy: () => getJSON<ComputeContainerPolicy>("/api/v1/compute-container-policy"),
   setPolicy: (policy: ComputeContainerPolicyChange) => sendJSON<ComputeContainerPolicy>("PUT", "/api/v1/compute-container-policy", policy),

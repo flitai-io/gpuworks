@@ -23,7 +23,7 @@ func TestComputeContainerPortsIdleAndKeep(t *testing.T) {
 	if _, err := ten.AddComputeContainerPort(w.ID, ccrow.Port{Port: 80, Name: "again"}); !errors.Is(err, ccrow.ErrNameTaken) {
 		t.Fatalf("same port twice = %v", err)
 	}
-	got, err := ten.SetComputeContainerPortVisibility(w.ID, 80, ccrow.VisibilityPublic)
+	got, err := ten.SetComputeContainerPortVisibility(w.ID, 80, ccrow.VisibilityPublic, "")
 	if err != nil || got.Ports[0].Visibility != ccrow.VisibilityPublic {
 		t.Fatalf("visibility = %+v, %v", got.Ports, err)
 	}

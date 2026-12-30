@@ -4,7 +4,8 @@ import "gpuworks.ai/gpuworks/internal/server/rollup"
 
 // HeldCards is one reading of the card-time snapshot, the one place the
 // measure of a held card is computed (ADR 0103 decision 1): which card of an
-// online node each awake instance holds and its share of it. The card time
+// online node each awake instance or compute container holds and its share
+// of it. The card time
 // of stats.db and the metered card time are both counted from it, so the
 // two never measure a card differently.
 type HeldCards struct {
@@ -14,7 +15,8 @@ type HeldCards struct {
 	// elsewhere is never the platform's to schedule and is left out.
 	Cards []rollup.Card
 	// Instances are the awake instances, each with the cards it holds on
-	// an online node and its deployment's owner.
+	// an online node and its deployment's owner, and the compute containers
+	// with theirs.
 	Instances []rollup.CardHolding
 }
 

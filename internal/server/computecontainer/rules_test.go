@@ -22,8 +22,6 @@ func open() ccrow.Policy {
 	return p
 }
 
-func anywhere(uint) bool { return true }
-
 func order(cs []ccrow.Candidate) []uint {
 	var out []uint
 	for _, c := range cs {
@@ -47,7 +45,7 @@ func equal(a []uint, b ...uint) bool {
 func TestCandidatesPreferTheImageThenTheTightestFit(t *testing.T) {
 	nodes := []Node{node(1, 8, 0), node(2, 2, 6), node(3, 1, 7), node(4, 8, 0), node(5, 0, 8)}
 	want := ccrow.Want{Vendor: "nvidia", Model: "h200", Count: 2}
-	got, refused, free := Candidates(open(), nodes, want, anywhere, map[uint]bool{4: true})
+	got, refused, free := Candidates(open(), nodes, want, Files{}, map[uint]bool{4: true})
 	if !equal(order(got), 4, 2, 1, 3, 5) || len(refused) != 0 || !free {
 		t.Fatalf("order %v refused %v", order(got), refused)
 	}
@@ -57,7 +55,7 @@ func TestCandidatesSayWhyANodeIsLeftOut(t *testing.T) {
 	offline, old, cordoned, unknown, slurm := node(2, 8, 0), node(3, 8, 0), node(4, 8, 0), node(7, 8, 0), node(8, 8, 0)
 	offline.Online, old.Capable, cordoned.Schedulable, unknown.MemoryBytes, slurm.Batch = false, false, false, 0, true
 	nodes := []Node{node(1, 8, 0), offline, old, cordoned, node(5, 1, 0), node(6, 8, 0), unknown, slurm}
-	_, refused, _ := Candidates(open(), nodes, ccrow.Want{Model: "H200", Count: 2}, func(id uint) bool { return id != 6 }, nil)
+	_, refused, _ := Candidates(open(), nodes, ccrow.Want{Model: "H200", Count: 2}, Files{There: func(id uint) bool { return id != 6 }}, nil)
 	want := map[uint]string{2: NodeOffline, 3: NodeAgent, 4: NodeCordoned, 5: NodeCards, 6: NodeStorage, 7: NodeUnmeasured, 8: NodeBatch}
 	if len(refused) != len(want) {
 		t.Fatalf("refused %v", refused)
@@ -67,10 +65,10 @@ func TestCandidatesSayWhyANodeIsLeftOut(t *testing.T) {
 			t.Errorf("node %d: %q, want %q", id, refused[id], why)
 		}
 	}
-	if _, refused, _ = Candidates(ccrow.DefaultPolicy(), nodes[:1], ccrow.Want{}, anywhere, nil); refused[1] != NodeClosed {
+	if _, refused, _ = Candidates(ccrow.DefaultPolicy(), nodes[:1], ccrow.Want{}, Files{}, nil); refused[1] != NodeClosed {
 		t.Errorf("a site that opened nothing offers node 1: %v", refused)
 	}
-	if _, refused, _ = Candidates(open(), nodes[:1], ccrow.Want{Count: 1, NodeID: 1, Indexes: []int{9}}, anywhere, nil); refused[1] != NodeCardsNamed {
+	if _, refused, _ = Candidates(open(), nodes[:1], ccrow.Want{Count: 1, NodeID: 1, Indexes: []int{9}}, Files{}, nil); refused[1] != NodeCardsNamed {
 		t.Errorf("card 9 does not exist: %v", refused)
 	}
 }

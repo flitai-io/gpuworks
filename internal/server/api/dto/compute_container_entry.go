@@ -6,17 +6,19 @@ type ComputeContainerEntryState struct {
 	// FromFile: the server's configuration file has the settings, which then
 	// go before the policy's; they change with the file and a restart.
 	FromFile bool `json:"from_file"`
-	// SSH and HTTP are nil while the site has no such entry.
+	// SSH, HTTP and TCP are nil while the site has no such entry.
 	SSH  *ComputeContainerDoorState `json:"ssh"`
 	HTTP *ComputeContainerDoorState `json:"http"`
+	TCP  *ComputeContainerDoorState `json:"tcp"`
 	// HTTPOnConsoleHost: HTTP ports have the host name the console was asked
 	// under, so the page of a container can overwrite the console's sign-in
 	// cookie and make its user sign in again.
 	HTTPOnConsoleHost bool `json:"http_on_console_host"`
-	// SuggestedSSHListen and SuggestedHTTPListen are what to offer an
-	// administrator who sets the entries for the first time.
+	// The suggested ones are what to offer an administrator who sets an entry
+	// for the first time.
 	SuggestedSSHListen  string `json:"suggested_ssh_listen"`
 	SuggestedHTTPListen string `json:"suggested_http_listen"`
+	SuggestedTCPListen  string `json:"suggested_tcp_listen"`
 }
 
 // ComputeContainerDoorState is one entry. Listening says nothing of a firewall

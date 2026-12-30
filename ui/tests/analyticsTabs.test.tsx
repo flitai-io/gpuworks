@@ -360,8 +360,8 @@ test("the GPU table groups by card model, tints the idle groups and counts cards
 // from a node still there is removed, not deleted.
 test("the GPU tab marks a deleted node's rows and leaves it out of the node filter", async () => {
   stub();
-  const deleted = { key: "node-c", label: "gone-node", node_deleted: true, cards: 0, nodes: 0, models: [], deployments: [], unassigned: 0, ...fx.gpusToday().totals };
-  const live = { key: "node-a", label: "6000*4", node_deleted: false, cards: 2, nodes: 1, models: ["RTX 6000D"], deployments: [], unassigned: 2, ...fx.gpusToday().totals };
+  const deleted = { key: "node-c", label: "gone-node", node_deleted: true, cards: 0, nodes: 0, models: [], deployments: [], unassigned: 0, compute_container_cards: 0, ...fx.gpusToday().totals };
+  const live = { key: "node-a", label: "6000*4", node_deleted: false, cards: 2, nodes: 1, models: ["RTX 6000D"], deployments: [], unassigned: 2, compute_container_cards: 0, ...fx.gpusToday().totals };
   analyticsApi.gpus = async (p) => {
     calls.gpus.push(p);
     const today = fx.gpusToday();
@@ -574,7 +574,48 @@ test("the GPU hours tab asks with the shared deployment filter", async () => {
 
 test("no card time is the empty state, and the note stays", async () => {
   stub();
-  analyticsApi.gpuTime = async () => ({ range: fx.range(fx.TODAY_START, 2, "hour"), rows: [], series: [], capacity: [] });
+  analyticsApi.gpuTime = async () => ({ range: fx.range(fx.TODAY_START, 2, "hour"), rows: [], series: [], capacity: [], accounts: [] });
   mount("/analytics/gpu-time");
   await screen.findByText(a.state.empty);
+});
+
+test("compute containers have one row, stay out of the hours per token, and are listed by account", async () => {
+  stub();
+  const today = fx.gpuTimeToday();
+  const account = { tenant_id: 1, tenant_name: "Default", user_id: 4, user_name: "ann", user_deleted: false, deployment_gpu_hours: 88, compute_container_gpu_hours: 0, gpu_hours: 88, whole_gpu_hours: 94 };
+  const answer = {
+    ...today,
+    rows: [...today.rows, { ...today.rows[2], compute_containers: true, deployment_id: 0, deployment_name: "", served_name: "", gpu_hours: 12, whole_gpu_hours: 12 }],
+    series: [...today.series, { compute_containers: true, deployment_id: 0, deployment_name: "", gpu_hours: [3, 3, 3, 3] }],
+    accounts: [
+      account,
+      { ...account, user_id: 0, user_name: "", deployment_gpu_hours: 0, compute_container_gpu_hours: 0, gpu_hours: 0, whole_gpu_hours: 0 },
+      { ...account, user_id: 7, user_name: "", user_deleted: true, deployment_gpu_hours: 0, compute_container_gpu_hours: 12, gpu_hours: 12, whole_gpu_hours: 12 },
+    ],
+  };
+  analyticsApi.gpuTime = async () => answer;
+  mount("/analytics/gpu-time");
+  await ready("hours");
+  assert.ok(stat("hours").getByText("100.0"));
+  assert.ok(stat("perMillion").getByText("275.0"));
+  assert.ok(option(a.gpuTime.chart.aria).series.some((s: { name: string }) => s.name === a.names.computeContainers));
+  const byAccount = within(await screen.findByRole("table", { name: a.gpuTime.accounts.title }));
+  assert.ok(byAccount.getByText("ann"));
+  assert.ok(byAccount.getByText(a.names.noOwner));
+  assert.ok(byAccount.getByText(i18n.t("analytics:names.deletedAccount", { id: 7 })));
+  assert.equal(byAccount.queryByText(a.gpuTime.accounts.tenant), null);
+  cleanup();
+  answer.accounts = [account, { ...account, tenant_id: 2, tenant_name: "Second" }];
+  mount("/analytics/gpu-time");
+  assert.ok(await screen.findByText("Second"));
+});
+
+test("a card a compute container holds is not unassigned", async () => {
+  stub();
+  const fleet = fx.gpusFleet();
+  analyticsApi.gpus = async () => ({ ...fleet, groups: [{ ...fleet.groups[0], deployments: [], unassigned: 0, compute_container_cards: 3 }] });
+  mount("/analytics/gpus");
+  await ready("cards");
+  assert.ok(await screen.findByText(a.names.computeContainers));
+  assert.equal(screen.queryByText(a.gpus.table.unassigned), null);
 });

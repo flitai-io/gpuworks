@@ -24,6 +24,8 @@ type Addresses struct {
 	// HTTP is where HTTP ports are, Keys what signs browsers in to the
 	// private ones.
 	HTTP serverconfig.HTTPEntry
+	// TCP are the server's ports TCP ports are at.
+	TCP  serverconfig.PortPool
 	Keys *portgateway.Keys
 }
 
@@ -46,13 +48,16 @@ func (a Addresses) SSH(cc ccrow.ComputeContainer) (command, config string) {
 		fmt.Sprintf("Host %s\n  HostName %s\n  User %s\n  ProxyJump %s\n", cc.ID, cc.ID, user, jump)
 }
 
-// Port is the URL of an HTTP port of a running compute container. Other ports are not
-// reachable from outside but through SSH.
+// Port is where a port of a running compute container is reached: a URL, or
+// host:port for TCP. Without an entry it is reached through SSH alone.
 func (a Addresses) Port(cc ccrow.ComputeContainer, p ccrow.Port) (address, unavailable string) {
+	if p.Protocol == ccrow.PortTCP {
+		return a.tcpPort(cc, p)
+	}
 	host := a.HTTP.Host
 	port := strconv.Itoa(p.EntryPort)
 	switch {
-	case a.HTTP.Scheme == "" || p.Protocol != ccrow.PortHTTP:
+	case a.HTTP.Scheme == "":
 		return "", messages.ErrorComputeContainerEntryOff
 	case cc.State != proto.ComputeContainerRunning:
 		return "", ""
@@ -65,6 +70,18 @@ func (a Addresses) Port(cc ccrow.ComputeContainer, p ccrow.Port) (address, unava
 		host = net.JoinHostPort(host, port)
 	}
 	return (&url.URL{Scheme: a.HTTP.Scheme, Host: host, Path: "/"}).String(), ""
+}
+
+func (a Addresses) tcpPort(cc ccrow.ComputeContainer, p ccrow.Port) (address, unavailable string) {
+	switch {
+	case a.TCP.First == 0:
+		return "", messages.ErrorComputeContainerEntryOff
+	case cc.State != proto.ComputeContainerRunning:
+		return "", ""
+	case p.EntryPort < a.TCP.First || p.EntryPort > a.TCP.Last:
+		return "", messages.ErrorComputeContainerEntryWaiting
+	}
+	return net.JoinHostPort(a.TCP.Host, strconv.Itoa(p.EntryPort)), ""
 }
 
 // Ticket is where the browser of login posts the ticket for a private port.

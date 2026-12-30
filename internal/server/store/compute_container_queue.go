@@ -74,6 +74,7 @@ type passFacts struct {
 	volumes map[string]ComputeContainerVolume
 	local   map[uint]bool // storage is local to a node
 	bounds  map[string][]ComputeContainerBoundCard
+	nodes   map[uint]bool // the candidates that are there, with cards or without
 	free    map[uint][]freeCard
 	memory  map[uint]int64
 }
@@ -83,7 +84,7 @@ type passFacts struct {
 func (s *Store) readPass(claims map[string]ccrow.Claim) (*passFacts, []ComputeContainer, error) {
 	db := s.reader()
 	f := &passFacts{owner: map[string]uint{}, refused: map[uint]error{}, held: map[uint]int{}, heldBy: map[string]int{},
-		volumes: map[string]ComputeContainerVolume{}, local: map[uint]bool{}, bounds: map[string][]ComputeContainerBoundCard{}, free: map[uint][]freeCard{}, memory: map[uint]int64{}}
+		volumes: map[string]ComputeContainerVolume{}, local: map[uint]bool{}, bounds: map[string][]ComputeContainerBoundCard{}, nodes: map[uint]bool{}, free: map[uint][]freeCard{}, memory: map[uint]int64{}}
 	var err error
 	if f.queue, err = readQueue(db); err != nil {
 		return nil, nil, err
@@ -196,8 +197,8 @@ func (f *passFacts) readBounds(db *gorm.DB, rows []ComputeContainer) error {
 	})
 }
 
-// readCards reads the free cards of every candidate of the pass, and the
-// memory given there.
+// readCards reads which candidates of the pass are there, their free cards and
+// the memory given there.
 func (f *passFacts) readCards(db *gorm.DB, claims map[string]ccrow.Claim) error {
 	nodes := map[uint]bool{}
 	least := 0
@@ -211,6 +212,13 @@ func (f *passFacts) readCards(db *gorm.DB, claims map[string]ccrow.Claim) error 
 		}
 	}
 	return inChunks(slices.Sorted(maps.Keys(nodes)), func(chunk []uint) error {
+		var there []uint
+		if err := db.Model(&Node{}).Where("id IN ?", chunk).Pluck("id", &there).Error; err != nil {
+			return err
+		}
+		for _, id := range there {
+			f.nodes[id] = true
+		}
 		found, err := freeCards(db, chunk, "", least) // a waiting compute container holds none
 		if err != nil {
 			return err
@@ -264,8 +272,7 @@ func (c passCards) on(node uint) ([]ccrow.Card, bool, error) {
 }
 
 func (c passCards) exists(node uint) (bool, error) {
-	_, ok := c.f.free[node]
-	return ok, nil
+	return c.f.nodes[node], nil
 }
 
 func (c passCards) memoryGiven(node uint) (int64, error) { return c.f.memory[node], nil }

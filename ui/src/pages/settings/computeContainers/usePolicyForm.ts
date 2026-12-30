@@ -5,5 +5,3 @@ export function usePolicyForm<T extends FieldValues>(values: T): UseFormReturn<T
   return useForm<T>({ defaultValues: values as DefaultValues<T>, values, resetOptions: { keepDirtyValues: true }, shouldFocusError: false });
 }
 
-/** The lines of a list typed one entry a line. */
-export const lines = (text: string) => text.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);

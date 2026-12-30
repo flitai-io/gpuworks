@@ -57,7 +57,7 @@ func (t *TenantStore) computeContainerObject(row *ComputeContainer) AuditObject 
 // it failed for a reason a start can mend. One still stopping holds its cards
 // until its node says it stopped.
 func startable(row *ComputeContainer) bool {
-	if row.Desired == proto.ComputeContainerDesiredDeleted || row.SnapshotState == proto.ComputeContainerSnapshotRunning {
+	if row.Desired == proto.ComputeContainerDesiredDeleted || row.SnapshotState == proto.ComputeContainerSnapshotRunning || row.MovesFrom != "" {
 		return false
 	}
 	switch row.State {
@@ -84,6 +84,9 @@ func (t *TenantStore) startComputeContainer(by *Audit, id string, claim ccrow.Cl
 	return t.changeComputeContainer(by, id, func(tx *gorm.DB, row *ComputeContainer) (computeContainerChange, error) {
 		if !startable(row) {
 			return unchanged, ccrow.ErrState
+		}
+		if err := settled(tx, id); err != nil {
+			return unchanged, err
 		}
 		if err := tenantRefusalTx(tx, t.id); err != nil {
 			return unchanged, err
@@ -197,7 +200,7 @@ func (t *TenantStore) StopComputeContainer(id, code, message string) (ccrow.Comp
 func (t *TenantStore) stopComputeContainer(by *Audit, id, code, message string) (ccrow.ComputeContainer, error) {
 	return t.changeComputeContainer(by, id, func(tx *gorm.DB, row *ComputeContainer) (computeContainerChange, error) {
 		switch {
-		case row.Desired == proto.ComputeContainerDesiredDeleted:
+		case row.Desired == proto.ComputeContainerDesiredDeleted, row.MovesFrom != "":
 			return unchanged, ccrow.ErrState
 		case row.Desired == proto.ComputeContainerDesiredStopped && row.State != proto.ComputeContainerFailed:
 			return unchanged, nil
@@ -235,8 +238,15 @@ func (t *TenantStore) deleteComputeContainer(by *Audit, id string) (bool, error)
 		if err != nil {
 			return err
 		}
+		if err := settled(tx, id); err != nil {
+			return err
+		}
 		w.changed(t.computeContainerObject(&row))
-		removed, err = t.markDeleted(tx, &row)
+		if row.MovesFrom != "" {
+			removed, err = true, t.abandonMove(tx, w, &row)
+		} else {
+			removed, err = t.markDeleted(tx, &row)
+		}
 		w.then(func() {
 			if removed {
 				t.s.computeContainerDeleted(t.id, id)

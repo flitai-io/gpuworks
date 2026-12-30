@@ -140,14 +140,16 @@ func (g *GPUs) GiveBack(delta map[GPUKey]GPU) {
 }
 
 // GPUTimeKey is one row of the card time: an hour, a deployment and the
-// model of the cards it held.
+// model of the cards it held. All compute containers together are
+// DeploymentID 0.
 type GPUTimeKey struct {
 	HourMS       int64
 	DeploymentID uint
 	GPUModel     string
 }
 
-// GPUTime is the cards a deployment held over an hour.
+// GPUTime is the cards a deployment, or the compute containers, held over an
+// hour.
 type GPUTime struct {
 	// GPUSeconds weighs a dGPU card by its share of the card's memory;
 	// WholeGPUSeconds counts every held card whole.
@@ -187,7 +189,8 @@ func (c *Capacity) Add(o Capacity) {
 	c.SchedulableGPUSeconds += o.SchedulableGPUSeconds
 }
 
-// Holding is an instance that held cards at a sample.
+// Holding is an instance, or a compute container (DeploymentID 0), that held
+// cards at a sample.
 type Holding struct {
 	DeploymentID uint
 	Cards        []HeldCard

@@ -138,6 +138,7 @@ download_sizes:
   cann9.2-a3-vllm0.30.0-r1: {linux/amd64: 9210786089, linux/arm64: 8957558920}
   cann9.2-a3-vllm0.30.0rc2-r1: {linux/amd64: 9404443297, linux/arm64: 9086206042}
   cann9.2-a3-vllm0.32.0rc1-r1: {linux/amd64: 9945283436, linux/arm64: 9687743124}
+  cann9.3-a3-sglang1.0.2.dev1122-r2: {linux/arm64: 11226147955}
   cann9.3-a3-vllm0.34.0rc1-r4: {linux/arm64: 8438725479}
   cuda12.8-sglang0.5.9-r1: {linux/amd64: 16982404208, linux/arm64: 10600956192}
   cuda12.8-systemone1.0-r1: {linux/amd64: 4282994433}
@@ -1424,8 +1425,6 @@ items:
 
   - id: cann9.2-910b-vllm0.32.0rc1
     revision: r1
-    capabilities:
-      dgpu: false
     backend: cann
     builder: prebuilt
     engine: vllm
@@ -1433,10 +1432,9 @@ items:
     args: {ENGINE_VERSION: "0.32.0rc1"}
     note: >-
       910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。
-      GWKS-544：2026-11-30 在 910B4 上复现。容器探针通过，但 vLLM worker
-      按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额。
-      原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为
-      4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。
+      GWKS-666：2026-12-29 在 910B4（4.19.90-52.39.v2207.ky10.aarch64，nerdctl）上
+      使用已修复的 Agent 和切片库验证。vLLM 按 8 GiB 和 16 GiB 限额推理成功，
+      torch_npu 在 128 MiB 限额下申请 160 MiB 被拒绝。
 
   - id: cann9.2-910b-vllm0.32.0rc1
     revision: r3
@@ -1706,6 +1704,37 @@ items:
     args: {SGLANG_VERSION: "0.5.23"}
     note: >-
       A3（910C）的 sglang 0.5.23 档，CANN 9.1，含 diffusion 依赖。
+
+  - id: cann9.3-a3-sglang1.0.2.dev1122
+    revision: r2
+    backend: cann
+    builder: prebuilt
+    engine: sglang
+    platforms: [linux/arm64]
+    catalog: false
+    # Both docker.io/gpuworks/gpuworks-runner and swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner
+    # are published at sha256:9dcc19c0c971... (verified HTTP 200); the 910C SGLang template pins both refs.
+    registry_sources: []
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:9dcc19c0c971b7896af78ed4b86f5feb45c4d789ab1d3685c20668908f9a7b32
+    args: {SGLANG_VERSION: "1.0.2.dev1122"}
+    note: >-
+      基于上游 quay.io/ascend/sglang:cann9.3.0-a3-20261228（linux/arm64，CANN 9.3.0.P250，
+      SGLang 1.0.2.dev1122，Python 3.12.16）单层叠加 113.1 KiB（共 37 层，最大新增层 113.1 KiB << 1 GB）：
+      合入 6 项 910C/DS1214 根因修复（model_config.py 识别 DeepseekV4ForCausalLM、
+      custom_all_reduce_v2.py 跨节点安全降级 HCCL、model_ops.py 移除 A3 不支持的
+      npu_fused_infer_attention_score_v2、ascend_dsv4_backend.py 放行 CANN 9.3 SWA bounded replay、
+      cuda_graph_setup.py ACLGraph 捕获前预热 HCCL 避免 AICPU 507018 崩溃、
+      engram_host_uva.py 2 MiB 对齐修复 aclrtHostRegisterV2 跨大页映射导致的 NaN）。
+      标记为 catalog: false 不进通用镜像目录，由 deepseek-ai/deepseek-v4.1-flash-1214
+      昇腾 910C SGLang 模板按摘要固定引用（Docker Hub 与华为 SWR HTTP 200）。
+      真机证据：2026-12-28–29 在 8 × Ascend 910C（64 GiB HBM3e，Atlas A3 SuperPod 2 节点 × 4 卡，
+      aarch64，Linux 5.10.0-285.0.0.188.oe2203sp4.aarch64，HDK 25.2.3，CANN 9.3.0.P250）验证
+      DeepSeek-V4.1-Flash-1214 W4A8（DP2×TP4×EP8+DSPARK K=5+prefill=allgather/decode=low_latency）：
+      单卡权重 47.57 GB、bs=2..64 ACLGraph 6.46 GB、KV 2.79 GB（每 DP 454K tokens = 908K 集群）；
+      CODE_512 T=0 111.89 tok/s；标准无缓存 random 1024/256（708/708 零错误）：C=1 52.75（56.92 tok/s/user，
+      TPOT 17.57 ms）、C=32 526.40、C=64 725.78、C=128 986.78、C=256 1,290.90 out（6,594.5 total tok/s）；
+      单 DP 冷预填充 128K/256K/384K 达 11,796/10,618/9,741 tok/s 且大海捞针全通；
+      数学 5/5、工具调用、16× 跨 DP 并发竞态（unique=1）与 8× 断流取消隔离回归全通。
 
   # Ascend 950PR Qwen4-35B-A3B optimized SGLang 0.5.21 layer appended onto
   # quay.io/ascend/sglang:cann9.2.0-950-B069.post5-amd64 (CANN 9.2.0, PyTorch

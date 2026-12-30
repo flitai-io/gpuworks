@@ -18,6 +18,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
 	"gpuworks.ai/gpuworks/internal/server/monitor"
 	"gpuworks.ai/gpuworks/internal/server/monitorapi"
+	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/tsdb"
 )
@@ -71,10 +72,12 @@ func wireRecordingDeps(t *testing.T, d *Deps, st *store.Store) *sweepReached {
 		reached.reach("AgentUpgrades.Errors")
 		return map[string]string{}
 	}
-	d.Diagnostics = reachingDiagnostics{
-		Diagnostics: diagnostics.NewManager(t.TempDir(), debuglog.New(slog.NewTextHandler(io.Discard, nil)), offlineNodes{}, testScope{st}, slog.New(slog.DiscardHandler)),
-		reached:     reached,
+	log := slog.New(slog.DiscardHandler)
+	manager := diagnostics.NewManager(t.TempDir(), debuglog.New(slog.NewTextHandler(io.Discard, nil)), offlineNodes{}, testScope{st}, log)
+	if err := manager.AttachBackground(nil, replicated.NewGroup(log), st, store.SettingBackgroundDebugPolicy.String(), nil); err != nil {
+		t.Fatal(err)
 	}
+	d.Diagnostics = reachingDiagnostics{Diagnostics: manager, reached: reached}
 	d.NodeStreams = &logtailStreams{open: func(string, string) (net.Conn, error) {
 		reached.reach("NodeStreams")
 		server, node := net.Pipe()

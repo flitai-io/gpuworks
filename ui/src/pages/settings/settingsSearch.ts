@@ -41,6 +41,7 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
   { anchor: "compute-container-network", category: "compute-containers", titleKey: "computeContainers.network.title", termKeys: ["computeContainers.network.allow", "computeContainers.network.deny", "computeContainers.network.publicPorts"] },
   { anchor: "compute-container-env", category: "compute-containers", titleKey: "computeContainers.env.title", termKeys: [] },
   { anchor: "compute-container-keeping", category: "compute-containers", titleKey: "computeContainers.keeping.title", termKeys: ["computeContainers.keeping.idle", "computeContainers.keeping.wait", "computeContainers.keeping.trash", "computeContainers.keeping.volumeLimit"] },
+  { anchor: "compute-container-repository", category: "compute-containers", titleKey: "computeContainers.repository.title", termKeys: ["computeContainers.repository.address"] },
   { anchor: "compute-container-shared", category: "compute-containers", titleKey: "computeContainers.shared.title", termKeys: [] },
   { anchor: "pull-rules", category: "pull", tab: "pull-rules", titleKey: "pull.tabs.rules", termKeys: ["pull.fields.match", "pull.fields.endpoints"] },
   { anchor: "pull-proxies", category: "pull", tab: "pull-proxies", titleKey: "pull.tabs.proxies", termKeys: ["pull.fields.http_proxy", "pull.fields.https_proxy", "pull.fields.no_proxy"] },
@@ -51,8 +52,9 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
   { anchor: "sync-groups", category: "sync", titleKey: "pull.tabs.groups", termKeys: ["pull.fields.name", "pull.fields.rate_limit"] },
   { anchor: "updates", category: "updates", titleKey: "updates.title", termKeys: ["updates.check", "updates.server", "updates.images", "updates.templates", "usageReport.title"] },
   { anchor: "data-retention", category: "data", titleKey: "dataRetention.title", termKeys: ["dataRetention.groups.metrics.title", "dataRetention.groups.logs.title", "dataRetention.groups.requests.title", "dataRetention.groups.usage.title"] },
+  { anchor: "background-debug-settings", category: "diagnostics", titleKey: "diagnostics.background.title", termKeys: ["diagnostics.background.retention", "diagnostics.background.capacity"] },
   { anchor: "diagnostics-bundle", category: "diagnostics", titleKey: "diagnostics.bundle.title", termKeys: [] },
-  { anchor: "diagnostics", category: "diagnostics", titleKey: "diagnostics.debug.title", termKeys: [] },
+  { anchor: "timed-debug", category: "diagnostics", titleKey: "diagnostics.debug.title", termKeys: ["diagnostics.debug.duration", "diagnostics.debug.size"] },
 ];
 
 /**

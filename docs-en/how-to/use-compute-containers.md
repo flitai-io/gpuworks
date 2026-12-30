@@ -10,7 +10,10 @@ No node is open by default. Go to **Settings → Compute containers**:
 2. When you open the first nodes, open the **Connection entries** as offered. Without an entry, users only have the web terminal of the console.
    - **SSH entry**: one port for all containers, `2222` by default.
    - **HTTP port entry**: each web service in a container takes one port, `20000-20099` by default. With a wildcard DNS record, host names can be used instead.
+   - **TCP port entry**: only when users have to connect to a database or the like in a container directly; off by default. Whoever reaches the address can connect.
 3. Allow these ports in the firewall.
+
+To make the images users save available on every node, enter a repository such as `registry.example.com/team/saved` under **Image registry**, and add a login with the right to push for this host under **Settings → Online pulls → Credentials**. The platform neither creates the repository nor removes images from it.
 
 See the [configuration reference](../reference/configuration.md#算力容器的-ssh-网关) for every way to write the entries.
 
@@ -58,22 +61,55 @@ The login is `root` by default. For another user, the image has to have that use
 
 ## Open a Service in the Browser
 
-The service has to listen on `0.0.0.0`; one that listens on `127.0.0.1` cannot be reached from outside. Jupyter, for example:
+Start the service in the container first; it may listen on `127.0.0.1` or on `0.0.0.0`. Jupyter, for example:
 
 ```bash
-jupyter lab --ip 0.0.0.0 --port 8888 --allow-root
+jupyter lab --port 8888 --allow-root
 ```
 
 Add port `8888` in the container's details, then choose **Open**. Who can open it is one of:
 
 - **Public**: everybody who knows the address. The platform does not ask for a login, so the service needs a password or token of its own.
+- **Password**: whoever knows the password you set for this port, which is asked for first. Use it to show a demo to people without an account. After a new password everyone is asked again.
 - **Only me**: the owner and administrators, signed in to the console.
+
+## Connect to a Database or Another TCP Service
+
+When the administrator has opened the TCP port entry, add the port with the protocol **TCP**. The details show a `host:port` for the service's own client. The platform does not check who connects, so the service needs a password of its own. The port is given back when the container stops, and the same one is taken again first when it starts.
+
+Without the entry, forward the port through SSH; only you can connect then:
+
+```bash
+ssh -N -L 5432:127.0.0.1:5432 -J gw@gpu.example.com:2222 root@cc-0123456789ab
+```
+
+Then connect to `127.0.0.1:5432` on your own machine.
 
 ## Save and Reuse an Environment
 
-After installing software choose **Save as image**: the system disk becomes an image. It does not include the data volume, and only the node that saved it holds it.
+After installing software choose **Save as image**: the system disk becomes an image. It does not include the data volume, and only the node that saved it holds it, so a container made from it runs there only.
 
-The **Images** tab lists the images you saved. Create a container from one there, or delete those you no longer need. An image that a container was made from cannot be deleted.
+When the administrator has set an **image registry**, choose **Push to registry** on the **Images** tab: every node can then start a container from the image. Whoever can read the registry can download it, so remove passwords and keys from the system disk first.
+
+The **Images** tab lists the images you saved. Create a container from one there, or delete those you no longer need. An image that a container was made from cannot be deleted. The copy in the registry stays after a deletion; the registry's administrator removes it.
+
+## Move to Another Machine
+
+A stopped container stays on its node. When that machine never has free GPUs, or you need another model, move the container:
+
+1. Stop it and choose **Move to another node** in its details.
+2. Choose the GPU model, the count and the node. When the platform chooses the node, it prefers one with free GPUs.
+3. Choose **Start the move**. The platform makes a container on that node, copies the files and then starts it; without free GPUs it waits in the queue.
+
+The old container and its files are kept. Delete the old container and data volume yourself once the new one works.
+
+Until the copy is done, both machines have to be online, and the old container can be neither started nor deleted. A copy that fails loses no files: choose **Start** on the new container to try again, or delete it to give up the move.
+
+After a move these are different:
+
+- The container ID and the SSH command are new, so update `~/.ssh/config`.
+- Ports have new addresses; their access passwords stay.
+- There is one more saved image, which the new container was made from. It counts towards the limit on saved images.
 
 ## When You Cannot Connect
 
@@ -86,7 +122,7 @@ The **Images** tab lists the images you saved. Create a container from one there
 | The entry accepts, the container does not answer | Whether the container is **Running**; look for errors of the SSH server in **Logs** |
 | The container refuses the login | Whether the user in the command exists in the image |
 | The program's exit code is 137 | It was killed, most likely for going over the container's memory limit; stop the container and start it with more memory |
-| A page does not open | Whether the service listens on `0.0.0.0`, and on the port you added |
+| A page does not open | Whether the service has started, and listens on the port you added |
 
 ## Keep Docker off Your Network's Addresses
 
@@ -100,9 +136,25 @@ Run **Diagnose** in the node's details. When it finds an overlap it gives a sett
 
 Merge it into `/etc/docker/daemon.json` on the node and restart Docker. The restart stops containers unless `live-restore` is on. Existing networks move to the new addresses only when they are created again. The platform does not change Docker's settings.
 
+## Show a container its own CPU and memory
+
+In a container `free` and `top` show the memory and CPUs of the whole machine. The limits apply all the same; they are just not visible, and a warning icon beside the node in the container's details says so. To show the container's own figures, install lxcfs on the node and have it take the CPU limit into account:
+
+```bash
+sudo apt install -y lxcfs
+sudo mkdir -p /etc/systemd/system/lxcfs.service.d
+printf '[Service]\nExecStart=\nExecStart=/usr/bin/lxcfs --enable-cfs -l /var/lib/lxcfs\n' | sudo tee /etc/systemd/system/lxcfs.service.d/enable-cfs.conf
+sudo systemctl daemon-reload
+sudo systemctl restart lxcfs
+```
+
+Running containers show their own figures a few seconds later. They need no restart, and GPUWorks needs no setting. The node needs Linux 5.2 or later. `nproc` still shows the machine's cores: give the number of threads yourself to a program that starts one per core.
+
+With Docker on the systemd cgroup driver, `systemctl daemon-reload` can take the GPUs away from running containers. Run it while nothing is working.
+
 <!-- translation-source-sha256: 2477092d61076e9f93803ed606d99615169d399519efcadcd18843793e505aff # Use Compute Containers: Create and Connect -->
 
-<!-- translation-source-sha256: b00fbc290e97216c6883d4204a8dd22a08695644ecb601c94d1a74faa9b779b0 ## Open Nodes and Entries (Administrators) -->
+<!-- translation-source-sha256: 7cd0c14f429bfad90be03b584bf6e04caaece2fe013211bb4c398342ef7d0dcc ## Open Nodes and Entries (Administrators) -->
 
 <!-- translation-source-sha256: 317e4a058c0df7448f03cb629284a74b83986e657bc7f16b0d2a07851c145b03 ## Create a Container -->
 
@@ -110,10 +162,16 @@ Merge it into `/etc/docker/daemon.json` on the node and restart Docker. The rest
 
 <!-- translation-source-sha256: 176115fbdecfc30b17e1608aade8c27986161f4f9d17436299a8f27d80a3b8d8 ## Connect with VS Code -->
 
-<!-- translation-source-sha256: ec1d8fd75352753013e38de058a6de25640ba4152cc7291f5cd8833d2932bfda ## Open a Service in the Browser -->
+<!-- translation-source-sha256: 5b37e0de716d51129ff053d1252fccc2208a9e5a113ba0ab0d6dee2b7cf3ca9f ## Open a Service in the Browser -->
 
-<!-- translation-source-sha256: a79b547d1d5c62c454e9561b851488927c8e75e691805f1739147978a2ae9556 ## Save and Reuse an Environment -->
+<!-- translation-source-sha256: c3fb94121e92bd0d9bd1230ab847b3ce6a0512afcdb38b98787db9032d71cd3c ## Connect to a Database or Another TCP Service -->
 
-<!-- translation-source-sha256: 6237b145caf48baaf61cc05d72e0ce8a4bbe5dc1ee39db893ce1805e8d24a76e ## When You Cannot Connect -->
+<!-- translation-source-sha256: fb7f1747de2dd3a852700273b1ff14c99906c1fe0c77baed81e7f0b4c78e402a ## Save and Reuse an Environment -->
 
-<!-- translation-source-sha256: ed53b5741d0ece0d72928c837aeb8aa711204fc0c337036ba61b8b0b386763f3 ## Keep Docker off Your Network's Addresses -->
+<!-- translation-source-sha256: 4fb20c8a6eb8c4619cf43b890ec6377e0bc712172d7e9a810aedb8071e2e750c ## Move to Another Machine -->
+
+<!-- translation-source-sha256: 6769f061fa6d2d511866ad2beeca06c59bab2862cef073b5f30dfc1319cc8b39 ## When You Cannot Connect -->
+
+<!-- translation-source-sha256: b26a0a2f762b259221956fe2f248f0370174fc4072c7b688c3a9ccfc95ee815b ## Keep Docker off Your Network's Addresses -->
+
+<!-- translation-source-sha256: 5436d5066e5bfefe4c4314e88c27bebd967f45585879e8eab8ac88ebd5657b58 ## Show a container its own CPU and memory -->

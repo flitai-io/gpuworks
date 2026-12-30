@@ -1,0 +1,43 @@
+#!/bin/bash
+# Starts the desktop on port 6901 behind the password chosen when the container
+# was made. Without one it does not start: its port may be open to everybody.
+#
+# KasmVNC listens on the container's loopback without a login of its own;
+# nginx stands before it and lets in whom gpuworks-desktop-login accepts.
+set -euo pipefail
+if [ ! -s /etc/gpuworks/access/web_password_hash ]; then
+	echo "gpuworks-desktop: not started, the container was created without a web password" >&2
+	exit 0
+fi
+run=/run/gpuworks-desktop
+rm -rf "$run" /tmp/.X1-lock /tmp/.X11-unix/X1
+install -d -m 0755 "$run"
+install -d -m 1777 /tmp/.X11-unix
+export DISPLAY=:1 XDG_RUNTIME_DIR="$run/user"
+install -d -m 0700 "$XDG_RUNTIME_DIR"
+
+# publicIP is for a transport over UDP, unused here; without it the server asks
+# the internet for its address and does not start until it has an answer.
+Xkasmvnc :1 -publicIP 127.0.0.1 -geometry 1600x900 -depth 24 -AcceptSetDesktopSize 1 -AlwaysShared 1 -s 0 -ac -nolisten tcp \
+	-interface 127.0.0.1 -websocketPort 6900 -SecurityTypes None -disableBasicAuth -sslOnly 0 \
+	-httpd /usr/share/kasmvnc/www -FrameRate 60 -Log '*:stderr:10' &
+/usr/local/bin/gpuworks-desktop-login "$run/login.sock" &
+for _ in $(seq 100); do
+	if [ -S /tmp/.X11-unix/X1 ] && [ -S "$run/login.sock" ]; then break; fi
+	sleep 0.1
+done
+
+# With an NVIDIA card its driver draws the OpenGL windows of the whole session;
+# without one, or when the driver cannot, the CPU does.
+session=(startxfce4)
+if [ -e /dev/nvidiactl ] && vglrun -d egl glxinfo -B 2>/dev/null | grep -q 'OpenGL vendor string: NVIDIA'; then
+	session=(vglrun -d egl +wm startxfce4)
+fi
+# desktop-close-range.c says why.
+LD_PRELOAD=/usr/local/lib/gpuworks-desktop/close-range.so dbus-run-session -- "${session[@]}" >"$run/session.log" 2>&1 &
+nginx -c /etc/gpuworks-desktop/nginx.conf &
+
+# One of them ending is the end of the desktop; the container stays.
+wait -n && status=0 || status=$?
+kill $(jobs -p) 2>/dev/null || true
+exit "$status"

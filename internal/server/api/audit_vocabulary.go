@@ -37,6 +37,7 @@ var auditRouteExtraKinds = map[string][]string{
 	"POST /api/v1/access-address/retry":                   {"node"},
 	"PATCH /api/v1/branding":                              {"setting"},
 	"PUT /api/v1/data-retention":                          {"setting"},
+	"PUT /api/v1/diagnostics/background-policy":           {"setting"},
 	"PUT /api/v1/mcp/settings":                            {"setting"},
 	"PATCH /api/v1/security/settings":                     {"setting"},
 	"PUT /api/v1/server/listen":                           {"setting"},

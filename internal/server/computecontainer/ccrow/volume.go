@@ -1,6 +1,10 @@
 package ccrow
 
-import "time"
+import (
+	"time"
+
+	"gpuworks.ai/gpuworks/internal/proto"
+)
 
 // VolumeState is where a data volume is in its life. A deleted volume stays
 // in the trash until PurgeAt and can be restored until then. A request moves
@@ -56,18 +60,21 @@ func (s VolumeState) HoldsName() bool { return s == VolumeActive || s == VolumeR
 // Volume is a data volume. NodeID is 0 on a shared storage: whether it is
 // local follows from the storage's type.
 type Volume struct {
-	ID         string // "vol-" + 12 hex; names the directory
-	TenantID   uint
-	UserID     uint
-	Name       string
-	StorageID  uint
-	NodeID     uint
+	ID        string // "vol-" + 12 hex; names the directory
+	TenantID  uint
+	UserID    uint
+	Name      string
+	StorageID uint
+	NodeID    uint
+	// Format is how the files are kept, proto.ComputeContainerVolume*, for as
+	// long as the volume exists.
+	Format     string
 	LimitBytes int64
 	CreatedAt  time.Time
 	// The last measurement.
 	UsedBytes  *int64
 	MeasuredAt *time.Time
-	Enforced   bool // the filesystem enforces LimitBytes
+	Enforced   bool // its node says it cannot grow over LimitBytes
 	State      VolumeState
 	// PurgeAt is when it leaves the trash for good, nil unless it is there.
 	// It is fixed when the volume is deleted, so a change of the site's
@@ -75,4 +82,22 @@ type Volume struct {
 	PurgeAt *time.Time
 	// ComputeContainerID mounts it now, "" for none.
 	ComputeContainerID string
+}
+
+// MinDiskBytes is the smallest volume that is a disk.
+const MinDiskBytes = 1 << 30
+
+// HoldsLimit: the volume cannot grow over its limit. A disk cannot from the
+// start, before a node had it.
+func (v Volume) HoldsLimit() bool {
+	return v.Enforced || v.Format == proto.ComputeContainerVolumeDisk
+}
+
+// MinLimitBytes is the least the volume's limit can be changed to: a disk does
+// not shrink. 0 also stands for no limit.
+func (v Volume) MinLimitBytes() int64 {
+	if v.Format == proto.ComputeContainerVolumeDisk {
+		return v.LimitBytes
+	}
+	return 0
 }

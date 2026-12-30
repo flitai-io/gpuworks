@@ -174,6 +174,8 @@ func (r *nodeRelay) rpcPeerRelayWaitClosed(ctx context.Context, params json.RawM
 		done = r.deps.modelRelayAttached(p.TransferID)
 	case "image":
 		done = r.deps.imageRelayAttached(p.TransferID)
+	case proto.PeerRelayVolume:
+		// The server waits for the end of the copy itself.
 	default:
 		return nil, errors.New("unsupported peer relay receiver kind")
 	}

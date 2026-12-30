@@ -73,7 +73,7 @@ func (s *Service) imageProgramOn(ctx context.Context, n Node, image string) (pro
 	var out proto.ComputeContainerImageProgramResult
 	ctx, cancel := context.WithTimeout(ctx, imageProgramTimeout)
 	defer cancel()
-	candidates, err := s.Nodes.ImagePullPlan(n.ID, image)
+	candidates, err := s.Nodes.ImagePullPlan(n.ID, image, copiesOf(image))
 	if err != nil {
 		return out, err
 	}

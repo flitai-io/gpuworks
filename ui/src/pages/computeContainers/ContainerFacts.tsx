@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import type { ComputeContainer } from "../../computeContainerApi";
+import { HelpTip } from "../../ui-kit/HelpTip";
 import { Facts, type Fact } from "../../ui-kit/Facts";
 import { formatBytes } from "../../format";
 import { formatTime } from "../../i18n/datetime";
@@ -17,8 +18,10 @@ export default function ContainerFacts({ container }: { container: ComputeContai
   const time = (key: string, label: string, value: string | null): Fact[] => (value ? [{ key, label, value: formatTime(value) }] : []);
   const facts: Fact[] = [
     { key: "cards", label: t("columns.cards"), value: [cardsText(t, c.gpu), c.gpu.indexes.length ? t("cards.indexes", { list: c.gpu.indexes.join(", ") }) : ""].filter(Boolean).join(" · ") },
-    { key: "resources", label: t("drawer.resources"), value: resourcesText(t, c.cpu_millis, c.memory_bytes) },
-    { key: "node", label: t("drawer.node"), value: c.node || "—" },
+    ...(c.memory_bytes > 0 ? [{ key: "resources", label: t("drawer.resources"), value: resourcesText(t, c.cpu_millis, c.memory_bytes) }] : []),
+    { key: "node", label: t("drawer.node"), value: c.limits_hidden ? (
+      <span className="inline-flex items-center gap-1.5">{c.node}<HelpTip tone="warning" label={t("drawer.limitsHidden")} content={t(c.limits_hidden === "cpu" ? "drawer.limitsHiddenCPU" : "drawer.limitsHiddenAll")} /></span>
+    ) : c.node || "—" },
     { key: "owner", label: t("columns.owner"), value: c.owner },
     { key: "image", label: t("columns.image"), value: c.image, wide: true },
     ...(c.system_disk_bytes != null ? [{ key: "disk", label: t("drawer.systemDisk"), value: formatBytes(c.system_disk_bytes) }] : []),

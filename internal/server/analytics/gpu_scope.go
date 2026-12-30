@@ -31,7 +31,14 @@ type gpuScope struct {
 	// not: a card leaves it when its node no longer reports it, or the node
 	// is deleted.
 	present map[cardKey]bool
-	holders map[cardKey][]string
+	holders cardHolders
+}
+
+// cardHolders are who holds each card now: the names of deployments, or a
+// compute container.
+type cardHolders struct {
+	deployments map[cardKey][]string
+	containers  map[cardKey]bool
 }
 
 func (s *Service) gpuScope(ctx context.Context, q GPUQuery) (*gpuScope, error) {
@@ -114,6 +121,7 @@ func (sc *gpuScope) groupRows(by store.GPUGroupBy, groups map[string]rollup.GPU)
 	type acc struct {
 		cards   int
 		free    int
+		rented  int
 		nodes   map[string]bool
 		models  map[string]bool
 		holders map[string]int
@@ -132,8 +140,12 @@ func (sc *gpuScope) groupRows(by store.GPUGroupBy, groups map[string]rollup.GPU)
 		a.cards++
 		a.nodes[c.NodeUUID] = true
 		a.models[c.Model] = true
-		held := sc.holders[cardKey{c.NodeUUID, c.Index, c.UUID}]
-		if len(held) == 0 {
+		k := cardKey{c.NodeUUID, c.Index, c.UUID}
+		held := sc.holders.deployments[k]
+		switch {
+		case sc.holders.containers[k]:
+			a.rented++
+		case len(held) == 0:
 			a.free++
 		}
 		for _, d := range held {
@@ -147,7 +159,7 @@ func (sc *gpuScope) groupRows(by store.GPUGroupBy, groups map[string]rollup.GPU)
 			row.NodeDeleted = sc.deleted[key]
 		}
 		if a := accs[key]; a != nil {
-			row.Cards, row.Nodes, row.Unassigned = a.cards, len(a.nodes), a.free
+			row.Cards, row.Nodes, row.Unassigned, row.ComputeContainerCards = a.cards, len(a.nodes), a.free, a.rented
 			for m := range a.models {
 				row.Models = append(row.Models, m)
 			}
@@ -179,12 +191,12 @@ func (sc *gpuScope) heatLabel(by store.GPUGroupBy, group string) string {
 	return group
 }
 
-// holdersNow are the deployments that hold each card of the online nodes
-// now.
-func (s *Service) holdersNow(ctx context.Context) (map[cardKey][]string, error) {
+// holdersNow are the holders of each card of the online nodes now.
+func (s *Service) holdersNow(ctx context.Context) (cardHolders, error) {
+	holders := cardHolders{deployments: map[cardKey][]string{}, containers: map[cardKey]bool{}}
 	snap, err := s.Store.GPUTimeSnapshot(ctx)
 	if err != nil {
-		return nil, err
+		return holders, err
 	}
 	byIdent := map[string]cardKey{}
 	for _, c := range snap.Cards {
@@ -198,14 +210,18 @@ func (s *Service) holdersNow(ctx context.Context) (map[cardKey][]string, error) 
 	}
 	names, err := s.deploymentNames(deps)
 	if err != nil {
-		return nil, err
+		return holders, err
 	}
-	holders := map[cardKey][]string{}
 	for _, h := range snap.Holdings {
 		name := names[h.DeploymentID].Name
 		for _, ident := range h.Idents {
-			if k, ok := byIdent[strconv.FormatUint(uint64(h.NodeID), 10)+"\x00"+ident]; ok && !contains(holders[k], name) {
-				holders[k] = append(holders[k], name)
+			k, ok := byIdent[strconv.FormatUint(uint64(h.NodeID), 10)+"\x00"+ident]
+			switch {
+			case !ok:
+			case h.DeploymentID == 0:
+				holders.containers[k] = true
+			case !contains(holders.deployments[k], name):
+				holders.deployments[k] = append(holders.deployments[k], name)
 			}
 		}
 	}

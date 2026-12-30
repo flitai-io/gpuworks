@@ -207,7 +207,7 @@ func (s *Service) RollupReplicatedStatsDays(ctx context.Context) {
 func (s *Service) RollupUsageDay(ctx context.Context, day rollup.Day, loc *time.Location, force bool) error {
 	first, _ := day.HoursOf(loc)
 	usageKept := first >= s.now().Add(-time.Duration(s.Retention().UsageHourlyDays)*24*time.Hour).UnixMilli()
-	if rolled, err := s.term.UsageDayRolled(ctx, day); err != nil {
+	if rolled, err := s.term.UsageDayRolled(ctx, day, loc); err != nil {
 		return err
 	} else if usageKept && (force || !rolled) {
 		if err := s.FlushUsage(ctx, false); err != nil {

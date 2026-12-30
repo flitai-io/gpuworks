@@ -34,7 +34,9 @@ func (node) PushToNode(string, proto.StateUpdate) error { return nil }
 func (node) CallNode(context.Context, string, string, any) (json.RawMessage, error) {
 	return nil, errors.New("not expected")
 }
-func (node) ImagePullPlan(uint, string) ([]proto.ImagePullCandidate, error) { return nil, nil }
+func (node) ImagePullPlan(uint, string, []string) ([]proto.ImagePullCandidate, error) {
+	return nil, nil
+}
 func (node) OpenComputeContainerTunnel(_ context.Context, nodeUUID, id string, port int) (net.Conn, error) {
 	if nodeUUID != "node-uuid" || !proto.ValidComputeContainerID(id) || port != proto.ComputeContainerSSHPort {
 		return nil, errors.New("wrong target")

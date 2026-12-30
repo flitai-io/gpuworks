@@ -18,8 +18,8 @@ func prefixes(list ...string) []netip.Prefix {
 
 func TestWhatIsAllowedIsCutOutOfWhatIsDenied(t *testing.T) {
 	resolver := []netip.Addr{netip.MustParseAddr("192.168.1.53"), netip.MustParseAddr("169.254.169.253")}
-	p := Policy{Allow: prefixes("10.1.0.0/16", "8.8.8.8/32"), Deny: prefixes("0.0.0.0/0"), Resolvers: resolver}
-	list := denied(p)
+	p := Reach{Allow: prefixes("10.1.0.0/16", "8.8.8.8/32"), Deny: prefixes("0.0.0.0/0")}
+	list := denied(p, resolver)
 	for addr, want := range map[string]bool{
 		"10.1.0.0": false, "10.1.255.255": false, "10.0.255.255": true, "10.2.0.0": true, "8.8.8.8": false, "8.8.8.9": true,
 		"0.0.0.0": true, "255.255.255.255": true, "169.254.169.254": true, "100.100.100.200": true,
@@ -30,14 +30,14 @@ func TestWhatIsAllowedIsCutOutOfWhatIsDenied(t *testing.T) {
 			t.Errorf("%s denied = %v, want %v", addr, got, want)
 		}
 	}
-	rules := render(p)
+	rules := render(Policy{Reach: p, Resolvers: resolver})
 	for _, r := range resolver {
 		if !strings.Contains(rules, "-d "+r.String()+"/32 -p udp ! --dport 53 -j REJECT") {
 			t.Errorf("only port 53 of the resolver %s is to be open:\n%s", r, rules)
 		}
 	}
 	// The metadata stays denied although the site allows its network.
-	if got := denied(Policy{Allow: prefixes("169.254.0.0/16", "100.64.0.0/10")}); !slices.Equal(got, metadata) {
+	if got := denied(Reach{Allow: prefixes("169.254.0.0/16", "100.64.0.0/10")}, nil); !slices.Equal(got, metadata) {
 		t.Errorf("denied = %v", got)
 	}
 }

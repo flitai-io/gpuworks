@@ -1,13 +1,35 @@
 package diagnostics
 
-import (
-	"context"
-	"slices"
-	"sync"
-	"time"
+import "context"
 
-	"gpuworks.ai/gpuworks/internal/proto"
-)
+// Only one stop may write the end record. A failed audit releases the
+// claim so a retry, the deadline or a term change can still end the session.
+func (rs *runningSession) claimEnd(ctx context.Context) bool {
+	select {
+	case <-rs.started:
+	case <-ctx.Done():
+		return false
+	}
+	if rs.closed.Load() {
+		return false
+	}
+	select {
+	case rs.ending <- struct{}{}:
+		return true
+	case <-rs.finished:
+	case <-ctx.Done():
+	}
+	return false
+}
+
+func (rs *runningSession) waitFinal(ctx context.Context) DebugSession {
+	select {
+	case <-rs.finished:
+		return rs.final
+	case <-ctx.Done():
+		return DebugSession{}
+	}
+}
 
 // StopDebugWith ends the open session while recording the end through bind
 // (if m.records is set) before tearing down the session. When recording fails,
@@ -20,58 +42,30 @@ func (m *Manager) StopDebugWith(ctx context.Context, bind func(Records) Records)
 	if rs == nil {
 		return DebugSession{}, false, nil
 	}
-	ended := m.now()
-	records := m.records
-	if records != nil && bind != nil {
-		records = bind(records)
+	recCtx, cancel := context.WithTimeout(ctx, recordWait)
+	defer cancel()
+	if !rs.claimEnd(recCtx) {
+		out := rs.waitFinal(recCtx)
+		return out, out.ID != "", recCtx.Err()
 	}
-	if records != nil {
-		recCtx, cancel := context.WithTimeout(ctx, recordWait)
-		err := records.EndDebugSession(recCtx, rs.session.ID, EndedStopped, ended)
-		cancel()
-		if err != nil {
+	ended := m.now()
+	if records := m.records; records != nil {
+		if bind != nil {
+			records = bind(records)
+		}
+		if err := records.EndDebugSession(recCtx, rs.session.ID, EndedStopped, ended); err != nil {
+			<-rs.ending
+			// The term or deadline may have exhausted its wait for this claim.
+			switch rs.term.Err() {
+			case context.Canceled:
+				m.endWithin(rs, m.termEndReason())
+			case context.DeadlineExceeded:
+				m.endWithin(rs, EndedDeadline)
+			}
 			return DebugSession{}, false, err
 		}
 	}
-	if !rs.closed.CompareAndSwap(false, true) {
-		out, ok := m.DebugStatus()
-		return out, ok, nil
-	}
-	m.mu.Lock()
-	timer := rs.timer
-	rs.timer = nil
-	nodes := slices.Clone(rs.session.Nodes)
-	m.mu.Unlock()
-	if timer != nil {
-		timer.Stop()
-	}
-	m.tee.Stop(rs.session.ID)
-	stopCtx, cancel := context.WithTimeout(context.Background(), recordWait)
-	defer cancel()
-	var wg sync.WaitGroup
-	for _, node := range nodes {
-		if node.State != "collecting" {
-			continue
-		}
-		wg.Add(1)
-		go func(uuid string) {
-			defer wg.Done()
-			callCtx, c := context.WithTimeout(stopCtx, 10*time.Second)
-			defer c()
-			_, _ = m.nodes.CallNode(callCtx, uuid, proto.RPCDebugStop, proto.DebugStopParams{SessionID: rs.session.ID})
-		}(node.UUID)
-	}
-	wg.Wait()
-	m.mu.Lock()
-	out := m.snapshotLocked(rs)
-	out.Open, out.Ended, out.EndedAt = false, EndedStopped, &ended
-	if m.current == rs {
-		m.current = nil
-	}
-	m.last = &out
-	m.mu.Unlock()
-	m.writeManifest(rs.dir, out)
-	m.log.Warn("debug session ended", "session", out.ID, "reason", EndedStopped, "server_log_bytes", out.ServerLogBytes,
-		"request_bytes", out.RequestBytes, "requests", out.Requests)
-	return out, true, nil
+	stopCtx, stop := context.WithTimeout(context.Background(), recordWait)
+	defer stop()
+	return m.finishSession(stopCtx, rs, EndedStopped, ended, nil), true, nil
 }

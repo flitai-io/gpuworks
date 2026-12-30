@@ -162,4 +162,25 @@ func (w *worker) watchProgram(ctx context.Context, driver runtime.Driver, name s
 }
 
 // forgetProgram is for a container that does not run.
-func (w *worker) forgetProgram() { w.initPID, w.programExit = 0, nil }
+func (w *worker) forgetProgram() { w.initPID, w.programExit, w.limitsHidden = 0, nil, "" }
+
+// showLimits has the running container see its own CPU and memory. A failure
+// costs nothing but that, so it is logged once a start.
+func (w *worker) showLimits(ctx context.Context, driver runtime.Driver, name string) {
+	if w.initPID == 0 {
+		return
+	}
+	shown, err := w.m.cfg.ShowLimits(w.initPID, stillInit(ctx, driver.(runtime.InitPIDer), name, w.initPID))
+	if err != nil && !w.limitsWarned && ctx.Err() == nil {
+		w.m.log.Warn("the compute container sees the CPU and memory of the whole machine", "compute_container", w.id, "err", err)
+	}
+	w.limitsWarned = err != nil
+	switch {
+	case !shown.Memory:
+		w.limitsHidden = proto.ComputeContainerLimitsHiddenAll
+	case !shown.CPU:
+		w.limitsHidden = proto.ComputeContainerLimitsHiddenCPU
+	default:
+		w.limitsHidden = ""
+	}
+}

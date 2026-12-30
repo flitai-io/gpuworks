@@ -39,11 +39,13 @@ func init() {
 		"POST /api/v1/compute-containers/{id}/stop":              {proto.ComputeContainerRunning, "/stop", ""},
 		"POST /api/v1/compute-containers/{id}/restart":           {proto.ComputeContainerRunning, "/restart", ""},
 		"POST /api/v1/compute-containers/{id}/images":            {proto.ComputeContainerRunning, "/images", `{"name":"saved"}`},
+		"POST /api/v1/compute-containers/{id}/move":              {proto.ComputeContainerStopped, "/move", `{}`},
 		"POST /api/v1/compute-containers/{id}/keep":              {proto.ComputeContainerRunning, "/keep", `{"hours":12}`},
 		"POST /api/v1/compute-containers/{id}/ports":             {proto.ComputeContainerRunning, "/ports", `{"port":7860}`},
 		"PATCH /api/v1/compute-containers/{id}/ports/{port}":     {proto.ComputeContainerRunning, "/ports/8888", `{"visibility":"public"}`},
 		"DELETE /api/v1/compute-containers/{id}/ports/{port}":    {proto.ComputeContainerRunning, "/ports/8888", ""},
 		"POST /api/v1/compute-containers/{id}/ports/{port}/open": {proto.ComputeContainerRunning, "/ports/8888/open", ""},
+		"PUT /api/v1/compute-containers/{id}/network":            {proto.ComputeContainerRunning, "/network", `{"mode":"internet"}`},
 		"PUT /api/v1/compute-containers/{id}/ssh-keys":           {proto.ComputeContainerRunning, "/ssh-keys", `{"ssh_key_ids":[]}`},
 		"GET /api/v1/compute-containers/{id}/terminal":           {proto.ComputeContainerRunning, "/terminal", ""},
 	} {
@@ -55,7 +57,11 @@ func init() {
 				send:    map[bool]func(*testing.T, auditCaseRun) (*httptest.ResponseRecorder, string){true: sendTerminalWebSocket}[c.suffix == "/terminal"],
 				request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
 					computeContainerDoors(rig)
+					site := rig.session
 					tenant, owner := auditTenantActor(t, rig, second)
+					if c.suffix == "/network" { // which only the site's administrator sets
+						rig.session = site
+					}
 					cc := seedComputeContainer(t, rig.st, tenant, owner, openComputeContainerNode(t, rig.st), "train")
 					reportComputeContainer(t, rig.st, cc, proto.ComputeContainerRunning)
 					if c.suffix == "/keep" { // offered to an idle container
@@ -70,6 +76,9 @@ func init() {
 							t.Fatal(err)
 						}
 						reportComputeContainer(t, rig.st, stopped, proto.ComputeContainerStopped)
+					}
+					if c.suffix == "/move" {
+						seedAuditNode(t, rig.st, "cc-node-2")
 					}
 					return "/api/v1/compute-containers/" + cc.ID + c.suffix, c.body, auditCaseObject{kind: "compute_container", id: cc.ID, name: "train", tenant: tenant}
 				},
@@ -114,6 +123,21 @@ func init() {
 				image := seedSavedImage(t, rig.st, seedComputeContainer(t, rig.st, tenant, owner, openComputeContainerNode(t, rig.st), "train"))
 				id := fmt.Sprint(image.ID)
 				return "/api/v1/compute-container-images/" + id, "", auditCaseObject{kind: "compute_container_image", id: id, name: "saved", tenant: tenant}
+			},
+		})
+		const push = "POST /api/v1/compute-container-images/{id}/push"
+		auditCases[push] = append(auditCases[push], auditCase{
+			storage: map[bool]string{false: "default tenant", true: "second tenant"}[second],
+			request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
+				tenant, owner := auditTenantActor(t, rig, second)
+				image := seedSavedImage(t, rig.st, seedComputeContainer(t, rig.st, tenant, owner, openComputeContainerNode(t, rig.st), "train"))
+				policy := rig.st.ComputeContainerPolicy()
+				policy.ImageRepository = "registry.example.com/saved"
+				if err := rig.st.AuditedComputeContainers(fixtureAudit()).SetComputeContainerPolicy(policy); err != nil {
+					t.Fatal(err)
+				}
+				id := fmt.Sprint(image.ID)
+				return "/api/v1/compute-container-images/" + id + "/push", "", auditCaseObject{kind: "compute_container_image", id: id, name: "saved", tenant: tenant}
 			},
 		})
 	}

@@ -423,11 +423,11 @@ func (r *OpsStatsRepo) StatsRolledDays(ctx context.Context, from, to rollup.Day)
 	return r.st.StatsRolledDays(ctx, from, to)
 }
 
-func (r *OpsStatsRepo) UsageDayRolled(ctx context.Context, day rollup.Day) (bool, error) {
+func (r *OpsStatsRepo) UsageDayRolled(ctx context.Context, day rollup.Day, loc *time.Location) (bool, error) {
 	if r == nil || r.st == nil {
 		return false, errNilOpsStatsStore
 	}
-	return r.st.UsageDayRolled(ctx, day)
+	return r.st.UsageDayRolled(ctx, day, loc)
 }
 
 func (r *OpsStatsRepo) RollupUsageDay(ctx context.Context, day rollup.Day, loc *time.Location) error {

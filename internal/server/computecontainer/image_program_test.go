@@ -42,7 +42,7 @@ func (f *programFleet) NodesWithImage(string) (map[uint]bool, error) {
 	return map[uint]bool{2: true, 3: true}, nil
 }
 func (f *programFleet) HasCap(node, _ string) bool { return node != "d" }
-func (f *programFleet) ImagePullPlan(uint, string) ([]proto.ImagePullCandidate, error) {
+func (f *programFleet) ImagePullPlan(uint, string, []string) ([]proto.ImagePullCandidate, error) {
 	return []proto.ImagePullCandidate{{Ref: "mirror/x:1"}}, nil
 }
 func (f *programFleet) CallNode(_ context.Context, node, method string, params any) (json.RawMessage, error) {

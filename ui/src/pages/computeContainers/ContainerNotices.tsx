@@ -3,7 +3,7 @@ import type { ComputeContainer } from "../../computeContainerApi";
 import { Button } from "../../components/ui/button";
 import { Notice } from "../../ui-kit/Notice";
 import { formatTime } from "../../i18n/datetime";
-import { codeText } from "./containerDisplay";
+import { codeText, moveText } from "./containerDisplay";
 
 /** What the user has to know before anything else: a failure or stop code, the queue, the idle stop. */
 export default function ContainerNotices({ container, onKeep }: { container: ComputeContainer; onKeep: () => void }) {
@@ -16,7 +16,9 @@ export default function ContainerNotices({ container, onKeep }: { container: Com
   ].filter(Boolean).join(" · ");
   return (
     <>
-      {c.code && <Notice tone={c.state === "failed" ? "danger" : "warning"} role="alert" title={codeText(tCommon, c.code, c.message)} />}
+      {c.code && <Notice tone={c.state === "failed" ? "danger" : "warning"} role="alert" title={codeText(tCommon, c.code, c.message)}>{c.move && c.message}</Notice>}
+      {c.state === "moving" && c.move && <Notice tone="info" title={moveText(t, c.move)}>{t("move.keepStopped")}</Notice>}
+      {c.moving_to && <Notice tone="info" title={t("move.source")} />}
       {c.state === "waiting" && queue && <Notice tone="info" title={queue} />}
       {c.idle_stop_soon && c.idle_stop_at && (
         <Notice tone="warning" title={t("drawer.idleSoon", { time: formatTime(c.idle_stop_at) })}

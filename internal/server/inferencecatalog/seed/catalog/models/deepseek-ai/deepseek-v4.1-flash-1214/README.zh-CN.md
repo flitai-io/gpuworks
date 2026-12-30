@@ -38,6 +38,7 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `w4a8-vllm-ascend-910b-dp8-dspark` | 昇腾 910B（64 GiB）× 8，单机，≥ 384 GiB 主机内存 | vLLM-Ascend `v0.34.0rc1`（`cann9.3-910b-vllm0.34.0rc1-r2`），**均衡 / 高并发**：DP8 + EP8 + DSPARK（K=5）+ 混合 MoE 路由，8 路共享 189.42 GiB INT8 Engram 表，843 万 KV tokens；内置资产在 4 KiB 页主机自动回退 2 MiB 对齐 SysV SHM 以命中透明大页 |
 | `w4a8-vllm-ascend-910b-tp8-dspark` | 昇腾 910B（64 GiB）× 8，单机，≥ 384 GiB 主机内存 | 同上镜像与权重，**低延迟**：TP8 + EP8 + DSPARK（K=5），1M 上下文，Engram 按 TP8 切分至主机内存（每 rank 约 25.75 GiB，不依赖共享内存与宿主机透明大页），单路解码与长输入冷预填更快 |
 | `w4a8-vllm-ascend-910c-dp2-tp4-dspark` | 昇腾 910C（A3，64 GiB）× 8 NPU（2 节点 × 4 卡），≥ 256 GiB/节点 主机内存 | vLLM-Ascend `v0.34.0rc1`（`cann9.3-a3-vllm0.34.0rc1-r4`）：DP2×TP4×EP8 + DSPARK（K=5）+ MegaMoe（`enable_fused_mc2=3` + `enable_shared_expert_dp=true`）+ `enable_static_kernel=true` + 1M 上下文（集群 KV `2.20M`）；已通过 69.5 分钟长稳验收（`5,960/5,960` 零错误），详见下文 [昇腾 910C](#昇腾-910catlas-a3) |
+| `w4a8-sglang-ascend-910c-dp2-tp4-dspark` | 昇腾 910C（A3，64 GiB）× 8 NPU（1 节点 × 8 卡或 2 节点 × 4 卡），≥ 384 GiB 主机内存 | SGLang `1.0.2.dev1122`（`cann9.3-a3-sglang1.0.2.dev1122-r2`），**高速预填充**：全局 TP8 + EP8 + 注意力 DP2（`prefill=allgather` MoE）、DSPARK（K=5）、主机 UVA Engram、Radix 前缀缓存（每 DP `443K–454K` KV = 集群 `886K–908K`）；详见下文 [昇腾 910C SGLang](#昇腾-910catlas-a3sglang) |
 
 Engram 放主机内存的配方需要约 200–256 GiB 以上空闲主机内存（海光 8 卡建议 ≥ 384 GiB；PPU 档位另声明 256 GiB `/dev/shm` 与 `memlock_unlimited`）。vLLM 配方用 CUDA 13 镜像，主机驱动需 ≥ 580。
 
@@ -502,3 +503,29 @@ GSM8K 前 200 题 98.5%，HumanEval 164 题 97.0%（4 并发，贪心）。8 个
 
 - **代码与超长上下文**：`CODE_512 (T=0)` **`133.87 / 133.53 tok/s`**（双 DP 逐位一致）；8 卡冷预填 **`18,900 tok/s`**（55K PMU `99.53%` NPU 忙）；单 DP `128K / 256K / 512K / 938K` 冷预填 `9,701 / 8,911 / 7,677 / 6,342 tok/s`，冷/热针召回 4/4 全通（`938,768 tok` Warm HIT **`0.51s / 290.2×`**）。
 - **69.5 分钟生产长稳**：3 轮全模式波次（`RAND64`、`MT64`、`AG10K`、`AG80K`、`RAND128`、含流中 TCP RST 与 `16×` 共享前缀竞态 `unique=1` 的 `CHAOS_GATE`）累计 **`5,960/5,960`** 请求零错误，`RAND128` 漂移 **`-0.08%`**，KV 精确回落 `0.0%`，日志零错误。
+
+## 昇腾 910C（Atlas A3，SGLang）
+
+`w4a8-sglang-ascend-910c-dp2-tp4-dspark` 在 **8 × 昇腾 910C（64 GiB HBM3e）** 上运行 SGLang `1.0.2.dev1122`（`cann9.3-a3-sglang1.0.2.dev1122-r2`，113.1 KiB 叠层合入 6 项启动与正确性修复，已发布于 Docker Hub 与华为 SWR），同时支持 **单机 1 节点 × 8 卡**（默认）与 **双机 2 节点 × 4 卡**：全局 `TP=8 / EP=8 / 注意力 DP=2`、`prefill=allgather` / `decode=low_latency` `ascend_ops` MoE、DSPARK（`K=5`）、主机 UVA Engram（`--engram-config {"placement":"cpu","host_uva":true}`）、Radix 前缀缓存与解耦节拍（`--prefill-decode-interval 6 --prefill-decode-interval-min-bs 12`）。
+
+- **显存与 KV 容量**：实测单卡常驻权重 `47.57 GB`（主干 `42.31 GB` + DSPARK 草稿 `5.26 GB`）；`--mem-fraction-static 0.83` 下可用 KV 为 **`443,264–454,016` tokens/DP（集群 `886.5K–908K`）**，保留约 `3.0 GB/卡` 运行时裕量。主机侧 UVA Engram 在 `1×8` 下约占 203 GiB（按 8 个 TP rank 切分），在 `2×4` 下每节点约 206 GiB，建议每节点预留 ≥ 384 GiB 主机内存。
+- **容器运行时建议**：8 卡 910C SGLang 强烈建议使用 Docker / containerd 节点。在无 docker 的 `udocker`（`runveil` / PRoot）节点上，8 个工作进程并发加载 85 个 safetensors 分片会被单线程 PRoot 系统调用跟踪拖慢（CPU 持续 >90%，预计耗时约 55 分钟、超过 `start_timeout_sec: 1800`，原生加载仅约 `57 s`）。
+- **模态与思考开关**：本档启用 `--language-model-only`（纯文本）及 `--reasoning-parser auto --tool-call-parser auto`；SGLang 默认关闭思考，需传 `chat_template_kwargs: {"thinking": true}` 开启。
+- **与 910C vLLM-Ascend 档位选型**：优先看重 **长上下文单路冷预填速度**（`128K–384K` 借 `prefill=allgather` MoE 快 `+20%–27%`）或 SGLang **RadixCache** 前缀复用时选 `w4a8-sglang-ascend-910c-dp2-tp4-dspark`；优先看重单流/高并发解码吞吐与更大 KV 容量（`2.20M` 对 `0.89M–0.91M`，约 `2.4×`）时选 `w4a8-vllm-ascend-910c-dp2-tp4-dspark`。
+
+### 实测（2026-12-28–30，8 × 昇腾 910C，HDK 25.2.3，CANN 9.3.0.P250）
+
+基于 `cann9.3-a3-sglang1.0.2.dev1122-r2` 实测（`gpuworks-agent bench random 1024/256`，`ignore-eos=true`，`0%` 前缀缓存，零错误），覆盖 **2 节点 × 4 卡**（独立部署，`C=1..256` 合计 `708/708`，其中 `C=1` 为 `N=4`）与 **1 节点 × 8 卡**（原样模板经 GPUWorks 端到端部署，`C=1..256` 合计 `709/709`，其中 `C=1` 为 `N=5`）：
+
+| 负载 | 2 节点 × 4 卡（独立部署） | 1 节点 × 8 卡（GPUWorks E2E） | 延迟与样本备注 |
+| --- | ---: | ---: | --- |
+| `CODE_512 (T=0)` | `111.89 tok/s` | **`113.18 tok/s`** | `1×8` 3 轮实测 `111.52 / 112.37 / 113.18` |
+| `random 1024/256 · C=1` | `52.75 out/s`（`56.92/u`，`N=4`） | `50.37 out/s`（`56.50/u`，`N=5`） | `2×4` TTFT `307.3 ms`、TPOT `17.57 ms`；`1×8` TTFT `297.3 ms`、TPOT `17.70 ms` |
+| `random 1024/256 · C=32`（`N=64`） | `526.40 out/s`（`20.48/u`） | `432.98 out/s`（`17.86/u`） | `2×4` TPOT `48.83 ms`；`1×8` TTFT `1,058.6 ms`、TPOT `55.99 ms` |
+| `random 1024/256 · C=64`（`N=128`） | `725.78 out/s`（`14.95/u`） | `695.52 out/s`（`14.17/u`） | `2×4` TPOT `66.90 ms`；`1×8` TTFT `1,665.4 ms`、TPOT `70.59 ms` |
+| `random 1024/256 · C=128`（`N=256`） | `986.78 out/s` | `956.46 out/s`（`10.28/u`） | `1×8` TTFT `3,441.9 ms`、TPOT `97.25 ms` |
+| `random 1024/256 · C=256`（`N=256`） | `1,290.90 out/s`（总 `6,594.5`） | `1,275.50 out/s`（总 `6,514.3`） | 零错误（`2×4`：`708/708`；`1×8`：`709/709`） |
+| 单路冷启 `128K` 预填 | `11,796 tok/s`（`11.33 s`，`133.6K`） | `11,571 tok/s`（`12.84 s`，`148.5K`） | 大海捞针 100% 召回（`cached=0`） |
+| 单路冷启 `256K` / `384K` 预填 | `10,618`（`25.27 s`） / `9,741 tok/s`（`41.36 s`） | — | 大海捞针 100% 召回（`2×4`） |
+
+- **GPUWorks 网关端到端与正确性**：经 GPUWorks OpenAI 网关实测 `GET /v1/models`、思考解析（`chat_template_kwargs: {"thinking": true}`，自动识别 `deepseek-v41`）、工具调用（`get_weather({"city": "Tokyo"})`，自动识别 `deepseekv41`）、数学 `5/5`、`16×` 跨 DP 共享前缀并发竞态（`16/16` `200 OK`，`T=0` `unique=1`，`dp_rank=0/1` 双副本均承接请求），以及 `2×4` 上 `8×` 中途断流取消 + `16×` 数学恢复（`0` 残留请求）全部通过。

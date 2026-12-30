@@ -77,7 +77,7 @@ func writeTestDebugSession(t *testing.T, dir string, s DebugSession, requests ma
 	if err := os.WriteFile(filepath.Join(sessDir, "session.json"), raw, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(sessDir, "server.log"), []byte("debug server log "+s.ID+"\n"), 0o600); err != nil {
+	if err := os.WriteFile(filepath.Join(sessDir, "server.log"), []byte("time="+s.StartedAt.Format(time.RFC3339Nano)+" level=DEBUG msg="+s.ID+"\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	for name, body := range requests {
@@ -166,8 +166,9 @@ func TestBundleScopesDebugSessionsToSelectedDeploymentsAndNodes(t *testing.T) {
 	m.SetSources(src)
 
 	b, err := m.StartBundle(context.Background(), BundleRequest{
-		DeploymentIDs: []uint{2},
-		RequestedBy:   "admin",
+		DeploymentIDs:        []uint{2},
+		IncludeRequestBodies: true,
+		RequestedBy:          "admin",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -230,7 +231,7 @@ func TestBundleScopesDebugSessionsToSelectedDeploymentsAndNodes(t *testing.T) {
 		t.Fatalf("requested nodes = %v, want 1 call", src.requested)
 	}
 	gotSessions := src.requested[0][1:]
-	wantSessions := []string{"s2-dep2", "s3-multi", "s5-shared-node", "s6-server-only"}
+	wantSessions := []string{"s2-dep2", "s3-multi", "s5-shared-node"}
 	if !slices.Equal(gotSessions, wantSessions) {
 		t.Fatalf("node n-shared asked for sessions %v, want %v", gotSessions, wantSessions)
 	}

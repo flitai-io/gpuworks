@@ -189,7 +189,9 @@ func (f *fakeOpsStore) CommitMeteringMinute(_ context.Context, m MeteringMinute)
 func (f *fakeOpsStore) StatsRolledDays(context.Context, rollup.Day, rollup.Day) (map[rollup.Day]bool, error) {
 	return map[rollup.Day]bool{}, nil
 }
-func (f *fakeOpsStore) UsageDayRolled(context.Context, rollup.Day) (bool, error) { return true, nil }
+func (f *fakeOpsStore) UsageDayRolled(context.Context, rollup.Day, *time.Location) (bool, error) {
+	return true, nil
+}
 func (f *fakeOpsStore) RollupUsageDay(context.Context, rollup.Day, *time.Location) error {
 	return nil
 }

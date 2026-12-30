@@ -54,6 +54,7 @@ func MemberPartTimeout() time.Duration { return memberBounds.wait }
 const (
 	MemberFactsFile         = "member.json"
 	MemberLogFile           = "server.log"
+	MemberDebugFile         = "server-debug.log"
 	MemberRoleEventsFile    = "role-events.log"
 	MemberLeaderChangesFile = "leader-changes.log"
 	MemberStatusFile        = "cluster-status.txt"
@@ -177,6 +178,7 @@ type memberPart struct {
 	// logBytes of the window's newest lines are given, after logSkip bytes
 	// of its oldest that did not fit.
 	logBytes, logSkip int64
+	debug             []byte
 	roles, leaders    []byte
 	status            string
 	stalls            []memberFile
@@ -364,6 +366,9 @@ func (p *memberPart) small() []partFile {
 	// MemberFacts is strings, numbers and times: it always marshals.
 	facts, _ := json.MarshalIndent(p.facts, "", "  ")
 	out := []partFile{{MemberFactsFile, facts}, {MemberRoleEventsFile, p.roles}, {MemberLeaderChangesFile, p.leaders}}
+	if len(p.debug) > 0 {
+		out = append(out, partFile{MemberDebugFile, p.debug})
+	}
 	if p.status != "" {
 		out = append(out, partFile{MemberStatusFile, []byte(p.status)})
 	}

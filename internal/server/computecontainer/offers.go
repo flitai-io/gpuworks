@@ -24,6 +24,7 @@ func (s *Service) Offers(ctx context.Context) (dto.ComputeContainerOffers, error
 	p := s.Store.ComputeContainerPolicy()
 	items, usable := offers(p, nodes, waiting)
 	return dto.ComputeContainerOffers{Items: items, UsableNodes: usable, PublicPorts: p.PublicPorts, MaxKeepHours: p.MaxKeepHours,
+		VolumeHardLimit: p.VolumeHardLimit, VolumeLimitBytes: p.VolumeLimitBytes, Images: officialImages,
 		CPUOnly: showSize(defaultSize(p, 0, 0)), MaxCPUOnly: showSize(maxSize(p, defaultSize(p, 0, 0)))}, nil
 }
 
@@ -34,7 +35,7 @@ func offers(p ccrow.Policy, nodes []Node, waiting []ccrow.ComputeContainer) (ite
 	byKind := map[kind]*dto.ComputeContainerOffer{}
 	for _, n := range nodes {
 		onNode := map[kind]*dto.ComputeContainerOfferNode{}
-		if refuse(p, n, ccrow.Want{}, func(uint) bool { return true }) != "" {
+		if refuse(p, n, ccrow.Want{}, Files{}) != "" {
 			continue
 		}
 		usableNodes++

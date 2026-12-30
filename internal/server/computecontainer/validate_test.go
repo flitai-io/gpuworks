@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
@@ -111,5 +112,27 @@ func TestEnvironmentHandsOutNoDevices(t *testing.T) {
 	}
 	if got, err := environment(map[string]string{"HF_HOME": "/workspace/hf"}); err != nil || len(got) != 1 {
 		t.Errorf("an ordinary variable: %v %v", got, err)
+	}
+}
+
+func TestAPortPasswordGoesWithItsVisibility(t *testing.T) {
+	ask := func(protocol, visibility, password string) (ccrow.Port, error) {
+		return Port(dto.ComputeContainerPortRequest{Port: 7860, Protocol: protocol, Visibility: visibility, Password: password})
+	}
+	got, err := ask("", ccrow.VisibilityPassword, "open sesame")
+	if err != nil || !auth.VerifyPassword("open sesame", got.PasswordHash) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, c := range []struct{ protocol, visibility, password, want string }{
+		{"", ccrow.VisibilityPassword, "", "ports.password"},
+		{"", ccrow.VisibilityPassword, "short", "ports.password"},
+		{"", ccrow.VisibilityPublic, "open sesame", "ports.password"},
+		{"", ccrow.VisibilityPrivate, "open sesame", "ports.password"},
+		{"", "", "open sesame", "ports.password"},
+		{ccrow.PortTCP, ccrow.VisibilityPassword, "open sesame", "ports.visibility"},
+	} {
+		if got, err := ask(c.protocol, c.visibility, c.password); err == nil || !strings.Contains(err.Error(), c.want) || got.PasswordHash != "" {
+			t.Errorf("%+v: %+v %v", c, got, err)
+		}
 	}
 }

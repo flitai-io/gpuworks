@@ -25,20 +25,28 @@ const (
 // requestComputeContainerSnapshot is the write of the method of that name.
 func (t *TenantStore) requestComputeContainerSnapshot(by *Audit, id, name string, most int) (ccrow.ComputeContainer, error) {
 	return t.changeComputeContainer(by, id, func(tx *gorm.DB, row *ComputeContainer) (computeContainerChange, error) {
-		savable := []string{proto.ComputeContainerRunning, proto.ComputeContainerStopped}
-		if !row.Created || row.Desired == proto.ComputeContainerDesiredDeleted || !slices.Contains(savable, row.State) ||
-			row.SnapshotState == proto.ComputeContainerSnapshotRunning {
-			return unchanged, ccrow.ErrState
-		}
-		if err := t.savedImagesLeft(tx, row.UserID, most); err != nil {
-			return unchanged, err
-		}
-		row.SnapshotSeq++
-		row.SnapshotName, row.SnapshotState = name, proto.ComputeContainerSnapshotRunning
-		row.SnapshotCode, row.SnapshotMessage, row.SnapshotSizeBytes = "", "", 0
-		row.UpdatedAt = time.Now().UTC()
-		return bodyChanged, t.saveComputeContainer(tx, row)
+		return bodyChanged, t.saveSystemDisk(tx, row, name, most)
 	})
+}
+
+// saveSystemDisk asks for row's container to be saved as the image name.
+func (t *TenantStore) saveSystemDisk(tx *gorm.DB, row *ComputeContainer, name string, most int) error {
+	savable := []string{proto.ComputeContainerRunning, proto.ComputeContainerStopped}
+	if !row.Created || row.Desired == proto.ComputeContainerDesiredDeleted || !slices.Contains(savable, row.State) ||
+		row.SnapshotState == proto.ComputeContainerSnapshotRunning {
+		return ccrow.ErrState
+	}
+	if err := settled(tx, row.ID); err != nil {
+		return err
+	}
+	if err := t.savedImagesLeft(tx, row.UserID, most); err != nil {
+		return err
+	}
+	row.SnapshotSeq++
+	row.SnapshotName, row.SnapshotState = name, proto.ComputeContainerSnapshotRunning
+	row.SnapshotCode, row.SnapshotMessage, row.SnapshotSizeBytes = "", "", 0
+	row.UpdatedAt = time.Now().UTC()
+	return t.saveComputeContainer(tx, row)
 }
 
 // savedImagesLeft refuses account userID one more saved image when it keeps

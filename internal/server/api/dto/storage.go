@@ -44,11 +44,13 @@ type StorageTarget struct {
 // OnSharedFS counts the nodes on which a local storage's directory sits on a
 // shared filesystem (their StorageNodeStatus.SharedFS).
 type StorageNodes struct {
-	Total      int                 `json:"total"`
-	Ready      int                 `json:"ready"`
-	OnSharedFS int                 `json:"on_shared_fs"`
-	Problems   []StorageNodeStatus `json:"problems"`
-	All        []StorageNodeStatus `json:"all,omitempty"`
+	Total      int `json:"total"`
+	Ready      int `json:"ready"`
+	OnSharedFS int `json:"on_shared_fs"`
+	// LowSpace is how many connected nodes have less free than the site's reserve.
+	LowSpace int                 `json:"low_space"`
+	Problems []StorageNodeStatus `json:"problems"`
+	All      []StorageNodeStatus `json:"all,omitempty"`
 }
 
 // StorageNodeStatus is one node's state for a storage.
@@ -76,6 +78,10 @@ type StorageNodeStatus struct {
 	// shared filesystem on this node: every node on it writes the same
 	// files, while a local storage is taken as each node's own.
 	SharedFS *StorageSharedFS `json:"shared_fs,omitempty"`
+	// LowSpace: the connected node has less free on the storage than the
+	// site's reserve (reserve_free_bytes), so no compute container data
+	// volume is added, grown or started there.
+	LowSpace bool `json:"low_space,omitempty"`
 	// Checks are the server's checks of the storage on this node (ADR 0067):
 	// mount_options says whether the node's mount has the storage's options
 	// now (ADR 0116). Always an array: every node row carries its checks.

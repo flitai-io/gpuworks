@@ -6,13 +6,14 @@ import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import type { ContainerActions } from "./useContainerActions";
 
 /** The buttons the server lists for this container. */
-export default function DrawerActions({ container, actions, onStartWith, onKeep, onSave, onDeleted }: {
+export default function DrawerActions({ container, actions, onStartWith, onKeep, onSave, onMove, onDeleted }: {
   container: ComputeContainer;
   actions: ContainerActions;
-  /** Undefined until it is known what the site offers. */
+  /** This and onMove are undefined until it is known what the site offers. */
   onStartWith?: () => void;
   onKeep: () => void;
   onSave: () => void;
+  onMove?: () => void;
   onDeleted: () => void;
 }) {
   const { t } = useTranslation("computeContainers");
@@ -35,6 +36,7 @@ export default function DrawerActions({ container, actions, onStartWith, onKeep,
       )}
       {can("keep") && <Button variant="secondary" disabled={busy} onClick={onKeep}>{t("action.keep")}</Button>}
       {can("save_image") && <Button variant="secondary" disabled={busy} onClick={onSave}>{t("action.saveImage")}</Button>}
+      {can("move") && onMove && <Button variant="secondary" disabled={busy} onClick={onMove}>{t("action.move")}</Button>}
       {can("delete") && (
         <ConfirmPopover destructive title={t("delete.title", { name: container.name })} confirmText={t("action.delete")}
           onConfirm={async () => { if (await actions.remove(container.id)) onDeleted(); }}

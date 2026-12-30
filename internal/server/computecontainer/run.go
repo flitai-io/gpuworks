@@ -43,7 +43,11 @@ func (s *Service) Run(ctx context.Context, b *bus.Bus) {
 	var files sync.WaitGroup
 	defer files.Wait()
 	files.Go(func() { s.keepFiles(ctx, b, "move the files of data volumes", s.settleVolumes) })
+	files.Go(func() {
+		s.keepFiles(ctx, b, "move compute containers", func(ctx context.Context) error { return s.startMoves(ctx, &files) })
+	})
 	files.Go(func() { s.keepFiles(ctx, b, "remove deleted saved images", s.removeImages) })
+	files.Go(func() { s.keepFiles(ctx, b, "push saved images", s.pushImages) })
 	pass, idle := time.NewTicker(passEvery), time.NewTicker(idleEvery)
 	defer pass.Stop()
 	defer idle.Stop()
@@ -154,7 +158,7 @@ func (s *Service) waitingClaim(ctx context.Context, policy ccrow.Policy, cc ccro
 	if err != nil {
 		return claim, false, err
 	}
-	p, err := s.plan(ctx, policy, cc, volume, cc.Want)
+	p, err := s.plan(ctx, policy, cc, volume, cc.Want, origin{})
 	if err != nil || len(p.candidates) == 0 || (!all && !p.free) {
 		return claim, false, err
 	}

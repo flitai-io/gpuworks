@@ -13,19 +13,29 @@ GPUWorks security design follows four core principles:
 3. **Tightening is always frictionless; only loosening or elevation prompts for verification**: Disabling Web Terminal, disconnecting active terminal sessions, disabling MCP, tightening outbound or session policies, revoking tokens, disabling plugins, and routine model deployments never ask for extra verification so incident containment stays instantaneous. Only loosening policies, opening a host terminal, or elevating privileges triggers step-up authentication.
 4. **Tiered defaults protect upgrades for existing users**: High-risk capabilities not needed for routine inference default to strict—mandatory `/v1` API keys, `allow_container_host_access: false`, and `console_upgrade: signed_only`. Workflow-sensitive controls stay smooth out of the box and tighten with a single setting—`webterm_max_mode: host`, `step_up_mode: off`, and node terminals enabled by default.
 
-The diagram below shows how GPUWorks blocks all three Web-admin-to-host-`root` escalation paths behind a single host-owned wall:
+The diagram below illustrates how GPUWorks separates control across three planes (Web console, control-plane `server.yaml`, and node-local CLI) so compromised web credentials cannot raise host or node ceilings:
 
-![Red vs. Blue: How All Three Host-Escalation Paths Hit the server.yaml Hard Wall](../assets/diagrams/security/en/security-escalation.png)
+![Three Separate Control Planes: Why UI Cannot Raise Ceilings](../assets/diagrams/security/en/security-escalation.png)
 
-## Overall Security Architecture and Five Trust Boundaries
+## Overall Security Architecture and Three Trust Boundaries
 
-GPUWorks ships as two static single binaries: the `gpuworks` control plane and `gpuworks-agent` on each GPU node. Traffic is separated across four planes and guarded by five trust boundaries:
+GPUWorks ships as two static single binaries: the `gpuworks` control plane and `gpuworks-agent` on each GPU node. Three explicit trust boundaries separate network ingress, the control plane, compute nodes, and inference containers—while staying candid about where software boundaries stop (once an attacker holds `root` on a host, software running on that host is no longer a boundary):
 
-![Why Can One Leaked Password Take Over an Entire GPU Fleet: Flat Platform vs. GPUWorks Watertight Bulkheads](../assets/diagrams/security/en/security-architecture.png)
+![Three Trust Boundaries in GPUWorks](../assets/diagrams/security/en/security-architecture.png)
+
+> **Mandatory 5-Item Baseline for Public and High-Risk Environments**
+>
+> GPUWorks defaults to smooth out-of-the-box setup on trusted intranets. Before exposing `/v1` inference publicly or running in multi-team, internet-reachable environments, complete all five items:
+>
+> 1. **Separate ports and configure `trusted_proxies`**: Split management and `/v1` inference onto separate listeners, place the console behind VPN, bastion, or IP-allowlisted HTTPS proxy, and list proxy source IPs in `trusted_proxies` so brute-force throttling does not lock out all admins.
+> 2. **Enforce TOTP 2FA and step-up re-authentication**: Enroll TOTP for every administrator and set `step_up_mode` to `totp` or `password_and_totp` under Settings → Security.
+> 3. **Disable Web Terminal on both server and compute nodes**: Set `webterm_max_mode: off` in `server.yaml` and restart the server; on compute nodes, pass `--enable-web-terminal-host no --enable-web-terminal-container no` at install time, or run `sudo gpuworks-agent web-terminal --disable-host --disable-container` live on existing nodes (if container troubleshooting is still needed, tighten the server to at most `container`, disable host terminals on nodes, and grant `--enable-host 30m` only during troubleshooting).
+> 4. **Keep host access off and lock console upgrades**: Leave `allow_container_host_access: false` and set `console_upgrade: off` on public servers (or at minimum keep the default `signed_only`, never `all`).
+> 5. **Issue least-privilege tokens and review audit logs**: Scope platform tokens to minimum permissions, review audit logs regularly, and keep the 30-second containment runbook at hand.
 
 ## Network Architecture and Traffic Isolation
 
-![Network Isolation and Real Client IP Throttling Visual Example](../assets/diagrams/security/en/security-network.png)
+![Minimum Exposure Topology for Public Networks](../assets/diagrams/security/en/security-network.png)
 
 ### Separating Console, Agent, and Inference Listeners
 
@@ -92,7 +102,7 @@ GPUWorks never auto-merges external identities by username or email, preventing 
 
 Administrators can enable step-up authentication under Settings → Security (`password`, `totp`, or `password_and_totp`).
 
-![Two Lanes in One Console: Zero-Friction Containment vs. 5-Min Step-up on Loosening](../assets/diagrams/security/en/security-stepup.png)
+![Checkpoints on Three High-Risk Paths](../assets/diagrams/security/en/security-stepup.png)
 
 Key behaviors and boundaries:
 
@@ -143,8 +153,6 @@ console_upgrade: signed_only
 GPUWorks supports SSH-free node onboarding via a one-time install command where the agent connects outward to the control plane—no node SSH passwords stored in the database and no platform SSH public key required on nodes. Each node's per-node token lives solely in `0600` `<state>/gpuworks-agent.conf`, never in `ps`, systemd unit files, or restart scripts.
 
 ### Agent-Side Local Terminal Sovereignty and Hot-Toggle CLI
-
-![Node-Local Terminal Sovereignty: Zero-Restart 30-Min Temporary Grant Lifecycle](../assets/diagrams/security/en/security-upgrade-node.png)
 
 For shared or high-sensitivity compute nodes, local operators keep final authority over terminal access in two steps:
 
@@ -238,11 +246,11 @@ All containment actions below are tightening actions and never prompt for step-u
 
 <!-- translation-source-sha256: 8d58f16ca62b837933f2e3215ce359e2bc93c7ab94d320b746cea14f636bff4b # Build a Secure and Trustworthy Production Environment -->
 
-<!-- translation-source-sha256: a1b9570e126d533c95fecaf20d0e887607f44326567e9d3aac924da9b920bdc9 ## Design Philosophy: Preventing Cross-Boundary Escalation Without Breaking Usability -->
+<!-- translation-source-sha256: 8590e6ef3023ec7864056d41d180e4f155bd2c1fe0087353a80b3e40bf953b8e ## Design Philosophy: Preventing Cross-Boundary Escalation Without Breaking Usability -->
 
-<!-- translation-source-sha256: 9c4e356d0d997a1ba40c809e22524bd028467f12659d6c39a09a812e43859da4 ## Overall Security Architecture and Five Trust Boundaries -->
+<!-- translation-source-sha256: f0adc5ff3c60f6069d9501977212fad159234de7210038e60f894a733bdd6ad7 ## Overall Security Architecture and Three Trust Boundaries -->
 
-<!-- translation-source-sha256: 7f3cdb8413080125cfc2efe7699deb2824bc02d0338981362699acffcafa1190 ## Network Architecture and Traffic Isolation -->
+<!-- translation-source-sha256: db9b063e272108358c0ab1d41344828c5d9f1a9ad5a1301effd4cab8387f4a72 ## Network Architecture and Traffic Isolation -->
 
 <!-- translation-source-sha256: 8efdc080faeb24890ddb956e5379278c65fe29491f43c8a8469d95985b396004 ### Separating Console, Agent, and Inference Listeners -->
 
@@ -256,7 +264,7 @@ All containment actions below are tightening actions and never prompt for step-u
 
 <!-- translation-source-sha256: 6ccfe4a15d2cbf5e4049a550a26dcb2b3cb3c4365544f899b07c659c26da97fb ### Enterprise SSO and the Local-Admin Escape Hatch -->
 
-<!-- translation-source-sha256: 6e2dc7955a2698e58509964b13da59c0a8355e9610b7b923b4bbde5352671823 ### Step-up Authentication for High-Risk Actions -->
+<!-- translation-source-sha256: 7bd7f39e6b5f8b1f6e92cc2341fc561ed3e832d13969ee71ca7b5ee3f961663a ### Step-up Authentication for High-Risk Actions -->
 
 <!-- translation-source-sha256: 8e024f87003465719728a484578b25e91c4d3cb6daff9868887c258c3c43fa45 ### Strict Separation of Credential Classes -->
 
@@ -270,7 +278,7 @@ All containment actions below are tightening actions and never prompt for step-u
 
 <!-- translation-source-sha256: ddfb41fe9c32be1415731202db042b853d7fc167d7dc6986c37ed7dccd4219ba ### SSH-Free Onboarding and Credential Hygiene -->
 
-<!-- translation-source-sha256: f511c911f0ff5a88b43eb6197f5dea58a206efa7fb01ac034792b417cec9d82c ### Agent-Side Local Terminal Sovereignty and Hot-Toggle CLI -->
+<!-- translation-source-sha256: 7a3525b9f39c2337a59b631a0632fa2b486a49869128fee255eaa2a370a77959 ### Agent-Side Local Terminal Sovereignty and Hot-Toggle CLI -->
 
 <!-- translation-source-sha256: 00773aa082e9c457ad5fb8e335a7418accd24b664718009d9b9f23e10332f0f2 ### Container Escape Redlines and Multi-Tenant Boundaries -->
 

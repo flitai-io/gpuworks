@@ -3,11 +3,15 @@ package docker
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/internal/commandlog"
 )
 
 // What compute containers need of docker (runtime/compute_container.go).
@@ -20,6 +24,7 @@ var (
 	_ runtime.ContainerSizer    = (*Driver)(nil)
 	_ runtime.ContainerStatser  = (*Driver)(nil)
 	_ runtime.ImageLayerCounter = (*Driver)(nil)
+	_ runtime.ImagePusher       = (*Driver)(nil)
 )
 
 // commitTimeout bounds a commit: a large writable layer takes minutes.
@@ -53,6 +58,23 @@ func (d *Driver) Commit(ctx context.Context, id, ref string, pause bool) error {
 	out, err := outputMutating(ctx, commitTimeout, append(args, id, ref)...)
 	if err != nil {
 		return fmt.Errorf("docker commit: %w: %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// PushImage pushes image (docker push). The daemon reaches the registry; the
+// login rides in a private configuration of this one command.
+func (d *Driver) PushImage(ctx context.Context, image string) error {
+	slog.Info("runtime command", "runtime", "docker", "args", commandlog.Argv([]string{"push", image}))
+	env, cleanup, err := runtime.PullAuthEnv(ctx, image, os.Environ())
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	cmd := exec.CommandContext(ctx, "docker", "push", image)
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("docker push: %w: %s", err, lastLine(string(out)))
 	}
 	return nil
 }

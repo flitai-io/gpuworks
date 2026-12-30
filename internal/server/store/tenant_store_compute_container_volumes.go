@@ -77,7 +77,7 @@ func (t *TenantStore) createVolume(tx *gorm.DB, v ccrow.Volume, most int) (strin
 		return "", err
 	}
 	return id, computeContainerVolumeWriteError(t.mark(tx).Create(&ComputeContainerVolume{ID: id, TenantID: t.id, UserID: v.UserID, Name: v.Name,
-		StorageID: v.StorageID, LimitBytes: v.LimitBytes, State: ccrow.VolumeActive, CreatedAt: time.Now().UTC()}).Error)
+		StorageID: v.StorageID, Format: v.Format, LimitBytes: v.LimitBytes, State: ccrow.VolumeActive, CreatedAt: time.Now().UTC()}).Error)
 }
 
 func computeContainerVolumeWriteError(err error) error {
@@ -181,6 +181,9 @@ func (t *TenantStore) resizeComputeContainerVolume(by *Audit, id string, limitBy
 		}
 		if !row.State.CanMount() {
 			return ccrow.ErrState
+		}
+		if limitBytes < (ccrow.Volume{Format: row.Format, LimitBytes: row.LimitBytes}).MinLimitBytes() {
+			return ccrow.ErrVolumeShrinks
 		}
 		if err := t.computeContainerVolumes(t.mark(tx)).Where("id = ?", id).Update("limit_bytes", limitBytes).Error; err != nil {
 			return err

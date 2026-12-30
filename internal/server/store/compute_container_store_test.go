@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -611,7 +612,7 @@ func TestSavedImagesAreListedLimitedAndDeletedByTheirOwner(t *testing.T) {
 	}
 	image.CreatedAt = time.Time{}
 	if want := (ccrow.SavedImage{ID: image.ID, TenantID: uint(DefaultTenantID), UserID: f.alice, ComputeContainerID: w.ID, Name: "mine",
-		Ref: proto.ComputeContainerSnapshotRef(w.ID, 1), SizeBytes: 5, NodeID: f.nodes[0].ID}); image != want {
+		Ref: proto.ComputeContainerSnapshotRef(w.ID, 1), SizeBytes: 5, NodeIDs: []uint{f.nodes[0].ID}}); !reflect.DeepEqual(image, want) {
 		t.Fatalf("image = %+v, want %+v", image, want)
 	}
 	if others, err := ten.SavedImages(f.bob); err != nil || len(others) != 0 {

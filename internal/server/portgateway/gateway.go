@@ -1,9 +1,12 @@
-// Package portgateway serves the HTTP ports of the compute containers to
-// browsers (ADR 0173). A port has an address of its own, a host name under a
-// wildcard domain or a port of a pool, and never shares the console's origin:
-// what runs in a container is its owner's. A public port is open to whoever
-// reaches it; a private one takes a browser that came from the console with a
-// ticket, for as long as its login may use the container.
+// Package portgateway serves the ports of the compute containers to the outside
+// (ADR 0173): Gateway the HTTP ports to browsers, Relay the TCP ports.
+//
+// An HTTP port has an address of its own, a host name under a wildcard domain or
+// a port of a pool, and never shares the console's origin: what runs in a
+// container is its owner's. A public port is open to whoever reaches it; a
+// private one takes a browser that came from the console with a ticket, for as
+// long as its login may use the container; one with a password takes whoever
+// knows that as well. A TCP port is open to whoever reaches it.
 package portgateway
 
 import (
@@ -20,18 +23,16 @@ import (
 	"time"
 )
 
-// EnterPath takes a ticket, posted as the form field TicketField by the
-// console, and signs the browser in to the port.
+// EnterPath signs the browser in to the port. It takes a ticket, posted as the
+// form field TicketField by the console, or the port's password, posted as
+// passwordField by the gateway's own page.
 const (
-	EnterPath   = "/.gpuworks/enter"
-	TicketField = "ticket"
+	EnterPath     = "/.gpuworks/enter"
+	TicketField   = "ticket"
+	passwordField = "password"
 )
 
-const (
-	defaultRecheckEvery = 30 * time.Second
-	defaultPerContainer = 512
-	maxTicketForm       = 8 << 10
-)
+const maxEnterForm = 8 << 10
 
 // Target is a port of a container.
 type Target struct {
@@ -64,17 +65,29 @@ var (
 	ErrRetry = errors.New("the container cannot be reached for a moment")
 )
 
-// Access answers for the containers. Every answer is read anew.
-type Access interface {
-	// Public reports whether t, a declared HTTP port of a running container,
-	// is open to everybody; ErrNotFound when it is no such port.
-	Public(ctx context.Context, t Target) (bool, error)
+// Guard is what stands before a port: nothing when Public, else a console
+// login, or also a password when PasswordHash (auth.HashPassword) is set.
+type Guard struct {
+	Public       bool
+	PasswordHash string
+}
+
+// Entry finds and reaches what is behind a port of a pool.
+type Entry interface {
 	// Behind is the target that holds port entry of the pool.
 	Behind(ctx context.Context, entry int) (Target, error)
-	// Admit lets a login use t, or refuses with ErrDenied.
-	Admit(ctx context.Context, login string, t Target) error
 	// Open connects to t.
 	Open(ctx context.Context, t Target) (net.Conn, error)
+}
+
+// Access answers for the containers. Every answer is read anew.
+type Access interface {
+	Entry
+	// Guard is that of t, a declared HTTP port of a running container;
+	// ErrNotFound when it is no such port.
+	Guard(ctx context.Context, t Target) (Guard, error)
+	// Admit lets a login use t, or refuses with ErrDenied.
+	Admit(ctx context.Context, login string, t Target) error
 }
 
 // Config is what a Gateway needs.
@@ -86,12 +99,8 @@ type Config struct {
 	Domain string
 	// HTTPS: browsers reach the ports over TLS, whoever ends it.
 	HTTPS bool
-	// RecheckEvery bounds how long a request that is under way outlives a
-	// permission withdrawn on another member; PerContainer caps the requests
-	// under way to one container. Zero takes the defaults.
-	RecheckEvery time.Duration
-	PerContainer int
-	Log          *slog.Logger
+	Limits
+	Log *slog.Logger
 }
 
 // Gateway serves ports.
@@ -99,30 +108,21 @@ type Gateway struct {
 	cfg   Config
 	proxy *httputil.ReverseProxy
 
-	mu     sync.Mutex
-	active map[string]map[*request]struct{} // by container
-	used   map[string]time.Time             // tickets taken, until they expire
-}
+	mu   sync.Mutex
+	used map[string]time.Time // tickets taken, until they expire
 
-// request is one request under way, an upgraded connection included.
-type request struct {
-	target Target
-	login  string // "" on a public port
-	cancel context.CancelFunc
+	// underWay are the requests, upgraded connections included.
+	underWay underWay
+	guesses  guesses
 }
 
 // New returns a gateway.
 func New(cfg Config) *Gateway {
-	if cfg.RecheckEvery == 0 {
-		cfg.RecheckEvery = defaultRecheckEvery
-	}
-	if cfg.PerContainer == 0 {
-		cfg.PerContainer = defaultPerContainer
-	}
+	cfg.Limits = cfg.Limits.orDefaults()
 	if cfg.Log == nil {
 		cfg.Log = slog.Default()
 	}
-	g := &Gateway{cfg: cfg, active: map[string]map[*request]struct{}{}, used: map[string]time.Time{}}
+	g := &Gateway{cfg: cfg, used: map[string]time.Time{}, underWay: newUnderWay(cfg.PerContainer), guesses: newGuesses()}
 	g.proxy = g.newProxy()
 	return g
 }
@@ -172,9 +172,9 @@ func (g *Gateway) target(r *http.Request) (Target, error) {
 
 func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	t, err := g.target(r)
-	var public bool
+	var guard Guard
 	if err == nil {
-		public, err = g.cfg.Access.Public(r.Context(), t)
+		guard, err = g.cfg.Access.Guard(r.Context(), t)
 	}
 	switch {
 	case errors.Is(err, ErrNotFound):
@@ -184,38 +184,53 @@ func (g *Gateway) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		g.failed(w, r, t, err)
 		return
 	case r.URL.Path == EnterPath:
-		g.enter(w, r, t)
+		g.enter(w, r, t, guard)
 		return
 	}
-	login := ""
-	if !public {
-		var ok bool
-		if login, ok = g.login(r, t); !ok || foreign(r) {
-			writePage(w, http.StatusForbidden, pageSignIn)
-			return
+	var shown pass
+	if !guard.Public {
+		if shown = g.shown(r, t); foreign(r) {
+			shown = pass{}
 		}
-		if err := g.cfg.Access.Admit(r.Context(), login, t); err != nil {
-			g.refused(w, r, t, err)
+		if err := g.admit(r.Context(), guard, shown, t); err != nil {
+			g.refused(w, r, t, guard, err)
 			return
 		}
 	}
 	ctx, cancel := context.WithCancel(context.WithValue(r.Context(), targetKey{}, t))
 	defer cancel()
-	under := &request{target: t, login: login, cancel: cancel}
-	if !g.begin(under) {
+	under := &visit{target: t, pass: shown, cancel: cancel}
+	if !g.underWay.begin(under) {
 		writePage(w, http.StatusServiceUnavailable, pageBusy)
 		return
 	}
-	defer g.end(under)
+	defer g.underWay.end(under)
 	g.proxy.ServeHTTP(w, r.WithContext(ctx))
 }
 
-func (g *Gateway) refused(w http.ResponseWriter, r *http.Request, t Target, err error) {
-	if errors.Is(err, ErrDenied) {
-		writePage(w, http.StatusForbidden, pageSignIn)
-		return
+// admit lets a pass in to t behind guard, or refuses with ErrDenied.
+func (g *Gateway) admit(ctx context.Context, guard Guard, p pass, t Target) error {
+	switch {
+	case guard.Public:
+		return nil
+	case p.Login != "":
+		return g.cfg.Access.Admit(ctx, p.Login, t)
+	case p.Password != "" && guard.PasswordHash != "" && p.Password == fingerprint(guard.PasswordHash):
+		return nil
 	}
-	g.failed(w, r, t, err)
+	return ErrDenied
+}
+
+// refused says what would let the browser in.
+func (g *Gateway) refused(w http.ResponseWriter, r *http.Request, t Target, guard Guard, err error) {
+	switch {
+	case !errors.Is(err, ErrDenied):
+		g.failed(w, r, t, err)
+	case guard.PasswordHash != "":
+		writePasswordPage(w, http.StatusForbidden, pagePassword)
+	default:
+		writePage(w, http.StatusForbidden, pageSignIn)
+	}
 }
 
 // failed answers a request the server could not decide on: not a refusal, and
@@ -239,76 +254,17 @@ func foreign(r *http.Request) bool {
 	return err != nil || !strings.EqualFold(u.Host, r.Host)
 }
 
-// begin counts a request in, unless its container has too many.
-func (g *Gateway) begin(r *request) bool {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	of := g.active[r.target.Container]
-	if len(of) >= g.cfg.PerContainer {
-		return false
-	}
-	if of == nil {
-		of = map[*request]struct{}{}
-		g.active[r.target.Container] = of
-	}
-	of[r] = struct{}{}
-	return true
-}
-
-func (g *Gateway) end(r *request) {
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	of := g.active[r.target.Container]
-	if delete(of, r); len(of) == 0 {
-		delete(g.active, r.target.Container)
-	}
-}
-
 // Watch re-checks the requests under way from time to time until ctx ends.
-func (g *Gateway) Watch(ctx context.Context) {
-	tick := time.NewTicker(g.cfg.RecheckEvery)
-	defer tick.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-tick.C:
-			g.Recheck(ctx, "")
-		}
-	}
-}
+func (g *Gateway) Watch(ctx context.Context) { watch(ctx, g.cfg.RecheckEvery, g.Recheck) }
 
 // Recheck ends the requests under way that would not be let in now: those to
 // container, or all for "". A check that cannot be answered ends nothing.
 func (g *Gateway) Recheck(ctx context.Context, container string) {
-	type key struct {
-		target Target
-		login  string
-	}
-	under := map[key][]*request{}
-	g.mu.Lock()
-	for id, of := range g.active {
-		if container != "" && id != container {
-			continue
+	g.underWay.recheck(container, func(t Target, p pass) error {
+		guard, err := g.cfg.Access.Guard(ctx, t)
+		if err != nil {
+			return err
 		}
-		for r := range of {
-			k := key{r.target, r.login}
-			under[k] = append(under[k], r)
-		}
-	}
-	g.mu.Unlock()
-	for k, requests := range under {
-		public, err := g.cfg.Access.Public(ctx, k.target)
-		if err == nil && !public {
-			err = ErrDenied // who came while it was public
-			if k.login != "" {
-				err = g.cfg.Access.Admit(ctx, k.login, k.target)
-			}
-		}
-		if errors.Is(err, ErrDenied) || errors.Is(err, ErrNotFound) {
-			for _, r := range requests {
-				r.cancel()
-			}
-		}
-	}
+		return g.admit(ctx, guard, p, t) // refuses who came while it was public
+	})
 }

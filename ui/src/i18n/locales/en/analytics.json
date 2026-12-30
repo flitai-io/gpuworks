@@ -63,7 +63,10 @@
     "batch": "Batch ({{user}})",
     "batchAnonymous": "Batch",
     "evaluation": "Evaluation ({{user}})",
-    "evaluationAnonymous": "Evaluation"
+    "evaluationAnonymous": "Evaluation",
+    "computeContainers": "Compute containers",
+    "deletedAccount": "Deleted account #{{id}}",
+    "noOwner": "No recorded owner"
   },
   "usage": {
     "filters": {
@@ -310,7 +313,7 @@
   "gpuTime": {
     "cards": {
       "hours": "Total GPU hours",
-      "hoursSub": "Held by the deployments",
+      "hoursSub": "Held by deployments and compute containers",
       "hoursTip": "GPU hours = cards held × hours. A dGPU counts by its share: half a card for one hour is 0.5.",
       "allocation": "Allocation rate",
       "allocationSub": "Allocated {{allocated}} / schedulable {{schedulable}} GPU hours",
@@ -323,9 +326,9 @@
       "noOutput": "No output tokens"
     },
     "chart": {
-      "title": "GPU hours by deployment ({{granularity}})",
+      "title": "GPU hours ({{granularity}})",
       "hours": "{{value}} GPU hours",
-      "aria": "GPU hours by deployment over time"
+      "aria": "GPU hours over time"
     },
     "table": {
       "title": "By deployment",
@@ -341,6 +344,13 @@
       "output": "Output tokens",
       "perMillionOutput": "GPU hours per million output tokens",
       "perMillionAll": "GPU hours per million tokens"
+    },
+    "accounts": {
+      "title": "By account",
+      "account": "Account",
+      "tenant": "Tenant",
+      "deployments": "Deployments",
+      "total": "GPU hours"
     },
     "export": {
       "deployment": "Deployment",

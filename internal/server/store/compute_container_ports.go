@@ -12,19 +12,19 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 )
 
-// portsWithoutEntry are the HTTP ports of running compute containers, every tenant's,
+// portsWithoutEntry are the ports of pool's protocol of running compute containers, every tenant's,
 // that hold no port of pool.
-func portsWithoutEntry(db *gorm.DB, pool ccrow.PortRange) ([]ComputeContainerPort, error) {
+func portsWithoutEntry(db *gorm.DB, pool ccrow.EntryPool) ([]ComputeContainerPort, error) {
 	var out []ComputeContainerPort
 	running := acrossTenants(db).db.Model(&ComputeContainer{}).Select("id").Where(whereRunning).Where("desired = ?", proto.ComputeContainerDesiredRunning)
-	err := acrossTenants(db).db.Where("protocol = ? AND (entry_port < ? OR entry_port > ?) AND compute_container_id IN (?)", ccrow.PortHTTP, pool.First, pool.Last, running).
+	err := acrossTenants(db).db.Where("protocol = ? AND (entry_port < ? OR entry_port > ?) AND compute_container_id IN (?)", pool.Protocol, pool.First, pool.Last, running).
 		Order("compute_container_id, pos").Find(&out).Error
 	return out, err
 }
 
 // freeEntryPorts gives the ports of portsWithoutEntry a free port of pool each,
-// none of them in unserved, for as many as there are. Nothing is written.
-func freeEntryPorts(db *gorm.DB, pool ccrow.PortRange, unserved []int) ([]ComputeContainerPort, error) {
+// none of them unserved, for as many as there are. Nothing is written.
+func freeEntryPorts(db *gorm.DB, pool ccrow.EntryPool) ([]ComputeContainerPort, error) {
 	missing, err := portsWithoutEntry(db, pool)
 	if err != nil || len(missing) == 0 {
 		return nil, err
@@ -37,7 +37,7 @@ func freeEntryPorts(db *gorm.DB, pool ccrow.PortRange, unserved []int) ([]Comput
 	for entry := pool.First; entry <= pool.Last; entry++ {
 		free[entry] = true
 	}
-	for _, entry := range append(used, unserved...) {
+	for _, entry := range append(used, pool.Unserved...) {
 		delete(free, entry)
 	}
 	given := missing[:min(len(missing), len(free))]
@@ -51,7 +51,7 @@ func freeEntryPorts(db *gorm.DB, pool ccrow.PortRange, unserved []int) ([]Comput
 // preferredEntry is the port of pool that p is given when it is free. It follows
 // from what p is, so a compute container that starts again comes back to the
 // address it had, unless another took that meanwhile.
-func preferredEntry(pool ccrow.PortRange, p ComputeContainerPort) int {
+func preferredEntry(pool ccrow.EntryPool, p ComputeContainerPort) int {
 	h := fnv.New32a()
 	fmt.Fprintf(h, "%s:%d", p.ComputeContainerID, p.Port)
 	return pool.First + int(h.Sum32()%uint32(pool.Last-pool.First+1))
@@ -59,7 +59,7 @@ func preferredEntry(pool ccrow.PortRange, p ComputeContainerPort) int {
 
 // nextFree is the first free port of pool from entry on, going round; free must
 // not be empty.
-func nextFree(pool ccrow.PortRange, entry int, free map[int]bool) int {
+func nextFree(pool ccrow.EntryPool, entry int, free map[int]bool) int {
 	for !free[entry] {
 		if entry++; entry > pool.Last {
 			entry = pool.First
@@ -68,19 +68,18 @@ func nextFree(pool ccrow.PortRange, entry int, free map[int]bool) int {
 	return entry
 }
 
-// AssignComputeContainerEntryPortsAcrossTenants gives every HTTP port of a running
-// compute container that has none a free port of pool, while there are any; those
-// in unserved lead nowhere and are given to none. They are given back when the
-// compute container stops.
-func (s *Store) AssignComputeContainerEntryPortsAcrossTenants(pool ccrow.PortRange, unserved []int) error {
+// AssignComputeContainerEntryPortsAcrossTenants gives every port of a running
+// compute container that is of pool's protocol and has none a free port of pool,
+// while there are any. They are given back when the compute container stops.
+func (s *Store) AssignComputeContainerEntryPortsAcrossTenants(pool ccrow.EntryPool) error {
 	// Mostly nothing is missing, or the pool is used up: no transaction then.
-	if given, err := freeEntryPorts(s.reader(), pool, unserved); err != nil || len(given) == 0 {
+	if given, err := freeEntryPorts(s.reader(), pool); err != nil || len(given) == 0 {
 		return err
 	}
 	var changed []string
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		changed = nil
-		given, err := freeEntryPorts(tx, pool, unserved)
+		given, err := freeEntryPorts(tx, pool)
 		if err != nil {
 			return err
 		}

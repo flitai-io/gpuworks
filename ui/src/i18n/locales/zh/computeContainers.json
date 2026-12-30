@@ -1,4 +1,29 @@
 {
+  "requestField": {
+    "name": "名称",
+    "image": "镜像",
+    "env": "环境变量",
+    "gpu_count": "GPU 张数",
+    "gpu_model": "GPU 型号",
+    "gpu_gpu_indexes": "GPU 编号",
+    "size_cpu_millis": "CPU",
+    "size_memory_bytes": "内存",
+    "hours": "时长",
+    "limit_bytes": "容量上限",
+    "volume_limit_bytes": "数据卷容量上限",
+    "mounts": "挂载",
+    "path": "路径",
+    "ports": "端口",
+    "ports_port": "端口号",
+    "ports_name": "端口名称",
+    "ports_protocol": "端口协议",
+    "ports_visibility": "端口的访问范围",
+    "ports_password": "端口的访问密码",
+    "public_key": "公钥",
+    "quota": "配额",
+    "ssh_user": "SSH 用户名",
+    "web_password": "网页密码"
+  },
   "requestReason": {
     "format": "格式不正确",
     "too_many": "数量过多",
@@ -6,7 +31,8 @@
     "reserved": "平台保留",
     "duplicate": "重复",
     "range": "超出允许范围",
-    "conflict": "与其他设置冲突"
+    "conflict": "与其他设置冲突",
+    "shrinks": "这个数据卷只能调大"
   },
   "quotaKind": {
     "gpus": "GPU",
@@ -16,6 +42,8 @@
   },
   "nodeReason": {
     "closed": "管理员没有向算力容器开放合适的节点",
+    "same": "容器已经在这个节点上",
+    "image": "保存的镜像不在合适的节点上",
     "offline": "合适的节点都离线",
     "agent": "合适节点的 agent 或容器运行时不支持算力容器",
     "batch": "合适节点的 GPU 由 Slurm 分配，不能用于算力容器",
@@ -25,6 +53,7 @@
     "unmeasured": "合适节点的 CPU 或内存尚未测得",
     "cards_named": "所选节点没有所选的 GPU",
     "not_selected": "所选节点不合适",
+    "storage_full": "数据卷所在存储的剩余空间低于保留值，请联系管理员清理",
     "size_limit": "申请的 CPU 或内存超过站点上限",
     "memory": "合适节点的总内存小于申请的内存"
   },
@@ -46,6 +75,7 @@
     "sshKeys": "SSH 密钥"
   },
   "state": {
+    "moving": "迁移中",
     "waiting": "排队中",
     "pending": "等待启动",
     "pulling": "拉取镜像",
@@ -105,6 +135,7 @@
     "restart": "重启",
     "delete": "删除",
     "saveImage": "保存为镜像",
+    "move": "迁移",
     "terminal": "终端",
     "keep": "保持运行",
     "failed": "操作失败"
@@ -123,6 +154,22 @@
   },
   "start": {
     "title": "启动容器 {{name}}"
+  },
+  "move": {
+    "title": "迁移容器 {{name}}",
+    "submit": "开始迁移",
+    "body": "在另一台机器上新建一个容器，把系统盘复制过去后启动。原来的容器会保留。",
+    "bodyVolume": "在另一台机器上新建一个容器，把系统盘和数据卷复制过去后启动。原来的容器和数据卷会保留。",
+    "bodyShared": "在另一台机器上新建一个容器，把系统盘复制过去后启动。数据卷改挂到新容器，原来的容器会保留。",
+    "name": "新容器名称",
+    "namePlaceholder": "自动编号",
+    "queued": "等待开始复制文件",
+    "saving": "正在保存系统盘",
+    "system_disk": "正在复制系统盘：{{progress}}",
+    "volume": "正在复制数据卷：{{progress}}",
+    "of": "{{done}} / 约 {{total}}",
+    "keepStopped": "完成后自动启动。删除这个容器可以取消迁移。",
+    "source": "正在把文件复制到另一台机器，完成前不能启动或删除。"
   },
   "startOptions": {
     "title": "现在没有足够的空闲 GPU",
@@ -144,6 +191,14 @@
     "nameRequired": "请填写名称",
     "image": "镜像",
     "imageRequired": "请填写镜像",
+    "official": {
+      "torch": "PyTorch + JupyterLab（NVIDIA）",
+      "code": "VS Code",
+      "desktop": "Linux 桌面",
+      "ssh": "仅 SSH"
+    },
+    "webPassword": "网页密码",
+    "webPasswordHelp": "8 到 128 个字符；留空则不启动网页，仍可用 SSH 和网页终端",
     "launch": "开机自动运行",
     "launchNone": "不自动运行",
     "launchCommand": "运行指定命令",
@@ -191,7 +246,10 @@
     "storageRequired": "请选择存储",
     "storageDefault": "{{name}}（默认）",
     "limit": "容量上限",
-    "limitEmpty": "留空使用站点默认",
+    "limitEmpty": "留空为站点默认的 {{size}} GiB",
+    "limitNone": "留空不限",
+    "hardLimit": "写满上限后不能再写入",
+    "hardLimitHelp": "新建后不能更改；容量可以在线调大，不能调小",
     "mounts": "模型与共享目录",
     "mountsAt": "只读挂载到 /models 和 /shared",
     "mountModels": "模型",
@@ -220,6 +278,13 @@
     "visibility": "访问范围",
     "private": "仅自己",
     "public": "公开",
+    "withPassword": "凭密码",
+    "password": "访问密码",
+    "passwordRule": "8 到 128 个字符",
+    "changePassword": "修改端口 {{port}} 的访问密码",
+    "passwordTitle": "端口 {{port}} 的访问密码",
+    "passwordHelp": "8 到 128 个字符。知道地址和密码的人不用登录就能访问；修改后，之前进来的人要重新输入",
+    "passwordSubmit": "保存",
     "add": "添加",
     "open": "打开端口 {{port}}",
     "copy": "复制端口 {{port}} 的地址",
@@ -270,6 +335,9 @@
     "idleSoon": "容器长时间闲置，将在 {{time}} 停止。",
     "programEnded": "容器里的程序已退出（退出码 {{code}}）",
     "programEndedHelp": "容器仍在运行。原因见日志。",
+    "limitsHidden": "容器里显示的是整机资源",
+    "limitsHiddenAll": "容器里的 free、top 显示整台机器的 CPU 和内存，容器自己的上限仍然有效。\n管理员在这个节点上安装 lxcfs 后，会显示容器自己的数字。",
+    "limitsHiddenCPU": "容器里的 top 显示整台机器的 CPU，容器自己的上限仍然有效。\n管理员给这个节点的 lxcfs 加上 --enable-cfs 后，会显示容器自己的数字。",
     "unisolated": "容器网络未隔离，请联系管理员。"
   },
   "keep": {
@@ -315,6 +383,7 @@
     "resize": "调整容量",
     "resizeTitle": "调整数据卷 {{name}}",
     "limitZero": "0 表示不限",
+    "limitGrows": "只能调大，至少 {{size}} GiB",
     "save": "保存",
     "delete": "删除",
     "deleteTitle": "删除数据卷 {{name}}？",
@@ -339,7 +408,41 @@
     "createFrom": "用它新建容器",
     "delete": "删除",
     "deleteTitle": "删除镜像 {{name}}？",
-    "deleteBody": "删除后无法恢复，也不能再用它新建容器。"
+    "deleteBody": "删除后无法恢复，也不能再用它新建容器。",
+    "deleteBodyPushed": "删除后无法恢复，也不能再用它新建容器。镜像仓库里的那一份不会删除。",
+    "push": {
+      "action": "推送到仓库",
+      "title": "把 {{name}} 推送到镜像仓库？",
+      "body": "推送后，所有节点都能用它新建容器。镜像包含系统盘里的全部文件，能访问这个仓库的人都可以下载。",
+      "confirm": "推送",
+      "pushing": "正在推送到仓库",
+      "pushed": "已推送，所有节点可用",
+      "failed": "推送失败：{{message}}"
+    }
+  },
+  "reach": {
+    "title": "能访问的网络",
+    "edit": "单独设置",
+    "editHelp": "单独设置后不再使用站点的规则，站点禁止的网段也不会自动带过来。保存后几秒内生效，不用重启容器。",
+    "save": "保存",
+    "saved": "网络设置已生效",
+    "mode": "容器能访问的网络",
+    "modes": {
+      "site": "跟随站点设置",
+      "open": "不限制",
+      "internet": "仅互联网",
+      "allowlist": "仅放行名单"
+    },
+    "help": {
+      "site": "按“设置 → 算力容器 → 网络”里的规则",
+      "open": "除禁止访问的网段外都可以访问",
+      "internet": "内网地址都不能访问，放行的网段除外",
+      "allowlist": "只能访问放行的网段，互联网也不能访问"
+    },
+    "allow": "放行的网段",
+    "allowHelp": "每行一个，如 10.0.8.0/24，最多 32 个",
+    "deny": "禁止访问的网段",
+    "denyHelp": "每行一个，如 192.168.0.0/16"
   },
   "keys": {
     "own": "SSH 密钥",

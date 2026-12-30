@@ -78,9 +78,6 @@ func oamFlagValue(argv []string, flag string) (string, bool) {
 func TestKunlunOAMOptionalPackagesImportAndResolve(t *testing.T) {
 	const (
 		vllmR4Image   = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r4"
-		vllmR3Image   = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r3"
-		vllmR2Image   = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r2"
-		vllmR1Image   = "gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1"
 		sglangR2Image = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.49.0.0-sglang0.5.22-r2"
 	)
 	boolPtr := func(v bool) *bool { return &v }
@@ -108,7 +105,7 @@ func TestKunlunOAMOptionalPackagesImportAndResolve(t *testing.T) {
 			specs:  3,
 			specCases: map[string]specExpectation{
 				"bf16-vllm-kunlun-oam-qwen06-single-host": {
-					wantImage: vllmR3Image,
+					wantImage: vllmR4Image,
 					forbidEnv: []string{"ENABLE_KUNLUN_PERF_PATCHES"},
 					accept: []placement.GPU{
 						oamGPU(1, 2, 2, 1, 1, 96, false),
@@ -123,7 +120,7 @@ func TestKunlunOAMOptionalPackagesImportAndResolve(t *testing.T) {
 					},
 				},
 				"bf16-vllm-kunlun-oam-qwen06-two-host": {
-					wantImage: vllmR3Image,
+					wantImage: vllmR4Image,
 					forbidEnv: []string{"ENABLE_KUNLUN_PERF_PATCHES"},
 					accept: []placement.GPU{
 						oamGPU(2, 1, 2, 1, 1, 96, false),
@@ -138,7 +135,7 @@ func TestKunlunOAMOptionalPackagesImportAndResolve(t *testing.T) {
 					},
 				},
 				"bf16-vllm-kunlun-oam-qwen06-single-card": {
-					wantImage: vllmR3Image,
+					wantImage: vllmR4Image,
 					forbidEnv: []string{"ENABLE_KUNLUN_PERF_PATCHES"},
 					accept: []placement.GPU{
 						oamGPU(1, 1, 1, 1, 1, 96, false),
@@ -200,7 +197,7 @@ func TestKunlunOAMOptionalPackagesImportAndResolve(t *testing.T) {
 					},
 				},
 				"bf16-vllm-kunlun-oam-qwen27-single-card": {
-					wantImage: vllmR1Image,
+					wantImage: vllmR4Image,
 					forbidEnv: []string{"ENABLE_KUNLUN_PERF_PATCHES"},
 					accept: []placement.GPU{
 						oamGPU(1, 1, 1, 1, 1, 96, false),
@@ -322,7 +319,7 @@ func TestKunlunOAMOptionalPackagesImportAndResolve(t *testing.T) {
 			specs:  1,
 			specCases: map[string]specExpectation{
 				"fp8-vllm-kunlun-oam-qwen4-single-card": {
-					wantImage: vllmR2Image,
+					wantImage: vllmR4Image,
 					forbidEnv: []string{"ENABLE_KUNLUN_PERF_PATCHES"},
 					accept: []placement.GPU{
 						oamGPU(1, 1, 1, 1, 1, 96, false),

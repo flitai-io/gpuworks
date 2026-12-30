@@ -40,34 +40,49 @@ func platformCookie(name string) bool {
 	return len(name) > n && strings.EqualFold(name[:n], platformName) && (name[n] == '_' || name[n] == '-')
 }
 
-// login is who r's browser signed in to t as.
-func (g *Gateway) login(r *http.Request, t Target) (string, bool) {
+// shown is the pass r's browser was given for t, empty for none.
+func (g *Gateway) shown(r *http.Request, t Target) pass {
 	for _, c := range r.CookiesNamed(g.cookieName(t)) {
 		if got, ok := g.cfg.Keys.open(forCookie, c.Value); ok && got.Target == t {
-			return got.Login, true
+			return got.pass
 		}
 	}
-	return "", false
+	return pass{}
 }
 
-// enter takes a ticket and signs the browser in. The ticket comes in the body
-// of a request the console's page makes, so it is in no history and no log.
-func (g *Gateway) enter(w http.ResponseWriter, r *http.Request, t Target) {
+// enter takes a ticket or the port's password and signs the browser in. Both
+// come in the body of a request, so they are in no history and no log.
+func (g *Gateway) enter(w http.ResponseWriter, r *http.Request, t Target, guard Guard) {
 	if r.Method != http.MethodPost {
 		writePage(w, http.StatusMethodNotAllowed, pageSignIn)
 		return
 	}
-	r.Body = http.MaxBytesReader(w, r.Body, maxTicketForm)
+	r.Body = http.MaxBytesReader(w, r.Body, maxEnterForm)
+	if password := r.PostFormValue(passwordField); password != "" && guard.PasswordHash != "" {
+		switch g.guesses.check(r, t, password, guard.PasswordHash) {
+		case guessRight:
+			g.signIn(w, r, t, pass{Password: fingerprint(guard.PasswordHash)})
+		case guessWrong:
+			writePasswordPage(w, http.StatusForbidden, pageWrongPassword)
+		case guessLater:
+			writePasswordPage(w, http.StatusTooManyRequests, pageTooManyGuesses)
+		}
+		return
+	}
 	ticket, ok := g.cfg.Keys.open(forTicket, r.PostFormValue(TicketField))
 	if !ok || ticket.Target != t || !g.take(ticket) {
 		writePage(w, http.StatusForbidden, pageSignIn)
 		return
 	}
 	if err := g.cfg.Access.Admit(r.Context(), ticket.Login, t); err != nil {
-		g.refused(w, r, t, err)
+		g.refused(w, r, t, guard, err)
 		return
 	}
-	http.SetCookie(w, &http.Cookie{Name: g.cookieName(t), Value: g.cfg.Keys.seal(forCookie, grant{Target: t, Login: ticket.Login}, cookieLife),
+	g.signIn(w, r, t, ticket.pass)
+}
+
+func (g *Gateway) signIn(w http.ResponseWriter, r *http.Request, t Target, p pass) {
+	http.SetCookie(w, &http.Cookie{Name: g.cookieName(t), Value: g.cfg.Keys.seal(forCookie, grant{Target: t, pass: p}, cookieLife),
 		Path: "/", MaxAge: int(cookieLife / time.Second), HttpOnly: true, Secure: g.cfg.HTTPS, SameSite: http.SameSiteLaxMode})
 	http.Redirect(w, r, "/", http.StatusSeeOther)
 }

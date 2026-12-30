@@ -59,7 +59,7 @@ func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy) ([]proto.Comput
 		if !cc.Created && cc.Desired == proto.ComputeContainerDesiredRunning {
 			// Only a first start pulls. A node with no way to pull says so
 			// itself, as a failure of the container.
-			if in.Pull, err = s.Nodes.ImagePullPlan(cc.NodeID, cc.Image); err != nil {
+			if in.Pull, err = s.pullPlan(cc); err != nil {
 				s.Log.Warn("plan the pull of a compute container's image", "compute_container", cc.ID, "err", err)
 			}
 		}

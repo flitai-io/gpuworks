@@ -57,10 +57,10 @@ func TestUsageAddsUpRollsUpAndRetains(t *testing.T) {
 	if len(days) != 2 || days[0].Day != 20261022 || days[0].Requests != 6 || days[0].PromptTokens != 3000 || days[1].Source != 1 || days[1].Requests != 1 {
 		t.Fatalf("day rows = %+v", days)
 	}
-	if rolled, err := st.UsageDayRolled(ctx, 20261022); err != nil || !rolled {
+	if rolled, err := st.UsageDayRolled(ctx, 20261022, shanghai); err != nil || !rolled {
 		t.Fatalf("rolled = %v %v", rolled, err)
 	}
-	if rolled, _ := st.UsageDayRolled(ctx, 20261021); rolled {
+	if rolled, _ := st.UsageDayRolled(ctx, 20261021, shanghai); rolled {
 		t.Fatal("an unrolled day reads rolled")
 	}
 	hourly, daily, err := st.UsageRowCounts(ctx)

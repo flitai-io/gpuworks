@@ -1,12 +1,14 @@
 import { z } from "zod";
 import type { TFunction } from "i18next";
-import type { ComputeContainer, ComputeContainerCreateRequest, ComputeContainerOffer, ComputeContainerStartRequest } from "../../computeContainerApi";
+import type { ComputeContainer, ComputeContainerCreateRequest, ComputeContainerMoveRequest, ComputeContainerOffer, ComputeContainerOffers, ComputeContainerStartRequest, OfficialImage } from "../../computeContainerApi";
 import { portRequest, type PortDraft } from "./PortFields";
 import { GIB } from "./volumeDisplay";
+import { limitRequest } from "./VolumeLimitFields";
 
 export type CreateValues = {
   name: string;
   image: string;
+  webPassword: string;
   /** What runs besides SSH: nothing, or `command`. */
   launch: "none" | "command";
   command: string;
@@ -26,6 +28,8 @@ export type CreateValues = {
   volumeName: string;
   storageId: string;
   limitGiB: number | null;
+  /** null is the site's own way. */
+  hardLimit: boolean | null;
   volumeId: string;
   mounts: string[];
   ports: PortDraft[];
@@ -35,9 +39,11 @@ export type CreateValues = {
 
 export const offerKey = (offer: Pick<ComputeContainerOffer, "vendor" | "model">) => `${offer.vendor}/${offer.model}`;
 
+export const officialImage = (images: OfficialImage[], image: string) => images.find((item) => item.image === image.trim());
+
 export const createDefaults = (image = ""): CreateValues => ({
-  name: "", image, launch: "none", command: "", imageCommand: "", sshKeyIds: [], model: "", count: 1, node: "", gpuIndexes: [], cpuCores: null, memoryGiB: null,
-  volumeMode: "new", volumeName: "", storageId: "", limitGiB: null, volumeId: "",
+  name: "", image, webPassword: "", launch: "none", command: "", imageCommand: "", sshKeyIds: [], model: "", count: 1, node: "", gpuIndexes: [], cpuCores: null, memoryGiB: null,
+  volumeMode: "new", volumeName: "", storageId: "", limitGiB: null, hardLimit: null, volumeId: "",
   mounts: [], ports: [], env: [], sshUser: "",
 });
 
@@ -48,17 +54,27 @@ export function startDefaults(container: ComputeContainer, offers: ComputeContai
   return { ...createDefaults(container.image), name: container.name, model: offered ? offerKey(gpu) : "", count: gpu.count, volumeMode: "none" };
 }
 
+type Need = (path: keyof CreateValues, message: string) => void;
+
+const schemaOf = (check: (values: CreateValues, need: Need) => void) =>
+  z.custom<CreateValues>().superRefine((values, ctx) => check(values, (path, message) => ctx.addIssue({ code: "custom", path: [path], message })));
+
+const needModel = (t: TFunction<"computeContainers">, values: CreateValues, need: Need) => {
+  if (values.count !== 0 && !values.model) need("model", t("create.modelRequired"));
+};
+
+export const moveSchema = (t: TFunction<"computeContainers">) => schemaOf((values, need) => needModel(t, values, need));
+
 /**
  * Only what the form cannot be sent without; every rule about the values is the
  * server's. A user with keys says which of them open the container.
  */
 export function createSchema(t: TFunction<"computeContainers">, hasKeys: boolean) {
-  return z.custom<CreateValues>().superRefine((values, ctx) => {
-    const need = (path: keyof CreateValues, message: string) => ctx.addIssue({ code: "custom", path: [path], message });
+  return schemaOf((values, need) => {
     if (!values.name.trim()) need("name", t("create.nameRequired"));
     if (!values.image.trim()) need("image", t("create.imageRequired"));
     if (hasKeys && values.sshKeyIds.length === 0) need("sshKeyIds", t("keys.required"));
-    if (values.count !== 0 && !values.model) need("model", t("create.modelRequired"));
+    needModel(t, values, need);
     if (values.volumeMode === "new" && !values.storageId) need("storageId", t("create.storageRequired"));
     if (values.volumeMode === "existing" && !values.volumeId) need("volumeId", t("create.volumeRequired"));
   });
@@ -79,7 +95,8 @@ function gpuRequest(values: CreateValues, offers: ComputeContainerOffer[]): Comp
 
 /** A command left as the image has it is the image's own program, run without a shell around it. */
 function launchRequest({ launch, command, imageCommand }: CreateValues): Pick<ComputeContainerCreateRequest, "run_program" | "entrypoint"> {
-  if (launch === "none") return {};
+  // Said outright: left out, an official image runs its own.
+  if (launch === "none") return { run_program: false };
   const line = command.trim();
   return line === "" || line === imageCommand ? { run_program: true } : { entrypoint: ["/bin/sh", "-c", line] };
 }
@@ -96,12 +113,20 @@ function sizeRequest({ cpuCores, memoryGiB }: CreateValues): ComputeContainerCre
 export const startRequest = (values: CreateValues, offers: ComputeContainerOffer[]): ComputeContainerStartRequest =>
   ({ gpu: gpuRequest(values, offers), size: sizeRequest(values) ?? {} });
 
-export function createRequest(values: CreateValues, offers: ComputeContainerOffer[]): ComputeContainerCreateRequest {
+/** What a move may choose from: the site without the node the container is on. */
+export const elsewhere = (site: ComputeContainerOffers, node: string): ComputeContainerOffers =>
+  ({ ...site, items: site.items.map((offer) => ({ ...offer, nodes: offer.nodes.filter((item) => item.uuid !== node) })) });
+
+/** An empty name lets the server number the old one. */
+export const moveRequest = (values: CreateValues, offers: ComputeContainerOffer[]): ComputeContainerMoveRequest =>
+  ({ ...startRequest(values, offers), ...(values.name.trim() ? { name: values.name.trim() } : {}) });
+
+export function createRequest(values: CreateValues, site: Pick<ComputeContainerOffers, "items" | "images">): ComputeContainerCreateRequest {
   const volume: ComputeContainerCreateRequest["volume"] = values.volumeMode === "existing"
     ? { id: values.volumeId }
     : values.volumeMode === "new"
       // An empty name lets the server take the container's.
-      ? { name: values.volumeName.trim(), storage_id: Number(values.storageId), ...(values.limitGiB === null ? {} : { limit_bytes: Math.round(values.limitGiB * GIB) }) }
+      ? { name: values.volumeName.trim(), storage_id: Number(values.storageId), ...limitRequest(values) }
       : undefined;
   const mounts = values.mounts.map((mount) => {
     const [kind, id] = mount.split(":");
@@ -114,7 +139,8 @@ export function createRequest(values: CreateValues, offers: ComputeContainerOffe
     name: values.name.trim(),
     image: values.image.trim(),
     ...launchRequest(values),
-    gpu: gpuRequest(values, offers),
+    ...(values.webPassword && officialImage(site.images, values.image)?.web_port ? { web_password: values.webPassword } : {}),
+    gpu: gpuRequest(values, site.items),
     ...(size ? { size } : {}),
     ...(volume ? { volume } : {}),
     ...(mounts.length ? { mounts } : {}),

@@ -295,7 +295,7 @@ test("an answer without cards takes its rows and summary from the groups, withou
   assert.equal(byModel[0].utilAvg, 58.5);
   assert.ok(Math.abs(byModel[0].memAvgPercent! - 50) < 1e-9);
   assert.deepEqual(byModel[0].deployments, [{ name: "glm-5-3-flash-nvfp4", cards: 4 }]);
-  const byNode = groupRows([{ ...d.groups[0], key: "node-a", label: "gpu-a", models: ["H100", "L40S"] }, { ...d.groups[0], key: "node-gone", label: "gpu-gone", node_deleted: true, cards: 0, nodes: 0, models: [], deployments: [], unassigned: 0 }], "node", () => "");
+  const byNode = groupRows([{ ...d.groups[0], key: "node-a", label: "gpu-a", models: ["H100", "L40S"] }, { ...d.groups[0], key: "node-gone", label: "gpu-gone", node_deleted: true, cards: 0, nodes: 0, models: [], deployments: [], unassigned: 0, compute_container_cards: 0 }], "node", () => "");
   assert.equal(byNode[0].sub, "H100 / L40S");
   assert.deepEqual(byNode.map((r) => [r.title, r.nodeDeleted, r.cardCount]), [["gpu-a", false, 944], ["gpu-gone", true, 0]]);
   const s = summarizeGroups(d);

@@ -20,6 +20,7 @@ func oneComputeContainer(db *gorm.DB, row ComputeContainer) (ccrow.ComputeContai
 // computeContainerRows are the child rows of a set of compute containers.
 type computeContainerRows struct {
 	args   []ComputeContainerArg
+	nets   []ComputeContainerNetwork
 	envs   []ComputeContainerEnv
 	mounts []ComputeContainerMount
 	ports  []ComputeContainerPort
@@ -47,6 +48,9 @@ func loadComputeContainers(db *gorm.DB, rows []ComputeContainer) ([]ccrow.Comput
 		if err := computeContainerChildren(db, chunk).Order("compute_container_id, list, pos").Find(&c.args).Error; err != nil {
 			return err
 		}
+		if err := computeContainerChildren(db, chunk).Order("compute_container_id, list, pos").Find(&c.nets).Error; err != nil {
+			return err
+		}
 		if err := computeContainerChildren(db, chunk).Order("compute_container_id, pos").Find(&c.envs).Error; err != nil {
 			return err
 		}
@@ -67,7 +71,11 @@ func loadComputeContainers(db *gorm.DB, rows []ComputeContainer) ([]ccrow.Comput
 		}
 		c.addTo(out, at)
 		attached = append(attached, c.keys...)
-		return nil
+		moves, err := movesFrom(db, chunk)
+		for from, to := range moves {
+			out[at[from]].MovingTo = to
+		}
+		return err
 	})
 	if err != nil {
 		return out, err
@@ -84,6 +92,14 @@ func (c computeContainerRows) addTo(out []ccrow.ComputeContainer, at map[string]
 			w.Command = append(w.Command, a.Value)
 		}
 	}
+	for _, n := range c.nets {
+		reach := &out[at[n.ComputeContainerID]].Reach
+		if n.List == computeContainerAllow {
+			reach.Allow = append(reach.Allow, n.Prefix)
+		} else {
+			reach.Deny = append(reach.Deny, n.Prefix)
+		}
+	}
 	for _, e := range c.envs {
 		w := &out[at[e.ComputeContainerID]]
 		w.Env = append(w.Env, ccrow.Env{Name: e.Name, Value: e.Value})
@@ -94,7 +110,7 @@ func (c computeContainerRows) addTo(out []ccrow.ComputeContainer, at map[string]
 	}
 	for _, p := range c.ports {
 		w := &out[at[p.ComputeContainerID]]
-		w.Ports = append(w.Ports, ccrow.Port{Port: p.Port, Name: p.Name, Protocol: p.Protocol, Visibility: p.Visibility, EntryPort: p.EntryPort})
+		w.Ports = append(w.Ports, ccrow.Port{Port: p.Port, Name: p.Name, Protocol: p.Protocol, Visibility: p.Visibility, PasswordHash: p.PasswordHash, EntryPort: p.EntryPort})
 	}
 	for _, b := range c.bound {
 		w := &out[at[b.ComputeContainerID]]
@@ -126,6 +142,7 @@ func (r ComputeContainer) ccrow() ccrow.ComputeContainer {
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, StartedAt: r.StartedAt, StoppedAt: r.StoppedAt,
 		Snapshot: ccrow.Snapshot{Seq: r.SnapshotSeq, Name: r.SnapshotName, State: r.SnapshotState,
 			Code: r.SnapshotCode, Message: r.SnapshotMessage, SizeBytes: r.SnapshotSizeBytes},
+		MovesFrom: r.MovesFrom, Reach: ccrow.Reach{Mode: r.NetworkMode},
 	}
 }
 

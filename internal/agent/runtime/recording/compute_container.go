@@ -40,6 +40,17 @@ func (d *Driver) Commit(_ context.Context, id, ref string, _ bool) error {
 	return nil
 }
 
+// PushImage pushes nowhere; like the runtimes, it refuses an image that is not
+// there.
+func (d *Driver) PushImage(_ context.Context, image string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.missingImages[image] {
+		return fmt.Errorf("no such image: %s", image)
+	}
+	return nil
+}
+
 // InitPID is this process's: a recorded container has none of its own.
 func (d *Driver) InitPID(_ context.Context, id string) (int, error) {
 	d.mu.Lock()

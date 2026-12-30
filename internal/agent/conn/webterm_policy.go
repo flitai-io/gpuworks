@@ -25,6 +25,9 @@ func (c *Conn) advertisedCaps() []string {
 			caps = append(caps, proto.CapWebtermContainerAllow)
 		}
 	}
+	if c.rollingDebug != nil {
+		caps = append(caps, proto.CapRollingDebug)
+	}
 	if h, ok := c.handlers.(containerTerminalCapabilities); ok {
 		if c.termPolicy == nil || c.termPolicy.Allows(proto.TermTargetContainer) {
 			caps = append(caps, validatedContainerCaps(runtimeName(c.handlers), h.ContainerTerminalCapabilities())...)

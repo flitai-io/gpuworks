@@ -70,6 +70,13 @@ func (t *TenantStore) applyComputeContainerReport(r ccrow.Report) error {
 				return err
 			}
 		}
+		if out.row.Created && !row.Created && proto.IsComputeContainerImage(row.Image) {
+			// Deleting the image asks the nodes known to hold it. The node's own
+			// list of images comes later, and the image may be deleted by then.
+			if err := reconcileImagePresence(tx, row.NodeID, []proto.ImagePresence{{ImageRef: row.Image, Present: true}}); err != nil {
+				return err
+			}
+		}
 		if out.release {
 			if err := t.releaseComputeContainer(tx, row.ID); err != nil {
 				return err

@@ -35,7 +35,7 @@ type surroundings struct {
 
 // placed reports whether a node holds cc, or is to create it.
 func placed(cc ccrow.ComputeContainer) bool {
-	return cc.NodeID != 0 && (cc.Created || cc.State != proto.ComputeContainerWaiting)
+	return cc.NodeID != 0 && cc.MovesFrom == "" && (cc.Created || cc.State != proto.ComputeContainerWaiting)
 }
 
 // nodeBody is cc as its node is told to run it; cc must be placed.
@@ -47,6 +47,10 @@ func nodeBody(cc ccrow.ComputeContainer, in surroundings) proto.ComputeContainer
 		RunProgram: cc.RunProgram, Entrypoint: cc.Entrypoint, Command: cc.Command, Env: containerEnv(in.Policy, cc),
 		CPUMillis: cc.CPUMillis, MemoryBytes: cc.MemoryBytes, ShmBytes: cc.ShmBytes, PidsLimit: pidsLimit,
 		Access: proto.ComputeContainerAccess{AuthorizedKeys: authorizedKeys(cc), SSHHostKey: in.HostKey, WebPasswordHash: cc.WebPasswordHash},
+	}
+	if cc.Reach.Mode != ccrow.NetworkSite {
+		own := nodeReach(cc.Reach)
+		out.Reach = &own
 	}
 	if cc.State == proto.ComputeContainerWaiting {
 		// A created container waits stopped: it has no cards until the claim.
@@ -79,9 +83,7 @@ func authorizedKeys(cc ccrow.ComputeContainer) []string {
 // that is gone from the site is left out: the container still starts.
 func mounted(cc ccrow.ComputeContainer, in surroundings) (dirs []proto.ComputeContainerMount, models []proto.ComputeContainerModelMount) {
 	if v := in.Volume; v != nil {
-		dirs = append(dirs, proto.ComputeContainerMount{
-			StorageID: v.StorageID, Rel: proto.ComputeContainerVolumeRel(v.ID), Target: VolumeTarget, Volume: true, LimitBytes: v.LimitBytes,
-		})
+		dirs = append(dirs, volumeMount(*v))
 	}
 	for _, m := range cc.Mounts {
 		if m.Kind == ccrow.MountModel {
@@ -93,6 +95,11 @@ func mounted(cc ccrow.ComputeContainer, in surroundings) (dirs []proto.ComputeCo
 		}
 	}
 	return dirs, models
+}
+
+func volumeMount(v ccrow.Volume) proto.ComputeContainerMount {
+	return proto.ComputeContainerMount{StorageID: v.StorageID, Rel: proto.ComputeContainerVolumeRel(v.ID), Target: VolumeTarget,
+		Volume: true, Format: v.Format, LimitBytes: v.LimitBytes}
 }
 
 // containerEnv is the site's environment under the user's own; the agent adds the platform's own
@@ -124,5 +131,9 @@ func cards(held []ccrow.Card) (indexes []int, idents []string) {
 // network is the network of a node's compute containers; serverPorts are the
 // server's own TCP ports when it runs on that node.
 func network(p ccrow.Policy, serverPorts []int) *proto.ComputeContainerNetwork {
-	return &proto.ComputeContainerNetwork{Pool: p.ContainerNetwork, Allow: p.AllowNetworks, Deny: p.Denied(), NodePorts: serverPorts}
+	return &proto.ComputeContainerNetwork{Pool: p.ContainerNetwork, ComputeContainerReach: nodeReach(p.Reach()), NodePorts: serverPorts}
+}
+
+func nodeReach(r ccrow.Reach) proto.ComputeContainerReach {
+	return proto.ComputeContainerReach{Allow: r.Allow, Deny: r.Denied()}
 }

@@ -152,7 +152,7 @@ func TestOpsStatsAccumulatesFlushesRollsUpAndRetains(t *testing.T) {
 	ops.RollupDays(ctx)
 	ops.RollupUsageDays(ctx, &usageThrough)
 	ops.RollupReplicatedStatsDays(ctx)
-	if rolled, _ := st.UsageDayRolled(ctx, 20261022); rolled {
+	if rolled, _ := st.UsageDayRolled(ctx, 20261022, ops.Location()); rolled {
 		t.Fatal("rolled up an unfinished day")
 	}
 	if rolled, _ := st.StatsDayRolled(ctx, 20261022); rolled {
@@ -160,7 +160,7 @@ func TestOpsStatsAccumulatesFlushesRollsUpAndRetains(t *testing.T) {
 	}
 	now = time.Date(2026, 10, 23, 0, 6, 0, 0, shanghai)
 	ops.RollupDays(ctx)
-	if rolled, _ := st.UsageDayRolled(ctx, 20261022); rolled {
+	if rolled, _ := st.UsageDayRolled(ctx, 20261022, ops.Location()); rolled {
 		t.Fatal("a member's own loop rolled up the replicated token usage")
 	}
 	if rolled, _ := st.StatsDayRolled(ctx, 20261022); rolled {
@@ -168,7 +168,7 @@ func TestOpsStatsAccumulatesFlushesRollsUpAndRetains(t *testing.T) {
 	}
 	ops.RollupUsageDays(ctx, &usageThrough)
 	ops.RollupReplicatedStatsDays(ctx)
-	if rolled, _ := st.UsageDayRolled(ctx, 20261022); !rolled || usageThrough != 20261022 {
+	if rolled, _ := st.UsageDayRolled(ctx, 20261022, ops.Location()); !rolled || usageThrough != 20261022 {
 		t.Fatalf("yesterday's token usage did not roll up on the leader: through %d", usageThrough)
 	}
 	if rolled, _ := st.StatsDayRolled(ctx, 20261022); !rolled {
@@ -356,7 +356,7 @@ func TestOpsStatsBackfillsFromTheRequestLogOnce(t *testing.T) {
 		t.Fatalf("quality fill = %+v %v", qState, err)
 	}
 	// The finished days the fill touched are rolled up.
-	if rolled, _ := st.UsageDayRolled(ctx, rollup.DayOf(now.Add(-50*time.Hour), ops.Location())); !rolled {
+	if rolled, _ := st.UsageDayRolled(ctx, rollup.DayOf(now.Add(-50*time.Hour), ops.Location()), ops.Location()); !rolled {
 		t.Fatal("a filled usage day was not rolled up")
 	}
 	if rolled, _ := st.StatsDayRolled(ctx, rollup.DayOf(now.Add(-50*time.Hour), ops.Location())); !rolled {

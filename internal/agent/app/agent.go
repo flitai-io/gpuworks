@@ -84,7 +84,8 @@ type Config struct {
 	SelfLog *selflog.Collector
 	// DebugLog opens the time- and size-bounded debug sessions the server
 	// asks for (debug.start); nil when the process logs without one.
-	DebugLog *debuglog.Tee
+	DebugLog     *debuglog.Tee
+	RollingDebug *debuglog.Rolling
 	// RegistryProbe ranks an image's registries for every pull. Nil probes
 	// the real registries, or none when Driver is injected (a test harness).
 	RegistryProbe *registryprobe.Prober
@@ -193,7 +194,7 @@ func (a *Agent) Run(ctx context.Context) error {
 	}
 	node := newNodeRuntime(a.log, a.cfg.Driver, modelsDir, a.cfg.ForceDriver, prober, a.cfg.RegistryProbe, engineOptions...)
 	node.host = a.cfg.SimulatedHost
-	node.logWork().setSources(a.cfg.NodeLogs, a.cfg.SelfLog, a.cfg.DebugLog)
+	node.logWork().setSources(a.cfg.NodeLogs, a.cfg.SelfLog, a.cfg.DebugLog, a.cfg.RollingDebug)
 	node.logDir = a.cfg.StateDir
 	if kd, ok := node.runtimeDriver().(*kube.Driver); ok {
 		kd.SetIdleReturn(a.cfg.KubeIdleReturn)
@@ -380,6 +381,7 @@ func (a *Agent) Run(ctx context.Context) error {
 		}
 
 		c := withComputeContainers(conn.New(creds, onReg, a.handlers(node), prober, connectionLog), a.computeContainers)
+		c.SetRollingDebug(a.cfg.RollingDebug)
 		c.SetRetiringLanes(retiring)
 		c.SetAccessAddressMigration(accessAddr)
 		c.SetTerminalPolicy(termPolicy)
@@ -536,6 +538,7 @@ func (a *Agent) runServerDial(ctx context.Context, serverURL, nodeToken string, 
 			return nil
 		}
 		c := withComputeContainers(conn.New(creds, onReg, a.handlers(node), prober, connectionLog), a.computeContainers)
+		c.SetRollingDebug(a.cfg.RollingDebug)
 		c.SetTerminalPolicy(termPolicy)
 		return c
 	}

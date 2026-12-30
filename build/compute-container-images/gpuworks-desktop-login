@@ -1,0 +1,79 @@
+#!/usr/bin/python3
+"""gpuworks-desktop-login <socket>: answers nginx's auth_request for the desktop.
+
+204 for a request with the web password (HTTP Basic, any user name) or with the
+cookie an earlier one got, else 401. Browsers do not send the password with
+every WebSocket, hence the cookie; it ends with the container's next start.
+"""
+import base64
+import binascii
+import hashlib
+import hmac
+import http.server
+import secrets
+import socketserver
+import sys
+import threading
+from http.cookies import CookieError, SimpleCookie
+
+import argon2
+
+HASH_FILE = "/etc/gpuworks/access/web_password_hash"
+COOKIE = "gpuworks-desktop"
+secret = secrets.token_bytes(32)
+hasher = argon2.PasswordHasher()
+# A check takes 64 MiB and a while on purpose; guesses wait for each other.
+checking = threading.Lock()
+
+
+def password_hash():
+    with open(HASH_FILE, encoding="ascii") as f:
+        return f.read().strip()
+
+
+def token(hashed):
+    return hmac.new(secret, hashed.encode(), hashlib.sha256).hexdigest()
+
+
+def cookie_ok(header, hashed):
+    try:
+        got = SimpleCookie(header).get(COOKIE)
+    except CookieError:
+        return False
+    return got is not None and hmac.compare_digest(got.value.encode(), token(hashed).encode())
+
+
+def password_ok(header, hashed):
+    scheme, _, encoded = header.partition(" ")
+    if scheme.lower() != "basic":
+        return False
+    try:
+        _, _, password = base64.b64decode(encoded, validate=True).partition(b":")
+        with checking:
+            return hasher.verify(hashed, password)
+    except (binascii.Error, argon2.exceptions.VerificationError, argon2.exceptions.InvalidHash):
+        return False
+
+
+class Login(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        hashed = password_hash()
+        if hashed and cookie_ok(self.headers.get("Cookie", ""), hashed):
+            self.send_response(204)
+        elif hashed and password_ok(self.headers.get("Authorization", ""), hashed):
+            self.send_response(204)
+            self.send_header("Set-Cookie", f"{COOKIE}={token(hashed)}; Path=/; HttpOnly; SameSite=Strict")
+        else:
+            self.send_response(401)
+            self.send_header("WWW-Authenticate", 'Basic realm="Desktop", charset="UTF-8"')
+        self.end_headers()
+
+    def log_message(self, *_):
+        pass
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    daemon_threads = True
+
+
+Server(sys.argv[1], Login).serve_forever()

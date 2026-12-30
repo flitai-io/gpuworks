@@ -102,6 +102,22 @@ func (s *Service) reachOf(volumeStorage uint, list []ccrow.Mount, shared map[uin
 	return out, nil
 }
 
+// roomFor reports of a node whether storage storageID takes bytes more there
+// and keeps the site's reserve. A full disk turns every data volume that is
+// being written to on it read-only (package volumedisk), so none is added,
+// grown or started on one that is close. A node that did not measure it is
+// taken to have room.
+func (s *Service) roomFor(storageID uint, bytes int64) (func(nodeID uint) bool, error) {
+	rooms, err := s.Store.StorageRoomByNode(storageID)
+	if err != nil {
+		return nil, err
+	}
+	return func(nodeID uint) bool {
+		room, measured := rooms[nodeID]
+		return !measured || room >= bytes
+	}, nil
+}
+
 func (s *Service) sharedDirs() (map[uint]ccrow.SharedDir, error) {
 	list, err := s.Store.ComputeContainerSharedDirs()
 	if err != nil {

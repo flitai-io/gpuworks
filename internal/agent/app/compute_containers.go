@@ -19,11 +19,13 @@ import (
 // occupancy which cards it holds.
 
 // ComputeContainerHost is the host as the compute containers use it: whether
-// the agent is privileged on it, and what runs the commands of their network.
-// Hermetic agents supply both, since theirs must not change the test machine.
+// the agent is privileged on it, what runs the commands of their network, and
+// what makes the disks of their data volumes. Hermetic agents supply all, since
+// theirs must not change the test machine.
 type ComputeContainerHost struct {
 	Privileged func() bool
 	Command    ccnet.Runner
+	Disks      computecontainers.Disks
 }
 
 // computeContainerNode is what the node lends the compute containers.
@@ -62,6 +64,7 @@ func (a *Agent) startComputeContainers(log *slog.Logger, node computeContainerNo
 		ResourceLimits: node.engine.ResourceLimitsUnavailable,
 		Privileged:     a.cfg.ComputeContainerHost.Privileged,
 		Command:        a.cfg.ComputeContainerHost.Command,
+		Disks:          a.cfg.ComputeContainerHost.Disks,
 	}
 	if node.puller != nil {
 		// A nil *imagepull.Puller must not become a non-nil interface.

@@ -120,15 +120,15 @@ export function qualityToday(): QualityAnalytics {
       ? qualityFigures()
       : qualityFigures({ requests: 60, completed: 56, length: 1, client_closed: 1, interrupted: 0, error: 2, ttft_p50_ms: 500 + i * 10, ttft_p95_ms: 1500 + i * 20, e2e_p50_ms: 5000, e2e_p95_ms: 17000 }))),
     rows: [
-      { deployment_id: 1, deployment_name: "glm-5-3-flash-nvfp4", served_name: "glm-5.3-flash", deployment_deleted: false, ...totals },
-      { deployment_id: 3, deployment_name: "qwen3-32b", served_name: "qwen3-32b", deployment_deleted: false, ...qualityFigures({ requests: 0 }) },
+      { compute_containers: false, deployment_id: 1, deployment_name: "glm-5-3-flash-nvfp4", served_name: "glm-5.3-flash", deployment_deleted: false, ...totals },
+      { compute_containers: false, deployment_id: 3, deployment_name: "qwen3-32b", served_name: "qwen3-32b", deployment_deleted: false, ...qualityFigures({ requests: 0 }) },
     ],
   };
 }
 
 function card(over: Partial<GPUCardRow>): GPUCardRow {
   return {
-    node_uuid: "node-a", node_name: "6000*4", node_deleted: false, gpu_index: 0, gpu_uuid: "GPU-a0", gpu_model: "RTX 6000D", deployments: ["glm-5-3-flash-nvfp4"], present: true,
+    node_uuid: "node-a", node_name: "6000*4", node_deleted: false, gpu_index: 0, gpu_uuid: "GPU-a0", gpu_model: "RTX 6000D", deployments: ["glm-5-3-flash-nvfp4"], compute_container: false, present: true,
     util_avg: 62.5, util_max: 97, mem_used_avg_bytes: 70 * 1024 ** 3, mem_used_max_bytes: 76 * 1024 ** 3, mem_total_bytes: 84 * 1024 ** 3,
     power_avg_watts: 220, temp_avg_celsius: 61, temp_max_celsius: 70, util_samples: 5000, power_samples: 5000, ...over,
   };
@@ -180,8 +180,8 @@ export function gpusFleet(over: Partial<GPUAnalytics> = {}): GPUAnalytics {
     detail: false,
     cards: [],
     groups: [
-      { key: "H100", label: "H100", node_deleted: false, cards: 944, nodes: 118, models: ["H100"], deployments: [{ name: "glm-5-3-flash-nvfp4", cards: 4 }], unassigned: 940, ...figures(58.5, 80e9, 300) },
-      { key: "L40S", label: "L40S", node_deleted: false, cards: 16, nodes: 2, models: ["L40S"], deployments: [], unassigned: 16, ...figures(20, 48e9, 200) },
+      { key: "H100", label: "H100", node_deleted: false, cards: 944, nodes: 118, models: ["H100"], deployments: [{ name: "glm-5-3-flash-nvfp4", cards: 4 }], unassigned: 940, compute_container_cards: 0, ...figures(58.5, 80e9, 300) },
+      { key: "L40S", label: "L40S", node_deleted: false, cards: 16, nodes: 2, models: ["L40S"], deployments: [], unassigned: 16, compute_container_cards: 0, ...figures(20, 48e9, 200) },
     ],
     heat: [
       { key: "H100", label: "H100", node_deleted: false, values: [50, 60, 62, 61] },
@@ -197,18 +197,19 @@ export function gpuTimeToday(): GPUTimeAnalytics {
   return {
     range: r,
     rows: [
-      { deployment_id: 1, deployment_name: "glm-5-3-flash-nvfp4", served_name: "glm-5.3-flash", deployment_deleted: false, gpu_model: "RTX 6000D", gpu_hours: 56, whole_gpu_hours: 56, avg_instances: 1, max_instances: 1, prompt_tokens: 9_800_000, completion_tokens: 320_000, gpu_hours_per_million_output: 175, gpu_hours_per_million_tokens: 5.53 },
-      { deployment_id: 1, deployment_name: "glm-5-3-flash-nvfp4", served_name: "glm-5.3-flash", deployment_deleted: false, gpu_model: "PPU 810E", gpu_hours: 24, whole_gpu_hours: 30, avg_instances: 0.5, max_instances: 1, prompt_tokens: 9_800_000, completion_tokens: 320_000, gpu_hours_per_million_output: 175, gpu_hours_per_million_tokens: 5.53 },
-      { deployment_id: 3, deployment_name: "qwen3-32b", served_name: "qwen3-32b", deployment_deleted: false, gpu_model: "RTX 6000D", gpu_hours: 8, whole_gpu_hours: 8, avg_instances: 1, max_instances: 1, prompt_tokens: 0, completion_tokens: 0, gpu_hours_per_million_output: null, gpu_hours_per_million_tokens: null },
+      { compute_containers: false, deployment_id: 1, deployment_name: "glm-5-3-flash-nvfp4", served_name: "glm-5.3-flash", deployment_deleted: false, gpu_model: "RTX 6000D", gpu_hours: 56, whole_gpu_hours: 56, avg_instances: 1, max_instances: 1, prompt_tokens: 9_800_000, completion_tokens: 320_000, gpu_hours_per_million_output: 175, gpu_hours_per_million_tokens: 5.53 },
+      { compute_containers: false, deployment_id: 1, deployment_name: "glm-5-3-flash-nvfp4", served_name: "glm-5.3-flash", deployment_deleted: false, gpu_model: "PPU 810E", gpu_hours: 24, whole_gpu_hours: 30, avg_instances: 0.5, max_instances: 1, prompt_tokens: 9_800_000, completion_tokens: 320_000, gpu_hours_per_million_output: 175, gpu_hours_per_million_tokens: 5.53 },
+      { compute_containers: false, deployment_id: 3, deployment_name: "qwen3-32b", served_name: "qwen3-32b", deployment_deleted: false, gpu_model: "RTX 6000D", gpu_hours: 8, whole_gpu_hours: 8, avg_instances: 1, max_instances: 1, prompt_tokens: 0, completion_tokens: 0, gpu_hours_per_million_output: null, gpu_hours_per_million_tokens: null },
     ],
     series: [
-      { deployment_id: 1, deployment_name: "glm-5-3-flash-nvfp4", gpu_hours: [20, 20, 20, 20] },
-      { deployment_id: 3, deployment_name: "qwen3-32b", gpu_hours: [2, 2, 2, 2] },
+      { compute_containers: false, deployment_id: 1, deployment_name: "glm-5-3-flash-nvfp4", gpu_hours: [20, 20, 20, 20] },
+      { compute_containers: false, deployment_id: 3, deployment_name: "qwen3-32b", gpu_hours: [2, 2, 2, 2] },
     ],
     capacity: [
       { gpu_model: "RTX 6000D", total_gpu_hours: 100, schedulable_gpu_hours: 80, allocated_gpu_hours: 64 },
       { gpu_model: "PPU 810E", total_gpu_hours: 100, schedulable_gpu_hours: 20, allocated_gpu_hours: 16 },
     ],
+    accounts: [],
   };
 }
 

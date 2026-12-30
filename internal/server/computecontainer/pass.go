@@ -9,6 +9,7 @@ type passStore struct {
 	images   remembered[string, map[uint]bool]
 	paths    remembered[uint, map[uint]string]
 	storages remembered[uint, map[uint]bool]
+	rooms    remembered[uint, map[uint]int64]
 	dirs     remembered[struct{}, []ccrow.SharedDir]
 }
 
@@ -40,6 +41,10 @@ func (p *passStore) ModelPathsByNode(modelID uint) (map[uint]string, error) {
 
 func (p *passStore) StorageReadyNodes(storageID uint) (map[uint]bool, error) {
 	return p.storages.of(storageID, func() (map[uint]bool, error) { return p.Store.StorageReadyNodes(storageID) })
+}
+
+func (p *passStore) StorageRoomByNode(storageID uint) (map[uint]int64, error) {
+	return p.rooms.of(storageID, func() (map[uint]int64, error) { return p.Store.StorageRoomByNode(storageID) })
 }
 
 func (p *passStore) ComputeContainerSharedDirs() ([]ccrow.SharedDir, error) {

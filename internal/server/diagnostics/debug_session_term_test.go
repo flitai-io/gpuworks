@@ -170,7 +170,7 @@ func TestADebugSessionEndsWithItsTerm(t *testing.T) {
 			recs := newFakeRecords()
 			m.SetRecords(recs)
 			end := runTerm(m, 3*time.Second)
-			s, err := m.StartDebug(context.Background(), DebugRequest{DeploymentIDs: []uint{7}, StartedBy: "admin"})
+			s, err := m.StartDebug(context.Background(), DebugRequest{DeploymentIDs: []uint{7}, NodeUUIDs: []string{"n-run"}, StartedBy: "admin"})
 			if err != nil {
 				end()
 				t.Fatal(err)
@@ -320,7 +320,7 @@ func TestADebugSessionIsRecordedBeforeItCollects(t *testing.T) {
 	recs := newFakeRecords()
 	recs.failOpen = errors.New("database is locked")
 	m.SetRecords(recs)
-	if _, err := m.StartDebug(context.Background(), DebugRequest{DeploymentIDs: []uint{7}}); err == nil {
+	if _, err := m.StartDebug(context.Background(), DebugRequest{DeploymentIDs: []uint{7}, NodeUUIDs: []string{"n-run"}}); err == nil {
 		t.Fatal("a session started without its record")
 	}
 	if _, ok := m.DebugStatus(); ok {
@@ -391,7 +391,7 @@ func TestADebugSessionEndsWithinTheTermsFinalWriteLimit(t *testing.T) {
 	recs := newFakeRecords()
 	m.SetRecords(recs)
 	end := runTerm(m, 200*time.Millisecond)
-	s, err := m.StartDebug(context.Background(), DebugRequest{DeploymentIDs: []uint{7}})
+	s, err := m.StartDebug(context.Background(), DebugRequest{DeploymentIDs: []uint{7}, NodeUUIDs: []string{"n-run"}})
 	if err != nil {
 		end()
 		t.Fatal(err)

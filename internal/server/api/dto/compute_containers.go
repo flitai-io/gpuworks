@@ -18,6 +18,9 @@ type ComputeContainerVolumeRequest struct {
 	Name       string `json:"name,omitempty"`
 	StorageID  uint   `json:"storage_id,omitempty"`
 	LimitBytes *int64 `json:"limit_bytes,omitempty"`
+	// HardLimit makes a new volume one that cannot grow over its limit; nil is
+	// the site's default. It cannot be changed later.
+	HardLimit *bool `json:"hard_limit,omitempty"`
 }
 
 // ComputeContainerMountRequest mounts a platform model or a shared directory
@@ -39,7 +42,10 @@ type ComputeContainerPortRequest struct {
 	Port       int    `json:"port"`
 	Name       string `json:"name,omitempty"`
 	Protocol   string `json:"protocol,omitempty"`   // http (default) | tcp
-	Visibility string `json:"visibility,omitempty"` // public (default) | private
+	Visibility string `json:"visibility,omitempty"` // public (default) | private | password
+	// Password goes with the visibility password: 8 to 128 bytes, stored
+	// hashed and never answered.
+	Password string `json:"password,omitempty"`
 }
 
 // ComputeContainerCreateRequest creates a compute container and starts it. Wait
@@ -48,10 +54,11 @@ type ComputeContainerCreateRequest struct {
 	Name     string `json:"name"`
 	Image    string `json:"image"`
 	Template string `json:"template,omitempty"`
-	// RunProgram runs the image's own program. Without it the container only
-	// stays up, for its user to log in to. Entrypoint and Command name another
-	// program, and imply it.
-	RunProgram bool                       `json:"run_program,omitempty"`
+	// RunProgram runs the image's own program. When false the container only
+	// stays up, for its user to log in to; when absent the image decides
+	// (ComputeContainerOfferImage.RunProgram). Entrypoint and Command name
+	// another program, and imply it.
+	RunProgram *bool                      `json:"run_program,omitempty"`
 	Entrypoint []string                   `json:"entrypoint,omitempty"`
 	Command    []string                   `json:"command,omitempty"`
 	Env        map[string]string          `json:"env,omitempty"`
@@ -66,8 +73,8 @@ type ComputeContainerCreateRequest struct {
 	// SSHKeyIDs are those of the caller's keys that log in to it over SSH; none
 	// by default.
 	SSHKeyIDs []uint `json:"ssh_key_ids,omitempty"`
-	// WebPassword is the login of the template's web interface, 8 to 128
-	// bytes; it is stored hashed and never answered.
+	// WebPassword is the login of the web interface of an official image
+	// (ComputeContainerOfferImage), 8 to 128 bytes; it is stored hashed and never answered.
 	WebPassword string `json:"web_password,omitempty"`
 	Wait        bool   `json:"wait,omitempty"`
 }
@@ -78,6 +85,36 @@ type ComputeContainerStartRequest struct {
 	GPU  *ComputeContainerGPURequest `json:"gpu,omitempty"`
 	Size *ComputeContainerSize       `json:"size,omitempty"`
 	Wait bool                        `json:"wait,omitempty"`
+}
+
+// ComputeContainerMoveRequest makes a compute container like a stopped one on
+// another node: the one gpu names, or one the server picks. Name is "" for the
+// old one's with a number.
+type ComputeContainerMoveRequest struct {
+	Name string                      `json:"name,omitempty"`
+	GPU  *ComputeContainerGPURequest `json:"gpu,omitempty"`
+	Size *ComputeContainerSize       `json:"size,omitempty"`
+}
+
+// Steps of a move, in their order.
+const (
+	ComputeContainerMoveSaving     = "saving" // the system disk is made an image
+	ComputeContainerMoveSystemDisk = "system_disk"
+	ComputeContainerMoveVolume     = "volume"
+)
+
+// ComputeContainerMoveProgress is how far a move is; Step is empty while it
+// waits for a node or for its turn.
+type ComputeContainerMoveProgress struct {
+	Step       string `json:"step"`
+	BytesDone  int64  `json:"bytes_done"`
+	BytesTotal *int64 `json:"bytes_total"` // about; null when unknown
+}
+
+// ComputeContainerMove is a move to the compute container it is shown with.
+type ComputeContainerMove struct {
+	From string `json:"from"` // the ID of the one it takes the files of
+	ComputeContainerMoveProgress
 }
 
 // ComputeContainerGPU is what a compute container asked for and the cards it holds.
@@ -123,7 +160,8 @@ type ComputeContainerVolume struct {
 	LimitBytes         int64      `json:"limit_bytes"`
 	UsedBytes          *int64     `json:"used_bytes"`
 	MeasuredAt         *time.Time `json:"measured_at"`
-	Enforced           bool       `json:"enforced"`
+	Enforced           bool       `json:"enforced"`        // it cannot grow over LimitBytes
+	MinLimitBytes      int64      `json:"min_limit_bytes"` // the least LimitBytes can be changed to
 	ComputeContainerID string     `json:"compute_container_id"`
 	// State is active, trashing or trashed (in the trash until PurgeAt),
 	// restoring or deleting; Actions is what the caller can do with it now:
@@ -166,9 +204,16 @@ type ComputeContainer struct {
 	Ports    []ComputeContainerPort    `json:"ports"`
 	Snapshot *ComputeContainerSnapshot `json:"snapshot"`
 
+	// Move is there while the files of another one are copied to this one, or
+	// that failed; MovingTo is the one that this one's files are copied to.
+	Move     *ComputeContainerMove `json:"move"`
+	MovingTo string                `json:"moving_to,omitempty"`
+
 	// SSHKeys are the keys that log in to it over SSH, administrators' own
 	// included.
 	SSHKeys []ComputeContainerSSHKey `json:"ssh_keys"`
+
+	Network ComputeContainerReach `json:"network"`
 	// SSHCommand and SSHConfig are empty while the site has no SSH gateway.
 	SSHCommand string `json:"ssh_command"`
 	SSHConfig  string `json:"ssh_config"`
@@ -178,6 +223,9 @@ type ComputeContainer struct {
 	// ProgramExitCode is how the program of the running container ended; null
 	// while it runs, or when it runs none. The container stays up after it.
 	ProgramExitCode *int `json:"program_exit_code"`
+	// LimitsHidden is which of the machine's numbers it reads in place of its
+	// own while it runs: "cpu_memory", "cpu" or "".
+	LimitsHidden string `json:"limits_hidden"`
 
 	QueueAhead   *int       `json:"queue_ahead"` // while it waits for cards
 	WaitDeadline *time.Time `json:"wait_deadline"`
@@ -200,6 +248,15 @@ type ComputeContainerSSHKey struct {
 	Fingerprint string `json:"fingerprint"`
 	OwnerID     uint   `json:"owner_id"`
 	Owner       string `json:"owner"`
+}
+
+// ComputeContainerReach is what a compute container reaches: as the site's
+// policy says (mode site) or, instead of it, what its own mode, one of the
+// policy's network_mode, and lists say.
+type ComputeContainerReach struct {
+	Mode          string   `json:"mode"`
+	AllowNetworks []string `json:"allow_networks"`
+	DenyNetworks  []string `json:"deny_networks"`
 }
 
 // ComputeContainerSSHKeysRequest names those of the caller's keys that log in
@@ -233,22 +290,28 @@ type ComputeContainerImageRequest struct {
 }
 
 // ComputeContainerSavedImage is an image saved from a compute container. Image
-// is the reference a new compute container names to start from it, on the node
-// that holds it.
+// is the reference a new compute container names to start from it, on a node
+// that holds it unless it was pushed to a registry.
 type ComputeContainerSavedImage struct {
-	ID                 uint      `json:"id"`
-	Name               string    `json:"name"`
-	Image              string    `json:"image"`
-	OwnerID            uint      `json:"owner_id"`
-	Owner              string    `json:"owner"`
-	ComputeContainerID string    `json:"compute_container_id"` // it was saved from; may be gone
-	NodeUUID           string    `json:"node_uuid"`            // empty when no node holds it any more
-	Node               string    `json:"node"`
-	SizeBytes          int64     `json:"size_bytes"`
-	InUse              bool      `json:"in_use"`   // a compute container was made from it
-	Deleting           bool      `json:"deleting"` // its files are still to go
-	Actions            []string  `json:"actions"`  // delete
-	CreatedAt          time.Time `json:"created_at"`
+	ID                 uint   `json:"id"`
+	Name               string `json:"name"`
+	Image              string `json:"image"`
+	OwnerID            uint   `json:"owner_id"`
+	Owner              string `json:"owner"`
+	ComputeContainerID string `json:"compute_container_id"` // it was saved from; may be gone
+	NodeUUID           string `json:"node_uuid"`            // empty when no node holds it any more
+	Node               string `json:"node"`
+	SizeBytes          int64  `json:"size_bytes"`
+	InUse              bool   `json:"in_use"`   // a compute container was made from it
+	Deleting           bool   `json:"deleting"` // its files are still to go
+	// RegistryImage is where it was last pushed or is being pushed to, PushState
+	// how that went (pushing, pushed, failed; empty for never). A pushed image
+	// starts on every node.
+	RegistryImage string    `json:"registry_image"`
+	PushState     string    `json:"push_state"`
+	PushMessage   string    `json:"push_message"` // why it failed, in the runtime's words
+	Actions       []string  `json:"actions"`      // delete, push
+	CreatedAt     time.Time `json:"created_at"`
 }
 
 // ComputeContainerKeepRequest puts the idle stop off.
@@ -256,9 +319,11 @@ type ComputeContainerKeepRequest struct {
 	Hours int `json:"hours"`
 }
 
-// ComputeContainerPortVisibilityRequest opens a port to everyone or its owner only.
+// ComputeContainerPortVisibilityRequest changes who may open a port; the fields
+// are those of ComputeContainerPortRequest.
 type ComputeContainerPortVisibilityRequest struct {
-	Visibility string `json:"visibility"` // public | private
+	Visibility string `json:"visibility"`
+	Password   string `json:"password,omitempty"`
 }
 
 // ComputeContainerVolumeRestoreRequest takes a data volume out of the trash, under
@@ -300,10 +365,31 @@ type ComputeContainerOffers struct {
 	CPUOnly ComputeContainerSize `json:"cpu_only"`
 	// MaxCPUOnly is the most a request without cards may ask for.
 	MaxCPUOnly ComputeContainerSize `json:"max_cpu_only"`
-	// PublicPorts allows HTTP ports anyone may open without signing in.
+	// PublicPorts allows ports that open without a console login: HTTP ports
+	// that are public or have a password, and every TCP port of the entry.
 	PublicPorts bool `json:"public_ports"`
 	// MaxKeepHours is the longest an idle stop can be put off at a time.
 	MaxKeepHours int `json:"max_keep_hours"`
+	// VolumeLimitBytes and VolumeHardLimit are what a new data volume gets
+	// unless the request says otherwise.
+	VolumeLimitBytes int64 `json:"volume_limit_bytes"`
+	VolumeHardLimit  bool  `json:"volume_hard_limit"`
+	// Images are the ones GPUWorks builds for compute containers.
+	Images []ComputeContainerOfferImage `json:"images"`
+}
+
+// ComputeContainerOfferImage is an image GPUWorks builds for compute
+// containers; the client words the id.
+type ComputeContainerOfferImage struct {
+	ID    string `json:"id"`
+	Image string `json:"image"`
+	// WebPort is the port of its web interface, which starts only when the
+	// request has a web_password; 0 is an image without one.
+	WebPort int `json:"web_port,omitempty"`
+	// RunProgram is what a create request without run_program gets.
+	RunProgram bool `json:"run_program,omitempty"`
+	// Vendor is the only one whose cards its software uses, empty for any.
+	Vendor string `json:"vendor,omitempty"`
 }
 
 // ComputeContainerSize is the CPU and memory of a compute container.

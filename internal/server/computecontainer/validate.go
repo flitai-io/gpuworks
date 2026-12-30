@@ -1,9 +1,6 @@
 package computecontainer
 
 import (
-	"crypto/rand"
-	"crypto/sha256"
-	"encoding/hex"
 	"regexp"
 	"slices"
 	"sort"
@@ -14,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
@@ -43,6 +41,7 @@ const (
 	ReasonDuplicate = "duplicate"
 	ReasonRange     = "range"
 	ReasonConflict  = "conflict"
+	ReasonShrinks   = "shrinks"
 )
 
 var (
@@ -155,13 +154,17 @@ func Port(p dto.ComputeContainerPortRequest) (ccrow.Port, error) {
 		return out, invalid("ports.name", ReasonFormat)
 	case out.Protocol != ccrow.PortHTTP && out.Protocol != ccrow.PortTCP:
 		return out, invalid("ports.protocol", ReasonFormat)
-	case out.Visibility != ccrow.VisibilityPublic && out.Visibility != ccrow.VisibilityPrivate:
+	case !slices.Contains([]string{ccrow.VisibilityPublic, ccrow.VisibilityPrivate, ccrow.VisibilityPassword}, out.Visibility):
 		return out, invalid("ports.visibility", ReasonFormat)
-	case out.Protocol == ccrow.PortTCP && out.Visibility == ccrow.VisibilityPrivate:
+	case out.Protocol == ccrow.PortTCP && out.Visibility != ccrow.VisibilityPublic:
 		// Nothing in a TCP connection says who opened it.
 		return out, invalid("ports.visibility", ReasonConflict)
+	case (out.Visibility == ccrow.VisibilityPassword) != (p.Password != ""):
+		return out, invalid("ports.password", ReasonConflict)
 	}
-	return out, nil
+	var err error
+	out.PasswordHash, err = passwordHash("ports.password", p.Password)
+	return out, err
 }
 
 func ports(list []dto.ComputeContainerPortRequest) ([]ccrow.Port, error) {
@@ -240,26 +243,21 @@ func sshUser(name string) (string, error) {
 }
 
 const (
-	minWebPassword = 8
-	maxWebPassword = 128
+	minPassword = 8
+	maxPassword = 128
 )
 
-// webPassword is password as a container's web interface checks it
-// (proto.ComputeContainerAccess.WebPasswordHash), empty for none.
-func webPassword(password string) (string, error) {
+// passwordHash is what is kept of a password that opens a container's web
+// interface (proto.ComputeContainerAccess.WebPasswordHash) or a port, empty for
+// none. field names it in a refusal.
+func passwordHash(field, password string) (string, error) {
 	switch {
 	case password == "":
 		return "", nil
-	case len(password) < minWebPassword:
-		return "", invalid("web_password", ReasonRange)
-	case len(password) > maxWebPassword:
-		return "", invalid("web_password", ReasonTooLong)
+	case len(password) < minPassword:
+		return "", invalid(field, ReasonRange)
+	case len(password) > maxPassword:
+		return "", invalid(field, ReasonTooLong)
 	}
-	raw := make([]byte, 16)
-	if _, err := rand.Read(raw); err != nil {
-		return "", err
-	}
-	salt := hex.EncodeToString(raw)
-	sum := sha256.Sum256([]byte(password + salt))
-	return "sha256:" + salt + ":" + hex.EncodeToString(sum[:]), nil
+	return auth.HashPassword(password)
 }

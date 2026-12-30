@@ -37,11 +37,14 @@ type ComputeContainers interface {
 	Restart(c computecontainer.Caller, id string) (computecontainer.Row, error)
 	Delete(c computecontainer.Caller, id string) (gone bool, err error)
 	Save(c computecontainer.Caller, id, name string) (computecontainer.Row, error)
+	Move(ctx context.Context, c computecontainer.Caller, id string, req dto.ComputeContainerMoveRequest) (computecontainer.Row, error)
 	Images(c computecontainer.Caller, mine bool) ([]dto.ComputeContainerSavedImage, error)
 	DeleteImage(c computecontainer.Caller, id uint) error
+	PushImage(c computecontainer.Caller, id uint) error
 	Keep(c computecontainer.Caller, id string, hours int) (computecontainer.Row, error)
 	AddPort(c computecontainer.Caller, id string, req dto.ComputeContainerPortRequest) (computecontainer.Row, error)
-	SetPortVisibility(c computecontainer.Caller, id string, port int, visibility string) (computecontainer.Row, error)
+	SetPortVisibility(c computecontainer.Caller, id string, port int, visibility, password string) (computecontainer.Row, error)
+	SetReach(c computecontainer.Caller, id string, req dto.ComputeContainerReach) (computecontainer.Row, error)
 	SetKeys(c computecontainer.Caller, id string, ids []uint) (computecontainer.Row, error)
 	RemovePort(c computecontainer.Caller, id string, port int) (computecontainer.Row, error)
 	OpenPort(c computecontainer.Caller, login, id string, port int) (computecontainer.Row, dto.ComputeContainerPortOpen, error)
@@ -96,10 +99,12 @@ func (a *apiHandlers) containerRoutes(r chi.Router) {
 	r.Post("/compute-containers/{id}/stop", a.stopComputeContainer)
 	r.Post("/compute-containers/{id}/restart", a.restartComputeContainer)
 	r.Post("/compute-containers/{id}/images", a.saveComputeContainerImage)
+	r.Post("/compute-containers/{id}/move", a.moveComputeContainer)
 	r.Post("/compute-containers/{id}/keep", a.keepComputeContainer)
 	r.Post("/compute-containers/{id}/ports", a.addComputeContainerPort)
 	r.Patch("/compute-containers/{id}/ports/{port}", a.updateComputeContainerPort)
 	r.Delete("/compute-containers/{id}/ports/{port}", a.removeComputeContainerPort)
+	r.Put("/compute-containers/{id}/network", a.setComputeContainerReach)
 	r.Put("/compute-containers/{id}/ssh-keys", a.setComputeContainerSSHKeys)
 	r.Get("/compute-containers/{id}/logs", a.computeContainerLogs)
 
@@ -111,6 +116,7 @@ func (a *apiHandlers) containerRoutes(r chi.Router) {
 
 	r.Get("/compute-container-images", a.listComputeContainerImages)
 	r.Delete("/compute-container-images/{id}", a.deleteComputeContainerImage)
+	r.Post("/compute-container-images/{id}/push", a.pushComputeContainerImage)
 
 	r.Get("/compute-container-policy", a.computeContainerPolicy)
 	r.Put("/compute-container-policy", a.setComputeContainerPolicy)
@@ -283,6 +289,21 @@ func (a *apiHandlers) saveComputeContainerImage(w http.ResponseWriter, r *http.R
 	})
 }
 
+// moveComputeContainer answers the new compute container, on the other node.
+func (a *apiHandlers) moveComputeContainer(w http.ResponseWriter, r *http.Request) {
+	var req dto.ComputeContainerMoveRequest
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	c := a.computeContainerCaller(r)
+	cc, err := a.d.ComputeContainers.Move(r.Context(), c, chi.URLParam(r, "id"), req)
+	if err != nil {
+		writeComputeContainerError(w, r, err)
+		return
+	}
+	a.answerComputeContainer(w, r, c, http.StatusCreated, cc)
+}
+
 func (a *apiHandlers) keepComputeContainer(w http.ResponseWriter, r *http.Request) {
 	var req dto.ComputeContainerKeepRequest
 	if !decodeJSONBody(w, r, &req) {
@@ -309,13 +330,23 @@ func (a *apiHandlers) updateComputeContainerPort(w http.ResponseWriter, r *http.
 		return
 	}
 	a.changeComputeContainer(w, r, func(c computecontainer.Caller, id string) (computecontainer.Row, error) {
-		return a.d.ComputeContainers.SetPortVisibility(c, id, pathPort(r), req.Visibility)
+		return a.d.ComputeContainers.SetPortVisibility(c, id, pathPort(r), req.Visibility, req.Password)
 	})
 }
 
 func (a *apiHandlers) removeComputeContainerPort(w http.ResponseWriter, r *http.Request) {
 	a.changeComputeContainer(w, r, func(c computecontainer.Caller, id string) (computecontainer.Row, error) {
 		return a.d.ComputeContainers.RemovePort(c, id, pathPort(r))
+	})
+}
+
+func (a *apiHandlers) setComputeContainerReach(w http.ResponseWriter, r *http.Request) {
+	var req dto.ComputeContainerReach
+	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	a.changeComputeContainer(w, r, func(c computecontainer.Caller, id string) (computecontainer.Row, error) {
+		return a.d.ComputeContainers.SetReach(c, id, req)
 	})
 }
 

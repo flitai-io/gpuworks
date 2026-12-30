@@ -139,6 +139,7 @@ const (
 	DoctorCheckMacOSSleep            = "macos_sleep"
 	DoctorCheckUCXNetlink            = "ucx_netlink"
 	DoctorCheckDockerSubnets         = "docker_subnets"
+	DoctorCheckLXCFS                 = "lxcfs"
 )
 
 // Doctor finding codes that are not accelerator health codes (those use the
@@ -192,6 +193,10 @@ const (
 	// Evidence: the pools, what uses them, the networks that already overlap,
 	// and a daemon.json setting that avoids it.
 	DoctorDockerSubnetsOverlap = "DOCKER_SUBNETS_OVERLAP"
+	// DoctorLXCFSHidesCPU: the node's lxcfs runs without --enable-cfs, so a
+	// compute container sees its own memory but the machine's CPUs. Evidence:
+	// the systemd drop-in that adds the option.
+	DoctorLXCFSHidesCPU = "LXCFS_HIDES_CPU"
 )
 
 // Why a doctor check was skipped (a finding with Status CheckSkip). The

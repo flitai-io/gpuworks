@@ -59,15 +59,7 @@ func (m *Manager) DialTunnel(ctx context.Context, id string, port int) (net.Conn
 	if err != nil {
 		return refuse(proto.ErrorComputeContainerNotRunning, err.Error())
 	}
-	conn, err := m.cfg.Dial(ctx, pid, port, func() error {
-		// With the namespace open: the pid still is this container's, not
-		// one the node gave to another process since it was asked.
-		now, err := pider.InitPID(ctx, name)
-		if err == nil && now != pid {
-			err = errors.New("the container was restarted")
-		}
-		return err
-	})
+	conn, err := m.cfg.Dial(ctx, pid, port, stillInit(ctx, pider, name, pid))
 	switch {
 	case errors.Is(err, netnsdial.ErrTargetGone):
 		return refuse(proto.ErrorComputeContainerNotRunning, err.Error())
@@ -75,6 +67,19 @@ func (m *Manager) DialTunnel(ctx context.Context, id string, port int) (net.Conn
 		return refuse(proto.ErrorComputeContainerPortRefused, err.Error())
 	}
 	return conn, proto.ComputeContainerTunnelReply{}
+}
+
+// stillInit asks, once a namespace of pid is held open, whether pid still is
+// the container's first process, and not one the node gave to another process
+// since it was asked.
+func stillInit(ctx context.Context, pider runtime.InitPIDer, name string, pid int) func() error {
+	return func() error {
+		now, err := pider.InitPID(ctx, name)
+		if err == nil && now != pid {
+			err = errors.New("the container was restarted")
+		}
+		return err
+	}
 }
 
 // shellCommand prefers bash and falls back to sh. No login shell, for the

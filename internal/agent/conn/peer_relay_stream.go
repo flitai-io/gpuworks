@@ -39,18 +39,18 @@ func (c *Conn) handlePeerRelaySend(ctx context.Context, stream *yamux.Stream) {
 	err = json.Unmarshal(env.D, &req)
 	if err == nil {
 		switch req.Method {
-		case proto.RPCModelSyncSend, proto.RPCImageSyncSend, proto.RPCModelSyncProbe, proto.RPCImageSyncProbe:
+		case proto.RPCModelSyncSend, proto.RPCImageSyncSend, proto.RPCModelSyncProbe, proto.RPCImageSyncProbe, proto.RPCComputeContainerVolumeSend:
 			err = c.creds.Simulated.RPC(req.Method, req.Params)
 		default:
 			err = errors.New("unsupported peer relay method")
 		}
 	}
 	if err == nil {
-		if handler, ok := c.handlers.(peerRelaySender); ok {
+		if send := c.peerSender(req.Method); send != nil {
 			sendCtx, cancel := context.WithCancel(ctx)
 			raw := newPeerRelaySourceConn(stream, cancel)
 			stop := context.AfterFunc(sendCtx, func() { stream.Close() })
-			result, err = handler.StreamPeerSend(sendCtx, req.Method, req.Params, raw)
+			result, err = send(sendCtx, req.Params, raw)
 			raw.Close()
 			stop()
 			cancel()
@@ -65,13 +65,30 @@ func (c *Conn) handlePeerRelaySend(ctx context.Context, stream *yamux.Stream) {
 	_ = c.send(proto.TRPCResp, env.ID, body)
 }
 
+// peerSender is what sends over a relayed connection for method, nil for
+// nothing.
+func (c *Conn) peerSender(method string) func(context.Context, json.RawMessage, net.Conn) (any, error) {
+	if method == proto.RPCComputeContainerVolumeSend {
+		return c.relayedVolume
+	}
+	handler, ok := c.handlers.(peerRelaySender)
+	if !ok {
+		return nil
+	}
+	return func(ctx context.Context, params json.RawMessage, raw net.Conn) (any, error) {
+		return handler.StreamPeerSend(ctx, method, params, raw)
+	}
+}
+
 func (c *Conn) handlePeerRelayReceive(ctx context.Context, hdr proto.StreamHeader, stream *yamux.Stream) {
 	defer stream.Close()
 	setupCtx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	var local net.Conn
 	var err error
-	if handler, ok := c.handlers.(peerRelayReceiver); ok {
+	if hdr.Target == proto.PeerRelayVolume && c.computeContainers != nil {
+		local, err = c.computeContainers.VolumeReceiver(setupCtx, hdr.Ref)
+	} else if handler, ok := c.handlers.(peerRelayReceiver); ok {
 		local, err = handler.PeerRelayReceiver(setupCtx, hdr.Target, hdr.Ref)
 	} else {
 		err = errors.New("peer relay receiver unavailable")

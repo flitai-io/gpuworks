@@ -145,10 +145,7 @@ func CachePlan(st CachePlanReader, storage *store.Storage, eff store.EffectiveSt
 		return modelcache.Result{}, err
 	}
 	usage, _ := nodePathUsage(node, "storage_cache", storage.ID)
-	reserve := st.StoragePolicy().ReserveFreeBytes
-	if reserve <= 0 {
-		reserve = store.DefaultReserveFreeBytes(usage.TotalBytes)
-	}
+	reserve := st.StoragePolicy().Reserve(usage.TotalBytes)
 	free := usage.AvailableBytes
 	if usage.TotalBytes <= 0 {
 		// Unknown disk: only the cap can be enforced.

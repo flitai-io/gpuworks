@@ -76,7 +76,7 @@ export default function ContainersTab({ createOpen, createImage, onCreateOpen, p
         emptyDescription={t(filtering ? "list.emptyFiltered" : "list.empty")}
         emptyAction={canCreate && !filtering ? <Button variant="primary" leadingIcon={ConsoleIcon.add} onClick={() => onCreateOpen(true)}>{t("action.create")}</Button> : undefined}
       />
-      <ContainerDrawer id={detail.id} actions={actions} pollMs={pollMs} onClose={() => detail.open(null)} onChanged={refresh} />
+      <ContainerDrawer id={detail.id} actions={actions} pollMs={pollMs} onOpen={detail.open} onClose={() => detail.open(null)} onChanged={refresh} />
       <StartRefusedDialog actions={actions} />
       {canCreate && <CreateDialog open={createOpen} image={createImage} onClose={() => onCreateOpen(false)} onCreated={created} />}
     </>

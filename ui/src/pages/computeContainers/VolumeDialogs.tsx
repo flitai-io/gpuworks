@@ -14,6 +14,7 @@ import { OptionSelect } from "../../ui-kit/OptionSelect";
 import FormDialog from "./FormDialog";
 import { storageOptions } from "./VolumeFields";
 import { GIB } from "./volumeDisplay";
+import { limitRequest, VolumeLimitFields, type VolumeSite } from "./VolumeLimitFields";
 
 type Done = { onClose: () => void; onDone: () => void };
 
@@ -24,14 +25,17 @@ export function CreateVolumeDialog({ onClose, onDone }: Done) {
     name: z.string().trim().min(1, t("create.nameRequired")),
     storageId: z.string().min(1, t("create.storageRequired")),
     limitGiB: z.number().nullable(),
+    hardLimit: z.boolean().nullable(),
   });
-  const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), shouldFocusError: false, defaultValues: { name: "", storageId: "", limitGiB: null } });
+  const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), shouldFocusError: false, defaultValues: { name: "", storageId: "", limitGiB: null, hardLimit: null } });
   const [storages, setStorages] = useState<Storage[]>([]);
+  const [site, setSite] = useState<VolumeSite | null>(null);
   const [failure, setFailure] = useState("");
   useEffect(() => {
     let live = true;
-    api.storages().then(({ items }) => {
+    Promise.all([api.storages(), computeContainerApi.offers()]).then(([{ items }, offers]) => {
       if (!live) return;
+      setSite(offers);
       setStorages(items);
       const preset = items.find((item) => item.is_default);
       if (preset && !form.getValues("storageId")) form.setValue("storageId", String(preset.id));
@@ -43,7 +47,7 @@ export function CreateVolumeDialog({ onClose, onDone }: Done) {
       await computeContainerApi.createVolume({
         name: values.name,
         storage_id: Number(values.storageId),
-        ...(values.limitGiB === null ? {} : { limit_bytes: Math.round(values.limitGiB * GIB) }),
+        ...limitRequest(values),
       });
       onDone();
     }}>
@@ -54,24 +58,24 @@ export function CreateVolumeDialog({ onClose, onDone }: Done) {
       <FormField control={form.control} name="storageId" label={t("create.storage")} required>
         {(binding) => <OptionSelect id={binding.id} aria-invalid={binding["aria-invalid"]} value={binding.value} onChange={binding.onChange} options={storageOptions(t, storages)} />}
       </FormField>
-      <FormField control={form.control} name="limitGiB" label={t("create.limit")} description={t("create.limitEmpty")}>
-        {(binding) => <NumberInput {...binding} min={0} unit="GiB" />}
-      </FormField>
+      {site && <VolumeLimitFields form={form} site={site} />}
     </FormDialog>
   );
 }
 
 export function ResizeVolumeDialog({ volume, onClose, onDone }: Done & { volume: ComputeContainerVolume }) {
   const { t } = useTranslation("computeContainers");
-  const schema = z.object({ limitGiB: z.number({ error: t("volumes.limitZero") }) });
+  const least = volume.min_limit_bytes / GIB;
+  const rule = least > 0 ? t("volumes.limitGrows", { size: least }) : t("volumes.limitZero");
+  const schema = z.object({ limitGiB: z.number({ error: rule }).min(least, rule) });
   const form = useForm<z.infer<typeof schema>>({ resolver: zodResolver(schema), shouldFocusError: false, defaultValues: { limitGiB: volume.limit_bytes / GIB } });
   return (
     <FormDialog title={t("volumes.resizeTitle", { name: volume.name })} submitLabel={t("volumes.save")} form={form} onClose={onClose} onSubmit={async ({ limitGiB }) => {
       await computeContainerApi.resizeVolume(volume.id, Math.round(limitGiB * GIB));
       onDone();
     }}>
-      <FormField control={form.control} name="limitGiB" label={t("create.limit")} description={t("volumes.limitZero")} required>
-        {(binding) => <NumberInput {...binding} min={0} unit="GiB" value={binding.value ?? null} onChange={(value) => binding.onChange(value ?? undefined)} />}
+      <FormField control={form.control} name="limitGiB" label={t("create.limit")} description={rule} required>
+        {(binding) => <NumberInput {...binding} min={least} unit="GiB" value={binding.value ?? null} onChange={(value) => binding.onChange(value ?? undefined)} />}
       </FormField>
     </FormDialog>
   );

@@ -60,7 +60,8 @@ type GPUCard struct {
 	Schedulable bool
 }
 
-// GPUHolding is an awake instance holding cards on an online node.
+// GPUHolding is an awake instance, or a compute container (DeploymentID 0),
+// holding cards on an online node.
 type GPUHolding struct {
 	DeploymentID   uint
 	NodeID         uint

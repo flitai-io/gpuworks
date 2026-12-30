@@ -115,7 +115,7 @@ export default function GpuTab({ from, to, granularity, tz, reload, search, setS
         r.memAvg == null ? "" : (r.memAvg / 1024 ** 3).toFixed(1), r.memAvgPercent == null ? "" : r.memAvgPercent.toFixed(1),
         r.memMax == null ? "" : (r.memMax / 1024 ** 3).toFixed(1), r.memMaxPercent == null ? "" : r.memMaxPercent.toFixed(1),
         r.powerAvg == null ? "" : Math.round(r.powerAvg), r.tempMax == null ? "" : Math.round(r.tempMax),
-        r.deployments.map((d) => d.name).join(" / ") || t("gpus.table.unassigned"), r.utilAvg != null && r.utilAvg < IDLE_UTIL ? t("gpus.export.yes") : "",
+        [...r.deployments.map((d) => d.name), ...(r.computeContainers > 0 ? [t("names.computeContainers")] : [])].join(" / ") || t("gpus.table.unassigned"), r.utilAvg != null && r.utilAvg < IDLE_UTIL ? t("gpus.export.yes") : "",
       ]), [
         t("table.total"), "", fmtFixed(data.totals.util_avg, 1), fmtFixed(data.totals.util_max, 1),
         data.totals.mem_used_avg_bytes == null ? "" : (data.totals.mem_used_avg_bytes / 1024 ** 3).toFixed(1), "",

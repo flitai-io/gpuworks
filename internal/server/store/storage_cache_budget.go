@@ -25,10 +25,7 @@ func CacheBudget(storage *Storage, node *Node, targets []StorageNode, entries []
 			continue
 		}
 		in.FreeBytes = p.AvailableBytes
-		in.ReserveBytes = policy.ReserveFreeBytes
-		if in.ReserveBytes <= 0 {
-			in.ReserveBytes = DefaultReserveFreeBytes(p.TotalBytes)
-		}
+		in.ReserveBytes = policy.Reserve(p.TotalBytes)
 		return in, true, applies
 	}
 	return in, false, applies

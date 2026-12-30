@@ -7,6 +7,7 @@ import { Skeleton } from "../../../components/ui/skeleton";
 import { Notice } from "../../../ui-kit/Notice";
 import EntryCard from "./EntryCard";
 import EnvCard from "./EnvCard";
+import ImageRepositoryCard from "./ImageRepositoryCard";
 import KeepingCard from "./KeepingCard";
 import NetworkCard from "./NetworkCard";
 import OpenNodesCard from "./OpenNodesCard";
@@ -39,6 +40,7 @@ export default function ComputeContainerSettings() {
       <div id="compute-container-network"><NetworkCard {...props} /></div>
       <div id="compute-container-env"><EnvCard {...props} /></div>
       <div id="compute-container-keeping"><KeepingCard {...props} /></div>
+      <div id="compute-container-repository"><ImageRepositoryCard {...props} /></div>
       <div id="compute-container-shared"><SharedDirsCard /></div>
     </>
   );

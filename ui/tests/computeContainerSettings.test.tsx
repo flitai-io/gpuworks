@@ -55,7 +55,7 @@ test("opening the first nodes offers to open the entries, at the addresses the s
   await user.click(dialog.getByRole("switch", { name: "HTTP ports: 0.0.0.0:20000-20099" }));
   await user.click(dialog.getByRole("button", { name: "Open" }));
   await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
-  assert.deepEqual(changes[1], { entry: { ssh_listen: ["0.0.0.0:2222"], ssh_address: "", http_listen: "", http_address: "" } });
+  assert.deepEqual(changes[1], { entry: { ssh_listen: ["0.0.0.0:2222"], ssh_address: "", http_listen: "", http_address: "", tcp_listen: "", tcp_address: "" } });
 });
 
 test("the most volumes and images one person may keep are saved with the retention settings", async () => {
@@ -64,8 +64,10 @@ test("the most volumes and images one person may keep are saved with the retenti
   const images = keeping.getByRole("spinbutton", { name: /^Most saved images per person/ });
   await user.clear(images);
   await user.type(images, "3");
+  await user.click(keeping.getByRole("switch", { name: "New volumes refuse writes past their limit" }));
   await user.click(keeping.getByRole("button", { name: "Save" }));
   await waitFor(() => assert.equal(changes.length, 1));
+  assert.equal(changes[0].volume_hard_limit, false);
   assert.equal(changes[0].max_saved_images, 3);
   assert.equal(changes[0].max_volumes, 10);
 });
@@ -86,7 +88,7 @@ test("an entry switched on says once it listens, and how to look for a firewall"
   await user.click(card("Connection entries").getByRole("switch", { name: "SSH entry" }));
   await user.click(card("Connection entries").getByRole("button", { name: "Save" }));
   await screen.findByText("SSH entry is starting");
-  assert.deepEqual(changes, [{ entry: { ssh_listen: ["0.0.0.0:2222"], ssh_address: "", http_listen: "", http_address: "" } }]);
+  assert.deepEqual(changes, [{ entry: { ssh_listen: ["0.0.0.0:2222"], ssh_address: "", http_listen: "", http_address: "", tcp_listen: "", tcp_address: "" } }]);
   stored = { ...stored, entry_state: { ...stored.entry_state, ssh: listening } };
   await screen.findByText("SSH entry is listening", {}, { timeout: 4000 });
   assert.ok(screen.getByText("nc -vz gw.example.test 2222"));
@@ -168,4 +170,22 @@ test("HTTP ports under the console's own host name are pointed out", async () =>
   stored = policy({ entry_state: { ...policy().entry_state, http: { ...listening, port: "20000" }, http_on_console_host: true } });
   await show();
   assert.ok(card("Connection entries").getByText("HTTP ports use the same host name as the console"));
+});
+
+test("TCP ports have an entry of their own, off until it is switched on", async () => {
+  const user = await show();
+  const entries = card("Connection entries");
+  assert.equal(entries.getByRole("switch", { name: "TCP port entry" }).getAttribute("aria-checked"), "false");
+  await user.click(entries.getByRole("switch", { name: "TCP port entry" }));
+  await user.type(entries.getByRole("textbox", { name: /^Public address/ }), "gpu.example.test");
+  await user.click(entries.getByRole("button", { name: "Save" }));
+  await waitFor(() => assert.deepEqual(changes, [{ entry: { ssh_listen: [], ssh_address: "", http_listen: "", http_address: "", tcp_listen: "0.0.0.0:21000-21099", tcp_address: "gpu.example.test" } }]));
+});
+
+test("the registry for saved images is a setting of its own", async () => {
+  const user = await show();
+  const registry = card("Image registry");
+  await user.type(registry.getByRole("textbox", { name: /^Repository/ }), " r.example.com/team/saved ");
+  await user.click(registry.getByRole("button", { name: "Save" }));
+  await waitFor(() => assert.deepEqual(changes, [{ image_repository: "r.example.com/team/saved" }]));
 });

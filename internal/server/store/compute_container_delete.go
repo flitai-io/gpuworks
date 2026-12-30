@@ -8,7 +8,7 @@ import "gorm.io/gorm"
 // of many.
 func deleteComputeContainersTx(tx *gorm.DB, ids []string) error {
 	return inChunks(ids, func(chunk []string) error {
-		for _, model := range []any{&ComputeContainerArg{}, &ComputeContainerEnv{}, &ComputeContainerMount{}, &ComputeContainerPort{}, &ComputeContainerSSHKey{}, &ComputeContainerBoundCard{}, &CardClaim{}} {
+		for _, model := range []any{&ComputeContainerArg{}, &ComputeContainerEnv{}, &ComputeContainerMount{}, &ComputeContainerPort{}, &ComputeContainerSSHKey{}, &ComputeContainerNetwork{}, &ComputeContainerBoundCard{}, &CardClaim{}} {
 			if err := computeContainerChildren(acrossTenants(tx).db, chunk).Delete(model).Error; err != nil {
 				return err
 			}

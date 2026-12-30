@@ -4,16 +4,17 @@ import type { Storage } from "../../api";
 import type { ComputeContainerVolume } from "../../computeContainerApi";
 import { Input } from "../../components/ui/input";
 import { FormField } from "../../ui-kit/form/FormField";
-import { NumberInput } from "../../ui-kit/NumberInput";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { Segmented } from "../../ui-kit/Segmented";
 import type { CreateValues } from "./createForm";
+import { VolumeLimitFields, type VolumeSite } from "./VolumeLimitFields";
 
 export const storageOptions = (t: (key: "create.storageDefault", options: { name: string }) => string, storages: Storage[]) =>
   storages.map((storage) => ({ value: String(storage.id), label: storage.is_default ? t("create.storageDefault", { name: storage.name }) : storage.name }));
 
-export default function VolumeFields({ form, storages, volumes }: {
+export default function VolumeFields({ form, site, storages, volumes }: {
   form: UseFormReturn<CreateValues>;
+  site: VolumeSite;
   storages: Storage[];
   volumes: ComputeContainerVolume[];
 }) {
@@ -39,16 +40,14 @@ export default function VolumeFields({ form, storages, volumes }: {
         </FormField>
       )}
       {mode === "new" && (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <FormField control={form.control} name="storageId" label={t("create.storage")} required>
             {(binding) => <OptionSelect id={binding.id} aria-invalid={binding["aria-invalid"]} value={binding.value} onChange={binding.onChange} options={storageOptions(t, storages)} />}
           </FormField>
           <FormField control={form.control} name="volumeName" label={t("create.volumeName")} description={t("create.volumeNameEmpty")}>
             {(binding) => <Input {...binding} />}
           </FormField>
-          <FormField control={form.control} name="limitGiB" label={t("create.limit")} description={t("create.limitEmpty")}>
-            {(binding) => <NumberInput {...binding} min={0} unit="GiB" />}
-          </FormField>
+          <VolumeLimitFields form={form} site={site} />
         </div>
       )}
     </fieldset>

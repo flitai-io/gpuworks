@@ -100,7 +100,7 @@ export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: 
             <dd><StorageNodeMountOptions storageID={storage.id} node={n} isAdmin={isAdmin} onChanged={onChanged} /></dd>
           </div>
         )}
-        {(parts || detail || n.state === "offline" || n.needs_own_directory) && (
+        {(parts || detail || n.state === "offline" || n.needs_own_directory || n.low_space) && (
           <div style={{ gridColumn: "1 / -1" }}>
             <dt>{t("nodes.column.state")}</dt>
             <dd>
@@ -116,6 +116,7 @@ export default function StorageNodesTab({ storage, files, isAdmin, onChanged }: 
               )}
               {detail && <div>{detail}</div>}
               {n.needs_own_directory && <span className="text-fg-warning">{t("nodes.ownDirectoryHint")}</span>}
+              {n.low_space && <div className="text-fg-warning">{t("lowSpace.node")}</div>}
             </dd>
           </div>
         )}

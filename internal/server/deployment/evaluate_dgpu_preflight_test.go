@@ -11,13 +11,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
-func TestCatalogDGPUMemoryQuotaRefusedByEvaluateAndCreate(t *testing.T) {
+func TestEvaluateAndCreateHonorCatalogDGPUQuotaChanges(t *testing.T) {
 	const image = "gpuworks/gpuworks-runner:cann9.2-910b-vllm0.32.0rc1-r1"
 	const mirror = "quay.io/" + image
 	const backend = accelerator.BackendAscendLogical
@@ -67,10 +68,41 @@ func TestCatalogDGPUMemoryQuotaRefusedByEvaluateAndCreate(t *testing.T) {
 			if rows, err := s.d.Store.InTenant(testCaller.Tenant).ListDeployments(); err != nil || len(rows) != 0 {
 				t.Fatalf("refused request left %d deployment rows, err=%v", len(rows), err)
 			}
-			req.VRAMLimitGiB = 0
-			req.NodeUUID = "dgpu-node"
-			if _, err := s.Create(t.Context(), testCaller, req); err != nil {
+			whole := req
+			whole.Name, whole.ServedName = "whole", "whole"
+			whole.NodeUUID, whole.VRAMLimitGiB = "dgpu-node", 0
+			if _, err := s.Create(t.Context(), testCaller, whole); err != nil {
 				t.Fatalf("whole-card vLLM deployment was refused: %v", err)
+			}
+
+			// GWKS-666: refresh the old official row the way server startup does.
+			if _, err := imagecatalog.SyncSeed(s.d.Store.ImageCatalogRepo()); err != nil {
+				t.Fatal(err)
+			}
+			if tc.node != "" {
+				status.Sys.PartitionProbes[0].Status = proto.PartitionProbeFailed
+				if err := s.d.Store.UpdateNodeStatus(tc.node, status); err != nil {
+					t.Fatal(err)
+				}
+				_, err = s.Create(t.Context(), testCaller, req)
+				if !errors.As(err, &product) || product.Code() != messages.ErrorPartitionProbeFailed {
+					t.Fatalf("want the failed node probe to block creation, got %v", err)
+				}
+				status.Sys.PartitionProbes[0].Status = proto.PartitionProbePassed
+				if err := s.d.Store.UpdateNodeStatus(tc.node, status); err != nil {
+					t.Fatal(err)
+				}
+			}
+			resp, err = s.Evaluate(t.Context(), testCaller.Tenant, dto.EvaluateRequest{DeployRequest: req})
+			if err != nil || !resp.OK {
+				t.Fatalf("evaluate after catalog update: errors=%+v err=%v", resp.Errors, err)
+			}
+			created, err := s.Create(t.Context(), testCaller, req)
+			if err != nil {
+				t.Fatalf("create after catalog update: %v", err)
+			}
+			if created.VRAMLimitBytes != 8<<30 {
+				t.Fatalf("quota after catalog update = %d, want 8 GiB", created.VRAMLimitBytes)
 			}
 		})
 	}

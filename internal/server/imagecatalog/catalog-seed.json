@@ -1,7 +1,7 @@
 {
   "schema_version": 10,
-  "catalog_version": "2026-12-29.e934ca3a",
-  "sha256": "26bad6956095cb5950ee819c5bf803fc46924d9c6010070efa0c43c1016a7b8e",
+  "catalog_version": "2026-12-30.f9efcaf0",
+  "sha256": "80348a72d21cde204d07de64b1bc994c115510cd2faca4d095859c7c3ee272e1",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -860,10 +860,7 @@
           ],
           "download_size_bytes": 9980152277,
           "registry_digest": "sha256:955886489dcf9d17b462c9f514feca89b121e74b1bdebe4f88de9360bf775783",
-          "notes": "910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。 GWKS-544：2026-11-30 在 910B4 上复现。容器探针通过，但 vLLM worker 按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额。 原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为 4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。\nmodel: 910b",
-          "capabilities": {
-            "dgpu": false
-          }
+          "notes": "910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。 GWKS-666：2026-12-29 在 910B4（4.19.90-52.39.v2207.ky10.aarch64，nerdctl）上 使用已修复的 Agent 和切片库验证。vLLM 按 8 GiB 和 16 GiB 限额推理成功， torch_npu 在 128 MiB 限额下申请 160 MiB 被拒绝。\nmodel: 910b"
         },
         {
           "name": "cann9.2-950-vllm0.30.0rc2-r1",

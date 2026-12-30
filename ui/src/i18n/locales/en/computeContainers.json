@@ -1,4 +1,29 @@
 {
+  "requestField": {
+    "name": "name",
+    "image": "image",
+    "env": "environment variable",
+    "gpu_count": "GPU count",
+    "gpu_model": "GPU model",
+    "gpu_gpu_indexes": "GPU numbers",
+    "size_cpu_millis": "CPU",
+    "size_memory_bytes": "memory",
+    "hours": "duration",
+    "limit_bytes": "size limit",
+    "volume_limit_bytes": "volume size limit",
+    "mounts": "mounts",
+    "path": "path",
+    "ports": "ports",
+    "ports_port": "port number",
+    "ports_name": "port name",
+    "ports_protocol": "port protocol",
+    "ports_visibility": "port access",
+    "ports_password": "port password",
+    "public_key": "public key",
+    "quota": "quota",
+    "ssh_user": "SSH user name",
+    "web_password": "web password"
+  },
   "requestReason": {
     "format": "wrong format",
     "too_many": "too many",
@@ -6,7 +31,8 @@
     "reserved": "reserved by the platform",
     "duplicate": "given twice",
     "range": "out of the allowed range",
-    "conflict": "conflicts with another setting"
+    "conflict": "conflicts with another setting",
+    "shrinks": "this volume cannot be made smaller"
   },
   "quotaKind": {
     "gpus": "GPUs",
@@ -16,6 +42,8 @@
   },
   "nodeReason": {
     "closed": "the administrator has not opened a suitable node to compute containers",
+    "same": "the container is on this node already",
+    "image": "the saved image is not on a suitable node",
     "offline": "the suitable nodes are offline",
     "agent": "the agent or container runtime of the suitable nodes does not support compute containers",
     "batch": "Slurm hands out the GPUs of the suitable nodes, so compute containers cannot use them",
@@ -25,6 +53,7 @@
     "unmeasured": "the CPU or memory of the suitable nodes is not known yet",
     "cards_named": "the chosen node lacks a chosen GPU",
     "not_selected": "the chosen node is not suitable",
+    "storage_full": "the storage of the data volume has less free space than its reserve; ask an administrator to free some",
     "size_limit": "the CPU or memory asked for passes the site's limit",
     "memory": "the suitable nodes have less memory than asked for"
   },
@@ -46,6 +75,7 @@
     "sshKeys": "SSH keys"
   },
   "state": {
+    "moving": "Moving",
     "waiting": "Waiting",
     "pending": "Pending",
     "pulling": "Pulling image",
@@ -105,6 +135,7 @@
     "restart": "Restart",
     "delete": "Delete",
     "saveImage": "Save as image",
+    "move": "Move to another node",
     "terminal": "Terminal",
     "keep": "Keep running",
     "failed": "The action failed"
@@ -123,6 +154,22 @@
   },
   "start": {
     "title": "Start {{name}}"
+  },
+  "move": {
+    "title": "Move container {{name}}",
+    "submit": "Start the move",
+    "body": "Makes a container on another node, copies the system disk there and starts it. The old container is kept.",
+    "bodyVolume": "Makes a container on another node, copies the system disk and data volume there and starts it. The old ones are kept.",
+    "bodyShared": "Makes a container on another node, copies the system disk there and starts it. The data volume goes to the new container; the old container is kept.",
+    "name": "Name of the new container",
+    "namePlaceholder": "Numbered automatically",
+    "queued": "Waiting to copy the files",
+    "saving": "Saving the system disk",
+    "system_disk": "Copying the system disk: {{progress}}",
+    "volume": "Copying the data volume: {{progress}}",
+    "of": "{{done}} of about {{total}}",
+    "keepStopped": "It starts when everything is there. Delete it to cancel the move.",
+    "source": "The files are being copied to another node. Starting and deleting are off until that ends."
   },
   "startOptions": {
     "title": "Not enough free GPUs right now",
@@ -144,6 +191,14 @@
     "nameRequired": "Enter a name",
     "image": "Image",
     "imageRequired": "Enter an image",
+    "official": {
+      "torch": "PyTorch + JupyterLab (NVIDIA)",
+      "code": "VS Code",
+      "desktop": "Linux desktop",
+      "ssh": "SSH only"
+    },
+    "webPassword": "Web password",
+    "webPasswordHelp": "8 to 128 characters. Empty starts no web interface; SSH and the terminal still work.",
     "launch": "Run at start",
     "launchNone": "Run nothing",
     "launchCommand": "Run a command",
@@ -191,7 +246,10 @@
     "storageRequired": "Choose a storage",
     "storageDefault": "{{name}} (default)",
     "limit": "Size limit",
-    "limitEmpty": "Empty takes the site's default",
+    "limitEmpty": "Empty is the site default, {{size}} GiB",
+    "limitNone": "Empty is no limit",
+    "hardLimit": "Refuse writes past the limit",
+    "hardLimitHelp": "Fixed once created. The size can grow online but not shrink.",
     "mounts": "Models and shared directories",
     "mountsAt": "Mounted read-only under /models and /shared",
     "mountModels": "Models",
@@ -220,6 +278,13 @@
     "visibility": "Access",
     "private": "Only me",
     "public": "Public",
+    "withPassword": "Password",
+    "password": "Access password",
+    "passwordRule": "8 to 128 characters",
+    "changePassword": "Change the password of port {{port}}",
+    "passwordTitle": "Password of port {{port}}",
+    "passwordHelp": "8 to 128 characters. Whoever has the address and the password gets in without signing in. A new password asks everyone again.",
+    "passwordSubmit": "Save",
     "add": "Add",
     "open": "Open port {{port}}",
     "copy": "Copy the address of port {{port}}",
@@ -270,6 +335,9 @@
     "idleSoon": "The container is idle and stops at {{time}}.",
     "programEnded": "The program in the container ended (exit code {{code}})",
     "programEndedHelp": "The container is still running. The logs may say why.",
+    "limitsHidden": "The container shows the resources of the whole machine",
+    "limitsHiddenAll": "In the container, free and top show the CPU and memory of the whole machine. The container's own limits still apply.\nOnce an administrator installs lxcfs on this node, they show the container's own.",
+    "limitsHiddenCPU": "In the container, top shows the CPUs of the whole machine. The container's own limits still apply.\nOnce an administrator adds --enable-cfs to this node's lxcfs, it shows the container's own.",
     "unisolated": "The container's network is not isolated. Tell an administrator."
   },
   "keep": {
@@ -315,6 +383,7 @@
     "resize": "Change size",
     "resizeTitle": "Change size of {{name}}",
     "limitZero": "0 is no limit",
+    "limitGrows": "It can only grow: at least {{size}} GiB",
     "save": "Save",
     "delete": "Delete",
     "deleteTitle": "Delete volume {{name}}?",
@@ -336,10 +405,44 @@
       "inUse": "In use",
       "deleting": "Deleting"
     },
-    "createFrom": "Create a container from it",
+    "createFrom": "New container",
     "delete": "Delete",
     "deleteTitle": "Delete image {{name}}?",
-    "deleteBody": "It cannot be restored, and no container can be created from it any more."
+    "deleteBody": "It cannot be restored, and no container can be created from it any more.",
+    "deleteBodyPushed": "It cannot be restored, and no container can be created from it any more. The copy in the registry stays.",
+    "push": {
+      "action": "Push to registry",
+      "title": "Push {{name}} to the registry?",
+      "body": "Every node can then start a container from it. The image holds all files of the system disk, and whoever can read the registry can download them.",
+      "confirm": "Push",
+      "pushing": "Being pushed to the registry",
+      "pushed": "Pushed; every node can use it",
+      "failed": "Push failed: {{message}}"
+    }
+  },
+  "reach": {
+    "title": "What it can reach",
+    "edit": "Set for this container",
+    "editHelp": "A setting of its own replaces the site's rules, including the networks the site denies. It takes effect within seconds, without a restart.",
+    "save": "Save",
+    "saved": "The network setting is in force",
+    "mode": "What containers can reach",
+    "modes": {
+      "site": "As the site",
+      "open": "Everything",
+      "internet": "Internet only",
+      "allowlist": "Allowed networks only"
+    },
+    "help": {
+      "site": "By the rules in Settings → Compute containers → Network",
+      "open": "All but the denied networks",
+      "internet": "No internal address but the allowed networks",
+      "allowlist": "Nothing else, not even the internet"
+    },
+    "allow": "Allowed networks",
+    "allowHelp": "One per line, such as 10.0.8.0/24; up to 32",
+    "deny": "Denied networks",
+    "denyHelp": "One per line, such as 192.168.0.0/16"
   },
   "keys": {
     "own": "SSH keys",

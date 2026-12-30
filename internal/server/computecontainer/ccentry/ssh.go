@@ -24,7 +24,8 @@ import (
 // Containers is the compute container service (*compute container.Service).
 type Containers interface {
 	Allow(c computecontainer.Caller, id string, a computecontainer.Action) (computecontainer.Row, error)
-	PublicPort(id string, port int) (bool, error)
+	PortGuard(id string, port int) (public bool, passwordHash string, err error)
+	OpenTCPPort(id string, port int) error
 	Dial(ctx context.Context, id string, port int) (net.Conn, error)
 }
 

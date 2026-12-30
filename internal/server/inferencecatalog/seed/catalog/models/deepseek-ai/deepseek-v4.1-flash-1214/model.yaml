@@ -2852,6 +2852,202 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Ascend 910C (Atlas A3, 1 node x 8 dies default or 2 nodes x 4 dies = 8 x 64 GiB HBM3e) with SGLang:
+# Runs SGLang 1.0.2.dev1122 (cann9.3-a3-sglang1.0.2.dev1122-r2) on the published
+# Ascend W4A8 checkpoint (gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend) with
+# global TP=8 / EP=8 / attention DP=2 (1x8 single-node default or 2x4 multi-node),
+# host-offloaded Engram tables (host_uva=true, ~203 GiB on 1x8 or ~206 GiB/node on 2x4),
+# DSPARK K=5, prefill=allgather / decode=low_latency MoE, and matched cadence
+# (--prefill-decode-interval 6 --prefill-decode-interval-min-bs 12).
+# Measured on 8 x Ascend 910C (HDK 25.2.3, CANN 9.3.0.P250):
+#   - Cold single-stream prefill (4 dies): 128K 11,796 tok/s (11.33s), 256K 10,618 tok/s (25.27s),
+#     384K 9,741 tok/s (41.36s), 100% needle recall
+#   - Standard random 1024/256 (0% cache, 708/708, 0 errors): C=1 52.75 out/s (56.92 tok/s/user,
+#     TPOT 17.57ms), C=32 526.40, C=64 725.78, C=128 986.78, C=256 1,290.90 out/s (6,594.5 total)
+#   - CODE_512 T=0: 111.89 tok/s; Math 5/5, Tool Call, 16x Cross-DP Race (unique=1),
+#     8x Mid-Stream Cancel + 16x Recovery all PASS.
+- name: w4a8-sglang-ascend-910c-dp2-tp4-dspark
+  display_name_zh_cn: 昇腾 910C · W4A8 · 8 NPU · SGLang · DSPARK
+  display_name_en: Ascend 910C · W4A8 · 8 dies · SGLang · DSPARK
+  scenario: latency
+  engine: sglang
+  image: gpuworks/gpuworks-runner:cann9.3-a3-sglang1.0.2.dev1122-r2@sha256:9dcc19c0c971b7896af78ed4b86f5feb45c4d789ab1d3685c20668908f9a7b32
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-a3-sglang1.0.2.dev1122-r2@sha256:9dcc19c0c971b7896af78ed4b86f5feb45c4d789ab1d3685c20668908f9a7b32
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend
+        revision: db4bc0fe208363a504b3bb7c4e3cd48ccdf54c7b
+  weight_bytes: 528805410396
+  # Measured DP2xTP4xEP8 weight footprint on 8x 910C: 47.57 GB/die (~380.6 GB across 8 dies; Engram tables offloaded to host RAM via host_uva).
+  runtime_weight_bytes: 380560000000
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  memlock_unlimited: true
+  start_timeout_sec: 1800
+  pre_start_script: |-
+    set +u
+    if [ -d /usr/local/python3.12.16/bin ]; then
+      export PATH="/usr/local/python3.12.16/bin${PATH:+:$PATH}"
+    fi
+    for _env in /usr/local/Ascend/cann-9.3.0.P250/set_env.sh /usr/local/Ascend/ascend-toolkit/set_env.sh /usr/local/Ascend/cann/set_env.sh; do
+      if [ -f "$_env" ]; then
+        . "$_env" || true
+        break
+      fi
+    done
+    for _irsh in /usr/local/Ascend/cann-9.3.0.P250/share/info/ascendnpu-ir/bin/set_env.sh "${ASCEND_TOOLKIT_HOME:-/usr/local/Ascend/cann-9.3.0.P250}/share/info/ascendnpu-ir/bin/set_env.sh" /usr/local/Ascend/cann/share/info/ascendnpu-ir/bin/set_env.sh /usr/local/Ascend/cann-*/share/info/ascendnpu-ir/bin/set_env.sh; do
+      if [ -f "$_irsh" ]; then
+        . "$_irsh" || true
+        break
+      fi
+    done
+    _atb_dir="/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_${ATB_CXX_ABI:-1}"
+    if [ -d "$_atb_dir" ]; then
+      export ATB_HOME_PATH="$_atb_dir"
+      export LD_LIBRARY_PATH="${ATB_HOME_PATH}/lib:${ATB_HOME_PATH}/examples:${ATB_HOME_PATH}/tests/atbopstest${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      export PATH="${ATB_HOME_PATH}/bin${PATH:+:$PATH}"
+    fi
+    _sgl_sp="/usr/local/python3.12.16/lib/python3.12/site-packages/sgl_kernel_npu/_cann/vendors"
+    if [ -d "$_sgl_sp" ]; then
+      _sgl_v="${_sgl_sp}/sgl_kernel_npu:${_sgl_sp}/vendor_sgl_ops_transformer_transformer:${_sgl_sp}/vendor_sgl_ops_transformer_experimental_transformer:${_sgl_sp}/vendor_sgl_ops_transformer_dsv4_transformer"
+      export ASCEND_CUSTOM_OPP_PATH="${_sgl_v}${ASCEND_CUSTOM_OPP_PATH:+:$ASCEND_CUSTOM_OPP_PATH}"
+      _sgl_lib="${_sgl_sp}/sgl_kernel_npu/op_api/lib:${_sgl_sp}/vendor_sgl_ops_transformer_transformer/op_api/lib:${_sgl_sp}/vendor_sgl_ops_transformer_experimental_transformer/op_api/lib:${_sgl_sp}/vendor_sgl_ops_transformer_dsv4_transformer/op_api/lib"
+      export LD_LIBRARY_PATH="${_sgl_lib}${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+    fi
+    if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" = 4096 ]; then
+      for jemalloc in /usr/lib/aarch64-linux-gnu/libjemalloc.so.2 /usr/local/Ascend/ascend-toolkit/latest/*/lib64/libjemalloc.so /usr/local/Ascend/cann-*/aarch64-linux/lib64/libjemalloc.so; do
+        if [ -f "$jemalloc" ]; then
+          export LD_PRELOAD="${jemalloc}${LD_PRELOAD:+:$LD_PRELOAD}"
+          break
+        fi
+      done
+    fi
+    set -u
+  args:
+  - --trust-remote-code
+  - --device
+  - npu
+  - --quantization
+  - modelslim
+  - --tp-size
+  - '8'
+  - --ep-size
+  - '8'
+  - --attn-dp-size
+  - '2'
+  - --enable-dp-lm-head
+  # Keep --enable-shared-experts-attn-tp (SGLang 1.0.2 rejects --shared-experts-tp-size on non-Kimi models).
+  - --enable-shared-experts-attn-tp
+  - --moe-a2a-backend
+  - ascend_ops
+  - --moe-ascend-ops-config
+  - '{"prefill":"allgather","decode":"low_latency"}'
+  - --engram-config
+  - '{"placement":"cpu","host_uva":true}'
+  - --language-model-only
+  - --speculative-algorithm
+  - DSPARK
+  - --speculative-dspark-block-size
+  - '5'
+  - --context-length
+  - '1048576'
+  - --mem-fraction-static
+  - '0.83'
+  - --swa-prefix-tails
+  - '1'
+  - --chunked-prefill-size
+  - '8192'
+  - --max-running-requests
+  - '128'
+  - --cuda-graph-bs-decode
+  - '2'
+  - '4'
+  - '8'
+  - '16'
+  - '32'
+  - '64'
+  - --disable-prefill-cuda-graph
+  - --enable-decoder-swa-bounded-replay
+  - --sampling-backend
+  - ascend
+  - --load-balance-method
+  - total_requests
+  - --prefill-decode-interval
+  - '6'
+  - --prefill-decode-interval-min-bs
+  - '12'
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - auto
+  - --enable-metrics
+  - --enable-cache-report
+  env:
+    HCCL_OP_EXPANSION_MODE: HOST
+    HCCL_BUFFSIZE: '200'
+    DEEPEP_HCCL_BUFFSIZE: '1024'
+    HCCL_CONNECT_TIMEOUT: '1200'
+    HCCL_EXEC_TIMEOUT: '3600'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    TASK_QUEUE_ENABLE: '1'
+    OMP_PROC_BIND: 'false'
+    OMP_NUM_THREADS: '1'
+    OPENBLAS_NUM_THREADS: '1'
+    SGLANG_NPU_USE_MULTI_STREAM: '1'
+    SGLANG_NPU_FUSED_INDEXER_PREP: '1'
+    SGLANG_NPU_ATTN_BACKEND_NEEDS_CPU_SEQ_LENS: '0'
+    SGLANG_DSPARK_USE_GREEDY_DRAFT: '1'
+    SGLANG_SWA_EVICTION_INTERVAL: '2'
+    SGLANG_OPT_FREEZE_ENV_READS: '1'
+    SGLANG_OPT_SMALL_FIELD_COPY_VECTORIZED: '1'
+    SGLANG_OPT_CUDA_GRAPH_FILL_FAST_PATH: '1'
+    SGLANG_OPT_SKIP_GLUED_REPLAY_VIEW: '1'
+    SGLANG_OPT_SPEC_RELAY_IN_PLACE: '1'
+    SGLANG_OPT_DSV41_DSPARK_POST_FOLD: '1'
+    SGLANG_OPT_DSV41_DSPARK_MID_FOLD: '1'
+    SGLANG_OPT_DSV41_DSPARK_PREPARE_INPUTS_ONCE: '1'
+    SGLANG_OPT_DSV41_DSPARK_SKIP_PREFILLED_INPUTS: '1'
+    SGLANG_OPT_DSV41_DSPARK_SIM_DRAW_LEAN: '1'
+    SGLANG_OPT_DSV41_POST_FORWARD_CUDA_GRAPH: '1'
+    SGLANG_OPT_SCHEDULER_SHM_SYNC: '1'
+    SGLANG_OPT_SCHEDULER_SHM_SYNC_MULTIHOST: '1'
+    SGLANG_OPT_SCHEDULER_SHM_SYNC_LEADER_TCP: '1'
+  placement:
+    language: starlark
+    max_nodes: 2
+    resolver: |
+      # SGLang DP attention on Atlas A3 (910C) uses --tp-size 8 --ep-size 8
+      # --attn-dp-size 2 across either 1 node x 8 dies or
+      # 2 nodes x 4 dies (each attention DP rank spans 4 dies; Engram tables live
+      # in host RAM via host_uva).
+      # Measured per-die footprint at --mem-fraction-static 0.83: 47.57 GB
+      # (44.30 GiB) W4A8+DSPARK weights + 6.46 GB bs=2..64 ACLGraphs + 2.79 GB KV
+      # (1.42 GB SWA + 454K full tokens/DP = 908K cluster).
+      def resolve(gpu):
+          if not ((gpu.nnodes == 1 and gpu.count == 8) or (gpu.nnodes == 2 and gpu.count == 4)):
+              return reject("this recipe requires 1 node with 8 Ascend 910C dies or 2 nodes with 4 dies each")
+          if gpu.pipeline_parallel not in (0, 1):
+              return reject("this recipe runs DP2 x TP4 without pipeline parallelism (PP=1)")
+          if gpu.tensor_parallel not in (0, 8):
+              return reject("this recipe requires global TP=8 (8 dies total, attn DP=2)")
+          if gpu.min_memory_gib < 60:
+              return reject("each Ascend 910C die requires at least 64 GiB HBM")
+          return accept(
+              gpu_memory_mib_per_device=50176,
+              variables={
+                  "TP_SIZE": 8,
+              },
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 - &maya_xs_s4000
   name: maya-xs-mthreads-s4000-tp4
   display_name_zh_cn: MTT S4000 ×4 · IQ1_S · Maya · 图像

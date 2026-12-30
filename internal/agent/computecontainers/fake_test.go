@@ -15,9 +15,11 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/lxcfs"
 	"gpuworks.ai/gpuworks/internal/agent/netnsdial"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/agent/storagefiles"
+	"gpuworks.ai/gpuworks/internal/agent/volumedisk"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -368,6 +370,7 @@ type fakeHost struct {
 	rules     map[string][]string // parent chain -> rules
 	restores  []string
 	rules6    string // the last IPv6 load
+	addresses string // what inspecting containers says
 	netErr    error
 	filterErr error
 }
@@ -379,6 +382,11 @@ func (h *fakeHost) run(_ context.Context, stdin, name string, args ...string) (s
 	switch {
 	case name == "ip":
 		return "default via 10.0.0.1 dev eth0\n", nil
+	case strings.HasPrefix(line, "docker inspect"):
+		if h.addresses == "" {
+			return "Error: No such object", errors.New("exit status 1")
+		}
+		return h.addresses, nil
 	case strings.HasPrefix(line, "docker network inspect"):
 		if h.netErr != nil {
 			return h.netErr.Error(), h.netErr
@@ -495,6 +503,72 @@ func (q *fakeQuota) Apply(dir string, project uint32, limit int64) error {
 	return q.err
 }
 
+// fakeDisks keeps a disk's files beside its image while it is detached, so
+// that they move with it, and refuses what volumedisk.Tool refuses.
+type fakeDisks struct {
+	mu       sync.Mutex
+	attached map[string]string // image by mount
+	sizes    map[string]int64
+	held     map[string]bool
+	fail     map[string]error // by operation
+	calls    []string
+}
+
+func (d *fakeDisks) enter(op string) error {
+	d.calls = append(d.calls, op)
+	return d.fail[op]
+}
+
+func (d *fakeDisks) Attach(_ context.Context, image, mount string, size int64) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.enter("attach"); err != nil {
+		return err
+	}
+	if size < d.sizes[image] || size < volumedisk.MinBytes {
+		return volumedisk.ErrShrink
+	}
+	d.sizes[image], d.held[image] = size, true
+	if d.attached[mount] != "" {
+		return nil
+	}
+	if _, err := os.Stat(image + ".files"); err != nil {
+		if err := errors.Join(os.WriteFile(image, nil, 0o600), os.MkdirAll(filepath.Join(image+".files", "lost+found"), 0o700)); err != nil {
+			return err
+		}
+	}
+	d.attached[mount] = image
+	return errors.Join(os.MkdirAll(filepath.Dir(mount), 0o700), os.Rename(image+".files", mount))
+}
+
+func (d *fakeDisks) Attached(mount string) (bool, error) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.attached[mount] != "", d.fail["attached"]
+}
+
+func (d *fakeDisks) Used(string) (int64, error) { return 4096, nil }
+
+func (d *fakeDisks) Detach(_ context.Context, mount string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if err := d.enter("detach"); err != nil || d.attached[mount] == "" {
+		return err
+	}
+	image := d.attached[mount]
+	delete(d.attached, mount)
+	return errors.Join(os.Rename(mount, image+".files"), os.Mkdir(mount, 0o711))
+}
+
+func (d *fakeDisks) Release(image string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	delete(d.held, image)
+	return d.enter("release")
+}
+
+func (d *fakeDisks) with(f func()) { d.mu.Lock(); defer d.mu.Unlock(); f() }
+
 const (
 	ccID   = "cc-0123456789ab"
 	ccName = "gwcc-" + ccID
@@ -509,6 +583,7 @@ type harness struct {
 	host    *fakeHost
 	rec     *recorder
 	quota   *fakeQuota
+	disks   *fakeDisks
 	storage string
 	proc    string // the host's /proc
 
@@ -523,6 +598,7 @@ type harness struct {
 func newHarness(t *testing.T, tweak ...func(*Config)) *harness {
 	t.Helper()
 	h := &harness{d: newFakeDriver(), host: &fakeHost{rules: map[string][]string{}}, rec: &recorder{}, quota: &fakeQuota{},
+		disks:   &fakeDisks{attached: map[string]string{}, sizes: map[string]int64{}, held: map[string]bool{}, fail: map[string]error{}},
 		storage: t.TempDir()}
 	h.d.images["example/dev:1"] = map[string]string{"/etc/os-release": "busybox"}
 	h.proc = t.TempDir()
@@ -573,8 +649,9 @@ func newHarness(t *testing.T, tweak ...func(*Config)) *harness {
 			_ = b.Close()
 			return a, nil
 		},
-		Quota: h.quota,
-		Poll:  5 * time.Millisecond, Backoff: 5 * time.Millisecond, ModelWait: 20 * time.Millisecond, FilterEvery: time.Hour,
+		ShowLimits: func(int, func() error) (lxcfs.Shown, error) { return lxcfs.Shown{Memory: true, CPU: true}, nil },
+		Quota:      h.quota, Disks: h.disks,
+		Poll: 5 * time.Millisecond, Backoff: 5 * time.Millisecond, ModelWait: 20 * time.Millisecond, FilterEvery: time.Hour,
 		MeasureEvery: time.Hour, MeasureTick: time.Hour, StatsEvery: time.Hour,
 	}
 	for _, f := range tweak {
@@ -604,7 +681,7 @@ func (h *harness) spec() proto.ComputeContainer {
 		Image:      "example/dev:1",
 		RunProgram: true, Entrypoint: []string{"/bin/sh"}, Command: []string{"-c", "sleep infinity"},
 		Env:        map[string]string{"JUPYTER_TOKEN": "t"},
-		Mounts:     []proto.ComputeContainerMount{{StorageID: 2, Rel: "volumes/alice", Target: "/workspace", Volume: true, LimitBytes: 1 << 30}},
+		Mounts:     []proto.ComputeContainerMount{{StorageID: 2, Rel: "volumes/alice", Target: "/workspace", Volume: true, Format: proto.ComputeContainerVolumeDirectory, LimitBytes: 1 << 30}},
 		GPUIndexes: []int{1, 3}, GPUIdents: []string{"GPU-b", "GPU-d"},
 		CPUMillis: 4000, MemoryBytes: 8 << 30, PidsLimit: 4096, ShmBytes: 1 << 30,
 		Access: proto.ComputeContainerAccess{AuthorizedKeys: []string{"ssh-ed25519 AAA alice"}},

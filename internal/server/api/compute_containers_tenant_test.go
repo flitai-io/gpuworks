@@ -140,7 +140,7 @@ func TestSavedImagesStayWithTheirOwner(t *testing.T) {
 	if rec := site.do(ann, "DELETE", path, ""); rec.Code != http.StatusAccepted {
 		t.Errorf("the owner's deletion: %d %s", rec.Code, rec.Body)
 	}
-	if rec := site.do(ann, "GET", "/api/v1/compute-container-images", ""); !strings.Contains(rec.Body.String(), `"deleting":true,"actions":[]`) {
+	if rec := site.do(ann, "GET", "/api/v1/compute-container-images", ""); !strings.Contains(rec.Body.String(), `"deleting":true,"registry_image":"","push_state":"","push_message":"","actions":[]`) {
 		t.Errorf("after the deletion: %s", rec.Body)
 	}
 	site.want(site.do(ann, "POST", "/api/v1/compute-containers", strings.Replace(from, "again", "late", 1)), http.StatusNotFound, "COMPUTE_CONTAINER_NOT_FOUND")
@@ -234,5 +234,42 @@ func TestAnAdministratorAddsItsOwnKeyToAContainer(t *testing.T) {
 	site.want(site.do(eve, "PUT", path+"/ssh-keys", `{"ssh_key_ids":[]}`), http.StatusNotFound, "COMPUTE_CONTAINER_NOT_FOUND")
 	if got := put(root, ""); got != "" {
 		t.Errorf("without any: %q", got)
+	}
+}
+
+func TestOnlyTheSitesAdministratorSetsWhatOneContainerReaches(t *testing.T) {
+	site := newComputeContainerSite(t)
+	lab := site.lab()
+	ann, labBoss := site.signIn(lab, "ann", "user"), site.signIn(lab, "boss", auth.RoleAdmin)
+	cc := site.decode(site.do(ann, "POST", "/api/v1/compute-containers", `{"name":"dev","image":"ubuntu:24.04","gpu":{"count":0}}`), http.StatusCreated)
+	path := "/api/v1/compute-containers/" + cc.ID
+	const own = `{"mode":"internet","allow_networks":["10.0.8.0/24"],"deny_networks":["8.8.8.8/32"]}`
+	for name, session := range map[string]string{"the owner": ann, "the tenant's administrator": labBoss} {
+		if rec := site.do(session, "PUT", path+"/network", own); rec.Code != http.StatusForbidden {
+			t.Errorf("%s: %d %s", name, rec.Code, rec.Body)
+		}
+		if shown := site.decode(site.do(session, "GET", path, ""), http.StatusOK); slices.Contains(shown.Actions, "edit_network") || shown.Network.Mode != "site" {
+			t.Errorf("%s is shown %v, %+v", name, shown.Actions, shown.Network)
+		}
+	}
+	set := func(body string) *proto.ComputeContainerReach {
+		t.Helper()
+		if rec := site.do(site.session, "PUT", path+"/network", body); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"network":`+body) || !strings.Contains(rec.Body.String(), `"edit_network"`) {
+			t.Fatalf("answered %d %s", rec.Code, rec.Body)
+		}
+		bodies, _, err := computeContainersOn(site.st).NodeState(site.node)
+		if err != nil || len(bodies) != 1 {
+			t.Fatalf("the node is told of %d containers, %v", len(bodies), err)
+		}
+		return bodies[0].Reach
+	}
+	if got := set(own); got == nil || !slices.Equal(got.Allow, []string{"10.0.8.0/24"}) || !slices.Contains(got.Deny, "192.168.0.0/16") || !slices.Contains(got.Deny, "8.8.8.8/32") {
+		t.Errorf("the node is told %+v", got)
+	}
+	for _, wrong := range []string{`{"mode":"none","allow_networks":[],"deny_networks":[]}`, `{"mode":"open","allow_networks":[],"deny_networks":["lan"]}`} {
+		site.want(site.do(site.session, "PUT", path+"/network", wrong), http.StatusBadRequest, "COMPUTE_CONTAINER_POLICY_INVALID")
+	}
+	if got := set(`{"mode":"site","allow_networks":[],"deny_networks":[]}`); got != nil {
+		t.Errorf("the node is still told %+v", got)
 	}
 }

@@ -6,15 +6,15 @@ import (
 )
 
 // denied are the IPv4 networks containers may not reach at all: the metadata
-// and what the site denies less what it allows, both less the resolvers, which
-// have rules of their own.
-func denied(p Policy) []netip.Prefix {
-	out := ipv4(p.Deny)
-	for _, allow := range ipv4(p.Allow) {
+// and what r denies less what it allows, both less the resolvers, which have
+// rules of their own.
+func denied(r Reach, resolvers []netip.Addr) []netip.Prefix {
+	out := ipv4(r.Deny)
+	for _, allow := range ipv4(r.Allow) {
 		out = without(out, allow)
 	}
 	out = append(slices.Clone(metadata), out...)
-	for _, resolver := range p.Resolvers {
+	for _, resolver := range resolvers {
 		out = without(out, netip.PrefixFrom(resolver, resolver.BitLen()))
 	}
 	return out

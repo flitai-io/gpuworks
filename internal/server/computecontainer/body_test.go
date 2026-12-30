@@ -20,7 +20,7 @@ func TestNodeBody(t *testing.T) {
 		Snapshot: ccrow.Snapshot{Seq: 4, State: proto.ComputeContainerSnapshotRunning},
 	}
 	in := surroundings{
-		Volume:     &ccrow.Volume{ID: "vol-1", StorageID: 9, LimitBytes: 100},
+		Volume:     &ccrow.Volume{ID: "vol-1", StorageID: 9, Format: proto.ComputeContainerVolumeDisk, LimitBytes: 100},
 		Shared:     map[uint]ccrow.SharedDir{2: {Name: "data", StorageID: 8, Rel: "sets/x", ReadOnly: true}},
 		ModelPaths: map[uint]string{1: "/data/qwen"}, HostKey: "host key",
 		Policy: ccrow.Policy{ImageLimitBytes: 50},
@@ -30,7 +30,7 @@ func TestNodeBody(t *testing.T) {
 		ID: cc.ID, Name: "train", Desired: "running", Generation: 1, Binding: 2, Start: 3, Image: "a/b:1",
 		RunProgram: true, Entrypoint: []string{"/bin/sh"}, Command: []string{"-c", "x"}, Env: map[string]string{"A": "1"},
 		Mounts: []proto.ComputeContainerMount{
-			{StorageID: 9, Rel: ".gpuworks/volumes/vol-1", Target: "/workspace", Volume: true, LimitBytes: 100},
+			{StorageID: 9, Rel: ".gpuworks/volumes/vol-1", Target: "/workspace", Volume: true, Format: proto.ComputeContainerVolumeDisk, LimitBytes: 100},
 			{StorageID: 8, Rel: "sets/x", Target: "/shared/data", ReadOnly: true},
 		},
 		Models:     []proto.ComputeContainerModelMount{{Name: "qwen", HostPath: "/data/qwen", Target: "/models/qwen"}},

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"sort"
 	"strings"
@@ -13,6 +14,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/diagnostics"
+	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -21,6 +24,20 @@ const auditSettingsRoute = "PUT /api/v1/settings/{key}"
 // auditCases are the covered write routes, by "METHOD pattern", with a case for
 // each place a route stores in.
 var auditCases = map[string][]auditCase{
+	"PUT /api/v1/diagnostics/background-policy": {{
+		depsT: func(t *testing.T, d *Deps) {
+			log := slog.New(slog.DiscardHandler)
+			m := diagnostics.NewManager(t.TempDir(), nil, nil, nil, log)
+			if err := m.AttachBackground(nil, replicated.NewGroup(log), d.Store, store.SettingBackgroundDebugPolicy.String(), nil); err != nil {
+				t.Fatal(err)
+			}
+			d.Diagnostics = m
+		},
+		request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
+			key := store.SettingBackgroundDebugPolicy.String()
+			return "/api/v1/diagnostics/background-policy", `{"enabled":false,"retention_minutes":20,"server_max_mib":100,"agent_max_mib":30}`, auditCaseObject{kind: "setting", id: key, name: key}
+		},
+	}},
 	"POST /api/v1/priority-classes": {{request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
 		return "/api/v1/priority-classes", `{"name":"gold","value":30,"description":"` + auditSentinel + `"}`, priorityClassObject("gold")
 	}}},

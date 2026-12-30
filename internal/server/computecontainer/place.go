@@ -17,10 +17,12 @@ type Node struct {
 // Why a node cannot take a compute container.
 const (
 	NodeClosed      = "closed"      // the site did not open it
+	NodeSame        = "same"        // it is there already
 	NodeOffline     = "offline"     // not connected
 	NodeAgent       = "agent"       // its agent or runtime runs no compute containers
 	NodeBatch       = "batch"       // a batch system hands out its cards
 	NodeCordoned    = "cordoned"    // an operator keeps new work off it
+	NodeImage       = "image"       // it does not hold the saved image
 	NodeStorage     = "storage"     // a storage or model is not there
 	NodeCards       = "cards"       // it has too few such cards, free or not
 	NodeUnmeasured  = "unmeasured"  // its CPU or memory is unknown
@@ -28,15 +30,24 @@ const (
 	NodeMemory      = "memory"      // it has less memory than the size asked for
 	NodeCardsNamed  = "cards_named" // it has no card of a named index
 	NodeNotSelected = "not_selected"
+	NodeStorageFull = "storage_full" // the data volume's storage is down to its reserve
 )
 
 // nodeReasons orders them from the farthest to the closest to a yes.
-var nodeReasons = []string{NodeNotSelected, NodeClosed, NodeOffline, NodeAgent, NodeBatch, NodeCordoned, NodeStorage, NodeCards, NodeCardsNamed, NodeUnmeasured, NodeSizeLimit, NodeMemory}
+var nodeReasons = []string{NodeNotSelected, NodeClosed, NodeSame, NodeImage, NodeOffline, NodeAgent, NodeBatch, NodeCordoned, NodeStorage, NodeCards, NodeCardsNamed, NodeUnmeasured, NodeSizeLimit, NodeMemory, NodeStorageFull}
+
+// Files says of a node, by ID, what a compute container's files need of it; nil
+// needs nothing.
+type Files struct {
+	// There: the storages and models it mounts are there.
+	There func(uint) bool
+	// Room: the storage of its data volume has free space left.
+	Room func(uint) bool
+}
 
 // refuse says why node can never take want as it is set up now, "" when it
-// can, at once or after a wait. mounts reports whether the storages and
-// models the compute container mounts are there.
-func refuse(p ccrow.Policy, node Node, want ccrow.Want, mounts func(uint) bool) string {
+// can, at once or after a wait.
+func refuse(p ccrow.Policy, node Node, want ccrow.Want, files Files) string {
 	switch {
 	case want.NodeID != 0 && want.NodeID != node.ID:
 		return NodeNotSelected
@@ -50,7 +61,7 @@ func refuse(p ccrow.Policy, node Node, want ccrow.Want, mounts func(uint) bool) 
 		return NodeBatch
 	case !node.Schedulable:
 		return NodeCordoned
-	case !mounts(node.ID):
+	case files.There != nil && !files.There(node.ID):
 		return NodeStorage
 	}
 	matching := 0
@@ -67,8 +78,13 @@ func refuse(p ccrow.Policy, node Node, want ccrow.Want, mounts func(uint) bool) 
 			return NodeCardsNamed
 		}
 	}
-	_, why := size(p, node, want)
-	return why
+	if _, why := size(p, node, want); why != "" {
+		return why
+	}
+	if files.Room != nil && !files.Room(node.ID) {
+		return NodeStorageFull
+	}
+	return ""
 }
 
 func freeCards(node Node, want ccrow.Want) int {
@@ -87,7 +103,7 @@ func freeCards(node Node, want ccrow.Want) int {
 // cards, so that whole nodes stay whole for bigger requests. Among nodes that
 // have to be waited for, the one closest to having the cards comes first. free
 // reports whether the first one seems to have them now.
-func Candidates(p ccrow.Policy, nodes []Node, want ccrow.Want, mounts func(uint) bool, hasImage map[uint]bool) (list []ccrow.Candidate, refused map[uint]string, free bool) {
+func Candidates(p ccrow.Policy, nodes []Node, want ccrow.Want, files Files, hasImage map[uint]bool) (list []ccrow.Candidate, refused map[uint]string, free bool) {
 	refused = map[uint]string{}
 	type ranked struct {
 		node Node
@@ -95,7 +111,7 @@ func Candidates(p ccrow.Policy, nodes []Node, want ccrow.Want, mounts func(uint)
 	}
 	var able []ranked
 	for _, n := range nodes {
-		if why := refuse(p, n, want, mounts); why != "" {
+		if why := refuse(p, n, want, files); why != "" {
 			refused[n.ID] = why
 			continue
 		}

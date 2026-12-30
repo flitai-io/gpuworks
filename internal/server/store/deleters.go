@@ -192,6 +192,7 @@ var deleters = []deleter{
 			{"compute_container_mounts", "compute_container_id", rowsDeleted, "what it mounts"},
 			{"compute_container_ports", "compute_container_id", rowsDeleted, "its declared ports"},
 			{"compute_container_ssh_keys", "compute_container_id", rowsDeleted, "the keys that log in to it"},
+			{"compute_container_networks", "compute_container_id", rowsDeleted, "what it reaches"},
 			{"compute_container_bound_cards", "compute_container_id", rowsDeleted, "the cards its container was made with"},
 			{"card_claims", "compute_container_id", rowsDeleted, "the cards it holds and asked for"},
 			{"compute_container_images", "compute_container_id", rowsKept, "an image saved from it outlives it"},

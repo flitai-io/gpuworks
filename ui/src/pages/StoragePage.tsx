@@ -1,6 +1,6 @@
 import { TableAction } from "@/components/resourceTable/TableAction";
 import { useState } from "react";
-import { Link, useLocation, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Button } from "../components/ui/button";
 import PageHeader from "../components/PageHeader";
@@ -46,6 +46,10 @@ export default function StoragePage() {
   const { t: tCommon } = useTranslation("common");
   const isAdmin = useIsAdmin();
   const detail = useDetailParam("storage");
+  // The overview links here with the storages that are low on space.
+  const [params, setParams] = useSearchParams();
+  const lowOnly = params.get("space") === "low";
+  const clearLowOnly = () => setParams((current) => { current.delete("space"); return current; }, { replace: true });
   const storages = usePolling<List<Storage>>(api.storages, 15000);
   const nodes = usePolling<List<Node>>(api.nodes, 0);
   // Another page may send a storage to add (a Slurm cluster's NAS): the form opens with it.
@@ -64,7 +68,7 @@ export default function StoragePage() {
       title: t("list.column.name"),
       width: 220,
       sortValue: (s) => s.name,
-      render: (_, s) => <span className="inline-flex flex-wrap items-center gap-1"><Link to={storageDetailPath(s.id)}>{s.name}</Link>{s.nodes.on_shared_fs > 0 && <WarningMark summary={t("sharedFS.someNodes", { count: s.nodes.on_shared_fs })} />}<StorageTags storage={s} /></span>,
+      render: (_, s) => <span className="inline-flex flex-wrap items-center gap-1"><Link to={storageDetailPath(s.id)}>{s.name}</Link>{s.nodes.on_shared_fs > 0 && <WarningMark summary={t("sharedFS.someNodes", { count: s.nodes.on_shared_fs })} />}<StorageTags storage={s} />{s.nodes.low_space > 0 && <WarningMark summary={t("lowSpace.nodes", { count: s.nodes.low_space })} />}</span>,
     },
     {
       key: "type",
@@ -130,7 +134,8 @@ export default function StoragePage() {
         tableId="storages"
         rowKey="id"
         columns={columns}
-        data={storages.data?.items ?? []}
+        data={(storages.data?.items ?? []).filter((s) => !lowOnly || s.nodes.low_space > 0)}
+        extraFilters={lowOnly ? [{ key: "space", name: t("list.column.capacity"), value: t("lowSpace.filter"), onClear: clearLowOnly }] : undefined}
         loading={storages.loading && !storages.data}
         error={storages.error}
         search={{ label: t("page.search"), emptyDescription: t("page.noMatch"), text: (s) => [s.name, storageTypeLabel(t, s.type), s.path, s.export] }}

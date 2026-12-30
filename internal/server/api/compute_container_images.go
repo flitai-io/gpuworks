@@ -59,3 +59,12 @@ func (a *apiHandlers) deleteComputeContainerImage(w http.ResponseWriter, r *http
 	}
 	w.WriteHeader(http.StatusAccepted)
 }
+
+// pushComputeContainerImage answers 202: a node that holds it pushes it.
+func (a *apiHandlers) pushComputeContainerImage(w http.ResponseWriter, r *http.Request) {
+	if err := a.d.ComputeContainers.PushImage(a.computeContainerCaller(r), parseUint(chi.URLParam(r, "id"))); err != nil {
+		writeComputeContainerError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusAccepted)
+}

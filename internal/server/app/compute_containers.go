@@ -19,7 +19,7 @@ type computeContainers struct {
 }
 
 // newComputeContainers builds the compute containers and their doors (ADR 0173).
-func (a *App) newComputeContainers(st *store.Store, master string) *computecontainer.Service {
+func (a *App) newComputeContainers(st *store.Store, master string, transfers computecontainer.Transfers) *computecontainer.Service {
 	serverPorts := func() []int { return serverconfig.Ports(a.cfg.bindings()) }
 	doors := ccentry.NewDoors(ccentry.Config{File: a.cfg.ComputeContainers, Settings: func() serverconfig.ComputeContainers { return st.ComputeContainerPolicy().Entry },
 		ServerPorts: serverPorts, Machine: a.settings.host, Master: master, Accounts: st, ServerTLS: a.cfg.TLSCertFile != "", TLS: a.cfg.listenerTLS,
@@ -27,7 +27,7 @@ func (a *App) newComputeContainers(st *store.Store, master string) *computeconta
 		Record: func(ctx context.Context, login auth.Claims, sess sshgateway.Session) (func(in, out int64), error) {
 			return st.RecordSSHSession(ctx, store.SSHLogin{Account: login, Fingerprint: sess.Fingerprint, ClientAddr: sess.RemoteAddr}, sess.Container)
 		}})
-	service := computecontainer.New(computecontainer.Config{Store: st, InTenant: computecontainer.InTenant(st.InTenant), Nodes: a.hub, Metrics: a.obs.fan, Entry: doors, Log: a.log,
+	service := computecontainer.New(computecontainer.Config{Store: st, InTenant: computecontainer.InTenant(st.InTenant), Nodes: a.hub, Transfers: transfers, Metrics: a.obs.fan, Entry: doors, Log: a.log,
 		ServerPorts: serverPorts, HostKey: func(container string) (string, error) { return ccentry.ContainerHostKey(master, container) }})
 	doors.Open(service)
 	a.hub.SetComputeContainers(service)
