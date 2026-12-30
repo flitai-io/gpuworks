@@ -212,7 +212,24 @@ func (c *Conn) handleLogtail(ctx context.Context, ref string, stream *yamux.Stre
 func (c *Conn) handleTerminal(hdr proto.StreamHeader, stream *yamux.Stream) {
 	defer stream.Close()
 
-	if hdr.Target == proto.TermTargetContainer {
+	target := hdr.Target
+	if target == "" {
+		target = proto.TermTargetHost
+	}
+	var cancelCh <-chan string
+	if c.termPolicy != nil {
+		var untrack func()
+		var ok bool
+		cancelCh, untrack, ok = c.termPolicy.Track(target)
+		if !ok {
+			c.log.Warn("terminal session refused by local node policy", "target", target)
+			termFail(stream, proto.TermExitDisabledOnNode)
+			return
+		}
+		defer untrack()
+	}
+
+	if target == proto.TermTargetContainer {
 		h, ok := c.handlers.(containerTerminalHandler)
 		if !ok {
 			termFail(stream, "this agent does not support container terminals")
@@ -234,7 +251,7 @@ func (c *Conn) handleTerminal(hdr proto.StreamHeader, stream *yamux.Stream) {
 		}
 		spec := terminal.Spec{
 			Rows: hdr.Rows, Cols: hdr.Cols, Grace: time.Duration(hdr.GraceSec) * time.Second, Argv: argv,
-			Dir: "/",
+			Dir: "/", Cancel: cancelCh,
 		}
 		if closeSession != nil {
 			spec.Cleanup = func() error {
@@ -256,9 +273,10 @@ func (c *Conn) handleTerminal(hdr proto.StreamHeader, stream *yamux.Stream) {
 		return
 	}
 	err := terminal.Serve(stream, terminal.Spec{
-		Rows:  hdr.Rows,
-		Cols:  hdr.Cols,
-		Grace: time.Duration(hdr.GraceSec) * time.Second,
+		Rows:   hdr.Rows,
+		Cols:   hdr.Cols,
+		Grace:  time.Duration(hdr.GraceSec) * time.Second,
+		Cancel: cancelCh,
 	})
 	if err != nil {
 		c.log.Warn("terminal session failed", "err", err)

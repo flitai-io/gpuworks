@@ -13,7 +13,10 @@ export interface TerminalPreflight {
   host_allowed?: boolean;
   host_reason?: string;
   host_reason_code?: string;
+  host_fix?: string;
   container_allowed?: boolean;
+  container_reason_code?: string;
+  container_fix?: string;
   idle_timeout_min: number;
   max_per_node: number;
   max_global: number;

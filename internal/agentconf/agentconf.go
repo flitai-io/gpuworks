@@ -64,6 +64,10 @@ type Config struct {
 	// health check runs writes them in place of Token.
 	SlurmEnrollToken string
 	SlurmNode        string
+	// WebTerminalHost and WebTerminalContainer control local web-terminal
+	// sovereignty on this node: "yes" (default when empty) or "no".
+	WebTerminalHost      string
+	WebTerminalContainer string
 }
 
 // Errors Validate reports; callers that map them to their own codes (the
@@ -78,7 +82,36 @@ var (
 	ErrModeInvalid           = errors.New("the connection direction must be agent_dial or server_dial")
 	ErrListenInvalid         = errors.New("the listen address must be host:port or :port with a port from 1 to 65535")
 	ErrValueInvalid          = errors.New("a value contains a line break or control character")
+	ErrWebTerminalInvalid    = errors.New("web terminal flag must be yes or no")
 )
+
+// WebTerminalHostEnabled reports whether host terminals are enabled in c.
+// Empty defaults to true for full backward compatibility.
+func (c Config) WebTerminalHostEnabled() bool {
+	return !strings.EqualFold(strings.TrimSpace(c.WebTerminalHost), "no")
+}
+
+// WebTerminalContainerEnabled reports whether container terminals are enabled
+// in c. Empty defaults to true for full backward compatibility.
+func (c Config) WebTerminalContainerEnabled() bool {
+	return !strings.EqualFold(strings.TrimSpace(c.WebTerminalContainer), "no")
+}
+
+func normalizeYesNo(v string) string {
+	v = strings.ToLower(strings.TrimSpace(v))
+	if v == "" {
+		return ""
+	}
+	return v
+}
+
+func validateYesNo(name, v string) error {
+	v = normalizeYesNo(v)
+	if v == "" || v == "yes" || v == "no" {
+		return nil
+	}
+	return fmt.Errorf("%w: %s=%q", ErrWebTerminalInvalid, name, v)
+}
 
 // Mode is the connection direction with the default applied.
 func (c Config) Mode() string {
@@ -111,6 +144,8 @@ func (c Config) Normalized() Config {
 	c.UdockerBundle = strings.TrimSpace(c.UdockerBundle)
 	c.SlurmEnrollToken = strings.TrimSpace(c.SlurmEnrollToken)
 	c.SlurmNode = strings.TrimSpace(c.SlurmNode)
+	c.WebTerminalHost = normalizeYesNo(c.WebTerminalHost)
+	c.WebTerminalContainer = normalizeYesNo(c.WebTerminalContainer)
 	return c
 }
 
@@ -157,6 +192,12 @@ func (c Config) Validate() error {
 		if _, err := ListenPort(c.Listen); err != nil {
 			return err
 		}
+	}
+	if err := validateYesNo("WEB_TERMINAL_HOST", c.WebTerminalHost); err != nil {
+		return err
+	}
+	if err := validateYesNo("WEB_TERMINAL_CONTAINER", c.WebTerminalContainer); err != nil {
+		return err
 	}
 	return nil
 }
@@ -209,6 +250,8 @@ var fields = []field{
 	{"UDOCKER_BUNDLE", func(c *Config) *string { return &c.UdockerBundle }, false},
 	{"SLURM_ENROLL_TOKEN", func(c *Config) *string { return &c.SlurmEnrollToken }, true},
 	{"SLURM_NODE", func(c *Config) *string { return &c.SlurmNode }, true},
+	{"WEB_TERMINAL_HOST", func(c *Config) *string { return &c.WebTerminalHost }, true},
+	{"WEB_TERMINAL_CONTAINER", func(c *Config) *string { return &c.WebTerminalContainer }, true},
 }
 
 func (c Config) values() []string {
@@ -308,7 +351,34 @@ func Write(stateDir string, c Config) error {
 	if err := tmp.Close(); err != nil {
 		return err
 	}
-	return os.Rename(tmp.Name(), Path(stateDir))
+	dst := Path(stateDir)
+	preserveOwner(dst, tmp.Name())
+	return os.Rename(tmp.Name(), dst)
+}
+
+// UpdateWebTerminal atomically updates WEB_TERMINAL_HOST and/or
+// WEB_TERMINAL_CONTAINER in an existing gpuworks-agent.conf. Nil pointers leave
+// the corresponding field untouched.
+func UpdateWebTerminal(stateDir string, host, container *bool) error {
+	c, err := Load(stateDir)
+	if err != nil {
+		return err
+	}
+	if host != nil {
+		if *host {
+			c.WebTerminalHost = "yes"
+		} else {
+			c.WebTerminalHost = "no"
+		}
+	}
+	if container != nil {
+		if *container {
+			c.WebTerminalContainer = "yes"
+		} else {
+			c.WebTerminalContainer = "no"
+		}
+	}
+	return Write(stateDir, c)
 }
 
 func hasControl(s string) bool {

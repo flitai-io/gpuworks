@@ -245,6 +245,8 @@
     "ENV_HOST_ACCESS_REFUSED": "{{key}} hands devices of the node beyond the granted cards to the container, which the platform refuses by default. Remove it, or ask a platform administrator to allow host access for containers under Settings → Security.",
     "CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG": "server.yaml sets allow_container_host_access to false, so this cannot be enabled from the console. Set it to true in server.yaml and restart the server.",
     "WEBTERM_RESTRICTED_BY_SERVER_CONFIG": "server.yaml sets webterm_max_mode to {{max_mode}}, blocking {{target}} terminals. Update webterm_max_mode in server.yaml and restart the server.",
+    "WEBTERM_DISABLED_ON_NODE": "{{target}} terminal is disabled on this node. Run on the node: {{fix}}",
+    "TERMINAL_NODE_WINDOW_EXPIRED": "The temporary terminal window on this node expired. Re-authorize on the node to reconnect.",
     "CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG": "server.yaml sets console_upgrade to {{mode}}, disabling console upgrades. Upgrade on the server host, or set console_upgrade to signed_only or all and restart.",
     "CONSOLE_UPGRADE_SIGNATURE_REQUIRED": "This archive lacks an official RELEASE.sig signature (console_upgrade: {{mode}}). Upload an official signed archive, upgrade on the host, or set console_upgrade: all and restart.",
     "CONSOLE_UPGRADE_SIGNATURE_INVALID": "Release archive signature verification failed ({{reason}}). Download an intact official release archive and try again.",

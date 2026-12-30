@@ -92,7 +92,7 @@ Private files retain their own 0600 permissions.
   - Tokens are not stored in the database or displayed in the UI. Inference engine ports remain published only on `127.0.0.1`.
   - Regenerating the node token rotates the TLS keys and all instance tokens together.
 - The gateway's Playground entry point returns 404 for paths outside the API contract. Public `/v1` does not perform this check and lets the engine handle them; see [OpenAI-Compatible Gateway](openai-gateway.md#支持的操作). Sleeping or unavailable instances return 503. Logs redact external commands and credentials.
-- Web terminals (node host, inference container, and compute container terminals) are subject to `webterm_max_mode` in `server.yaml` (`off` / `container` / `host`, default `host`), a kill switch, concurrency limits, idle timeouts, and audit policies. Turning off the kill switch replicates across all cluster members and immediately terminates active sessions (`TERMINAL_DISABLED_BY_POLICY`); the admin disconnect endpoints (`disconnect-all` / single `disconnect`) act on active sessions held by the server member handling the request (`TERMINAL_DISCONNECTED_BY_ADMIN`).
+- Web terminals (node host, inference container, and compute container terminals) are subject to `webterm_max_mode` in `server.yaml` (`off` / `container` / `host`, default `host`), per-node agent sovereignty (`--enable-web-terminal-host` / `--enable-web-terminal-container` and the `gpuworks-agent web-terminal` hot-control CLI over the `0600` `<state>/agent.sock`, both enabled by default), a kill switch, concurrency limits, idle timeouts, and audit policies. Turning off the kill switch replicates across all cluster members and immediately terminates active sessions (`TERMINAL_DISABLED_BY_POLICY`); disabling on the node or expiring a temporary allow window immediately terminates matching sessions (`TERMINAL_NODE_WINDOW_EXPIRED` / `WEBTERM_DISABLED_ON_NODE`); the admin disconnect endpoints (`disconnect-all` / single `disconnect`) act on active sessions held by the server member handling the request (`TERMINAL_DISCONNECTED_BY_ADMIN`).
 
 For security model tradeoffs (reliance on reverse proxy TLS, token visibility in target processes, and trust boundaries), see [Security Model](../explanation/security-model.md). Production deployments should also back up the database and master key, and rotate the admin password/API key.
 
@@ -112,4 +112,4 @@ For security model tradeoffs (reliance on reverse proxy TLS, token visibility in
 
 <!-- translation-source-sha256: fd0c5424e439da2be0e3d92acedded1073cc6c0326c12004f973de495eab8d24 ## Directory Permissions for udocker/runveil -->
 
-<!-- translation-source-sha256: 260244318ed9954b4aa502361898278ff15d3b9a2694ee58181bedceb224bb03 ## Network Connections and Terminal Access -->
+<!-- translation-source-sha256: 4662a993ab498a979d3928cab61d9a9d8e103402b2b2ead8ecf571ca99556fc5 ## Network Connections and Terminal Access -->

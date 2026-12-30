@@ -267,9 +267,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/nodes/{}/ssh": "查看节点 SSH 凭据配置（不含明文密钥）",
 
-	"/api/v1/nodes/{}/terminal": "打开 Web 终端会话（WS upgrade；host 或 container target）。受 `server.yaml` 的 `webterm_max_mode`（`off`/`container`/`host`）约束，超限时 403 `WEBTERM_RESTRICTED_BY_SERVER_CONFIG`。客户端可发 `{\"type\":\"ping\"}` 保活，服务端回 `{\"type\":\"pong\"}`（不刷新空闲超时）。会话结束时服务端发 `{\"type\":\"exit\",\"code\":…}`；不是 Shell 自己退出时另带 `cause`（`{code, message}`，`message` 为英文 fallback）：`TERMINAL_AGENT_DISCONNECTED`（与节点 agent 的连接被切断）、`TERMINAL_INPUT_FAILED`（节点上的 Shell 不再接收输入，连接本身没断）、`TERMINAL_ACCESS_ENDED`（会话期间调用方的登录或终端权限失效）、`TERMINAL_ACCESS_UNCHECKED`（服务端一时无法复核调用方的权限，不是拒绝）、`TERMINAL_DISABLED_BY_POLICY`（终端总开关被关闭，会话立即断开）、`TERMINAL_DISCONNECTED_BY_ADMIN`（管理员主动断开该会话）；空闲超时带 `reason`。没有 exit 就断开的连接是与控制面的连接中断",
+	"/api/v1/nodes/{}/terminal": "打开 Web 终端会话（WS upgrade；host 或 container target）。受 `server.yaml` 的 `webterm_max_mode`（超限时 403 `WEBTERM_RESTRICTED_BY_SERVER_CONFIG`）与节点本地 Agent 策略（节点禁用时 403 `WEBTERM_DISABLED_ON_NODE`，`params.fix` 给出节点启用命令）约束。客户端可发 `{\"type\":\"ping\"}` 保活，服务端回 `{\"type\":\"pong\"}`（不刷新空闲超时）。会话结束时服务端发 `{\"type\":\"exit\",\"code\":…}`；不是 Shell 自己退出时另带 `cause`（`{code, message}`，`message` 为英文 fallback）：`TERMINAL_AGENT_DISCONNECTED`、`TERMINAL_INPUT_FAILED`、`TERMINAL_ACCESS_ENDED`、`TERMINAL_ACCESS_UNCHECKED`、`TERMINAL_DISABLED_BY_POLICY`、`TERMINAL_NODE_WINDOW_EXPIRED`、`WEBTERM_DISABLED_ON_NODE`、`TERMINAL_DISCONNECTED_BY_ADMIN`；空闲超时带 `reason`。没有 exit 就断开的连接是与控制面的连接中断",
 
-	"/api/v1/nodes/{}/terminal/settings": "该节点终端能力与限制（kill switch、`max_mode`、`host_allowed`/`host_reason_code`、`container_allowed`、并发上限等）",
+	"/api/v1/nodes/{}/terminal/settings": "该节点终端能力与限制（kill switch、`max_mode`、`host_allowed`/`host_reason_code`/`host_fix`、`container_allowed`/`container_reason_code`/`container_fix`、并发上限等）",
 
 	"/api/v1/notices": "页头通知铃铛 `{notices: [{id, severity, kind, title?, body?, url?, published_at, read}], unread}`：发布方签名发布的、适用于本安装的通知（`kind` 为 `security` / `release` / `event`，`title`/`body` 按语言给出纯文本）；按紧急程度、再按时间排序，`read` 与 `unread` 按调用者计算",
 

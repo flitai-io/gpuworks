@@ -9,6 +9,13 @@ const (
 	// server.yaml's webterm_max_mode ("off" or "container") does not allow the
 	// requested target ("host" or "container"). Params: target, max_mode.
 	ErrorWebTermRestrictedByServerConfig = "WEBTERM_RESTRICTED_BY_SERVER_CONFIG"
+	// ErrorWebTermDisabledOnNode refuses opening a web terminal (or ends one)
+	// when the target is disabled by the node agent's local web-terminal policy.
+	// Params: target, node_uuid, fix.
+	ErrorWebTermDisabledOnNode = "WEBTERM_DISABLED_ON_NODE"
+	// ErrorTerminalNodeWindowExpired ends an active web terminal session when
+	// the node agent's temporary web-terminal allow window expires.
+	ErrorTerminalNodeWindowExpired = "TERMINAL_NODE_WINDOW_EXPIRED"
 	// ErrorTerminalDisabledByPolicy ends an active web terminal session when
 	// the platform kill switch is turned off or server.yaml no longer allows
 	// the target.

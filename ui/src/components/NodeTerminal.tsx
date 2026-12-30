@@ -99,7 +99,7 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
           ended = true;
           lockInput();
           const msg = pre.host_reason_code
-            ? productMessageText(tCommon, { code: pre.host_reason_code, params: { target: "host", max_mode: pre.max_mode ?? "container" }, message: pre.host_reason ?? "" })
+            ? productMessageText(tCommon, { code: pre.host_reason_code, params: { target: "host", max_mode: pre.max_mode ?? "container", fix: pre.host_fix ?? "gpuworks-agent web-terminal --enable-host 30m" }, message: pre.host_reason ?? "" })
             : (terminalPreflightReason(pre.host_reason ?? "", t) || t("terminalView.cannotOpen"));
           setStatus({ kind: "error", message: msg });
           return;
@@ -107,8 +107,8 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
         if (target === "container" && (pre.container_allowed === false || !pre.container_supported)) {
           ended = true;
           lockInput();
-          const msg = pre.max_mode === "off"
-            ? productMessageText(tCommon, { code: "WEBTERM_RESTRICTED_BY_SERVER_CONFIG", params: { target: "container", max_mode: "off" }, message: pre.container_reason })
+          const msg = pre.container_reason_code
+            ? productMessageText(tCommon, { code: pre.container_reason_code, params: { target: "container", max_mode: pre.max_mode ?? "off", fix: pre.container_fix ?? "gpuworks-agent web-terminal --enable-container 30m" }, message: pre.container_reason })
             : (terminalPreflightReason(pre.container_reason, t) || t("terminalView.containerUnsupported"));
           setStatus({ kind: "error", message: msg });
           return;

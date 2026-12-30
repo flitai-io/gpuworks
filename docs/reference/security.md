@@ -92,6 +92,6 @@ agent 每次使用 runtime 前会检查专用用户能否“穿越”（x）stat
   - 令牌不落库、不在界面显示；推理引擎端口仍只发布在 `127.0.0.1`。
   - 重新生成节点 token 会同时轮换 TLS 密钥和全部实例令牌。
 - 网关的 Playground 入口对 API contract（接口契约）外的路径返回 404；公网 `/v1` 不做这项检查，由引擎处理，见 [OpenAI 兼容网关](openai-gateway.md#支持的操作)。睡眠/不可用实例返回 503；日志会脱敏外部命令和凭证。
-- web terminal（Web 终端，含节点宿主机、推理容器与算力容器终端）受 `server.yaml` 的 `webterm_max_mode`（`off` / `container` / `host`，默认 `host`）、kill switch（总开关）、并发上限、空闲超时和审计策略约束。关闭总开关后会通过持久化设置同步到集群所有成员并立即断开全部活跃会话（`TERMINAL_DISABLED_BY_POLICY`）；管理员主动断开接口（`disconnect-all` / 单条 `disconnect`）作用于当前接收请求的 server 成员上的活跃会话（`TERMINAL_DISCONNECTED_BY_ADMIN`）。
+- web terminal（Web 终端，含节点宿主机、推理容器与算力容器终端）受 `server.yaml` 的 `webterm_max_mode`（`off` / `container` / `host`，默认 `host`）、节点本地 Agent 策略（`--enable-web-terminal-host` / `--enable-web-terminal-container` 与 `gpuworks-agent web-terminal` 热控制 CLI，经 0600 `<state>/agent.sock` 生效，默认均开启）、kill switch（总开关）、并发上限、空闲超时和审计策略约束。关闭总开关后会通过持久化设置同步到集群所有成员并立即断开全部活跃会话（`TERMINAL_DISABLED_BY_POLICY`）；节点本地收紧或临时放行到期会立即断开对应活跃会话（`TERMINAL_NODE_WINDOW_EXPIRED` / `WEBTERM_DISABLED_ON_NODE`）；管理员主动断开接口（`disconnect-all` / 单条 `disconnect`）作用于当前接收请求的 server 成员上的活跃会话（`TERMINAL_DISCONNECTED_BY_ADMIN`）。
 
 安全模型中的取舍（反代 TLS 依赖、token 在目标进程可见性、信任边界）见[安全模型说明](../explanation/security-model.md)。生产部署还应备份数据库和 master key，并轮换 admin 密码/API key。

@@ -30,6 +30,8 @@ func newLaunchFlags(fs *flag.FlagSet) *launchFlags {
 	fs.StringVar(&l.conf.ConnectMode, "connect-mode", "", "connect mode: agent_dial | server_dial")
 	fs.StringVar(&l.conf.Listen, "listen", "", "server_dial listen address (default "+agentconf.DefaultListen+")")
 	fs.StringVar(&l.conf.RuntimeDriver, "driver", "", "force runtime driver: docker | udocker | nerdctl | host | kube | none")
+	fs.StringVar(&l.conf.WebTerminalHost, "enable-web-terminal-host", "", "allow host web terminal on this node: yes (default) | no")
+	fs.StringVar(&l.conf.WebTerminalContainer, "enable-web-terminal-container", "", "allow container web terminal on this node: yes (default) | no")
 	return l
 }
 
@@ -48,6 +50,8 @@ var launchEnv = []struct {
 	{"GPUWORKS_UDOCKER_BUNDLE", func(c *agentconf.Config) *string { return &c.UdockerBundle }},
 	{"GPUWORKS_SLURM_ENROLL_TOKEN", func(c *agentconf.Config) *string { return &c.SlurmEnrollToken }},
 	{"GPUWORKS_SLURM_NODE", func(c *agentconf.Config) *string { return &c.SlurmNode }},
+	{"GPUWORKS_ENABLE_WEB_TERMINAL_HOST", func(c *agentconf.Config) *string { return &c.WebTerminalHost }},
+	{"GPUWORKS_ENABLE_WEB_TERMINAL_CONTAINER", func(c *agentconf.Config) *string { return &c.WebTerminalContainer }},
 }
 
 func (l *launchFlags) stateDir() string {
@@ -128,6 +132,10 @@ func (l *launchFlags) resolve(getenv func(string) string) (conf agentconf.Config
 			conf.Listen = l.conf.Listen
 		case "driver":
 			conf.RuntimeDriver = l.conf.RuntimeDriver
+		case "enable-web-terminal-host":
+			conf.WebTerminalHost = l.conf.WebTerminalHost
+		case "enable-web-terminal-container":
+			conf.WebTerminalContainer = l.conf.WebTerminalContainer
 		}
 	})
 	l.fromFile = fromFile
@@ -162,7 +170,7 @@ func (l *launchFlags) resumeArgs(conf agentconf.Config, stateDir string, fromFil
 		args := []string{"--state", stateDir}
 		l.fs.Visit(func(f *flag.Flag) {
 			switch f.Name {
-			case "server", "token", "connect-mode", "listen", "driver":
+			case "server", "token", "connect-mode", "listen", "driver", "enable-web-terminal-host", "enable-web-terminal-container":
 				args = append(args, "--"+f.Name, f.Value.String())
 			}
 		})
@@ -193,6 +201,8 @@ func configure(args []string, stdin io.Reader, out io.Writer) error {
 	fs.StringVar(&c.MountRoot, "mount-root", "", "runtime mount root")
 	fs.StringVar(&c.UdockerBundle, "udocker-bundle", "", "offline udocker bundle directory")
 	fs.StringVar(&c.SlurmNode, "slurm-node", "", "this node's Slurm name: the stdin token is then a Slurm cluster entry's enrollment token, which the agent trades for its node token on every start")
+	fs.StringVar(&c.WebTerminalHost, "enable-web-terminal-host", "", "allow host web terminal on this node: yes (default) | no")
+	fs.StringVar(&c.WebTerminalContainer, "enable-web-terminal-container", "", "allow container web terminal on this node: yes (default) | no")
 	if err := fs.Parse(args); err != nil {
 		return err
 	}
@@ -210,6 +220,18 @@ func configure(args []string, stdin io.Reader, out io.Writer) error {
 		c.SlurmEnrollToken = token
 	} else {
 		c.Token = token
+	}
+	// Preserve an operator's existing node-local web-terminal policy when
+	// reinstalling or reconfiguring without explicitly passing the flags.
+	if strings.TrimSpace(c.WebTerminalHost) == "" || strings.TrimSpace(c.WebTerminalContainer) == "" {
+		if prev, err := agentconf.Load(*state); err == nil {
+			if strings.TrimSpace(c.WebTerminalHost) == "" {
+				c.WebTerminalHost = prev.WebTerminalHost
+			}
+			if strings.TrimSpace(c.WebTerminalContainer) == "" {
+				c.WebTerminalContainer = prev.WebTerminalContainer
+			}
+		}
 	}
 	if err := agentconf.Write(*state, c); err != nil {
 		return err

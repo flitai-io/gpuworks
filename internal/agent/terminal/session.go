@@ -55,6 +55,11 @@ type Spec struct {
 	// completes it before emitting a terminal outcome. The owner supplies its
 	// own fresh bounded context. Nil preserves the host-only lifecycle.
 	Cleanup func() error
+	// Cancel, when non-nil, terminates the session locally when a reason string
+	// is sent (for example, when the node's local terminal policy disables the
+	// target or a temporary allow window expires). Serve reaps the process
+	// group and sends a TermExit frame carrying that reason.
+	Cancel <-chan string
 	// writeInput, set by a test, takes the peer's input in place of the
 	// session's pty, so that one session's pty can refuse it.
 	writeInput func(*Session, []byte) (int, error)

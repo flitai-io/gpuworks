@@ -10,7 +10,9 @@ import (
 	"github.com/coder/websocket"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
 )
 
@@ -185,10 +187,25 @@ func pumpAgentToClient(ctx context.Context, tw *termWriter, stream net.Conn, ses
 				return webterm.ReasonShellExited
 			}
 			msg := termServerMsg{Type: "exit", Code: &code, Reason: reason}
-			if reason == proto.TermExitInputFailed {
+			switch reason {
+			case proto.TermExitInputFailed:
 				msg.Reason, msg.Cause = "", terminalInputFailed()
 				writeTermMsg(ctx, tw, msg)
 				return webterm.ReasonInputFailed
+			case proto.TermExitNodeWindowExpired:
+				msg.Reason, msg.Cause = "", &dto.ProductMessage{
+					Code:    messages.ErrorTerminalNodeWindowExpired,
+					Message: "the temporary web-terminal allow window on this node expired; re-authorize on the node with gpuworks-agent web-terminal to reconnect",
+				}
+				writeTermMsg(ctx, tw, msg)
+				return webterm.ReasonPolicyClosed
+			case proto.TermExitDisabledOnNode:
+				msg.Reason, msg.Cause = "", &dto.ProductMessage{
+					Code:    messages.ErrorWebTermDisabledOnNode,
+					Message: "web terminal was disabled on this node by local agent policy; run gpuworks-agent web-terminal on the node to re-enable",
+				}
+				writeTermMsg(ctx, tw, msg)
+				return webterm.ReasonPolicyClosed
 			}
 			writeTermMsg(ctx, tw, msg)
 			return webterm.ReasonShellExited

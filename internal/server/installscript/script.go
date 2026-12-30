@@ -104,6 +104,8 @@ STATE_DIR="${GPUWORKS_STATE_DIR:-}"
 # A Slurm node's agent holds its cluster entry's enrollment token (see above).
 SLURM_NODE="${GPUWORKS_SLURM_NODE:-}"
 RUN_AS="${GPUWORKS_RUN_AS:-}"
+WEB_TERMINAL_HOST="${GPUWORKS_ENABLE_WEB_TERMINAL_HOST:-}"
+WEB_TERMINAL_CONTAINER="${GPUWORKS_ENABLE_WEB_TERMINAL_CONTAINER:-}"
 # --no-sudo installs with the caller's own rights although sudo works: the SSH
 # onboarding passes it when sudo could not claim the install directory and it
 # fell back to one the user can write.
@@ -126,6 +128,10 @@ while [ $# -gt 0 ]; do
     --no-sudo) NO_SUDO=1; shift ;;
     --slurm-node) SLURM_NODE="$2"; shift 2 ;;
     --run-as) RUN_AS="$2"; shift 2 ;;
+    --enable-web-terminal-host) WEB_TERMINAL_HOST="$2"; shift 2 ;;
+    --enable-web-terminal-host=*) WEB_TERMINAL_HOST="${1#*=}"; shift ;;
+    --enable-web-terminal-container) WEB_TERMINAL_CONTAINER="$2"; shift 2 ;;
+    --enable-web-terminal-container=*) WEB_TERMINAL_CONTAINER="${1#*=}"; shift ;;
     *) shift ;;
   esac
 done
@@ -321,6 +327,8 @@ fi
 set -- --state "$STATE_DIR" --connect-mode "$CONNECT_MODE" --listen "$LISTEN_ADDR" --driver "$RUNTIME_DRIVER" --mount-root "$RUNTIME_MOUNT_ROOT" --udocker-bundle "$UDOCKER_BUNDLE"
 if [ -n "$SERVER_URL" ]; then set -- "$@" --server "$SERVER_URL"; fi
 if [ -n "$SLURM_NODE" ]; then set -- "$@" --slurm-node "$SLURM_NODE"; fi
+if [ -n "$WEB_TERMINAL_HOST" ]; then set -- "$@" --enable-web-terminal-host "$WEB_TERMINAL_HOST"; fi
+if [ -n "$WEB_TERMINAL_CONTAINER" ]; then set -- "$@" --enable-web-terminal-container "$WEB_TERMINAL_CONTAINER"; fi
 printf '%s\n' "$TOKEN" | "$BIN" configure "$@"
 if [ -n "$RUN_AS" ]; then
   # The configuration is written as the installing user and holds a token the

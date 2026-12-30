@@ -245,6 +245,8 @@
     "ENV_HOST_ACCESS_REFUSED": "{{key}} 会把授予的卡之外的节点设备交给容器，平台默认拒绝。请去掉这一项，或请平台管理员在「设置 → 安全」中允许容器取得宿主访问。",
     "CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG": "server.yaml 中 allow_container_host_access 为 false，无法在此开启。请改为 true 并重启 server。",
     "WEBTERM_RESTRICTED_BY_SERVER_CONFIG": "server.yaml 中 webterm_max_mode 为 {{max_mode}}，禁止打开 {{target}} 终端。请修改该项并重启 server。",
+    "WEBTERM_DISABLED_ON_NODE": "该节点已在本地禁用 {{target}} 终端。请在节点执行：{{fix}}",
+    "TERMINAL_NODE_WINDOW_EXPIRED": "该节点的临时终端放行已到期，会话已断开。请在节点重新授权后重连。",
     "CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG": "server.yaml 中 console_upgrade 为 {{mode}}，禁止控制台升级。请在宿主机升级，或改为 signed_only/all 并重启。",
     "CONSOLE_UPGRADE_SIGNATURE_REQUIRED": "该归档缺少官方签名 RELEASE.sig（console_upgrade: {{mode}}）。请上传官方签名包、在宿主机升级，或改为 all 并重启。",
     "CONSOLE_UPGRADE_SIGNATURE_INVALID": "该升级归档的发布签名校验失败（{{reason}}），已拒绝执行。请重新下载官方完整发布包。",

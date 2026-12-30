@@ -203,6 +203,10 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	switch target {
 	case proto.TermTargetHost:
 		ref = "" // a host pty has nothing to reference
+		if a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(node.UUID), proto.TermTargetHost, node.RuntimeDriver) {
+			writeWebTermDisabledOnNode(w, proto.TermTargetHost, node.UUID)
+			return
+		}
 	case proto.TermTargetContainer:
 		if ref == "" {
 			writeErr(w, http.StatusBadRequest, errTerminalTargetRef)
@@ -217,6 +221,10 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 			cap = proto.CapWebtermContainerUdocker
 		}
 		if a.d.NodeCaps == nil || !hasCap(a.d.NodeCaps(node.UUID), cap) {
+			if a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(node.UUID), proto.TermTargetContainer, node.RuntimeDriver) {
+				writeWebTermDisabledOnNode(w, proto.TermTargetContainer, node.UUID)
+				return
+			}
 			if isUdockerRuntime(node.RuntimeDriver) {
 				writeErr(w, http.StatusBadRequest, errUdockerNoContainerTerm)
 			} else {
@@ -380,41 +388,80 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 	}
 
 	hostAllowed := canOpen && hostAllowedByConfig
-	hostReason, hostReasonCode := reason, reasonCode
+	hostReason, hostReasonCode, hostFix := reason, reasonCode, ""
 	if canOpen && !hostAllowedByConfig {
 		hostReasonCode = messages.ErrorWebTermRestrictedByServerConfig
 		hostReason = "server.yaml sets webterm_max_mode to \"" + maxMode + "\", which does not allow host terminals; change webterm_max_mode to \"host\" in server.yaml and restart the server"
+	} else if canOpen && a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(uuid), proto.TermTargetHost, nodeRow.RuntimeDriver) {
+		hostAllowed = false
+		hostReasonCode = messages.ErrorWebTermDisabledOnNode
+		hostFix = webTermNodeFixCommand(proto.TermTargetHost)
+		hostReason = "host web terminal is disabled on this node; run `" + hostFix + "` (or `forever`) on the node"
 	}
 
 	// Container terminals are runtime-specific. Docker has a true exec/attach;
 	// udocker advertises a controlled shell that starts a fresh proot process and
 	// reconstructs the workload context from its persisted spec.
 	containerSupported, containerReason, containerRuntime, containerCapability := a.containerTerminalPreflight(uuid)
+	containerReasonCode, containerFix := "", ""
 	if !containerAllowedByConfig {
 		containerSupported = false
+		containerReasonCode = messages.ErrorWebTermRestrictedByServerConfig
 		containerReason = "server.yaml sets webterm_max_mode to \"" + maxMode + "\"; change webterm_max_mode to \"container\" or \"host\" in server.yaml and restart the server"
+	} else if !containerSupported && a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(uuid), proto.TermTargetContainer, nodeRow.RuntimeDriver) {
+		containerReasonCode = messages.ErrorWebTermDisabledOnNode
+		containerFix = webTermNodeFixCommand(proto.TermTargetContainer)
+		containerReason = "container web terminal is disabled on this node; run `" + containerFix + "` (or `forever`) on the node"
 	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"enabled":              cfg.Enabled,
-		"max_mode":             maxMode,
-		"host_allowed":         hostAllowed,
-		"host_reason":          hostReason,
-		"host_reason_code":     hostReasonCode,
-		"container_allowed":    canOpen && containerAllowedByConfig && containerSupported,
-		"idle_timeout_min":     cfg.IdleTimeoutMin,
-		"max_per_node":         cfg.MaxPerNode,
-		"max_global":           cfg.MaxGlobal,
-		"active_total":         total,
-		"active_node":          node,
-		"can_open":             canOpen,
-		"reason":               reason,
-		"reason_code":          reasonCode,
-		"container_supported":  containerSupported,
-		"container_reason":     containerReason,
-		"container_runtime":    containerRuntime,
-		"container_capability": containerCapability,
+		"enabled":               cfg.Enabled,
+		"max_mode":              maxMode,
+		"host_allowed":          hostAllowed,
+		"host_reason":           hostReason,
+		"host_reason_code":      hostReasonCode,
+		"host_fix":              hostFix,
+		"container_allowed":     canOpen && containerAllowedByConfig && containerSupported,
+		"container_reason_code": containerReasonCode,
+		"container_fix":         containerFix,
+		"idle_timeout_min":      cfg.IdleTimeoutMin,
+		"max_per_node":          cfg.MaxPerNode,
+		"max_global":            cfg.MaxGlobal,
+		"active_total":          total,
+		"active_node":           node,
+		"can_open":              canOpen,
+		"reason":                reason,
+		"reason_code":           reasonCode,
+		"container_supported":   containerSupported,
+		"container_reason":      containerReason,
+		"container_runtime":     containerRuntime,
+		"container_capability":  containerCapability,
 	})
+}
+
+func webTermNodeFixCommand(target string) string {
+	return "gpuworks-agent web-terminal --enable-" + target + " 30m"
+}
+
+func nodeDisabledWebTermTarget(caps []string, target, runtimeDriver string) bool {
+	if !hasCap(caps, proto.CapWebtermPolicy) {
+		return false
+	}
+	switch target {
+	case proto.TermTargetHost:
+		return !hasCap(caps, proto.CapWebtermHost)
+	case proto.TermTargetContainer:
+		return !hasCap(caps, proto.CapWebtermContainerAllow)
+	default:
+		return false
+	}
+}
+
+func writeWebTermDisabledOnNode(w http.ResponseWriter, target, nodeUUID string) {
+	fix := webTermNodeFixCommand(target)
+	writeProductError(w, http.StatusForbidden, messages.ErrorWebTermDisabledOnNode,
+		target+" web terminal is disabled on this node by local agent policy; run `"+fix+"` (or `forever`) on the node to allow it",
+		map[string]any{"target": target, "node_uuid": nodeUUID, "fix": fix})
 }
 
 // containerTerminalPreflight is deliberately runtime-specific. A generic

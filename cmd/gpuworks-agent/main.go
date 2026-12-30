@@ -36,6 +36,7 @@ import (
 	udockernative "gpuworks.ai/gpuworks/internal/agent/runtime/udocker/native"
 	"gpuworks.ai/gpuworks/internal/agent/runveilcli"
 	"gpuworks.ai/gpuworks/internal/agent/simulate"
+	"gpuworks.ai/gpuworks/internal/agent/terminal"
 	"gpuworks.ai/gpuworks/internal/agentconf"
 	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/debuglog"
@@ -118,6 +119,11 @@ func main() {
 	case "configure":
 		if err := configure(os.Args[2:], os.Stdin, os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintf(os.Stderr, "gpuworks-agent configure: %v\n", err)
+			os.Exit(1)
+		}
+	case "web-terminal":
+		if err := webTerminal(os.Args[2:], os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintf(os.Stderr, "gpuworks-agent web-terminal: %v\n", err)
 			os.Exit(1)
 		}
 	case "install-service":
@@ -213,6 +219,8 @@ func run(log *slog.Logger, args []string) error {
 		alignKubeAgent(log, conf.Server, conf.Token)
 	}
 	cfg.ConnectMode, cfg.ListenAddr, cfg.ForceDriver = conf.Mode(), conf.Listen, conf.RuntimeDriver
+	cfg.TerminalPolicy = terminal.NewPolicy(conf.WebTerminalHostEnabled(), conf.WebTerminalContainerEnabled())
+	defer cfg.TerminalPolicy.Close()
 	// The runtime reads these two where it uses them; the file is one more
 	// place they come from.
 	for name, value := range map[string]string{"GPUWORKS_RUNTIME_MOUNT_ROOT": conf.MountRoot, "GPUWORKS_UDOCKER_BUNDLE": conf.UdockerBundle} {

@@ -405,6 +405,8 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 | `--driver NAME` | 空（自动探测） | 强制运行时，取值同 `run` |
 | `--mount-root DIR` | 空 | 非 root 运行时放 bind-mount 源的目录 |
 | `--udocker-bundle DIR` | 空 | 离线 udocker 包目录 |
+| `--enable-web-terminal-host yes\|no` | `yes` | 是否允许在本节点打开宿主机 Web 终端（持久化写入 `WEB_TERMINAL_HOST`） |
+| `--enable-web-terminal-container yes\|no` | `yes` | 是否允许在本节点打开容器 Web 终端（持久化写入 `WEB_TERMINAL_CONTAINER`） |
 
 - 写入前按与 `run` 相同的规则校验：缺 token、`agent_dial` 缺 server、地址或监听端口非法、值里有换行或控制字符都拒绝，不写文件。
 - 先写同目录的临时文件再改名，所以同时启动的 agent 读到的是旧文件或新文件，不会读到半份。
@@ -428,6 +430,8 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 | `--image-pull-max-connections N` | `$GPUWORKS_IMAGE_PULL_MAX_CONNECTIONS` | runveil（udocker）节点拉取镜像时，到每个仓库 host（经代理时为代理）同时打开的连接数上限；`0` 或不设为自动（最多 16），`1` 为只用一条连接，最大 32，超出范围启动失败。应对只允许少量连接或对多连接限流的仓库与代理，不是日常设置，见[限制镜像拉取的连接数](../how-to/configure-pull-settings.md#限制镜像拉取的连接数runveil-节点) |
 | `--stall-report-after DURATION` | 无 | 默认 `3s`。一次日志写入等待超过这个时长时，把全部 goroutine 的堆栈记为卡顿报告（`<state>/stalls/`）；`0` 关闭 |
 | `--dcgm MODE` | `$GPUWORKS_DCGM`，默认 `off` | 可选 DCGM SM 占用探针：`off` / `auto`（仅当 `dcgmi` 在 PATH 上才启用） |
+| `--enable-web-terminal-host yes\|no` | `$GPUWORKS_ENABLE_WEB_TERMINAL_HOST`，默认 `yes` | 本节点宿主机 Web 终端基线开关 |
+| `--enable-web-terminal-container yes\|no` | `$GPUWORKS_ENABLE_WEB_TERMINAL_CONTAINER`，默认 `yes` | 本节点容器 Web 终端基线开关 |
 
 - `--state` 默认：`$GPUWORKS_STATE_DIR`，否则 `/opt/gpuworks`（存在时）；macOS 上其次是 `~/gpuworks`（其中有 `gpuworks-agent.conf` 时）、`~/.gpuworks`（存在时）；否则用户配置目录下的 `gpuworks`，最后 `./gpuworks-state`。
 - `--data-lane`、`--stall-report-after`、`--dcgm`、`--image-pull-max-connections` 不属于配置文件，不被 `configure` 记录。
@@ -541,6 +545,20 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
   并发与长度列表元素必须是正整数，到达率是正数。
 - 执行与评测页共用同一套引擎，指标口径见[运行评测并解读报告](../how-to/benchmark.md#指标口径)。
 - 给了 `--tokenizer` 是 `exact` 模式，否则是 `estimate`；`agentic` 必须提供 tokenizer，且未给 `--concurrency-list` 时默认并发网格为 `1,2,4,8`，输入/输出长度由预设决定。
+
+## gpuworks-agent web-terminal
+
+在本节点实时查看或调整 Web 终端的本地放行策略，无需手动修改配置文件或重启 agent（经 `<state>/agent.sock` 0600 本地 Unix Socket 热生效，并立即向控制面刷新节点能力；临时授权到期或主动关闭时会立即断开本节点对应的在途 PTY 会话）：
+
+```bash
+gpuworks-agent web-terminal status
+gpuworks-agent web-terminal --enable-host 30m --enable-container 30m
+gpuworks-agent web-terminal --disable-host --enable-container forever
+```
+
+- `--enable-host <时长|forever>` / `--enable-container <时长|forever>`：临时放行（如 `30m`、`2h`，仅存内存倒计时，不改写磁盘配置，重启后回到基线）或永久开启（`forever`，同步原子写回 `gpuworks-agent.conf`）。
+- `--disable-host` / `--disable-container`：立即关闭对应目标并断开活跃会话，同时持久化写回 `gpuworks-agent.conf`。
+- agent 未运行时，永久修改（`--disable-*` / `forever`）直接更新 `gpuworks-agent.conf` 于下次启动生效；临时倒计时则提示需先启动 agent。
 
 ## gpuworks-agent runveil
 
