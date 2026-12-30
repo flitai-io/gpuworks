@@ -32,6 +32,7 @@
 - 修改后该用户的全部管理会话失效，平台 API 令牌和 API key 不受影响；`initial-credentials` 记录的是该用户时，server 尝试删除它（`reset-password` 同样处理）。
 - 忘记密码时由管理员在服务器上执行 `gpuworks reset-password`，不带 `--password` 时在终端里不回显地输入两次，避免密码进入命令历史。
 - 账号可在账户菜单的「两步验证」里绑定身份验证器应用（TOTP）；绑定后密码登录还要输入验证码，见[两步验证](api.md#两步验证)。丢了设备时，管理员在账号页重置它的两步验证，本地管理员由运维执行 `gpuworks reset-password`（同时清除两步验证）。
+- 管理员可在「设置 → 安全」启用高危操作二次身份确认（`step_up_mode`，默认 `off`，可选 `password`、`totp`、`password_and_totp`）。启用后，打开宿主机终端、放宽安全/终端/出站/认证/会话/MCP 策略、升级服务端或插件（含启用、回滚与覆盖）、轮换/导入平台 SSH 密钥、创建 `write` 平台令牌、授予管理员、绑定外部身份或重置他人密码/MFA 前需经 `POST /api/v1/auth/step-up` 完成验证（同一登录会话 5 分钟内有效）；收紧开关、断开终端和日常推理部署永不拦截。启用 `step_up_mode` 后，上述高危放宽路由需要交互式登录会话完成二次验证，因此 `write` 平台 API 令牌与 MCP `change_api` 无法调用这些放宽动作。二次验证窗口保存在各 server 成员内存中，若集群入口在多成员间轮询且未开启会话粘性，落到另一成员上的后续请求会提示重新验证。
 - 功能体验模式的控制台不能修改密码，其密码由主控制台「设置 › 通用 › 功能体验模式」管理。
 
 ## 凭证加密与安装文件
@@ -50,6 +51,7 @@ AI 服务/云厂商凭证（AI/provider）使用 server 的 AES-GCM secretbox �
 - Linux systemd 模式下，`gpuworks install` 默认以专用系统用户 `gpuworks` 运行单元；只有指定 `--service-user root` 才显式退回 root。
 - 首启密码只经 `<data>/initial-credentials`（默认 `0600`，可信 Linux 平台组为 `0660`）传递。单元文件是全局可读的，因此绝不写入密码。
 - `gpuworks upgrade` 先校验发布包的 sha256 再原子替换；探活失败时回滚到升级前快照。
+- 控制台升级默认受 `server.yaml` 的 `console_upgrade: signed_only` 约束：在线渠道按已签名索引校验，离线浏览器上传归档在执行前必须校验内嵌的官方 Ed25519 签名（`RELEASE.sig`）与二进制哈希（在此改动之前发布的旧归档不含 `RELEASE.sig`，如需离线上传可在宿主机执行 `sudo gpuworks upgrade --archive <file>` 或临时在 `server.yaml` 设为 `console_upgrade: all`）；设为 `off` 时彻底关闭控制台升级（返回 `403 CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG`），需在宿主机执行 CLI 升级。
 - server 不存储也不推断自己的对外地址。节点安装命令里的地址由调用方（浏览器、API 调用方、`--server`）显式给出，见 [ADR 0025](../adr/0025-server-holds-no-external-address.md)。
 - 安装与升级都会写审计到 `<data>/install-history.jsonl`（默认 `0600`；可信 Linux 平台组共享安装为 `0660`）。
 
@@ -57,9 +59,9 @@ AI 服务/云厂商凭证（AI/provider）使用 server 的 AES-GCM secretbox �
 
 能创建部署的人（成员级别即可）写的 docker 参数与挂载，默认不能让容器取得节点本身的访问权限：`--privileged`、宿主命名空间、docker 默认之外的能力、放宽的安全配置、宿主设备，以及挂载 `/etc`、`/var/run`、`/var/lib` 这类宿主系统目录，都会被拒绝。完整的清单见[取得宿主访问的项](deployment-launch-sources.md#取得宿主访问的项)，依据见 [ADR 0129](../adr/0129-container-host-access-refused-by-default.md)。
 
-- 平台管理员可以打开安全设置里的 `container_host_access`（默认关闭，控制台「设置 → 安全」，或 `PATCH /api/v1/security/settings`）放行；打开后能创建部署的人都能让容器拿到节点的 root 权限。
+- `server.yaml` 的 `allow_container_host_access`（默认 `false`）是机器级上限：关闭时不能经控制台开启 `container_host_access`（返回 `403 CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`），且用户自定义模板（`user`）和手工上传的未签名官方目录新增的宿主访问项同样被拒绝；只有服务器运维把 `allow_container_host_access` 设为 `true` 并重启 server 后，平台管理员才能在「设置 → 安全」中放行。升级提示：升级前已打开 `container_host_access` 的站点以及使用含宿主访问项的自定义模板的站点，存量部署照常运行、内置模板不受影响，但如需继续新建或克隆含宿主访问项的部署，须在 `server.yaml` 显式配置 `allow_container_host_access: true` 并重启，并确认安全开关已打开（另见[升级与版本兼容](../how-to/upgrade-and-compatibility.md)）。
 - 默认租户之外的部署不受这个开关放行：任何宿主路径、命名卷和宿主访问项都拒绝，编辑时也不沿用已有的。这些租户的账号也只能从服务端发起评测，不能从节点发起（403 `BENCHMARK_NODE_ORIGIN_NOT_ALLOWED`）。
-- 模板自带的这些参数照常生效，只在评估时警告：模板只有平台管理员能写。
+- 内置可信模板（`upstream`）自带的这些参数照常生效，只在评估时警告。
 - 已经带着这些项的部署不受开关影响，照常运行；成员可以编辑时保留它们，但不能新加，克隆也会被拒绝。
 - 挂载只按路径字面判断，节点上指向受保护目录的符号链接拦不住。
 - 部署的环境变量里，厂商运行时读来交出宿主设备的开关（如 `NVIDIA_MOFED=enabled`）跟这些项用同一个开关；改变宿主状态的昇腾选项（`ASCEND_VNPU_SPECS`、`ASCEND_RUNTIME_OPTIONS`）不论开关都拒绝；选卡变量只警告，由 agent 让它不起作用。见[厂商运行时读取的环境变量](deployment-launch-sources.md#厂商运行时读取的环境变量)。
@@ -91,6 +93,6 @@ agent 每次使用 runtime 前会检查专用用户能否“穿越”（x）stat
   - 令牌不落库、不在界面显示；推理引擎端口仍只发布在 `127.0.0.1`。
   - 重新生成节点 token 会同时轮换 TLS 密钥和全部实例令牌。
 - 网关的 Playground 入口对 API contract（接口契约）外的路径返回 404；公网 `/v1` 不做这项检查，由引擎处理，见 [OpenAI 兼容网关](openai-gateway.md#支持的操作)。睡眠/不可用实例返回 503；日志会脱敏外部命令和凭证。
-- web terminal（Web 终端）受 kill switch（总开关）、并发上限、空闲超时和审计策略约束。
+- web terminal（Web 终端，含节点宿主机、推理容器与算力容器终端）受 `server.yaml` 的 `webterm_max_mode`（`off` / `container` / `host`，默认 `host`）、节点本地 Agent 策略（`--enable-web-terminal-host` / `--enable-web-terminal-container` 与 `gpuworks-agent web-terminal` 热控制 CLI，经 0600 `<state>/agent.sock` 生效，默认均开启）、kill switch（总开关）、并发上限、空闲超时和审计策略约束。关闭总开关后会通过持久化设置同步到集群所有成员并立即断开全部活跃会话（`TERMINAL_DISABLED_BY_POLICY`）；节点本地收紧或临时放行到期会立即断开对应活跃会话（`TERMINAL_NODE_WINDOW_EXPIRED` / `WEBTERM_DISABLED_ON_NODE`）；管理员主动断开接口（`disconnect-all` / 单条 `disconnect`）作用于当前接收请求的 server 成员上的活跃会话（`TERMINAL_DISCONNECTED_BY_ADMIN`）。
 
 安全模型中的取舍（反代 TLS 依赖、token 在目标进程可见性、信任边界）见[安全模型说明](../explanation/security-model.md)。生产部署还应备份数据库和 master key，并轮换 admin 密码/API key。

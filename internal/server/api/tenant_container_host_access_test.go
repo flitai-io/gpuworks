@@ -81,7 +81,7 @@ func TestTenantContainerOptionsNameNoHostPath(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	rig := tenantRig(t, st)
+	rig := tenantRig(t, st, func(d *Deps) { d.Server = StaticServerSettings{ContainerHostAccessAllow: true} })
 	callers := map[string]string{
 		"administrator": tenantSession(t, rig, 2, "t2-admin", auth.RoleAdmin),
 		"member":        tenantSession(t, rig, 2, "t2-member", "user"),
@@ -178,7 +178,7 @@ func TestTenantContainerOptionsNameNoHostPath(t *testing.T) {
 func TestTenantContainerOptionsStoredAreNotKept(t *testing.T) {
 	_, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
-	rig := tenantRig(t, st)
+	rig := tenantRig(t, st, func(d *Deps) { d.Server = StaticServerSettings{ContainerHostAccessAllow: true} })
 	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
 		t.Fatal(err)
 	}

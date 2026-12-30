@@ -162,7 +162,11 @@ func DecodeResize(payload []byte) (rows, cols uint16, err error) {
 // session's pty took no more input while the stream to the server stood: the
 // shell's side ended the session, not the connection. It is a code, not
 // text; the server turns it into the console's cause.
-const TermExitInputFailed = "TERMINAL_INPUT_FAILED"
+const (
+	TermExitInputFailed       = "TERMINAL_INPUT_FAILED"
+	TermExitNodeWindowExpired = "TERMINAL_NODE_WINDOW_EXPIRED"
+	TermExitDisabledOnNode    = "WEBTERM_DISABLED_ON_NODE"
+)
 
 // EncodeExit builds a TermExit payload: a 4-byte big-endian exit code followed
 // by an optional human-readable reason (idle timeout, killed, and so on).

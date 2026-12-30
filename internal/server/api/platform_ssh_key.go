@@ -56,6 +56,9 @@ func (a *apiHandlers) getPlatformSSHKey(w http.ResponseWriter, r *http.Request) 
 // authorized the old public key stop accepting the server until the new one
 // is authorized; the UI says so before calling this.
 func (a *apiHandlers) rotatePlatformSSHKey(w http.ResponseWriter, r *http.Request) {
+	if !a.requireStepUp(w, r, "ssh_key") {
+		return
+	}
 	hostname, _ := os.Hostname()
 	key, err := provision.GeneratePlatformKey(provision.PlatformKeyComment(hostname))
 	if err != nil {
@@ -68,6 +71,9 @@ func (a *apiHandlers) rotatePlatformSSHKey(w http.ResponseWriter, r *http.Reques
 // importPlatformSSHKey makes an existing, unencrypted private key the
 // platform key, for sites whose nodes already trust a key of their own.
 func (a *apiHandlers) importPlatformSSHKey(w http.ResponseWriter, r *http.Request) {
+	if !a.requireStepUp(w, r, "ssh_key") {
+		return
+	}
 	var req struct {
 		PrivateKeyPEM string `json:"private_key_pem"`
 	}

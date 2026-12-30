@@ -112,6 +112,9 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // the newer release.
     return t("settings:error.releaseTooOldForAudit", { ...params, defaultValue: error.fallback || error.code });
   }
+  if ((error.code === "DOCKER_ARG_HOST_ACCESS_REFUSED" || error.code === "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED" || error.code === "ENV_HOST_ACCESS_REFUSED") && params.locked_by === "server_config") {
+    return t(`settings:hostAccessServerConfig.${error.code}`, { ...params, defaultValue: error.fallback || error.code });
+  }
   if (error.code === "SETTING_REMOVED") {
     const target = params.setting === "default_model_source" ? "modelSource"
       : params.route === "/api/v1/pull/source-rules" ? "sourceRules"

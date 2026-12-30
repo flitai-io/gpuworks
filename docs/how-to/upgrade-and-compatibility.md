@@ -10,6 +10,10 @@
 - 尽量等模型下载、节点间同步和镜像同步等长动作结束后再升级。
 - 确认评测的发压位置与访问入口。server 重启会将尚未完成的 server 发压评测标为失败；agent 发压不受这条恢复规则影响，但网关、目标节点或发压节点中断仍可能影响评测。
 - 升级 server 时，控制面安装目录需有足够的备份空间。升级会自动备份主数据库、配置、主密钥和二进制，其他数据不全在备份中，详见[备份范围](../reference/install-layout.md#探活与备份)。
+- **容器宿主访问（`allow_container_host_access`）升级须知**：
+  - **影响范围**：升级前已在「设置 → 安全」中开启 `container_host_access` 的站点，以及使用含宿主访问参数（如 `--privileged`、`--ipc=host`、宿主目录挂载或设备开关环境变量）的**自定义推理模板**的站点。
+  - **行为变化**：升级后 `server.yaml` 新增机器级天花板 `allow_container_host_access` 且默认为 `false`，上述站点将无法新建或克隆含宿主访问项的部署。已存在的存量部署继续正常运行，内置可信模板（`upstream`）不受影响。
+  - **保留原有行为**：在控制面 `server.yaml` 中添加 `allow_container_host_access: true` 并重启 server，再确认「设置 → 网络与安全 → 安全」中的开关处于开启状态。
 
 ## 升级 server
 

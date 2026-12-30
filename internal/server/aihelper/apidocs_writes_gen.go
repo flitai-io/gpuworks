@@ -79,7 +79,7 @@ var writeRouteDocs = map[string]string{
 
 	"PATCH /api/v1/ai/configs/{}": "部分更新 LLM 接入配置：只改请求里出现的 `name`/`preset`/`base_url`/`model`/`is_default`/`proxy_mode`/`proxy_url`/`image_input`；`api_key` 不出现或为空字符串时保留已存的密钥（旧版明文存储的也原样保留），非空则重新加密存。`proxy_url` 同理：仍为 `custom` 时为空保留已存代理，改成其他方式时清掉已存代理。只改 `preset`（不带 `model`、`image_input`）时，图片开关随预设一起改。设为默认会同时清掉其他配置的默认。返回与列表同一行（不含密钥）。配置不存在 404，取值不合法 400 `FIELD_INVALID`",
 
-	"PATCH /api/v1/branding": "修改品牌外观，只改 body 里出现的字段，空串恢复该项默认；文字去掉首尾空白后 `product_name` 最多 32 字、`console_title` 最多 64 字、`login_description` 最多 200 字（只有它允许换行），不得含控制字符；`logo` 解码后最多 128 KiB。不合法时 400 `FIELD_INVALID`（`field`、`detail`）且不写入；读不出已存的值时不写入，与数据库的连接断开回 503、其他数据库错误回 500；返回保存后的完整值",
+	"PATCH /api/v1/branding": "修改品牌外观。未提供的字段保持不变，唯一例外是更换或清空 `logo` 时若未提供 `logo_dark`，会同时清空旧深色图。原样回传 `logo` 时保留旧深色图。空串恢复该项默认。文字去掉首尾空白后 `product_name` 最多 32 字、`console_title` 最多 64 字、`login_description` 最多 200 字（只有它允许换行），不得含控制字符；`logo` 和 `logo_dark` 解码后各最多 128 KiB。新增或更换 PNG、JPEG、WebP 图片时，文件头识别出的类型须与声明一致。已存图片可原样回传。合并后若 `logo` 为空却指定非空 `logo_dark`，返回 400 `FIELD_INVALID`（`field` 为 `logo_dark`），整个修改不生效。`theme_color`、`theme_mode` 分别从 `GET /api/v1/settings` 返回的 `branding_options` 对象中的 `theme_colors`、`theme_modes` 中选择。写入 `sky`、`light` 分别等同于将对应字段置为空串。不合法时 400 `FIELD_INVALID`（`field`、`detail`）且不写入；读不出已存的值时不写入，与数据库的连接断开回 503、其他数据库错误回 500；返回保存后的完整值",
 
 	"PATCH /api/v1/images/versions/{}": "修改镜像版本行：只接受 `enabled` 与 `registry_sources`（系统版本也可加获取地址）；其他键回 400 `REQUEST_FIELD_UNKNOWN`（`params.field` 为该键），请求体不是合法 JSON 时 400 `IMAGE_VERSION_PATCH_INVALID`，镜像目录不承载启动配置（ADR 0031）",
 
@@ -93,7 +93,7 @@ var writeRouteDocs = map[string]string{
 
 	"PATCH /api/v1/nodes/{}/name": "修改节点显示名。传入字符串 `name`，用 `{\"name\":\"\"}` 清除显示名。缺少 `name` 或值为 `null` 时返回 400 `FIELD_INVALID`，保留原名",
 
-	"PATCH /api/v1/security/settings": "修改上述开关，只改 body 里出现的字段；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略",
+	"PATCH /api/v1/security/settings": "修改上述开关，只改 body 里出现的字段；当 `server.yaml` 中 `allow_container_host_access` 为 `false` 时尝试把 `container_host_access` 设为 `true` 返回 403 `CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`；开启或放宽安全开关/降低 `step_up_mode` 强度时受二次确认策略约束（403 `STEP_UP_REQUIRED`，经 `POST /api/v1/auth/step-up` 验证后 5 分钟内放行）；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略",
 
 	"PATCH /api/v1/storages/settings": "修改上述设置",
 
@@ -140,6 +140,8 @@ var writeRouteDocs = map[string]string{
 	"POST /api/v1/auth/mfa/{}/remove": "解绑当前账号某种方法：`{code, current_password}`",
 
 	"POST /api/v1/auth/password": "修改当前登录用户自己的密码；成功后该用户的全部管理会话失效",
+
+	"POST /api/v1/auth/step-up": "为当前登录会话完成高危操作二次身份确认（`{password?, totp_code?}`，与登录共用限流）；通过后在本会话内授予 5 分钟有效窗口，返回 `{verified_until, ttl_seconds, mode}`；需 TOTP 但未绑定返回 403 `STEP_UP_MFA_NOT_ENROLLED`",
 
 	"POST /api/v1/batches": "创建批处理任务：`multipart/form-data`，字段 `file`（JSONL），可选 `endpoint`（不传时取文件各行共同的 `url`；各行 `url` 不同则返回 400 `BATCH_FILE_INVALID`，`reason` 为 `mixed_endpoints`，`line` 是第一处与首行不同的行）、`completion_window`（`1h` 到 `72h` 的整小时，默认 `24h`，不合法返回 400 `BATCH_REQUEST_INVALID`，`params.field` 为 `completion_window`）和 `model`（指定后每个请求的 `body.model` 都改成它，必须是某个未在删除的部署的对外模型名，否则 400 `BATCH_MODEL_UNKNOWN`；它的部署不支持任务的端点时 400 `BATCH_MODEL_ENDPOINT`）和 `priority_class`（任务的请求使用的请求优先级类，不区分大小写，不传时用字典的 `priority_class`；不存在返回 400 `PRIORITY_CLASS_NOT_FOUND`；请求优先级类是平台的，指定它还需要 `priority_classes.assign`，没有的调用方（默认租户之外的管理员都没有）不论类存不存在都得到 403 `ACTION_NOT_ALLOWED`，`params.action` 为 `priority_classes.assign`，不创建任务）；上传时逐行校验，成功返回 201 和任务对象，所选模型（未指定 `model` 时是文件里各行的模型）需要有人处理时响应带 `warnings`：手动休眠（请求不会唤醒）是 `BATCH_MODEL_SLEEP_HELD` 或 `BATCH_FILE_MODELS_SLEEP_HELD`，节点离线、启动失败、已停止是 `BATCH_MODEL_WAITS` 或 `BATCH_FILE_MODELS_WAIT`。未指定 `model` 时，文件里有模型没有部署使用，返回 400 `BATCH_FILE_MODELS_UNKNOWN`（`params` 为 `{models, more}`），有模型不支持任务的端点，返回 400 `BATCH_FILE_MODELS_ENDPOINT`（`params` 为 `{models, more, endpoint}`），都不创建任务。任务属于当前登录用户",
 
@@ -405,11 +407,15 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/tenants/{}/enable": "启用租户，不带请求体。返回启用后的租户；已启用的租户原样返回，什么也不写",
 
+	"POST /api/v1/terminal/sessions/disconnect-all": "主动断开当前全部活跃终端会话；返回 `{\"disconnected\":N}`",
+
+	"POST /api/v1/terminal/sessions/{}/disconnect": "主动断开指定活跃终端会话，向客户端发送 `TERMINAL_DISCONNECTED_BY_ADMIN` 退出帧；返回 `{\"disconnected\":true|false}`",
+
 	"POST /api/v1/updates/prefetch": "登录页请 server 在后台开始检查更新：不需登录，总是 204 空响应、不透露任何结果；已有新鲜的检查（成功 1 小时、失败 5 分钟内）或已有检查在跑、自动检测已关闭、或版本类型没有在线渠道时什么也不做，所以无论调用多频繁，server 对外的检查次数不变",
 
-	"POST /api/v1/updates/server": "可传入 `{channel,version,sha256,attempt}` 精确选择包。无选择时沿用渠道最新版本。下载发布包，备份并替换服务端后重启；接受返回 202 `{from,to,backup}`，下一次启动确认或回滚；见[服务端升级限制](#服务端升级限制)",
+	"POST /api/v1/updates/server": "可传入 `{channel,version,sha256,attempt}` 精确选择包。无选择时沿用渠道最新版本。下载发布包，备份并替换服务端后重启；接受返回 202 `{from,to,backup}`，下一次启动确认或回滚；`server.yaml` 中 `console_upgrade: off` 时 403 `CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG`；见[服务端升级限制](#服务端升级限制)",
 
-	"POST /api/v1/updates/server/upload": "同上，但请求体是上传的发布压缩包（上限 512 MiB）；不是可用的发布包时 400 `SERVER_UPGRADE_ARCHIVE_INVALID`；包里的版本不支持所需的控制台升级协议时 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`（`release`、`required`：控制台升级之前的版本不会确认或回滚自己的启动，要求 1；主库是单成员副本库时要求 2，因为新版本要在第一次启动时补全副本库快照），提示改用 `gpuworks upgrade --archive`",
+	"POST /api/v1/updates/server/upload": "同上，但请求体是上传的发布压缩包（上限 512 MiB）；`console_upgrade: off` 时 403 `CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG`；`console_upgrade: signed_only`（默认）时要求归档包含有效官方签名 `RELEASE.sig`，缺签名 403 `CONSOLE_UPGRADE_SIGNATURE_REQUIRED`，验签失败 400 `CONSOLE_UPGRADE_SIGNATURE_INVALID`；不是可用的发布包时 400 `SERVER_UPGRADE_ARCHIVE_INVALID`；包里的版本不支持所需的控制台升级协议时 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`（`release`、`required`：控制台升级之前的版本不会确认或回滚自己的启动，要求 1；主库是单成员副本库时要求 2，因为新版本要在第一次启动时补全副本库快照），提示改用 `gpuworks upgrade --archive`",
 
 	"POST /api/v1/users": "在本租户建一个成员账号：`{username, password?, display_name?}`。`username` 在租户内唯一；给了 `password` 就是它的本地密码，不给则没有密码，只能经之后链接的外部身份登录。总是成员，管理员角色只经 `grant-admin` 授予。返回 201 与这个账号",
 
@@ -521,7 +527,7 @@ var writeRouteDocs = map[string]string{
 
 	"PUT /api/v1/server/template-repository": "按 `revision` 选择 `flitai`、`private` 或 `offline`。使用 JSON 保存设置，或使用 multipart 的 `config` 和 `catalog` 上传签名离线目录 ZIP。私有源只允许内网直连，禁止公网回退",
 
-	"PUT /api/v1/settings/{}": "修改单个设置项；调度围栏使用的三个内部键 `scheduling.generation`、`scheduling.owner`、`scheduling.confirmation` 不能经此接口写入，回 403（其他 `scheduling.*` 键不受影响）；`telemetry_export`、`branding`、`security` 回 400 `SETTING_HAS_OWN_ROUTE`（`security` 走 `PATCH /api/v1/security/settings`，整体替换会静默清掉请求体没提到的开关）。`deployment`（待调度超时、实例启动超时、事件保留）只有管理员可改（否则 403 `ADMINISTRATOR_REQUIRED`）：请求体叠加在当前值上，只改其中出现的键，叠加后越界回 400 `FIELD_INVALID` 且不写入；读不出当前值时不写入，与数据库的连接断开回 503、其他数据库错误回 500。请求体必须是一个 JSON 值（空请求体也拒绝）；服务器自己读取的键还要是该键的类型：`orphan_cleanup`、`mcp.enabled` 为 JSON 布尔值，`storage_policy` 为对象且 `reserve_free_bytes` 不为负，`container_resources` 为对象且 `cpu_per_card_millis`、`memory_per_card_bytes` 为不为负的整数，`control_plane` 为带 `id` 的对象，`usage_report_last_day` 为字符串，`official_catalogs` 为对象，`benchmark_queue` 为对象且 `max_wait_s` 为 60 到 604800 的整数。不满足时回 400 `SETTING_JSON_INVALID`（`params.setting` 是该键）且不写入；合法值去掉空白后存储",
+	"PUT /api/v1/settings/{}": "修改单个设置项。写入 `branding_options` 返回 400 `FIELD_INVALID`。调度围栏使用的三个内部键 `scheduling.generation`、`scheduling.owner`、`scheduling.confirmation` 不能经此接口写入，回 403（其他 `scheduling.*` 键不受影响）；`telemetry_export`、`branding`、`security` 回 400 `SETTING_HAS_OWN_ROUTE`（`security` 走 `PATCH /api/v1/security/settings`，整体替换会静默清掉请求体没提到的开关）。`deployment`（待调度超时、实例启动超时、事件保留）只有管理员可改（否则 403 `ADMINISTRATOR_REQUIRED`）：请求体叠加在当前值上，只改其中出现的键，叠加后越界回 400 `FIELD_INVALID` 且不写入；读不出当前值时不写入，与数据库的连接断开回 503、其他数据库错误回 500。请求体必须是一个 JSON 值（空请求体也拒绝）；服务器自己读取的键还要是该键的类型：`orphan_cleanup`、`mcp.enabled` 为 JSON 布尔值，`storage_policy` 为对象且 `reserve_free_bytes` 不为负，`container_resources` 为对象且 `cpu_per_card_millis`、`memory_per_card_bytes` 为不为负的整数，`control_plane` 为带 `id` 的对象，`usage_report_last_day` 为字符串，`official_catalogs` 为对象，`benchmark_queue` 为对象且 `max_wait_s` 为 60 到 604800 的整数。不满足时回 400 `SETTING_JSON_INVALID`（`params.setting` 是该键）且不写入；合法值去掉空白后存储",
 
 	"PUT /api/v1/slurm/clusters/{}": "修改条目：字段都可选，省略表示不改，空字符串表示清空：`name, account_user, sbatch_args, idle_return_seconds, pending_timeout_seconds`；`server_url`、`run_as`、`install_dir`、`script_dir` 已写进节点上的脚本，不能改，带这些字段或未知字段回 400；返回 `{cluster, changed}`，`changed` 是改动字段的 JSON 名（升序）。agent 在下一次上报时取到新设置（最长 `report_interval_seconds`），集群上不用重新执行任何命令",
 

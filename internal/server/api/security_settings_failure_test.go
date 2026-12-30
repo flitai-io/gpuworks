@@ -26,7 +26,7 @@ func TestSecuritySettingsReadFailureDoesNotReplacePolicy(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = st.Close() })
 			signer, admin := roleTestToken(t, st, "admin")
-			router := Router(Deps{Store: st, AuthSigner: signer})
+			router := Router(Deps{Store: st, AuthSigner: signer, Server: StaticServerSettings{ContainerHostAccessAllow: true}})
 			call := func(method, body string) *httptest.ResponseRecorder {
 				req := httptest.NewRequest(method, "/api/v1/security/settings", strings.NewReader(body))
 				req.Header.Set("Authorization", "Bearer "+admin)
@@ -34,8 +34,9 @@ func TestSecuritySettingsReadFailureDoesNotReplacePolicy(t *testing.T) {
 				router.ServeHTTP(w, req)
 				return w
 			}
-			const original = `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":true}`
-			if w := call(http.MethodPatch, original); w.Code != http.StatusOK {
+			const originalPatch = `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":true}`
+			const originalResp = `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":true,"allow_container_host_access":true,"webterm_max_mode":"host","console_upgrade":"signed_only","step_up_mode":"off"}`
+			if w := call(http.MethodPatch, originalPatch); w.Code != http.StatusOK {
 				t.Fatalf("initial policy: %d %s", w.Code, w.Body)
 			}
 			failedReads := 0
@@ -57,7 +58,7 @@ func TestSecuritySettingsReadFailureDoesNotReplacePolicy(t *testing.T) {
 				t.Fatalf("fixture failed %d reads, want exactly one", failedReads)
 			}
 			w = call(http.MethodGet, "")
-			if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != original {
+			if w.Code != http.StatusOK || strings.TrimSpace(w.Body.String()) != originalResp {
 				t.Errorf("a failed policy read changed the saved switches: %d %s", w.Code, w.Body)
 			}
 		})

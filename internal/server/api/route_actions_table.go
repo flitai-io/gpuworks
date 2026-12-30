@@ -113,6 +113,8 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/nodes/{uuid}/terminal":                auth.ActionNodesTerminal,
 	"GET /api/v1/nodes/{uuid}/terminal/settings":       auth.ActionNodesTerminal,
 	"GET /api/v1/terminal/sessions":                    auth.ActionNodesTerminal,
+	"POST /api/v1/terminal/sessions/{id}/disconnect":   auth.ActionNodesTerminal,
+	"POST /api/v1/terminal/sessions/disconnect-all":    auth.ActionNodesTerminal,
 
 	// Clusters.
 	"GET /api/v1/kube/clusters":                 auth.ActionClustersRead,

@@ -500,7 +500,7 @@ func RequestedAuditObject(kind, id string) (AuditObject, bool) {
 	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectBenchmark, auditObjectModel,
 		auditObjectImage, auditObjectImageSeries, auditObjectInferenceTemplate, auditObjectTenant, auditObjectAgentUpgrade,
 		auditObjectProvider, auditObjectPullCredential, auditObjectPullProxy, auditObjectPullSourceRule, auditObjectSyncGroup, auditObjectStorage,
-		auditObjectAIConfig, auditObjectPluginOverride:
+		auditObjectAIConfig, auditObjectPluginOverride, auditObjectTerminalSession:
 		n, err := strconv.ParseUint(id, 10, 64)
 		valid = err == nil && n != 0 && strconv.FormatUint(n, 10) == id // no "007", no "+7"
 	case auditObjectNetwork:

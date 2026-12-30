@@ -27,4 +27,6 @@ export const settingsApi = {
   updateBranding: (body: Partial<Branding>) => sendJSON<Branding>("PATCH", "/api/v1/branding", body),
   securitySettings: () => getJSON<SecuritySettings>("/api/v1/security/settings"),
   updateSecuritySettings: (body: Partial<SecuritySettings>) => sendJSON<SecuritySettings>("PATCH", "/api/v1/security/settings", body),
+  disconnectTerminalSession: (id: number) => sendJSON<{ disconnected: boolean }>("POST", `/api/v1/terminal/sessions/${id}/disconnect`),
+  disconnectAllTerminalSessions: () => sendJSON<{ disconnected: number }>("POST", "/api/v1/terminal/sessions/disconnect-all"),
 };

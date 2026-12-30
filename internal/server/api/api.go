@@ -442,6 +442,8 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.With(sessionOnly).Get("/nodes/{uuid}/terminal", a.nodeTerminal)
 			r.Get("/nodes/{uuid}/terminal/settings", a.terminalSettings)
 			r.Get("/terminal/sessions", a.terminalSessionsList)
+			r.Post("/terminal/sessions/{id}/disconnect", a.disconnectTerminalSession)
+			r.Post("/terminal/sessions/disconnect-all", a.disconnectAllTerminalSessions)
 
 			// Pull settings: where nodes get images and models from.
 			r.Get("/pull/source-rules", a.listPullSourceRules)
@@ -583,16 +585,13 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Post("/batches/{id}/cancel", a.cancelBatch)
 			r.Get("/batches/{id}/files/{kind}", a.downloadBatchFile)
 		})
-		// Last, so an extension cannot take a path the core serves; the
-		// plugin routes after the compiled ones, whose namespaces keep
-		// priority.
+		// Last, so an extension cannot take a path the core serves; the plugin
+		// routes after the compiled ones, whose namespaces keep priority.
 		a.mountExtensions(sub)
 		a.mountDynamic(sub)
 	})
 	r.Get("/healthz", a.health)
-
-	// SPA fallback for everything else.
-	if d.UIHandler != nil {
+	if d.UIHandler != nil { // SPA fallback for everything else.
 		r.Handle("/*", d.UIHandler)
 	}
 	a.mux = r

@@ -14,6 +14,44 @@ import (
 	"gpuworks.ai/gpuworks/internal/version"
 )
 
+const (
+	webTermModeOff           = "off"
+	webTermModeContainer     = "container"
+	webTermModeHost          = "host"
+	consoleUpgradeOff        = "off"
+	consoleUpgradeSignedOnly = "signed_only"
+	consoleUpgradeAll        = "all"
+)
+
+func effectiveWebTermMaxMode(mode string) string {
+	switch mode {
+	case webTermModeOff, webTermModeContainer, webTermModeHost:
+		return mode
+	default:
+		return webTermModeHost
+	}
+}
+
+func webTermModeAllows(mode, target string) bool {
+	switch effectiveWebTermMaxMode(mode) {
+	case webTermModeOff:
+		return false
+	case webTermModeContainer:
+		return target == "container"
+	default:
+		return true
+	}
+}
+
+func effectiveConsoleUpgrade(mode string) string {
+	switch mode {
+	case consoleUpgradeOff, consoleUpgradeSignedOnly, consoleUpgradeAll:
+		return mode
+	default:
+		return consoleUpgradeSignedOnly
+	}
+}
+
 // ServerSettings is the machine-level configuration of this server
 // (server.yaml): the addresses it answers on.
 // How others reach it is theirs to decide; the server keeps no external
@@ -67,6 +105,15 @@ type ServerSettings interface {
 	// the database: creating a tenant raises them before it answers (ADR
 	// 0136 decision 11.6). It raises nothing before serve has opened them.
 	RaiseDataFileTenancy(version int) error
+	// WebTermMaxMode is server.yaml's machine-level web terminal ceiling:
+	// "host" (default), "container", or "off".
+	WebTermMaxMode() string
+	// AllowContainerHostAccess is server.yaml's machine-level ceiling for
+	// container_host_access and non-builtin templates; false by default.
+	AllowContainerHostAccess() bool
+	// ConsoleUpgrade is server.yaml's machine-level console upgrade policy:
+	// "signed_only" (default), "off", or "all".
+	ConsoleUpgrade() string
 }
 
 // ServerSettingsError is a rejected change, carried to the client as a
@@ -84,9 +131,12 @@ func (e *ServerSettingsError) Error() string { return e.Fallback }
 // Channel is the build's.
 // A nil StorageDenied is the built-in denylist.
 type StaticServerSettings struct {
-	StorageDenied []string
-	Loopback      string
-	Channel       string
+	StorageDenied            []string
+	Loopback                 string
+	Channel                  string
+	WebTermMode              string
+	ContainerHostAccessAllow bool
+	ConsoleUpgradeMode       string
 }
 
 func (s StaticServerSettings) StorageDeniedPaths() []string {
@@ -135,6 +185,18 @@ func (s StaticServerSettings) ReleaseRefusedByData(string, string) error { retur
 
 // RaiseDataFileTenancy raises nothing: these settings hold no data files.
 func (s StaticServerSettings) RaiseDataFileTenancy(int) error { return nil }
+
+func (s StaticServerSettings) WebTermMaxMode() string {
+	return effectiveWebTermMaxMode(s.WebTermMode)
+}
+
+func (s StaticServerSettings) AllowContainerHostAccess() bool {
+	return s.ContainerHostAccessAllow
+}
+
+func (s StaticServerSettings) ConsoleUpgrade() string {
+	return effectiveConsoleUpgrade(s.ConsoleUpgradeMode)
+}
 
 func (a *apiHandlers) serverSettings() ServerSettings {
 	if a.d.Server == nil {
@@ -188,6 +250,9 @@ func writeServerSettingsError(w http.ResponseWriter, err error) {
 	if errors.As(err, &settingsErr) {
 		status := http.StatusBadRequest
 		switch settingsErr.Code {
+		case messages.ErrorConsoleUpgradeDisabledByServerConfig, messages.ErrorConsoleUpgradeSignatureRequired,
+			messages.ErrorContainerHostAccessLockedByServerConfig, messages.ErrorWebTermRestrictedByServerConfig:
+			status = http.StatusForbidden
 		case ErrorServerListenReadOnly, ErrorServerRestartManual, ErrorServerUpgradeUnavailable, ErrorServerAlreadyAtRelease,
 			ErrorUpdateChannelReadOnly, ErrorUpdateAutoCheckReadOnly, ErrorServerNewerThanRelease, ErrorUsageReportReadOnly,
 			messages.ErrorServerEditionMismatch, ErrorServerSettingPerMember, ErrorServerSettingReadOnly, messages.ErrorServerReleaseTooOldForData:

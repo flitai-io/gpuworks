@@ -23,7 +23,7 @@ func TestSecuritySettingsAPI(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	signer, member := roleTestToken(t, st, "member")
 	_, admin := roleTestToken(t, st, "admin")
-	router := Router(Deps{Store: st, AuthSigner: signer})
+	router := Router(Deps{Store: st, AuthSigner: signer, Server: StaticServerSettings{ContainerHostAccessAllow: true}})
 	call := func(token, method, path, body string) (int, string) {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -35,10 +35,13 @@ func TestSecuritySettingsAPI(t *testing.T) {
 		return rec.Code, strings.TrimSpace(rec.Body.String())
 	}
 	// Every switch, in the DTO's field order, with open access and container
-	// host access off.
-	const off, on = `{"playground_preview_network":false,"inference_open_access":false,"container_host_access":false}`,
+	// host access off, plus read-only server.yaml ceilings.
+	const ceilings = `,"allow_container_host_access":true,"webterm_max_mode":"host","console_upgrade":"signed_only","step_up_mode":"off"}`
+	const offStored, onStored = `{"playground_preview_network":false,"inference_open_access":false,"container_host_access":false}`,
 		`{"playground_preview_network":true,"inference_open_access":false,"container_host_access":false}`
-	const openOn = `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":false}`
+	const off = `{"playground_preview_network":false,"inference_open_access":false,"container_host_access":false` + ceilings
+	const on = `{"playground_preview_network":true,"inference_open_access":false,"container_host_access":false` + ceilings
+	const openOn = `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":false` + ceilings
 	catalogPolicy := func() string {
 		t.Helper()
 		code, body := call(member, http.MethodGet, "/api/v1/playground/models", "")
@@ -61,10 +64,10 @@ func TestSecuritySettingsAPI(t *testing.T) {
 	if got := catalogPolicy(); got != `"html_preview":{"allow_network":false}` {
 		t.Fatalf("default catalog policy = %s", got)
 	}
-	if code, _ := call("", http.MethodPatch, "/api/v1/security/settings", on); code != http.StatusUnauthorized {
+	if code, _ := call("", http.MethodPatch, "/api/v1/security/settings", onStored); code != http.StatusUnauthorized {
 		t.Fatalf("anonymous write = %d, want 401", code)
 	}
-	if code, body := call(member, http.MethodPatch, "/api/v1/security/settings", on); code != http.StatusForbidden || !strings.Contains(body, ErrorAdministratorRequired) {
+	if code, body := call(member, http.MethodPatch, "/api/v1/security/settings", onStored); code != http.StatusForbidden || !strings.Contains(body, ErrorAdministratorRequired) {
 		t.Fatalf("member write = %d %s, want 403", code, body)
 	}
 	if st.SecurityPolicy().PlaygroundPreviewNetwork {
@@ -75,7 +78,7 @@ func TestSecuritySettingsAPI(t *testing.T) {
 			t.Fatalf("invalid body %s = %d, want 400", bad, code)
 		}
 	}
-	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", on); code != http.StatusOK || body != on {
+	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", onStored); code != http.StatusOK || body != on {
 		t.Fatalf("admin enable = %d %s, want %s", code, body, on)
 	}
 	if code, body := call(member, http.MethodGet, "/api/v1/security/settings", ""); code != http.StatusOK || body != on {
@@ -93,7 +96,7 @@ func TestSecuritySettingsAPI(t *testing.T) {
 	if got := catalogPolicy(); got != `"html_preview":{"allow_network":true}` {
 		t.Fatalf("an open-access patch changed the preview policy: %s", got)
 	}
-	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", `{"playground_preview_network":false}`); code != http.StatusOK || body != `{"playground_preview_network":false,"inference_open_access":true,"container_host_access":false}` {
+	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", `{"playground_preview_network":false}`); code != http.StatusOK || body != `{"playground_preview_network":false,"inference_open_access":true,"container_host_access":false`+ceilings {
 		t.Fatalf("preview-only patch = %d %s", code, body)
 	}
 	if got := catalogPolicy(); got != `"html_preview":{"allow_network":false}` {
@@ -107,13 +110,13 @@ func TestSecuritySettingsAPI(t *testing.T) {
 	if st.SecurityPolicy().ContainerHostAccess {
 		t.Fatal("a member's refused write allowed container host access")
 	}
-	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", `{"container_host_access":true}`); code != http.StatusOK || body != `{"playground_preview_network":false,"inference_open_access":true,"container_host_access":true}` {
+	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", `{"container_host_access":true}`); code != http.StatusOK || body != `{"playground_preview_network":false,"inference_open_access":true,"container_host_access":true`+ceilings {
 		t.Fatalf("host-access-only patch = %d %s", code, body)
 	}
 	if !st.SecurityPolicy().ContainerHostAccess {
 		t.Fatal("the admin's patch did not allow container host access")
 	}
-	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", `{"container_host_access":false}`); code != http.StatusOK || body != `{"playground_preview_network":false,"inference_open_access":true,"container_host_access":false}` {
+	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", `{"container_host_access":false}`); code != http.StatusOK || body != `{"playground_preview_network":false,"inference_open_access":true,"container_host_access":false`+ceilings {
 		t.Fatalf("host access off = %d %s", code, body)
 	}
 	// Back to the state the rest of the test expects.
@@ -123,10 +126,10 @@ func TestSecuritySettingsAPI(t *testing.T) {
 	if got := catalogPolicy(); got != `"html_preview":{"allow_network":true}` {
 		t.Fatalf("catalog policy after enable = %s", got)
 	}
-	if code, body := call(member, http.MethodGet, "/api/v1/settings", ""); code != http.StatusOK || !strings.Contains(body, `"security":`+on) {
+	if code, body := call(member, http.MethodGet, "/api/v1/settings", ""); code != http.StatusOK || !strings.Contains(body, `"security":`+onStored) {
 		t.Fatalf("settings listing = %d %s", code, body)
 	}
-	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", off); code != http.StatusOK || body != off {
+	if code, body := call(admin, http.MethodPatch, "/api/v1/security/settings", offStored); code != http.StatusOK || body != off {
 		t.Fatalf("admin disable = %d %s", code, body)
 	}
 	// The generic settings route cannot replace the whole policy: that would

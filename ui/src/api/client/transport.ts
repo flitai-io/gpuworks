@@ -1,4 +1,4 @@
-import { localizedResponseError } from "../http";
+import { fetchWithStepUp, localizedResponseError } from "../http";
 import { ConnectionTestInterrupted, type ConnectionCheckEvent, type ConnectionTestSummary } from "../connectionTest";
 import { isInferenceCatalogPackage } from "../inferenceTemplates";
 
@@ -10,15 +10,12 @@ export async function getText(path: string, signal?: AbortSignal): Promise<strin
 }
 
 export async function sendFile<T>(path: string, file: File, saveToken?: string): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetchWithStepUp(path, () => fetch(path, {
     method: "POST",
     credentials: "include",
     headers: { ...(saveToken && { "X-Template-Save-Token": saveToken }), "Content-Type": isInferenceCatalogPackage(file) ? "application/gzip" : "application/yaml" },
     body: file,
-  });
-  if (!res.ok) {
-    throw await localizedResponseError(res, `${path}: ${res.status}`);
-  }
+  }));
   return res.json() as Promise<T>;
 }
 

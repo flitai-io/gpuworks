@@ -215,10 +215,14 @@ jobs:
     needs: [meta, build, docs-pdf]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    environment: distribution
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@v5
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
       - uses: actions/download-artifact@v5
         with:
           pattern: dist-*-*
@@ -228,6 +232,16 @@ jobs:
         with:
           name: dist-docs
           path: dist/docs/
+      # Embed RELEASE.sig with the same deterministic build timestamp and key
+      # used by gpuworks-dist assemble so GitHub release archives match the
+      # distribution sources byte-for-byte and pass console_upgrade=signed_only.
+      - name: Sign release archives
+        env:
+          GPUWORKS_BUILT_AT: ${{ needs.meta.outputs.built_at }}
+          GPUWORKS_DIST_SIGNING_KEY: ${{ secrets.GPUWORKS_DIST_SIGNING_KEY }}
+          GPUWORKS_DIST_SIGNING_KEY_ID: ${{ secrets.GPUWORKS_DIST_SIGNING_KEY_ID }}
+        run: |
+          go run ./cmd/gpuworks-dist sign-archives -dist dist -built-at "$GPUWORKS_BUILT_AT"
       # The per-job SHA256SUMS each cover one archive; the release carries one
       # over all of them, as gpuworks-dist assembles for the sources. The body
       # is the download page (scripts/github_release_body.sh): the archives on

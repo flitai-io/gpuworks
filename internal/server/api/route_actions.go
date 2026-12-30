@@ -48,6 +48,7 @@ var routesWithoutAction = map[string]noActionReason{
 	"POST /api/v1/auth/activity":            ownAccount,
 	"POST /api/v1/auth/password":            ownAccount,
 	"PUT /api/v1/auth/display-name":         ownAccount,
+	"POST /api/v1/auth/step-up":             ownAccount,
 	"GET /api/v1/auth/mfa":                  ownAccount,
 	"POST /api/v1/auth/mfa/totp/enrollment": ownAccount,
 	"POST /api/v1/auth/mfa/totp":            ownAccount,

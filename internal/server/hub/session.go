@@ -109,7 +109,8 @@ type Session struct {
 	// which completes before hub.register publishes the session; every reader
 	// reaches it through hub.session() under the hub mutex, so that pairing is
 	// the happens-before edge and no extra lock is needed here.
-	caps []string
+	caps    []string
+	capsPtr atomic.Pointer[[]string]
 	// managedDirGroups are the managed directory groups the agent's hello
 	// listed (proto.Hello.ManagedDirGroups); written and read like caps.
 	managedDirGroups []string
@@ -223,6 +224,7 @@ func (s *Session) handshake() error {
 	}
 	s.proto = negotiated
 	s.caps = hello.Caps
+	s.setCaps(hello.Caps)
 	s.managedDirGroups = hello.ManagedDirGroups
 	s.resourceLimitsUnavailable = hello.ResourceLimitsUnavailable
 	s.rememberAssetDigests(hello.RuntimeAssetDigests)
@@ -349,6 +351,8 @@ func (s *Session) handle(env proto.Envelope) {
 	switch env.T {
 	case proto.THeartbeat:
 		s.handleHeartbeat()
+	case proto.TCapsUpdate:
+		s.handleCapsUpdate(env.D)
 	case proto.TStatusNode:
 		s.handleStatusNode(env.D)
 	case proto.TStatusImageNode:

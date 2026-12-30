@@ -121,6 +121,9 @@ type Config struct {
 	TLSKeyFile                   string
 	OutboundAllowPrivateHosts    []string
 	OutboundRestrictPrivateHosts bool
+	WebTermMaxMode               string
+	AllowContainerHostAccess     bool
+	ConsoleUpgrade               string
 	StorageProbeRoots            []string
 	// TrustedOrigins are exact browser origins for the trusted-proxy fallback.
 	TrustedOrigins []string

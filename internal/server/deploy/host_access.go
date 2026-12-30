@@ -67,6 +67,27 @@ func (h HostAccess) Refusal() error {
 		map[string]any{"arg": h.Arg, "option": h.Option})
 }
 
+// RefusalLockedByServerConfig is Refusal when server.yaml's
+// allow_container_host_access is false so the console switch cannot allow it.
+func (h HostAccess) RefusalLockedByServerConfig() error {
+	if h.Owned {
+		return h.Refusal()
+	}
+	if h.EnvKey != "" {
+		return messages.NewProductError(messages.ErrorEnvHostAccessRefused,
+			"env "+h.EnvKey+" hands host devices to the container and is blocked by server.yaml (allow_container_host_access: false); remove it, or set allow_container_host_access: true in server.yaml, restart the server, and allow host access in security settings",
+			map[string]any{"key": h.EnvKey, "locked_by": "server_config"})
+	}
+	if h.HostPath != "" {
+		return messages.NewProductError(messages.ErrorMountHostPathHostAccessRefused,
+			"mount host path "+h.HostPath+" gives the container the host's "+h.Protected+" and is blocked by server.yaml (allow_container_host_access: false); remove it, or set allow_container_host_access: true in server.yaml, restart the server, and allow host access in security settings",
+			map[string]any{"host_path": h.HostPath, "protected": h.Protected, "locked_by": "server_config"})
+	}
+	return messages.NewProductError(messages.ErrorDockerArgHostAccessRefused,
+		"docker arg "+h.Arg+" gives the container host access ("+h.Option+") and is blocked by server.yaml (allow_container_host_access: false); remove it, or set allow_container_host_access: true in server.yaml, restart the server, and allow host access in security settings",
+		map[string]any{"arg": h.Arg, "option": h.Option, "locked_by": "server_config"})
+}
+
 // Warning is the warning that names the item where it is accepted.
 func (h HostAccess) Warning() messages.Warning {
 	if h.Owned {

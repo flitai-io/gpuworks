@@ -22,6 +22,7 @@
       "mfa_enroll_confirm": "开启自己的两步验证",
       "mfa_enroll_start": "开始设置自己的两步验证",
       "mfa_remove": "移除自己的两步验证",
+      "step_up": "高危操作二次身份确认",
       "mfa_sign_in": "完成两步验证登录",
       "notices_read": "把通知标为已读",
       "password": "修改自己的密码",

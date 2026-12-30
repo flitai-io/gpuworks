@@ -11,6 +11,7 @@ import {
   type TerminalSocket,
   type TerminalTarget,
 } from "../terminal";
+import { requestStepUp } from "../stepUp";
 import { useTranslation } from "react-i18next";
 import { apiErrorText, productMessageText } from "../apiError";
 import { terminalPreflightReason } from "../terminalMessages";
@@ -89,13 +90,50 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
         if (!pre.can_open) {
           ended = true;
           lockInput();
-          setStatus({ kind: "error", message: terminalPreflightReason(pre.reason, t) || t("terminalView.cannotOpen") });
+          const msg = pre.reason_code
+            ? productMessageText(tCommon, { code: pre.reason_code, params: { target, max_mode: pre.max_mode ?? "off" }, message: pre.reason })
+            : (terminalPreflightReason(pre.reason, t) || t("terminalView.cannotOpen"));
+          setStatus({ kind: "error", message: msg });
           return;
         }
-        if (target === "container" && !pre.container_supported) {
+        if (target === "host" && pre.host_allowed === false) {
           ended = true;
           lockInput();
-          setStatus({ kind: "error", message: terminalPreflightReason(pre.container_reason, t) || t("terminalView.containerUnsupported") });
+          const msg = pre.host_reason_code
+            ? productMessageText(tCommon, { code: pre.host_reason_code, params: { target: "host", max_mode: pre.max_mode ?? "container", fix: pre.host_fix ?? "gpuworks-agent web-terminal --enable-host 30m" }, message: pre.host_reason ?? "" })
+            : (terminalPreflightReason(pre.host_reason ?? "", t) || t("terminalView.cannotOpen"));
+          setStatus({ kind: "error", message: msg });
+          return;
+        }
+        if (target === "host" && pre.host_step_up_required) {
+          if (pre.step_up_password_set === false) {
+            ended = true;
+            lockInput();
+            setStatus({ kind: "error", message: productMessageText(tCommon, { code: "STEP_UP_PASSWORD_NOT_SET", params: { action: "host_terminal" }, message: "" }) });
+            return;
+          }
+          if (pre.step_up_mfa_enrolled === false) {
+            ended = true;
+            lockInput();
+            setStatus({ kind: "error", message: productMessageText(tCommon, { code: "STEP_UP_MFA_NOT_ENROLLED", params: { action: "host_terminal" }, message: "" }) });
+            return;
+          }
+          const ok = await requestStepUp(pre.step_up_methods ?? ["password"]);
+          if (disposed) return;
+          if (!ok) {
+            ended = true;
+            lockInput();
+            setStatus({ kind: "error", message: productMessageText(tCommon, { code: "STEP_UP_REQUIRED", params: { action: "host_terminal" }, message: "" }) });
+            return;
+          }
+        }
+        if (target === "container" && (pre.container_allowed === false || !pre.container_supported)) {
+          ended = true;
+          lockInput();
+          const msg = pre.container_reason_code
+            ? productMessageText(tCommon, { code: pre.container_reason_code, params: { target: "container", max_mode: pre.max_mode ?? "off", fix: pre.container_fix ?? "gpuworks-agent web-terminal --enable-container 30m" }, message: pre.container_reason })
+            : (terminalPreflightReason(pre.container_reason, t) || t("terminalView.containerUnsupported"));
+          setStatus({ kind: "error", message: msg });
           return;
         }
 

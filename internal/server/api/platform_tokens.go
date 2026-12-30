@@ -59,6 +59,9 @@ func (a *apiHandlers) createPlatformToken(w http.ResponseWriter, r *http.Request
 		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenScopeInvalid, "scope must be read, recoverable or write", map[string]any{"scope": req.Scope})
 		return
 	}
+	if req.Scope == store.PlatformTokenWrite && !a.requireStepUp(w, r, "platform_token_write") {
+		return
+	}
 	if req.ExpiresInDays < 0 || req.ExpiresInDays > maxPlatformTokenDays {
 		writeProductError(w, http.StatusBadRequest, ErrorPlatformTokenExpiryInvalid, "expires_in_days must be 0 (never) to "+strconv.Itoa(maxPlatformTokenDays), map[string]any{"max": maxPlatformTokenDays})
 		return

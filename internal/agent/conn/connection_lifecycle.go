@@ -242,29 +242,13 @@ func (c *Conn) handshake() error {
 		ProtoMin: proto.ProtoMin,
 		ProtoMax: proto.ProtoMax,
 		Version:  version.Version,
-		Caps:     helloCapabilitiesForRuntime(c.prober, runtimeName(c.handlers)),
+		Caps:     c.advertisedCaps(),
 	}
-	if h, ok := c.handlers.(containerTerminalCapabilities); ok {
-		hello.Caps = append(hello.Caps, validatedContainerCaps(runtimeName(c.handlers), h.ContainerTerminalCapabilities())...)
-	}
-	if c.retiresDataLane() {
-		// This connection opens its data lane itself, so it can redial one
-		// when the server retires it (ADR 0096).
-		hello.Caps = append(hello.Caps, proto.CapDataLaneRetire)
-	}
-	hello.Caps = c.creds.Simulated.Capabilities(hello.Caps)
 	if h, ok := c.handlers.(HelloInventory); ok {
 		inventory := h.HelloInventory()
 		hello.RuntimeAssetDigests, hello.ManagedDirGroups = inventory.AssetDigests, inventory.ManagedDirGroups
-		if inventory.ManagedDirs {
-			hello.Caps = append(hello.Caps, proto.CapManagedDirs)
-		}
-		if inventory.ResourceLimitsKnown {
-			if inventory.ResourceLimitsUnavailable == "" {
-				hello.Caps = append(hello.Caps, proto.CapLaunchResourceLimits)
-			} else {
-				hello.ResourceLimitsUnavailable = inventory.ResourceLimitsUnavailable
-			}
+		if inventory.ResourceLimitsKnown && inventory.ResourceLimitsUnavailable != "" {
+			hello.ResourceLimitsUnavailable = inventory.ResourceLimitsUnavailable
 		}
 	} else if h, ok := c.handlers.(runtimeAssetCache); ok {
 		hello.RuntimeAssetDigests = h.CachedRuntimeAssetDigests()

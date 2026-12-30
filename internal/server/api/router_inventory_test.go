@@ -375,6 +375,7 @@ POST /api/v1/auth/mfa/totp
 POST /api/v1/auth/mfa/totp/enrollment
 POST /api/v1/auth/mfa/{method}/remove
 POST /api/v1/auth/password
+POST /api/v1/auth/step-up
 POST /api/v1/batches [action=batches.create]
 POST /api/v1/batches/{id}/cancel [action=batches.cancel]
 POST /api/v1/benchmarks [action=benchmarks.run]
@@ -515,6 +516,8 @@ POST /api/v1/telemetry/export/test [action=settings.manage]
 POST /api/v1/tenants [action=tenants.manage]
 POST /api/v1/tenants/{id}/disable [action=tenants.manage]
 POST /api/v1/tenants/{id}/enable [action=tenants.manage]
+POST /api/v1/terminal/sessions/disconnect-all [action=nodes.terminal]
+POST /api/v1/terminal/sessions/{id}/disconnect [action=nodes.terminal]
 POST /api/v1/updates/prefetch
 POST /api/v1/updates/server [action=server.upgrade]
 POST /api/v1/updates/server/upload [action=server.upgrade]

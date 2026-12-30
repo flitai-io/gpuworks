@@ -22,6 +22,7 @@
       "mfa_enroll_confirm": "Turn on own two-factor authentication",
       "mfa_enroll_start": "Start setting up own two-factor authentication",
       "mfa_remove": "Remove own two-factor authentication",
+      "step_up": "Step-up identity verification",
       "mfa_sign_in": "Complete two-factor sign-in",
       "notices_read": "Mark notices as read",
       "password": "Change own password",

@@ -209,6 +209,7 @@ var refusalsBeforeWork = map[string]map[string]bool{
 	"POST /api/v1/auth/mfa/totp":                                {"MFA_UNAVAILABLE": true},
 	"POST /api/v1/auth/mfa/totp/enrollment":                     {"MFA_UNAVAILABLE": true},
 	"POST /api/v1/auth/mfa/{method}/remove":                     {"MFA_UNAVAILABLE": true},
+	"POST /api/v1/auth/step-up":                                 {"MFA_UNAVAILABLE": true},
 	"POST /api/v1/auth/logout":                                  {"AUTH_NOT_CONFIGURED": true},
 	"GET /api/v1/batches/{id}/files/{kind}":                     {"BATCH_FILE_MEMBER_UNAVAILABLE": true},
 	"POST /api/v1/benchmarks/models":                            {"NODE_SESSION_RECONNECTING": true},

@@ -23,7 +23,7 @@ import (
 func TestDeploymentDockerArgsInsideARowTakeHostAccess(t *testing.T) {
 	_, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
-	rig := tenantRig(t, st)
+	rig := tenantRig(t, st, func(d *Deps) { d.Server = StaticServerSettings{ContainerHostAccessAllow: true} })
 	allow := func(on bool) {
 		t.Helper()
 		if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: on}); err != nil {
@@ -85,7 +85,7 @@ func TestDeploymentDockerArgsInsideARowTakeHostAccess(t *testing.T) {
 func TestDeploymentManagedDockerArgsInsideARow(t *testing.T) {
 	_, st := automaticPlacementFixture(t)
 	modelID := automaticPlacementModel(t, st)
-	rig := tenantRig(t, st)
+	rig := tenantRig(t, st, func(d *Deps) { d.Server = StaticServerSettings{ContainerHostAccessAllow: true} })
 	const option = "--network"
 	for i, row := range []string{"--network=host", "--init --network=host"} {
 		for _, on := range []bool{false, true} {

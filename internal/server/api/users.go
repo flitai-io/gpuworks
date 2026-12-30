@@ -253,6 +253,9 @@ func (a *apiHandlers) linkUserIdentity(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
+	if !a.requireStepUp(w, r, "user_identity_link") {
+		return
+	}
 	row, err := tenant.LinkIdentity(a.audit(r), id, req.Source, req.Subject)
 	switch {
 	case errors.Is(err, store.ErrNotFound):

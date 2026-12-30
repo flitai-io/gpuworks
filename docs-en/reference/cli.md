@@ -405,6 +405,8 @@ The node token is read from the first line of standard input rather than passed 
 | `--driver NAME` | Empty (automatic detection) | Force a runtime; accepts the same values as `run` |
 | `--mount-root DIR` | Empty | Directory for bind-mount sources when running as a non-root user |
 | `--udocker-bundle DIR` | Empty | Offline udocker bundle directory |
+| `--enable-web-terminal-host yes\|no` | `yes` | Whether this node allows host web terminals (persisted as `WEB_TERMINAL_HOST`) |
+| `--enable-web-terminal-container yes\|no` | `yes` | Whether this node allows container web terminals (persisted as `WEB_TERMINAL_CONTAINER`) |
 
 - Validate with the same rules as `run` before writing: a missing token, a missing server for `agent_dial`, an invalid address or listen port, or newlines or control characters in values cause rejection without writing the file.
 - Write a temporary file in the same directory first, then rename it. An agent starting concurrently therefore reads either the old file or the new file, never a partial file.
@@ -428,6 +430,8 @@ Each configuration item is resolved in this order: **command-line flag > environ
 | `--image-pull-max-connections N` | `$GPUWORKS_IMAGE_PULL_MAX_CONNECTIONS` | Upper limit of simultaneous connections a runveil (udocker) node opens to each registry host (to the proxy when going through one) when pulling images; `0` or unset means automatic (up to 16), `1` means a single connection, and the largest value is 32; a value out of range makes the agent refuse to start. For registries and proxies that allow only a few connections or rate-limit many; not an everyday setting. See [Limit Connections for Image Pulls](../how-to/configure-pull-settings.md#限制镜像拉取的连接数runveil-节点) |
 | `--stall-report-after DURATION` | None | Defaults to `3s`. When a log write waits longer than this, every goroutine's stack is recorded as a stall report (`<state>/stalls/`); `0` turns the reports off |
 | `--dcgm MODE` | `$GPUWORKS_DCGM`; defaults to `off` | Optional DCGM SM utilization probe: `off` / `auto` (enabled only when `dcgmi` is on PATH) |
+| `--enable-web-terminal-host yes\|no` | `$GPUWORKS_ENABLE_WEB_TERMINAL_HOST`; defaults to `yes` | Baseline host web-terminal switch on this node |
+| `--enable-web-terminal-container yes\|no` | `$GPUWORKS_ENABLE_WEB_TERMINAL_CONTAINER`; defaults to `yes` | Baseline container web-terminal switch on this node |
 
 - Default for `--state`: `$GPUWORKS_STATE_DIR`, otherwise `/opt/gpuworks` (if it exists); on macOS, then `~/gpuworks` (if it contains `gpuworks-agent.conf`) and `~/.gpuworks` (if it exists); otherwise `gpuworks` under the user's configuration directory, and finally `./gpuworks-state`.
 - `--data-lane`, `--stall-report-after`, `--dcgm` and `--image-pull-max-connections` are not part of the configuration file and are not recorded by `configure`.
@@ -541,6 +545,20 @@ Load-test an OpenAI-compatible endpoint (the Benchmarks page uses the same built
   Concurrency and length list entries must be positive integers; arrival rates must be positive numbers.
 - Execution shares the same engine as the Benchmarks page. For metric definitions, see [Run Benchmarks and Interpret Reports](../how-to/benchmark.md#指标口径).
 - Providing `--tokenizer` selects `exact` mode; otherwise the mode is `estimate`. `agentic` requires a tokenizer and defaults to a concurrency grid of `1,2,4,8` when `--concurrency-list` is not provided. Input/output lengths are determined by the preset.
+
+## gpuworks-agent web-terminal
+
+Inspect or hot-toggle this node's local web-terminal sovereignty policy without editing configuration files or restarting the agent. Updates travel over the local `0600` Unix socket `<state>/agent.sock`, immediately push refreshed capabilities to the server, and terminate matching live PTY sessions when disabled or when a temporary window expires:
+
+```bash
+gpuworks-agent web-terminal status
+gpuworks-agent web-terminal --enable-host 30m --enable-container 30m
+gpuworks-agent web-terminal --disable-host --enable-container forever
+```
+
+- `--enable-host <duration|forever>` / `--enable-container <duration|forever>`: open a temporary in-memory countdown window (such as `30m` or `2h`, returning to baseline on restart) or enable permanently (`forever`, persisted atomically to `gpuworks-agent.conf`).
+- `--disable-host` / `--disable-container`: disable immediately, kick active sessions for that target, and persist to `gpuworks-agent.conf`.
+- When the agent is stopped, permanent changes update `gpuworks-agent.conf` directly for the next start, while temporary durations report that a running agent is required.
 
 ## gpuworks-agent runveil
 
@@ -759,9 +777,9 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: f52fff78970d94323bbbd1b4d43c93dcadb1c4111ca8fdd0353a127277940cef ## gpuworks support-bundle -->
 
-<!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
+<!-- translation-source-sha256: 335f82988468aedb22a4c379cbfa2016af58559f9f500bb2a31bcf6bfbf23172 ## gpuworks-agent configure -->
 
-<!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->
+<!-- translation-source-sha256: 828c666a7315208c02e5aef886e2353a0165167675ab5be78aced0fe938b979d ## gpuworks-agent run -->
 
 <!-- translation-source-sha256: 1bd943974d27c67cd4e548d103ddbac5430ee786325d1a8e0027dfe15bcb3ae9 ## gpuworks-agent smoke -->
 
@@ -772,6 +790,8 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: 6b9fac49d2172a7533468857d9496a0770a2a427bbbb4230a933f67a1dde4e37 ## gpuworks-agent grant-device-access -->
 
 <!-- translation-source-sha256: 55f8fa023f84f6c2b6c9fd99ff829a502261751011de7f439e4f84a29e093c06 ## gpuworks-agent bench -->
+
+<!-- translation-source-sha256: 0b318ec97d1d204857cfa9110cd865aed1472c5d43d6159ca2f83ba45137f46b ## gpuworks-agent web-terminal -->
 
 <!-- translation-source-sha256: 4335e011b68e1ea97118f294ad73e72ed4accd74971a380c450f964f385066b4 ## gpuworks-agent runveil -->
 

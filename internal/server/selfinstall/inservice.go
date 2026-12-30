@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/distribution"
 )
 
 // In-service upgrade (ADR 0040): the console asks the running server to
@@ -87,6 +89,11 @@ type InServiceDatabase struct {
 	// for it (ADR 0094 decision 7.4), before anything is backed up; nil
 	// allows every release.
 	ReleaseGuard func(release, builtAt string) error
+	// RequireSignature requires the archive to carry a valid RELEASE.sig
+	// verified against SignatureKeys (or distribution.TrustedKeys() when nil)
+	// before any binary in the archive is executed.
+	RequireSignature bool
+	SignatureKeys    distribution.Keys
 }
 
 // ErrAlreadyAtRelease is an archive holding the release that is running.
@@ -170,7 +177,7 @@ func (i *Installer) StageSelectedInService(ctx context.Context, from string, arc
 	defer func() { _ = os.Remove(archivePath) }()
 	staged := i.stagedBinary()
 	defer func() { _ = os.Remove(staged) }()
-	build, err := i.checkArchive(ctx, archivePath, staged)
+	build, err := i.checkArchiveWithSignature(ctx, archivePath, staged, db.RequireSignature, db.SignatureKeys)
 	if err != nil {
 		return InServiceUpgrade{}, err
 	}
@@ -243,15 +250,22 @@ func (i *Installer) StageSelectedInService(ctx context.Context, from string, arc
 	return InServiceUpgrade{From: from, To: build.ReleaseID, Commit: build.Commit, BuiltAt: build.BuiltAt, Backup: backup}, nil
 }
 
-// checkArchive unpacks the binary to staged and asks it what it is, refusing
-// what --archive refuses.
-func (i *Installer) checkArchive(ctx context.Context, archivePath, staged string) (binaryBuild, error) {
-	if err := extractBinary(archivePath, staged); err != nil {
+func (i *Installer) checkArchiveWithSignature(ctx context.Context, archivePath, staged string, requireSignature bool, keys distribution.Keys) (binaryBuild, error) {
+	binSum, err := extractBinarySum(archivePath, staged)
+	if err != nil {
 		return binaryBuild{}, &ArchiveError{Err: err}
 	}
 	goos, goarch := currentPlatform()
 	if err := checkBinaryMachine(staged, goarch); err != nil {
 		return binaryBuild{}, &ArchiveError{Err: fmt.Errorf("the gpuworks binary is not for this %s/%s host: %w", goos, goarch, err)}
+	}
+	var verified *distribution.ReleaseSignature
+	if requireSignature {
+		sig, err := verifyArchiveSignature(archivePath, binSum, goos, goarch, keys)
+		if err != nil {
+			return binaryBuild{}, err
+		}
+		verified = &sig
 	}
 	build, err := i.binaryBuild(ctx, staged)
 	if err != nil {
@@ -259,6 +273,11 @@ func (i *Installer) checkArchive(ctx context.Context, archivePath, staged string
 	}
 	if err := checkArchiveVersion(build.ReleaseID); err != nil {
 		return binaryBuild{}, &ArchiveError{Err: err}
+	}
+	if verified != nil && verified.ReleaseID != build.ReleaseID {
+		return binaryBuild{}, &SignatureInvalidError{
+			Reason: fmt.Sprintf("RELEASE.sig release_id %q does not match binary release %q", verified.ReleaseID, build.ReleaseID),
+		}
 	}
 	return build, nil
 }
