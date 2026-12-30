@@ -38,13 +38,11 @@ func TestWebTermNodePolicyAndLegacyAgentCompatibility(t *testing.T) {
 			Store:      st,
 			AuthSigner: signer,
 			NodeCaps:   func(string) []string { return []string{proto.CapWebterm, proto.CapWebtermContainer} },
-			Terminal: TerminalHooks{
-				Sessions: mgr,
-				Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
-					a, b := net.Pipe()
-					_ = b.Close()
-					return a, nil
-				},
+			Terminal: mgr,
+			OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+				a, b := net.Pipe()
+				_ = b.Close()
+				return a, nil
 			},
 		})
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/"+node.UUID+"/terminal/settings", nil)
@@ -71,13 +69,11 @@ func TestWebTermNodePolicyAndLegacyAgentCompatibility(t *testing.T) {
 			NodeCaps: func(string) []string {
 				return []string{proto.CapWebterm, proto.CapWebtermPolicy, proto.CapWebtermContainerAllow, proto.CapWebtermContainer}
 			},
-			Terminal: TerminalHooks{
-				Sessions: mgr,
-				Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
-					a, b := net.Pipe()
-					_ = b.Close()
-					return a, nil
-				},
+			Terminal: mgr,
+			OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+				a, b := net.Pipe()
+				_ = b.Close()
+				return a, nil
 			},
 		})
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/"+node.UUID+"/terminal?target=host", nil)
@@ -107,13 +103,11 @@ func TestWebTermNodePolicyAndLegacyAgentCompatibility(t *testing.T) {
 			Store:      st,
 			AuthSigner: signer,
 			NodeCaps:   func(string) []string { return []string{proto.CapWebterm, proto.CapWebtermPolicy, proto.CapWebtermHost} },
-			Terminal: TerminalHooks{
-				Sessions: mgr,
-				Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
-					a, b := net.Pipe()
-					_ = b.Close()
-					return a, nil
-				},
+			Terminal: mgr,
+			OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+				a, b := net.Pipe()
+				_ = b.Close()
+				return a, nil
 			},
 		})
 		req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/"+node.UUID+"/terminal?target=container&ref=ctr-1", nil)
@@ -132,13 +126,11 @@ func TestWebTermNodePolicyAndLegacyAgentCompatibility(t *testing.T) {
 			Store:      st,
 			AuthSigner: signer,
 			NodeCaps:   func(string) []string { return []string{proto.CapWebterm, proto.CapWebtermPolicy, proto.CapWebtermHost} },
-			Terminal: TerminalHooks{
-				Sessions: mgr,
-				Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
-					a, b := net.Pipe()
-					peerReady <- b
-					return a, nil
-				},
+			Terminal: mgr,
+			OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+				a, b := net.Pipe()
+				peerReady <- b
+				return a, nil
 			},
 		})
 		srv := httptest.NewServer(router)

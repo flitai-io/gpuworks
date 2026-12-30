@@ -50,13 +50,11 @@ func TestStepUpPasswordPolicyAndCategories(t *testing.T) {
 		NodeCaps: func(string) []string {
 			return []string{proto.CapWebterm, proto.CapWebtermPolicy, proto.CapWebtermHost, proto.CapWebtermContainer}
 		},
-		Terminal: TerminalHooks{
-			Sessions: mgr,
-			Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
-				a, b := net.Pipe()
-				_ = b.Close()
-				return a, nil
-			},
+		Terminal: mgr,
+		OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+			a, b := net.Pipe()
+			_ = b.Close()
+			return a, nil
 		},
 	}, clock)
 

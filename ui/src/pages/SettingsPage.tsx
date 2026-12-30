@@ -7,8 +7,9 @@ import {
   Space,
   Switch,
   Typography,
-  message,
 } from "antd";
+import { message } from "../ui-kit/feedback";
+import { Button as ZeronButton } from "@/components/ui/button";
 import { useTranslation } from "react-i18next";
 import { HelpTip } from "../ui-kit/HelpTip";
 import { Notice } from "../ui-kit/Notice";
@@ -406,7 +407,7 @@ function TerminalCard() {
       title={t("terminal.title")}
       extra={(
         <div className="flex items-center gap-2">
-          <Button loading={disconnecting} onClick={() => void disconnectAll()}>{t("terminal.disconnectAll")}</Button>
+          <ZeronButton variant="secondary" loading={disconnecting} onClick={() => void disconnectAll()}>{t("terminal.disconnectAll")}</ZeronButton>
           <Button type="primary" loading={saving} onClick={save}>{t("common.save")}</Button>
         </div>
       )}

@@ -12,7 +12,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/datafloor"
-	"gpuworks.ai/gpuworks/internal/server/distribution"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
@@ -141,11 +140,9 @@ func (s *serverSettings) RaiseDataFileTenancy(version int) error {
 func (s *serverSettings) Upgrade(ctx context.Context, archive io.Reader, by string, target dto.ServerUpgradeSelection) (dto.ServerUpgradeStarted, error) {
 	mode := s.ConsoleUpgrade()
 	if mode == serverconfig.ConsoleUpgradeOff {
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{
-			Code:     messages.ErrorConsoleUpgradeDisabledByServerConfig,
+		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorConsoleUpgradeDisabledByServerConfig,
 			Fallback: "console upgrades are disabled by server.yaml (console_upgrade: off); run `sudo gpuworks upgrade` (or `sudo gpuworks upgrade --archive <file>`) on the server host, or set `console_upgrade: signed_only` or `all` in server.yaml and restart the server",
-			Params:   map[string]any{"mode": mode},
-		}
+			Params:   map[string]any{"mode": mode}}
 	}
 	layout, blocker := s.installLayout()
 	if blocker != "" {
@@ -159,55 +156,33 @@ func (s *serverSettings) Upgrade(ctx context.Context, archive io.Reader, by stri
 	deps := selfinstall.NewDeps(io.Discard)
 	deps.ServeArgs = s.cfg.ServeArgs
 	installer := selfinstall.New(layout, deps, &selfinstall.IO{Out: io.Discard, Err: io.Discard, Quiet: true})
-	db := selfinstall.InServiceDatabase{Snapshot: s.snapshot, Replicated: s.replicated, ReleaseGuard: s.ReleaseRefusedByData}
-	if target.Uploaded && mode == serverconfig.ConsoleUpgradeSignedOnly {
-		db.RequireSignature = true
-		if s.cfg.Distribution.IsZero() {
-			db.SignatureKeys = distribution.TrustedKeys()
-		} else {
-			db.SignatureKeys = s.cfg.Distribution.Keys
-		}
+	db := selfinstall.InServiceDatabase{
+		Snapshot: s.snapshot, Replicated: s.replicated, ReleaseGuard: s.ReleaseRefusedByData,
+		RequireSignature: target.Uploaded && mode == serverconfig.ConsoleUpgradeSignedOnly, SignatureKeys: s.cfg.Distribution.Keys,
 	}
 	up, err := installer.StageSelectedInService(ctx, version.Version, archive, db, strings.TrimSpace(by), target.Version, target.Attempt)
-	var archiveErr *selfinstall.ArchiveError
-	var tooLarge *http.MaxBytesError
-	var editionErr *selfinstall.EditionMismatchError
-	var protocolErr *selfinstall.ConsoleProtocolError
-	var preflightErr *selfinstall.StartPreflightError
-	var sigRequired *selfinstall.SignatureRequiredError
-	var sigInvalid *selfinstall.SignatureInvalidError
-	var tooOld *messages.ProductError
-	switch {
-	case errors.As(err, &sigRequired):
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{
-			Code:     messages.ErrorConsoleUpgradeSignatureRequired,
-			Fallback: err.Error(),
-			Params:   map[string]any{"mode": mode},
-		}
-	case errors.As(err, &sigInvalid):
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{
-			Code:     messages.ErrorConsoleUpgradeSignatureInvalid,
-			Fallback: err.Error(),
-			Params:   map[string]any{"reason": sigInvalid.Reason},
-		}
-	case errors.As(err, &preflightErr):
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerUpgradeStartPreflightFailed, Fallback: err.Error(),
-			Params: map[string]any{"release": preflightErr.Release, "detail": preflightErr.Detail}}
-	case errors.As(err, &tooOld) && tooOld.Code() == messages.ErrorServerReleaseTooOldForData:
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: tooOld.Code(), Fallback: tooOld.Error(), Params: tooOld.Params()}
-	case errors.As(err, &protocolErr):
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerUpgradeConsoleProtocolTooOld, Fallback: err.Error(),
-			Params: map[string]any{"release": protocolErr.Release, "required": protocolErr.Required}}
-	case errors.As(err, &editionErr):
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerEditionMismatch, Fallback: err.Error(),
-			Params: map[string]any{"release": editionErr.ReleaseID, "release_edition": editionErr.Release, "edition": editionErr.Installed}}
-	case errors.Is(err, selfinstall.ErrAlreadyAtRelease):
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: api.ErrorServerAlreadyAtRelease,
-			Fallback: "the archive holds " + version.Version + ", which this server already runs", Params: map[string]any{"release": version.Version}}
-	case errors.As(err, &archiveErr), errors.As(err, &tooLarge):
-		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: api.ErrorServerUpgradeArchiveInvalid,
-			Fallback: "not a gpuworks release archive for this server: " + err.Error(), Params: map[string]any{"detail": err.Error()}}
-	case err != nil:
+	fail := func(code, fb string, params map[string]any) (dto.ServerUpgradeStarted, error) {
+		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: code, Fallback: fb, Params: params}
+	}
+	if _, ok := errors.AsType[*selfinstall.SignatureRequiredError](err); ok {
+		return fail(messages.ErrorConsoleUpgradeSignatureRequired, err.Error(), map[string]any{"mode": mode})
+	} else if sigInvalid, ok := errors.AsType[*selfinstall.SignatureInvalidError](err); ok {
+		return fail(messages.ErrorConsoleUpgradeSignatureInvalid, err.Error(), map[string]any{"reason": sigInvalid.Reason})
+	} else if preflightErr, ok := errors.AsType[*selfinstall.StartPreflightError](err); ok {
+		return fail(messages.ErrorServerUpgradeStartPreflightFailed, err.Error(), map[string]any{"release": preflightErr.Release, "detail": preflightErr.Detail})
+	} else if tooOld, ok := errors.AsType[*messages.ProductError](err); ok && tooOld.Code() == messages.ErrorServerReleaseTooOldForData {
+		return fail(tooOld.Code(), tooOld.Error(), tooOld.Params())
+	} else if protocolErr, ok := errors.AsType[*selfinstall.ConsoleProtocolError](err); ok {
+		return fail(messages.ErrorServerUpgradeConsoleProtocolTooOld, err.Error(), map[string]any{"release": protocolErr.Release, "required": protocolErr.Required})
+	} else if editionErr, ok := errors.AsType[*selfinstall.EditionMismatchError](err); ok {
+		return fail(messages.ErrorServerEditionMismatch, err.Error(), map[string]any{"release": editionErr.ReleaseID, "release_edition": editionErr.Release, "edition": editionErr.Installed})
+	} else if errors.Is(err, selfinstall.ErrAlreadyAtRelease) {
+		return fail(api.ErrorServerAlreadyAtRelease, "the archive holds "+version.Version+", which this server already runs", map[string]any{"release": version.Version})
+	} else if _, ok := errors.AsType[*selfinstall.ArchiveError](err); ok {
+		return fail(api.ErrorServerUpgradeArchiveInvalid, "not a gpuworks release archive for this server: "+err.Error(), map[string]any{"detail": err.Error()})
+	} else if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
+		return fail(api.ErrorServerUpgradeArchiveInvalid, "not a gpuworks release archive for this server: "+err.Error(), map[string]any{"detail": err.Error()})
+	} else if err != nil {
 		return dto.ServerUpgradeStarted{}, err
 	}
 	s.restart()

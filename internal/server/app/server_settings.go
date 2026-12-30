@@ -531,11 +531,7 @@ func (s *serverSettings) StorageDeniedPaths() []string {
 func (s *serverSettings) WebTermMaxMode() string {
 	return serverconfig.EffectiveWebTermMaxMode(s.cfg.WebTermMaxMode)
 }
-
-func (s *serverSettings) AllowContainerHostAccess() bool {
-	return s.cfg.AllowContainerHostAccess
-}
-
+func (s *serverSettings) AllowContainerHostAccess() bool { return s.cfg.AllowContainerHostAccess }
 func (s *serverSettings) ConsoleUpgrade() string {
 	return serverconfig.EffectiveConsoleUpgrade(s.cfg.ConsoleUpgrade)
 }

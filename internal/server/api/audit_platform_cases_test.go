@@ -61,10 +61,10 @@ func init() {
 			afterEffect: true,
 			deps: func(d *Deps) {
 				mgr := webterm.New(d.Store.WebTermRepo())
-				d.Terminal.Sessions = mgr
+				d.Terminal = mgr
 			},
 			request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
-				sess, err := rig.deps.Terminal.Sessions.Begin(webterm.Request{UserID: 1, Username: "admin", NodeUUID: "n-1", Target: "host"})
+				sess, err := rig.deps.Terminal.Begin(webterm.Request{UserID: 1, Username: "admin", NodeUUID: "n-1", Target: "host"})
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -77,10 +77,10 @@ func init() {
 			afterEffect: true,
 			deps: func(d *Deps) {
 				mgr := webterm.New(d.Store.WebTermRepo())
-				d.Terminal.Sessions = mgr
+				d.Terminal = mgr
 			},
 			request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
-				sess, err := rig.deps.Terminal.Sessions.Begin(webterm.Request{UserID: 1, Username: "admin", NodeUUID: "n-1", Target: "host"})
+				sess, err := rig.deps.Terminal.Begin(webterm.Request{UserID: 1, Username: "admin", NodeUUID: "n-1", Target: "host"})
 				if err != nil {
 					t.Fatal(err)
 				}

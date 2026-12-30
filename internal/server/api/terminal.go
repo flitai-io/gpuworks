@@ -16,7 +16,6 @@ import (
 	"github.com/go-chi/chi/v5"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
@@ -390,12 +389,19 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 		canOpen, reason = false, webterm.ErrNodeBusy.Error()
 	}
 
+	runtimeDriver := ""
+	if a.d.Store != nil {
+		if n, err := a.d.Store.NodeByUUID(uuid); err == nil && n != nil {
+			runtimeDriver = n.RuntimeDriver
+		}
+	}
+
 	hostAllowed := canOpen && hostAllowedByConfig
 	hostReason, hostReasonCode, hostFix := reason, reasonCode, ""
 	if canOpen && !hostAllowedByConfig {
 		hostReasonCode = messages.ErrorWebTermRestrictedByServerConfig
 		hostReason = "server.yaml sets webterm_max_mode to \"" + maxMode + "\", which does not allow host terminals; change webterm_max_mode to \"host\" in server.yaml and restart the server"
-	} else if canOpen && a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(uuid), proto.TermTargetHost, nodeRow.RuntimeDriver) {
+	} else if canOpen && a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(uuid), proto.TermTargetHost, runtimeDriver) {
 		hostAllowed = false
 		hostReasonCode = messages.ErrorWebTermDisabledOnNode
 		hostFix = webTermNodeFixCommand(proto.TermTargetHost)
@@ -411,7 +417,7 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 		containerSupported = false
 		containerReasonCode = messages.ErrorWebTermRestrictedByServerConfig
 		containerReason = "server.yaml sets webterm_max_mode to \"" + maxMode + "\"; change webterm_max_mode to \"container\" or \"host\" in server.yaml and restart the server"
-	} else if !containerSupported && a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(uuid), proto.TermTargetContainer, nodeRow.RuntimeDriver) {
+	} else if !containerSupported && a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(uuid), proto.TermTargetContainer, runtimeDriver) {
 		containerReasonCode = messages.ErrorWebTermDisabledOnNode
 		containerFix = webTermNodeFixCommand(proto.TermTargetContainer)
 		containerReason = "container web terminal is disabled on this node; run `" + containerFix + "` (or `forever`) on the node"

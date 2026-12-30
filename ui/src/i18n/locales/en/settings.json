@@ -660,7 +660,7 @@
     "inferenceOpenAccess": "Accept /v1 inference requests without a token",
     "inferenceOpenAccessHelp": "Off: every /v1 request must present an inference token; a request without one is refused. On: a request that presents no token is served anonymously, so anyone who can reach this server can call the deployed models and consume their GPUs. A request that does present a token is still verified. Revoking the last token no longer opens the gateway; only this switch does.",
     "containerHostAccess": "Allow deployments' container options to take host access",
-    "containerHostAccessHelp": "When off, a deployment's own docker arguments cannot use --privileged, host namespaces, added capabilities, loosened security profiles or host devices, or mount system directories such as /etc and /var/run.\nOptions from trusted built-in templates still apply, and running deployments are unaffected.",
+    "containerHostAccessHelp": "When off, a deployment's own docker arguments cannot use --privileged, host namespaces, added capabilities, loosened security profiles or host devices, or mount system directories such as /etc and /var/run. Options from trusted built-in templates still apply, and running deployments are unaffected.",
     "adminOnly": "Only administrators can change security settings.",
     "saved": "Security settings saved",
     "containerHostAccessLockedByServerConfig": "Locked off by allow_container_host_access: false in server.yaml. Have a server operator set allow_container_host_access: true in server.yaml and restart the server.",

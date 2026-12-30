@@ -584,16 +584,13 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Post("/batches/{id}/cancel", a.cancelBatch)
 			r.Get("/batches/{id}/files/{kind}", a.downloadBatchFile)
 		})
-		// Last, so an extension cannot take a path the core serves; the
-		// plugin routes after the compiled ones, whose namespaces keep
-		// priority.
+		// Last, so an extension cannot take a path the core serves; the plugin
+		// routes after the compiled ones, whose namespaces keep priority.
 		a.mountExtensions(sub)
 		a.mountDynamic(sub)
 	})
 	r.Get("/healthz", a.health)
-
-	// SPA fallback for everything else.
-	if d.UIHandler != nil {
+	if d.UIHandler != nil { // SPA fallback for everything else.
 		r.Handle("/*", d.UIHandler)
 	}
 	a.mux = r

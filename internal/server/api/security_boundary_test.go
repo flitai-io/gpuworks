@@ -86,13 +86,11 @@ func TestWebTermMaxModeAndInstantKillSwitch(t *testing.T) {
 			AuthSigner: signer,
 			Server:     StaticServerSettings{WebTermMode: serverconfig.WebTermModeContainer},
 			NodeCaps:   func(string) []string { return []string{proto.CapWebterm, proto.CapWebtermContainer} },
-			Terminal: TerminalHooks{
-				Sessions: mgr,
-				Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
-					c1, c2 := net.Pipe()
-					_ = c2.Close()
-					return c1, nil
-				},
+			Terminal:   mgr,
+			OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+				c1, c2 := net.Pipe()
+				_ = c2.Close()
+				return c1, nil
 			},
 		})
 		// Host terminal refused with actionable code and server.yaml guidance.
@@ -121,27 +119,28 @@ func TestWebTermMaxModeAndInstantKillSwitch(t *testing.T) {
 		}
 	})
 
-	t.Run("off_blocks_compute_container_terminal", func(t *testing.T) {
+	t.Run("off_blocks_host_and_container_terminals", func(t *testing.T) {
 		mgr := webterm.New(st.WebTermRepo())
 		router := Router(Deps{
 			Store:      st,
 			AuthSigner: signer,
 			Server:     StaticServerSettings{WebTermMode: serverconfig.WebTermModeOff},
-			Terminal: TerminalHooks{
-				Sessions: mgr,
-				Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
-					c1, c2 := net.Pipe()
-					_ = c2.Close()
-					return c1, nil
-				},
+			NodeCaps:   func(string) []string { return []string{proto.CapWebterm, proto.CapWebtermContainer} },
+			Terminal:   mgr,
+			OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+				c1, c2 := net.Pipe()
+				_ = c2.Close()
+				return c1, nil
 			},
 		})
-		req := httptest.NewRequest(http.MethodGet, "/api/v1/compute-containers/cc-0123456789ab/terminal", nil)
-		req.Header.Set("Authorization", "Bearer "+admin)
-		rec := httptest.NewRecorder()
-		router.ServeHTTP(rec, req)
-		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), messages.ErrorWebTermRestrictedByServerConfig) {
-			t.Fatalf("compute container terminal under off = %d %s", rec.Code, rec.Body.String())
+		for _, target := range []string{"host", "container&ref=ctr-1"} {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/"+node.UUID+"/terminal?target="+target, nil)
+			req.Header.Set("Authorization", "Bearer "+admin)
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, req)
+			if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), messages.ErrorWebTermRestrictedByServerConfig) {
+				t.Fatalf("terminal target=%s under off = %d %s", target, rec.Code, rec.Body.String())
+			}
 		}
 	})
 
@@ -152,13 +151,11 @@ func TestWebTermMaxModeAndInstantKillSwitch(t *testing.T) {
 			Store:      st,
 			AuthSigner: signer,
 			NodeCaps:   func(string) []string { return []string{proto.CapWebterm, proto.CapWebtermContainer} },
-			Terminal: TerminalHooks{
-				Sessions: mgr,
-				Open: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
-					a, b := net.Pipe()
-					peerReady <- b
-					return a, nil
-				},
+			Terminal: mgr,
+			OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
+				a, b := net.Pipe()
+				peerReady <- b
+				return a, nil
 			},
 		})
 		srv := httptest.NewServer(router)

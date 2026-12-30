@@ -197,7 +197,7 @@
       "cluster_member_tab": "本机是集群成员，请在「{{tab}}」页签上传升级包，包会发到每个成员。",
       "not_writable": "服务账户没有安装目录的写权限，不能在控制台升级。",
       "shared_root": "这是装在共享目录 {{dir}} 的旧版安装，出于安全考虑不能在网页上升级。",
-      "disabled_by_server_config": "server.yaml 中的 console_upgrade 已设为 off，禁止在控制台升级。请在服务器宿主机执行升级命令，或将 console_upgrade 改为 signed_only / all 后重启 server。"
+      "disabled_by_server_config": "console_upgrade 为 off，请在宿主机升级或改配置重启。"
     },
     "channel": "更新渠道",
     "channelRelease": "正式发布版（release）",
@@ -644,8 +644,8 @@
     "disconnectAll": "断开全部活跃终端",
     "disconnectedCount": "已断开 {{count}} 个活跃终端会话",
     "noActiveSessions": "当前没有活跃终端会话",
-    "maxModeOff": "server.yaml 已将 webterm_max_mode 设为 off，禁止所有 Web 终端。如需放行，请由服务器运维修改 server.yaml 并重启 server。",
-    "maxModeContainer": "server.yaml 已将 webterm_max_mode 设为 container，仅允许容器终端，禁止宿主机终端。如需开放宿主机终端，请由服务器运维将其改为 host 并重启 server。"
+    "maxModeOff": "webterm_max_mode 为 off，已禁终端；改配置重启放行。",
+    "maxModeContainer": "webterm_max_mode 为 container，仅允许容器终端。"
   },
   "orphanCleanup": {
     "title": "孤儿容器清理",
@@ -660,10 +660,10 @@
     "inferenceOpenAccess": "接受不带令牌的 /v1 推理请求",
     "inferenceOpenAccessHelp": "关闭时：每个 /v1 请求都必须带推理令牌，不带令牌的请求一律拒绝。开启后：不带令牌的请求会被匿名放行，任何能访问本服务的人都能调用已部署模型、占用其 GPU；带了令牌的请求仍然照常校验。吊销最后一个令牌不再开放网关，开放与否只由这个开关决定。",
     "containerHostAccess": "允许部署的容器参数取得宿主访问",
-    "containerHostAccessHelp": "关闭时，部署自己写的 docker 参数不能使用 --privileged、宿主命名空间、额外能力、放宽的安全配置和宿主设备，也不能挂载 /etc、/var/run 等系统目录。\n内置可信模板自带的参数不受限制，已在运行的部署不受影响。",
+    "containerHostAccessHelp": "关闭时，部署自己写的 docker 参数不能使用 --privileged、宿主命名空间、额外能力、放宽的安全配置和宿主设备，也不能挂载 /etc、/var/run 等系统目录。内置可信模板自带的参数不受限制，已在运行的部署不受影响。",
     "adminOnly": "只有管理员可以修改安全设置。",
     "saved": "安全设置已保存",
-    "containerHostAccessLockedByServerConfig": "已由 server.yaml 中的 allow_container_host_access: false 锁定关闭。如需放行，请由服务器运维将其设为 true 并重启 server。",
+    "containerHostAccessLockedByServerConfig": "allow_container_host_access 锁定关闭，改配置重启可开",
     "stepUpMode": "高危操作二次身份确认",
     "stepUpOff": "关闭（默认）",
     "stepUpPassword": "验证登录密码",
@@ -1042,9 +1042,9 @@
     "edit": "编辑"
   },
   "hostAccessServerConfig": {
-    "DOCKER_ARG_HOST_ACCESS_REFUSED": "{{arg}}（{{option}}）受 server.yaml 中 allow_container_host_access: false 限制。请移除该项，或改为 true 并重启。",
-    "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "挂载 {{host_path}}（{{protected}}）受 allow_container_host_access: false 限制。请换目录，或在 server.yaml 改为 true 并重启。",
-    "ENV_HOST_ACCESS_REFUSED": "{{key}} 受 server.yaml 中 allow_container_host_access: false 限制。请移除该项，或改为 true 并重启 server。"
+    "DOCKER_ARG_HOST_ACCESS_REFUSED": "{{arg}}（{{option}}）被禁止，请移除或在 server.yaml 开启。",
+    "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "挂载 {{host_path}}（{{protected}}）被禁止，请换目录或改配置。",
+    "ENV_HOST_ACCESS_REFUSED": "{{key}} 被宿主机访问限制拦截，请移除或在 server.yaml 开启。"
   },
   "stepUp": {
     "title": "二次身份确认",
