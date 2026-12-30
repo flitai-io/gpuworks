@@ -2712,19 +2712,20 @@ specs:
 # int32 bitshift slot_mapping, Indexer DQ reuse, QSLI data_ptr dedup [4x->1x], lm_head NZ).
 # Note: enable_super_kernel stays false (triggers CANN AclskOptimize error 500001 on 9.3.0.P257),
 # and DP8xTP1xEP8 exceeds 64 GiB/die (-0.05 GiB KV at 0.94 util), making DP2xTP4xEP8 HBM-optimal.
-# Verified on 8x Ascend 910C (2 nodes x 4 dies, Linux 5.10.0-285.0.0.188.oe2203sp4.aarch64,
-# HDK 25.2.3, CANN 9.3.0.P257) directly from published SWR r4 image:
-#   - True cold boot: 1,604s (43.92 GiB/die weights, 0.64 GiB ACLGraphs, 5.83 GiB/die KV = 1.10M tok/DP = 2.20M cluster)
+# Verified on 8x Ascend 910C (both 2 nodes x 4 dies and single-host 1 node x 8 dies,
+# Linux 5.10.0-285.0.0.188.oe2203sp4.aarch64, HDK 25.2.3, CANN 9.3.0.P257) directly from published SWR r4 image:
+#   - 2x4 cold boot: 1,604s (43.92 GiB/die weights, 0.64 GiB ACLGraphs, 5.83 GiB/die KV = 1.10M tok/DP = 2.20M cluster)
+#   - 1x8 boot (SysV SHM THP): 1,047s (138-151s weight load, 5.83 GiB/die KV = 2.20M cluster, 1.11-1.35s Engram SHM reg)
 #   - Decode PMU (C=1): 30.48 ms/step (97.7% NPU busy); 55K prefill PMU 99.53% NPU busy; 8-die cold prefill 18,900 tok/s
-#   - Standard no-cache random 1024/256 (gpuworks-agent bench, 1,568/1,568, 0 err):
-#     C=1 60.05 (64.65 tok/s/user, TPOT 15.47ms), C=32 886.76 (TPOT 27.88ms), C=64 1,261.07 (41.73ms),
-#     C=96 1,510.53 (50.22ms, Pareto knee), C=128 1,585.03 (61.71ms), C=256 2,000.51 out / 10,417 total tok/s
-#   - Multiturn C=128: 1,961.03 out (21.06 tok/s/user, TPOT 47.48ms); CODE_512 (T=0): 133.87/133.53 tok/s (DP0==DP1)
-#   - Single-DP 128K-938K cold/warm needle PASS (938,768 tok cold 6,342 tok/s, Warm HIT 0.51s / 290.2x)
-#   - 69.5-min continuous multi-pattern soak: 5,960/5,960 total requests, 0 err, -0.08% drift, 0.0% KV leak
+#   - Standard no-cache random 1024/256 (gpuworks-agent bench, 0 err):
+#     2x4 (1,568/1,568): C=1 60.05, C=32 886.76, C=64 1,261.07, C=96 1,510.53 (knee), C=128 1,585.03, C=256 2,000.51 (10,417 total)
+#     1x8 (709/709):     C=1 54.61, C=32 934.32, C=64 1,238.25 (24.87/u), C=128 1,744.20 (+10%), C=256 2,295.55 (+14.7%, 11,953 total)
+#   - CODE_512 (T=0): 2x4 133.87/133.53 tok/s; 1x8 146.59 tok/s (+9.5%); Multiturn C=128 (2x4): 1,961.03 out (21.06 tok/s/u)
+#   - Single-DP 128K-938K cold/warm needle PASS (1x8 128K 9,795-9,926 tok/s, warm 0.273s / 50.5x; 2x4 938K warm 0.51s / 290.2x)
+#   - 69.5-min continuous multi-pattern soak (2x4): 5,960/5,960 total requests, 0 err, -0.08% drift, 0.0% KV leak
 - name: w4a8-vllm-ascend-910c-dp2-tp4-dspark
-  display_name_zh_cn: 昇腾 910C · W4A8 · 8 NPU (2×4) DP2×TP4 · DSPARK · 1M
-  display_name_en: Ascend 910C · W4A8 · 8 dies (2×4) DP2×TP4 · DSPARK · 1M
+  display_name_zh_cn: 昇腾 910C · W4A8 · 8 NPU · DP2×TP4 · DSPARK · 1M
+  display_name_en: Ascend 910C · W4A8 · 8 dies · DP2×TP4 · DSPARK · 1M
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:cann9.3-a3-vllm0.34.0rc1-r4@sha256:ffe5aade558d11d2f34bfee95ca0c80b992b41de5a55399c9960bd23756af5fc
@@ -2742,9 +2743,16 @@ specs:
   gpus:
     vendor: ascend
     name: (^|[^A-Za-z0-9])910C[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  shm_bytes: 274877906944
   memlock_unlimited: true
   start_timeout_sec: 3600
+  assets:
+  - file: assets/dsv41-ascend-910b.tar.gz
+    sha256: 6d4eb4955843c362c45a440959b8e4871369c86f1c1466e3d4e810783a98516c
+    size_bytes: 5444
+    unpack_to: /opt/gpuworks/dsv41-ascend-910b
   pre_start_script: |-
+    export PYTHONPATH="/opt/gpuworks/dsv41-ascend-910b${PYTHONPATH:+:$PYTHONPATH}"
     for _irsh in /usr/local/Ascend/cann/share/info/ascendnpu-ir/bin/set_env.sh /usr/local/Ascend/cann-*/share/info/ascendnpu-ir/bin/set_env.sh; do
       if [ -f "$_irsh" ]; then
         set +u
@@ -2815,28 +2823,33 @@ specs:
     OMP_NUM_THREADS: '1'
     OPENBLAS_NUM_THREADS: '1'
     TASK_QUEUE_ENABLE: '1'
-  multi_node:
-    nodes: 2
-    tp: 4
-    pp: 1
-    replicas: 1
+    # Enable only the 2 MiB-aligned SysV SHM THP fallback (for 1x8 single-host
+    # dp_shared_memory on 4 KiB-page hosts or /dev/shm < 256 GiB) and disable
+    # the A2/910B-specific patches bundled in the same hook asset.
+    GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE: '0'
+    GPUWORKS_ASCEND_A2_HYBRID_ALLTOALL_PREFILL: '0'
+    GPUWORKS_ASCEND_A2_SYSV_SHM: '1'
   placement:
     language: starlark
     max_nodes: 2
     resolver: |
       # Ascend Engram requires all TP ranks of a single replica on one node
       # (engram/embedding.py:152). On Atlas A3 (910C), DP=2 x TP=4 x EP=8 runs
-      # across 2 nodes x 4 dies (each node holds 1 DP rank + ~206 GiB host Engram).
+      # on either 1 node x 8 dies (both DP replicas sharing one ~196 GiB host
+      # Engram table via 2 MiB SysV SHM THP) or 2 nodes x 4 dies (each node
+      # holding 1 DP replica + ~206 GiB private HostUvaBuffer Engram).
       # Measured per-die footprint at 0.90 util: 43.92 GiB weights + 0.64 GiB
       # ACLGraphs + ~7.2 GiB runtime workspace (~51.8 GiB non-KV startup), leaving
-      # 5.83 GiB/die KV (1,099,336 tok/DP = 2,198,672 cluster).
+      # 5.83 GiB/die KV (1,099,526 tok/DP = 2,199,052 cluster).
       def resolve(gpu):
-          if gpu.nnodes != 2 or gpu.count != 4:
-              return reject("this recipe requires 2 nodes with 4 Ascend 910C dies each")
+          single_8 = (gpu.nnodes == 1 and gpu.count == 8)
+          two_4 = (gpu.nnodes == 2 and gpu.count == 4)
+          if not (single_8 or two_4):
+              return reject("this recipe requires 8 Ascend 910C dies (1 node x 8 dies or 2 nodes x 4 dies)")
           if gpu.pipeline_parallel not in (0, 1):
               return reject("this recipe runs DP2 x TP4 without pipeline parallelism (PP=1)")
           if gpu.data_parallel > 1 and gpu.tensor_parallel not in (0, 4):
-              return reject("this recipe requires TP=4 per 4-die node")
+              return reject("this recipe requires TP=4 per DP replica")
           if gpu.min_memory_gib < 60:
               return reject("each Ascend 910C die requires at least 64 GiB HBM")
           return accept(
