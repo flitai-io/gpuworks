@@ -1679,8 +1679,8 @@ items:
     engine: sglang
     platforms: [linux/arm64]
     catalog: false
-    # Published on Huawei SWR at sha256:9dcc19c0c971... (verified HTTP 200);
-    # the 910C SGLang template pins this SWR digest directly.
+    # Both docker.io/gpuworks/gpuworks-runner and swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner
+    # are published at sha256:9dcc19c0c971... (verified HTTP 200); the 910C SGLang template pins both refs.
     registry_sources: []
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:9dcc19c0c971b7896af78ed4b86f5feb45c4d789ab1d3685c20668908f9a7b32
     args: {SGLANG_VERSION: "1.0.2.dev1122"}
@@ -1693,7 +1693,7 @@ items:
       cuda_graph_setup.py ACLGraph 捕获前预热 HCCL 避免 AICPU 507018 崩溃、
       engram_host_uva.py 2 MiB 对齐修复 aclrtHostRegisterV2 跨大页映射导致的 NaN）。
       标记为 catalog: false 不进通用镜像目录，由 deepseek-ai/deepseek-v4.1-flash-1214
-      昇腾 910C SGLang 模板按摘要固定引用（华为 SWR HTTP 200）。
+      昇腾 910C SGLang 模板按摘要固定引用（Docker Hub 与华为 SWR HTTP 200）。
       真机证据：2026-12-28–29 在 8 × Ascend 910C（64 GiB HBM3e，Atlas A3 SuperPod 2 节点 × 4 卡，
       aarch64，Linux 5.10.0-285.0.0.188.oe2203sp4.aarch64，HDK 25.2.3，CANN 9.3.0.P250）验证
       DeepSeek-V4.1-Flash-1214 W4A8（DP2×TP4×EP8+DSPARK K=5+prefill=allgather/decode=low_latency）：

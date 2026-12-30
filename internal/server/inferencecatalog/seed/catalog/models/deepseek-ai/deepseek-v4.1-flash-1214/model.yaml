@@ -2852,12 +2852,12 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-# Ascend 910C (Atlas A3 SuperPod, 2 nodes x 4 dies = 8 x 64 GiB HBM3e) with SGLang:
+# Ascend 910C (Atlas A3, 1 node x 8 dies default or 2 nodes x 4 dies = 8 x 64 GiB HBM3e) with SGLang:
 # Runs SGLang 1.0.2.dev1122 (cann9.3-a3-sglang1.0.2.dev1122-r2) on the published
 # Ascend W4A8 checkpoint (gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend) with
-# global TP=8 / EP=8 / attention DP=2 (2 nodes x 4 dies, 1 DP replica per node),
-# host-offloaded Engram tables (host_uva=true, ~206 GiB RAM/node), DSPARK K=5,
-# prefill=allgather / decode=low_latency MoE, and matched cadence
+# global TP=8 / EP=8 / attention DP=2 (1x8 single-node default or 2x4 multi-node),
+# host-offloaded Engram tables (host_uva=true, ~203 GiB on 1x8 or ~206 GiB/node on 2x4),
+# DSPARK K=5, prefill=allgather / decode=low_latency MoE, and matched cadence
 # (--prefill-decode-interval 6 --prefill-decode-interval-min-bs 12).
 # Measured on 8 x Ascend 910C (HDK 25.2.3, CANN 9.3.0.P250):
 #   - Cold single-stream prefill (4 dies): 128K 11,796 tok/s (11.33s), 256K 10,618 tok/s (25.27s),
@@ -3040,7 +3040,6 @@ specs:
               gpu_memory_mib_per_device=50176,
               variables={
                   "TP_SIZE": 8,
-                  "SP_DEGREE": 1,
               },
           )
   api:

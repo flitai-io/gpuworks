@@ -99,11 +99,55 @@ func TestDeepSeekV41Ascend910CSGLang2NodeDPLaunchAndAdmission(t *testing.T) {
 		t.Fatalf("Materialize: %v", err)
 	}
 
+	// Single-node 1x8 primary launch (no multi-node flags).
+	launch1x8, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
+		Engine:                  eng,
+		Image:                   spec.Image,
+		PreStartScript:          spec.PreStartScript,
+		TemplateStartTimeoutSec: spec.StartTimeoutSec,
+		PlacementVariables:      res1x8.Variables,
+		Params: deploy.Params{
+			ModelPath:        "/model",
+			ServedName:       "deepseek-v4.1-flash-1214",
+			Vendor:           "ascend",
+			Host:             "127.0.0.1",
+			APIPort:          30000,
+			AssignedGPUs:     8,
+			TensorParallel:   8,
+			PipelineParallel: 1,
+			DataParallel:     1,
+			NNodes:           1,
+			Quick:            mat.Quick,
+			TemplateArgs:     mat.TemplateResidual,
+			TemplateEnv:      spec.Env,
+		},
+	})
+	if err != nil {
+		t.Fatalf("1x8 ResolveLaunch: %v", err)
+	}
+	args1x8 := launch1x8.Entrypoint
+	assertSGLangFlagValue(t, 0, args1x8, "--tp-size", "8")
+	assertSGLangFlagValue(t, 0, args1x8, "--ep-size", "8")
+	assertSGLangFlagValue(t, 0, args1x8, "--attn-dp-size", "2")
+	assertSGLangFlagValue(t, 0, args1x8, "--mem-fraction-static", "0.83")
+	assertSGLangFlagValue(t, 0, args1x8, "--reasoning-parser", "auto")
+	assertSGLangFlagValue(t, 0, args1x8, "--tool-call-parser", "auto")
+	assertSGLangFlagValue(t, 0, args1x8, "--port", "30000")
+	if !slices.Contains(args1x8, "--enable-shared-experts-attn-tp") {
+		t.Errorf("1x8 missing --enable-shared-experts-attn-tp: %v", args1x8)
+	}
+	for _, forbidden := range []string{"--nnodes", "--node-rank", "--dist-init-addr", "--shared-experts-tp-size", "--enable-dp-attention", "--dp-size"} {
+		if slices.Contains(args1x8, forbidden) {
+			t.Errorf("1x8 must not pass %s: %v", forbidden, args1x8)
+		}
+	}
+
+	// Two-node 2x4 distributed launch (RFC 5737 documentation IPs).
 	for rank := 0; rank < 2; rank++ {
-		nodeAddr := "172.20.13.57"
+		nodeAddr := "192.0.2.10"
 		apiPort := 30000
 		if rank == 1 {
-			nodeAddr = "172.20.47.25"
+			nodeAddr = "192.0.2.11"
 			apiPort = 0
 		}
 		launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
@@ -125,7 +169,7 @@ func TestDeepSeekV41Ascend910CSGLang2NodeDPLaunchAndAdmission(t *testing.T) {
 				NNodes:           2,
 				NodeRank:         rank,
 				Headless:         rank == 1,
-				MasterAddr:       "172.20.13.57",
+				MasterAddr:       "192.0.2.10",
 				MasterPort:       29500,
 				NodeAddress:      nodeAddr,
 				Quick:            mat.Quick,
@@ -148,7 +192,7 @@ func TestDeepSeekV41Ascend910CSGLang2NodeDPLaunchAndAdmission(t *testing.T) {
 			t.Errorf("rank %d must not pass --shared-experts-tp-size (rejected on non-Kimi models in SGLang 1.0.2): %v", rank, args)
 		}
 		assertSGLangFlagValue(t, rank, args, "--nnodes", "2")
-		assertSGLangFlagValue(t, rank, args, "--dist-init-addr", "172.20.13.57:29500")
+		assertSGLangFlagValue(t, rank, args, "--dist-init-addr", "192.0.2.10:29500")
 		assertSGLangFlagValue(t, rank, args, "--mem-fraction-static", "0.83")
 		assertSGLangFlagValue(t, rank, args, "--reasoning-parser", "auto")
 		assertSGLangFlagValue(t, rank, args, "--tool-call-parser", "auto")
