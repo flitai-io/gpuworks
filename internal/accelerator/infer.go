@@ -20,6 +20,10 @@ func InferVendor(vendor, name, arch, computeCapability string) string {
 	}
 	hay := strings.ToLower(strings.TrimSpace(name + " " + arch + " " + computeCapability))
 	switch {
+	case NormalizeVendor(name) == VendorMars || NormalizeVendor(arch) == VendorMars ||
+		strings.EqualFold(strings.TrimSpace(name), "x203") || strings.EqualFold(strings.TrimSpace(arch), "x203") ||
+		strings.HasPrefix(strings.ToLower(strings.TrimSpace(name)), "x203 "):
+		return VendorMars
 	case NormalizeVendor(name) == VendorMetaX || NormalizeVendor(arch) == VendorMetaX:
 		return VendorMetaX
 	case strings.Contains(hay, "kunlun"), strings.EqualFold(strings.TrimSpace(arch), "kl3"):

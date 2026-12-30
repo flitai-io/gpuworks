@@ -6,7 +6,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"syscall"
 	"testing"
 	"time"
 
@@ -35,14 +34,20 @@ func (e marsFakeDirEntry) Info() (fs.FileInfo, error) { return nil, nil }
 type marsFakeCharInfo struct {
 	name string
 	rdev uint64
+	mode os.FileMode
 }
 
-func (i marsFakeCharInfo) Name() string       { return i.name }
-func (i marsFakeCharInfo) Size() int64        { return 0 }
-func (i marsFakeCharInfo) Mode() os.FileMode  { return os.ModeDevice | os.ModeCharDevice | 0o660 }
+func (i marsFakeCharInfo) Name() string { return i.name }
+func (i marsFakeCharInfo) Size() int64  { return 0 }
+func (i marsFakeCharInfo) Mode() os.FileMode {
+	if i.mode != 0 {
+		return i.mode
+	}
+	return os.ModeDevice | os.ModeCharDevice | 0o660
+}
 func (i marsFakeCharInfo) ModTime() time.Time { return time.Time{} }
 func (i marsFakeCharInfo) IsDir() bool        { return false }
-func (i marsFakeCharInfo) Sys() any           { return &syscall.Stat_t{Rdev: i.rdev} }
+func (i marsFakeCharInfo) Sys() any           { return fakeDeviceStat(i.rdev) }
 
 func marsMakeDev(major, minor uint64) uint64 {
 	return ((major & 0xfff) << 8) | ((major & 0xfffff000) << 32) | (minor & 0xff) | ((minor &^ 0xff) << 12)
@@ -96,7 +101,9 @@ func testMarsProber(t *testing.T) *MarsProber {
 			case "/sys/bus/pci/devices/0001:05:00.0/drm":
 				return []os.DirEntry{marsFakeDirEntry{"card5"}, marsFakeDirEntry{"renderD132"}}, nil
 			case "/dev/dri":
-				return []os.DirEntry{marsFakeDirEntry{"renderD132"}}, nil
+				return []os.DirEntry{marsFakeDirEntry{"card5"}, marsFakeDirEntry{"renderD132"}}, nil
+			case "/dev/dri/by-path":
+				return []os.DirEntry{marsFakeDirEntry{"pci-0001:05:00.0-render"}}, nil
 			default:
 				return nil, os.ErrNotExist
 			}
@@ -114,7 +121,7 @@ func testMarsProber(t *testing.T) *MarsProber {
 	}
 }
 
-func TestMarsProberProbeMetricsProcessesAndGrant(t *testing.T) {
+func TestMarsProberProbeMetricsProcessesAndRuntimeGate(t *testing.T) {
 	p := testMarsProber(t)
 	if !p.Available() {
 		t.Fatal("MarsProber should be available on X203 fixture")
@@ -148,31 +155,16 @@ func TestMarsProberProbeMetricsProcessesAndGrant(t *testing.T) {
 		t.Fatalf("ComputeProcesses = (%+v, %v)", procs, err)
 	}
 
-	inj := p.RuntimeInjectionForDriver([]int{0}, agentruntime.Target{Name: agentruntime.DriverUdocker, View: agentruntime.ViewHost})
-	if inj.UnsupportedReason != "" {
-		t.Fatalf("unexpected refusal: %s", inj.UnsupportedReason)
-	}
-	if inj.Env["HPCC_VISIBLE_DEVICES"] != "0" || inj.Env["CUDA_VISIBLE_DEVICES"] != "0" {
-		t.Fatalf("unexpected env: %+v", inj.Env)
-	}
-	if len(inj.Grant.Devices) != 2 || inj.Grant.Devices[0].Path != "/dev/htcd" || inj.Grant.Devices[1].Path != "/dev/dri/renderD132" {
-		t.Fatalf("unexpected granted devices: %+v", inj.Grant.Devices)
-	}
-
-	// Refuse drift after probe baseline changes.
-	p.run = func(_ context.Context, args ...string) (string, error) {
-		if strings.Join(args, " ") == "-L" {
-			return "ht-smi version: 3.100.0\nGPU#0 X203 0001:06:00.0 Available (UUID: GPU-00000000-0000-4000-8000-000000000999)\n", nil
+	// Workload runtimes are intentionally closed until multi-card verification completes.
+	for _, drv := range []string{agentruntime.DriverDocker, agentruntime.DriverUdocker, agentruntime.DriverNerdctl} {
+		inj := p.RuntimeInjectionForDriver([]int{0}, agentruntime.Target{Name: drv, View: agentruntime.ViewHost})
+		if inj.UnsupportedReason == "" {
+			t.Fatalf("expected runtime admission refusal for %s while Mars declares no runtimes", drv)
 		}
-		return "", os.ErrInvalid
-	}
-	drifted := p.RuntimeInjectionForDriver([]int{0}, agentruntime.Target{Name: agentruntime.DriverUdocker, View: agentruntime.ViewHost})
-	if !strings.Contains(drifted.UnsupportedReason, "changed") {
-		t.Fatalf("expected drift refusal, got %+v", drifted)
 	}
 }
 
-func TestMarsProberFailurePaths(t *testing.T) {
+func TestMarsProberFailureAndEdgePaths(t *testing.T) {
 	t.Run("timeout or command error with partial output", func(t *testing.T) {
 		p := testMarsProber(t)
 		listOut := marsReadFixture(t, "ht-smi-x203-list.txt")
@@ -225,27 +217,137 @@ func TestMarsProberFailurePaths(t *testing.T) {
 		}
 	})
 
-	t.Run("unsupported runtime and missing control device refuse grant", func(t *testing.T) {
+	t.Run("Metrics refuses baseline drift after probe", func(t *testing.T) {
 		p := testMarsProber(t)
 		if _, err := p.Probe(context.Background()); err != nil {
 			t.Fatalf("Probe failed: %v", err)
 		}
-		// Docker is not in Mars verified runtimes.
-		dockerInj := p.RuntimeInjectionForDriver([]int{0}, agentruntime.Target{Name: agentruntime.DriverDocker, View: agentruntime.ViewGranted})
-		if dockerInj.UnsupportedReason == "" {
-			t.Fatal("expected docker runtime refusal for Mars")
-		}
-		// Missing /dev/htcd refuses udocker grant.
-		origStat := p.stat
-		p.stat = func(path string) (os.FileInfo, error) {
-			if path == "/dev/htcd" {
-				return nil, os.ErrNotExist
+		origRun := p.run
+		p.run = func(ctx context.Context, args ...string) (string, error) {
+			if strings.Join(args, " ") == "-L" {
+				return "ht-smi version: 3.100.0\nGPU#0 X203 0001:06:00.0 Available (UUID: GPU-00000000-0000-4000-8000-000000000999)\n", nil
 			}
-			return origStat(path)
+			return origRun(ctx, args...)
 		}
-		missingCtrl := p.RuntimeInjectionForDriver([]int{0}, agentruntime.Target{Name: agentruntime.DriverUdocker, View: agentruntime.ViewHost})
-		if !strings.Contains(missingCtrl.UnsupportedReason, "/dev/htcd") {
-			t.Fatalf("expected /dev/htcd refusal, got %+v", missingCtrl)
+		if _, err := p.Metrics(context.Background()); err == nil || !strings.Contains(err.Error(), "changed since probe") {
+			t.Fatalf("expected baseline drift error, got %v", err)
+		}
+	})
+
+	t.Run("ComputeProcesses handles idle card, incomplete table, mid-query drift, and unmapped index", func(t *testing.T) {
+		idleOut := strings.Join([]string{
+			"+--------------------------------------------------------------------------------+",
+			"| Process:                                                                       |",
+			"|  GPU                 PID            Process Name                 GPU Memory    |",
+			"|                                                                  Usage(MiB)    |",
+			"|================================================================================|",
+			"|  no process found                                                              |",
+			"+--------------------------------------------------------------------------------+",
+			"End of Log",
+		}, "\n") + "\n"
+
+		p := testMarsProber(t)
+		if _, err := p.Probe(context.Background()); err != nil {
+			t.Fatalf("Probe failed: %v", err)
+		}
+		origRun := p.run
+		p.run = func(ctx context.Context, args ...string) (string, error) {
+			if strings.Join(args, " ") == "--show-process" {
+				return idleOut, nil
+			}
+			return origRun(ctx, args...)
+		}
+		procs, err := p.ComputeProcesses(context.Background())
+		if err != nil || len(procs) != 0 {
+			t.Fatalf("idle ComputeProcesses = (%+v, %v), want empty nil error", procs, err)
+		}
+
+		p.run = func(ctx context.Context, args ...string) (string, error) {
+			if strings.Join(args, " ") == "--show-process" {
+				return "| Process: |\n| GPU PID Process Name GPU Memory |\n", nil
+			}
+			return origRun(ctx, args...)
+		}
+		if _, err := p.ComputeProcesses(context.Background()); err == nil || !strings.Contains(err.Error(), "Mars process table") {
+			t.Fatalf("expected Mars process table error, got %v", err)
+		}
+
+		malformed := strings.Join([]string{
+			"| Process: |",
+			"| GPU PID Process Name GPU Memory |",
+			"| badrow |",
+			"+--------+",
+			"End of Log",
+		}, "\n") + "\n"
+		p.run = func(ctx context.Context, args ...string) (string, error) {
+			if strings.Join(args, " ") == "--show-process" {
+				return malformed, nil
+			}
+			return origRun(ctx, args...)
+		}
+		if _, err := p.ComputeProcesses(context.Background()); err == nil || strings.Contains(err.Error(), "MetaX") || !strings.Contains(err.Error(), "Mars") {
+			t.Fatalf("expected Mars-labeled error without MetaX leak, got %v", err)
+		}
+
+		unmapped := strings.Replace(marsReadFixture(t, "ht-smi-x203-process.txt"), "|  0 ", "|  7 ", 1)
+		p.run = func(ctx context.Context, args ...string) (string, error) {
+			if strings.Join(args, " ") == "--show-process" {
+				return unmapped, nil
+			}
+			return origRun(ctx, args...)
+		}
+		if _, err := p.ComputeProcesses(context.Background()); err == nil || !strings.Contains(err.Error(), "unmapped device index 7") {
+			t.Fatalf("expected unmapped index error, got %v", err)
+		}
+
+		listCalls := 0
+		p.run = func(ctx context.Context, args ...string) (string, error) {
+			if strings.Join(args, " ") == "-L" {
+				listCalls++
+				if listCalls == 2 {
+					return "ht-smi version: 3.100.0\nGPU#0 X203 0001:06:00.0 Available (UUID: GPU-00000000-0000-4000-8000-000000000999)\n", nil
+				}
+			}
+			return origRun(ctx, args...)
+		}
+		if _, err := p.ComputeProcesses(context.Background()); err == nil || !strings.Contains(err.Error(), "changed during process query") {
+			t.Fatalf("expected mid-query inventory change error, got %v", err)
+		}
+	})
+
+	t.Run("Probe falls back to PCI roster when ht-smi is missing", func(t *testing.T) {
+		root := t.TempDir()
+		devDir := filepath.Join(root, "sys", "bus", "pci", "devices", "0001:05:00.0")
+		if err := os.MkdirAll(devDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		for name, val := range map[string]string{
+			"vendor": "0x2020\n",
+			"device": "0x7800\n",
+			"class":  "0x038000\n",
+		} {
+			if err := os.WriteFile(filepath.Join(devDir, name), []byte(val), 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		driverDir := filepath.Join(root, "sys", "bus", "pci", "drivers", "MARS")
+		if err := os.MkdirAll(driverDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.Symlink(driverDir, filepath.Join(devDir, "driver")); err != nil {
+			t.Fatal(err)
+		}
+
+		p := &MarsProber{
+			hostRoot: root,
+			lookPath: func(string) (string, error) { return "", os.ErrNotExist },
+		}
+		gpus, err := p.Probe(context.Background())
+		if err != nil {
+			t.Fatalf("PCI roster fallback Probe failed: %v", err)
+		}
+		if len(gpus) != 1 || gpus[0].Vendor != accelerator.VendorMars || gpus[0].Name != "X203" || gpus[0].PCIeBDF != "0001:05:00.0" {
+			t.Fatalf("unexpected PCI roster fallback GPUInfo: %+v", gpus)
 		}
 	})
 }

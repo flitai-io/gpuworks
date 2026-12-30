@@ -5,8 +5,9 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"regexp"
+	"sort"
+	"strconv"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
@@ -15,15 +16,19 @@ import (
 
 // MarsProber implements the Mars HPCC backend via ht-smi.
 //
-// Observed on a Mars X203 linux/arm64 host (Kylin V11, kernel 4.19.90) on
-// 2026-12-30 with ht-smi 3.100.0 / 2.3.4, KMD 3.100.0, HPCC 3.8.2.5:
+// Observed on a Phytium S5000C-E Mars X203 linux/arm64 host (Kylin V11,
+// kernel 4.19.90, 64 KiB pages) on 2026-12-30 with ht-smi 3.100.0 / 2.3.4,
+// KMD 3.100.0, HPCC 3.8.2.5:
 //   - `ht-smi -L` lists attached cards and marks unattached container slots
-//     "Not Available(Mars Sysfs File Unaccessible)".
+//     "Not Available(Mars Sysfs File Unaccessible)". The fixture in
+//     testdata/ht-smi-x203-list.txt redacts the hardware UUID to
+//     GPU-00000000-0000-4000-8000-000000000203 while keeping all other output
+//     verbatim.
 //   - `ht-smi -s`, `ht-smi --show-process`, `ht-smi topo -m`, and `ht-smi -o`
-//     CSV use the same schema as mx-smi 3.100.0.
+//     CSV report capacity, processes, topology, and per-card metrics.
 //   - `ht-smi --show-version` reports `KMD` and `HPCC`.
 type MarsProber struct {
-	run      metaxCommandRunner
+	run      func(ctx context.Context, args ...string) (string, error)
 	lookPath func(string) (string, error)
 	readFile func(string) ([]byte, error)
 	stat     func(string) (os.FileInfo, error)
@@ -35,7 +40,27 @@ type MarsProber struct {
 
 var _ Prober = (*MarsProber)(nil)
 
-var marsSysfsInaccessiblePattern = regexp.MustCompile(`(?i)^not\s+available\s*\(\s*mars\s+sysfs\s+file\s+unaccessible\s*\)$`)
+var (
+	marsSysfsInaccessiblePattern = regexp.MustCompile(`(?i)^not\s+available\s*\(\s*mars\s+sysfs\s+file\s+unaccessible\s*\)$`)
+	marsBDFPattern               = regexp.MustCompile(`^[0-9a-f]{4,}:[0-9a-f]{2}:[0-9a-f]{2}\.[0-7]$`)
+	marsUUIDPattern              = regexp.MustCompile(`UUID:\s*([0-9A-Za-z-]+)`)
+	marsReasonPattern            = regexp.MustCompile(`(?i)(?:\(|,)\s*reason:\s*([^,)]*)`)
+)
+
+type marsCardDetail struct {
+	index            int
+	memoryTotalBytes int64
+}
+
+type marsListRow struct {
+	gpu          proto.GPUInfo
+	inaccessible bool
+}
+
+type marsIdentity struct {
+	bdf  string
+	uuid string
+}
 
 func (p *MarsProber) Vendor() string { return accelerator.VendorMars }
 
@@ -95,10 +120,6 @@ func (p *MarsProber) matchesBaseline(gpus []proto.GPUInfo) bool {
 	return true
 }
 
-func validatedMarsList(out string) ([]proto.GPUInfo, bool) {
-	return validatedMetaXListFor(out, accelerator.VendorMars, marsSysfsInaccessiblePattern)
-}
-
 func (p *MarsProber) Available() bool {
 	if _, err := p.lookup("ht-smi"); err != nil {
 		return false
@@ -124,9 +145,9 @@ func (p *MarsProber) list(ctx context.Context) ([]proto.GPUInfo, error) {
 	}
 	driver := p.DriverVersion(ctx)
 	summaryOut, summaryErr := p.exec(ctx, "-s")
-	summary := map[string]metaxCardDetail{}
+	summary := map[string]marsCardDetail{}
 	if summaryErr == nil {
-		summary = parseMetaXSummary(summaryOut)
+		summary = parseMarsSummary(summaryOut)
 	}
 	missing := len(summary) != len(gpus)
 	for i := range gpus {
@@ -144,12 +165,152 @@ func (p *MarsProber) list(ctx context.Context) ([]proto.GPUInfo, error) {
 	return gpus, nil
 }
 
+func parseMarsListRows(out string) ([]marsListRow, int) {
+	var rows []marsListRow
+	rawRows := 0
+	for _, line := range strings.Split(out, "\n") {
+		trimmed := strings.TrimSpace(line)
+		if !strings.HasPrefix(trimmed, "GPU#") {
+			continue
+		}
+		rawRows++
+		fields := strings.Fields(trimmed)
+		if len(fields) < 4 {
+			continue
+		}
+		idx, err := strconv.Atoi(strings.TrimPrefix(fields[0], "GPU#"))
+		if err != nil {
+			continue
+		}
+		name, bdf := fields[1], accelerator.NormalizeBDF(fields[2])
+		if !marsBDFPattern.MatchString(bdf) {
+			continue
+		}
+		rest := strings.Join(fields[3:], " ")
+		if marsSysfsInaccessiblePattern.MatchString(rest) {
+			rows = append(rows, marsListRow{
+				gpu:          proto.GPUInfo{Index: idx, Name: name, PCIeBDF: bdf, Vendor: accelerator.VendorMars, ArchID: name},
+				inaccessible: true,
+			})
+			continue
+		}
+		state := fields[3]
+		gpu := proto.GPUInfo{
+			Index: idx, Name: name, PCIeBDF: bdf, Vendor: accelerator.VendorMars,
+			ArchID: name, UUID: parseMarsUUID(line),
+		}
+		code, evidence := marsHealth(state, line)
+		SetCardFinding(&gpu, code, evidence)
+		rows = append(rows, marsListRow{gpu: gpu})
+	}
+	return rows, rawRows
+}
+
+func validatedMarsList(out string) ([]proto.GPUInfo, bool) {
+	rows, rawRows := parseMarsListRows(out)
+	if rawRows != len(rows) {
+		return nil, false
+	}
+	indexes := make(map[int]bool, len(rows))
+	addresses := make(map[string]bool, len(rows))
+	uuids := make(map[string]bool, len(rows))
+	gpus := make([]proto.GPUInfo, 0, len(rows))
+	for _, row := range rows {
+		gpu := row.gpu
+		if gpu.Index < 0 || indexes[gpu.Index] || addresses[gpu.PCIeBDF] {
+			return nil, false
+		}
+		indexes[gpu.Index] = true
+		addresses[gpu.PCIeBDF] = true
+		if row.inaccessible {
+			continue
+		}
+		if gpu.UUID == "" || uuids[gpu.UUID] {
+			return nil, false
+		}
+		uuids[gpu.UUID] = true
+		gpus = append(gpus, gpu)
+	}
+	sort.Slice(gpus, func(i, j int) bool { return gpus[i].Index < gpus[j].Index })
+	return gpus, true
+}
+
+func parseMarsUUID(line string) string {
+	match := marsUUIDPattern.FindStringSubmatch(line)
+	if match == nil {
+		return ""
+	}
+	return strings.TrimSpace(match[1])
+}
+
+func marsHealth(state, line string) (string, []accelerator.HealthField) {
+	state = strings.TrimSpace(state)
+	if state == "" || strings.EqualFold(state, "Available") {
+		return "", nil
+	}
+	evidence := []accelerator.HealthField{{Name: "state", Value: state}}
+	if match := marsReasonPattern.FindStringSubmatch(line); match != nil {
+		if reason := strings.TrimSpace(match[1]); reason != "" {
+			evidence = append(evidence, accelerator.HealthField{Name: "reason", Value: reason})
+		}
+	}
+	return accelerator.HealthVendorFault, evidence
+}
+
+func parseMarsSummary(out string) map[string]marsCardDetail {
+	cards := make(map[string]marsCardDetail)
+	seenHeaders := make(map[string]bool)
+	seenTotals := make(map[string]bool)
+	ambiguous := make(map[string]bool)
+	bdf := ""
+	index := -1
+	for _, line := range strings.Split(out, "\n") {
+		fields := strings.Fields(line)
+		if len(fields) > 0 && strings.HasPrefix(fields[0], "GPU#") {
+			bdf = ""
+			if len(fields) >= 3 {
+				parsedIndex, err := strconv.Atoi(strings.TrimPrefix(fields[0], "GPU#"))
+				if candidate := accelerator.NormalizeBDF(fields[2]); err == nil && parsedIndex >= 0 && marsBDFPattern.MatchString(candidate) {
+					bdf, index = candidate, parsedIndex
+					if seenHeaders[bdf] {
+						ambiguous[bdf] = true
+						delete(cards, bdf)
+					}
+					seenHeaders[bdf] = true
+				}
+			}
+			continue
+		}
+		if bdf == "" {
+			continue
+		}
+		key := strings.TrimSpace(strings.SplitN(line, ":", 2)[0])
+		if key != "vram total" {
+			continue
+		}
+		if seenTotals[bdf] {
+			ambiguous[bdf] = true
+			delete(cards, bdf)
+		}
+		seenTotals[bdf] = true
+		if ambiguous[bdf] || len(fields) < 3 || fields[len(fields)-1] != "KB" {
+			continue
+		}
+		kb, err := strconv.ParseInt(fields[len(fields)-2], 10, 64)
+		if err != nil || kb <= 0 || kb > (1<<63-1)>>10 {
+			continue
+		}
+		cards[bdf] = marsCardDetail{index: index, memoryTotalBytes: kb << 10}
+	}
+	return cards
+}
+
 func (p *MarsProber) DriverVersion(ctx context.Context) string {
 	out, err := p.exec(ctx, "--show-version")
 	if err != nil {
 		return ""
 	}
-	return parseMetaXDriverVersion(out)
+	return parseMarsVersionKey(out, "KMD")
 }
 
 func (p *MarsProber) Framework(ctx context.Context) (string, string) {
@@ -157,16 +318,16 @@ func (p *MarsProber) Framework(ctx context.Context) (string, string) {
 	if err != nil {
 		return "hpcc", ""
 	}
-	return "hpcc", parseMarsFrameworkVersion(out)
+	return "hpcc", parseMarsVersionKey(out, "HPCC")
 }
 
-func parseMarsFrameworkVersion(out string) string {
+func parseMarsVersionKey(out, wantKey string) string {
 	for _, line := range strings.Split(out, "\n") {
 		key, value, ok := strings.Cut(line, ":")
 		if !ok {
 			continue
 		}
-		if strings.TrimSpace(key) == "HPCC" {
+		if strings.TrimSpace(key) == wantKey {
 			return strings.TrimSpace(value)
 		}
 	}
@@ -179,117 +340,4 @@ func (p *MarsProber) Topology(ctx context.Context) string {
 		return ""
 	}
 	return out
-}
-
-func (p *MarsProber) Metrics(ctx context.Context) ([]Metric, error) {
-	if _, err := p.lookup("ht-smi"); err != nil {
-		return nil, fmt.Errorf("find ht-smi: %w", err)
-	}
-	ctx, cancel := context.WithTimeout(ctx, metaxMetricsTimeout)
-	defer cancel()
-	dir := ""
-	if CLIsOnHost() {
-		dir = filepath.Join(hostRoot, "tmp")
-	}
-	file, err := os.CreateTemp(dir, "gpuworks-ht-smi-*.csv")
-	if err != nil {
-		return nil, fmt.Errorf("create ht-smi output: %w", err)
-	}
-	localPath := file.Name()
-	defer os.Remove(localPath)
-	path := localPath
-	if CLIsOnHost() {
-		path = filepath.Join("/tmp", filepath.Base(localPath))
-	}
-	if err := file.Close(); err != nil {
-		return nil, fmt.Errorf("create ht-smi output: %w", err)
-	}
-	if _, err := p.exec(ctx, "-o", path, "--show-memory", "--show-usage", "--show-temperature"); err != nil {
-		return nil, err
-	}
-	raw, err := p.read(path)
-	if err != nil {
-		return nil, fmt.Errorf("read ht-smi output: %w", err)
-	}
-	listing, err := p.exec(ctx, "-L")
-	if err != nil {
-		return nil, err
-	}
-	gpus, valid := validatedMarsList(listing)
-	if !valid || len(gpus) == 0 {
-		return nil, fmt.Errorf("ht-smi returned an empty or invalid metrics inventory")
-	}
-	if !p.matchesBaseline(gpus) {
-		return nil, fmt.Errorf("Mars inventory changed since probe")
-	}
-	metrics := identifyMetaXMetricsFor(string(raw), gpus, accelerator.VendorMars)
-	if len(metrics) == 0 {
-		return nil, fmt.Errorf("ht-smi metrics name no card of the current inventory")
-	}
-	return metrics, nil
-}
-
-func (p *MarsProber) ComputeProcesses(ctx context.Context) ([]ComputeProcess, error) {
-	before, err := p.exec(ctx, "-L")
-	if err != nil {
-		return nil, err
-	}
-	beforeCards, valid := validatedMarsList(before)
-	if !valid || len(beforeCards) == 0 {
-		return nil, fmt.Errorf("Mars process inventory is empty or invalid")
-	}
-	if !p.matchesBaseline(beforeCards) {
-		return nil, fmt.Errorf("Mars inventory changed since probe")
-	}
-	out, err := p.exec(ctx, "--show-process")
-	if err != nil {
-		return nil, err
-	}
-	if !strings.Contains(out, "Process:") || !strings.Contains(out, "PID") || !strings.Contains(out, "End of Log") {
-		return nil, fmt.Errorf("Mars process table is incomplete")
-	}
-	rows, err := parseMetaXProcesses(out)
-	if err != nil {
-		return nil, err
-	}
-	after, err := p.exec(ctx, "-L")
-	if err != nil {
-		return nil, err
-	}
-	afterCards, valid := validatedMarsList(after)
-	if !valid {
-		return nil, fmt.Errorf("Mars inventory is invalid after process query")
-	}
-	addresses := make(map[int]metaxIdentity, len(beforeCards))
-	for _, card := range beforeCards {
-		if _, exists := addresses[card.Index]; exists {
-			return nil, fmt.Errorf("duplicate Mars device index %d", card.Index)
-		}
-		addresses[card.Index] = metaxIdentity{bdf: card.PCIeBDF, uuid: card.UUID}
-	}
-	if len(afterCards) != len(addresses) {
-		return nil, fmt.Errorf("Mars inventory changed during process query")
-	}
-	seen := make(map[int]bool, len(afterCards))
-	for _, card := range afterCards {
-		identity, ok := addresses[card.Index]
-		if !ok || seen[card.Index] || identity.bdf != card.PCIeBDF || identity.uuid != card.UUID {
-			return nil, fmt.Errorf("Mars inventory changed during process query")
-		}
-		seen[card.Index] = true
-	}
-	procs := make([]ComputeProcess, 0, len(rows))
-	for _, row := range rows {
-		identity, ok := addresses[row.Index]
-		if !ok || identity.bdf == "" {
-			return nil, fmt.Errorf("Mars process references unmapped device index %d", row.Index)
-		}
-		procs = append(procs, ComputeProcess{
-			PID:         row.PID,
-			Name:        row.Name,
-			PCIeBDF:     identity.bdf,
-			MemoryBytes: row.MemoryBytes,
-		})
-	}
-	return procs, nil
 }

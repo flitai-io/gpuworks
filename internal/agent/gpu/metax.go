@@ -291,10 +291,6 @@ type metaxListRow struct {
 var metaxSysfsInaccessiblePattern = regexp.MustCompile(`(?i)^not\s+available\s*\(\s*metax\s+sysfs\s+file\s+unaccessible\s*\)$`)
 
 func parseMetaXListRows(out string) ([]metaxListRow, int) {
-	return parseMetaXListRowsFor(out, accelerator.VendorMetaX, metaxSysfsInaccessiblePattern)
-}
-
-func parseMetaXListRowsFor(out, vendor string, inaccessiblePattern *regexp.Regexp) ([]metaxListRow, int) {
 	var rows []metaxListRow
 	rawRows := 0
 	for _, line := range strings.Split(out, "\n") {
@@ -316,16 +312,16 @@ func parseMetaXListRowsFor(out, vendor string, inaccessiblePattern *regexp.Regex
 			continue
 		}
 		rest := strings.Join(fields[3:], " ")
-		if inaccessiblePattern != nil && inaccessiblePattern.MatchString(rest) {
+		if metaxSysfsInaccessiblePattern.MatchString(rest) {
 			rows = append(rows, metaxListRow{
-				gpu:          proto.GPUInfo{Index: idx, Name: name, PCIeBDF: bdf, Vendor: vendor, ArchID: name},
+				gpu:          proto.GPUInfo{Index: idx, Name: name, PCIeBDF: bdf, Vendor: accelerator.VendorMetaX, ArchID: name},
 				inaccessible: true,
 			})
 			continue
 		}
 		state := fields[3]
 		gpu := proto.GPUInfo{
-			Index: idx, Name: name, PCIeBDF: bdf, Vendor: vendor,
+			Index: idx, Name: name, PCIeBDF: bdf, Vendor: accelerator.VendorMetaX,
 			ArchID: name, UUID: parseMetaXUUID(line),
 		}
 		code, evidence := metaxHealth(state, line)
@@ -359,11 +355,7 @@ func parseMetaXList(out string) []proto.GPUInfo {
 // validatedMetaXList rejects malformed or duplicate card rows rather than
 // silently treating a truncated inventory as authoritative.
 func validatedMetaXList(out string) ([]proto.GPUInfo, bool) {
-	return validatedMetaXListFor(out, accelerator.VendorMetaX, metaxSysfsInaccessiblePattern)
-}
-
-func validatedMetaXListFor(out, vendor string, inaccessiblePattern *regexp.Regexp) ([]proto.GPUInfo, bool) {
-	rows, rawRows := parseMetaXListRowsFor(out, vendor, inaccessiblePattern)
+	rows, rawRows := parseMetaXListRows(out)
 	if rawRows != len(rows) {
 		return nil, false
 	}

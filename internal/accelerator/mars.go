@@ -26,11 +26,13 @@ var marsVendor = vendorSpec{
 	},
 	arch: func(archID, _ string) Arch { return Arch{ID: archID, Family: marsFamily(archID)} },
 
-	// Verified on a Mars X203 linux/arm64 host (Kylin V11, kernel 4.19.90,
-	// 64 KiB pages) on 2026-12-30: a runveil (PRoot) container bound only
-	// /dev/htcd and the card's DRM render node completed PyTorch FP16 compute
-	// and vllm-mars OpenAI /v1/chat/completions inference.
-	runtimes:        []string{RuntimeUdocker},
+	// Observed on a Phytium S5000C-E Mars X203 linux/arm64 host (Kylin V11,
+	// kernel 4.19.90, 64 KiB pages) on 2026-12-30 for card discovery, metrics,
+	// and process monitoring via ht-smi 3.100.0 (KMD 3.100.0, HPCC 3.8.2.5).
+	// Workload runtimes stay empty until multi-card non-zero/unselected card
+	// isolation and real model chat are verified on real hardware (see
+	// docs/dev/add-accelerator-vendor.md).
+	runtimes:        nil,
 	hostOS:          "linux",
 	hostArch:        "arm64",
 	explicitDevices: true,

@@ -21,7 +21,7 @@ func TestVendorRuntimeAdmission(t *testing.T) {
 		{VendorAscend, linux, containers},
 		{VendorPPU, linux, containers},
 		{VendorHygon, linux, containers},
-		{VendorMars, linuxARM64, []string{"udocker"}},
+		{VendorMars, linuxARM64, nil},
 		{VendorMetaX, linux, []string{"docker"}},
 		{VendorKunlunxin, linux, []string{"docker", "nerdctl", "kube"}},
 		{VendorMooreThreads, linux, []string{"docker", "nerdctl", "udocker"}},

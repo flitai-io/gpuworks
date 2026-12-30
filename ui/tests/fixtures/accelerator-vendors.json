@@ -125,9 +125,7 @@
       "frameworks": [
         "hpcc"
       ],
-      "runtimes": [
-        "udocker"
-      ],
+      "runtimes": [],
       "features": []
     },
     {

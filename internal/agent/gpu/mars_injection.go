@@ -5,7 +5,9 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"syscall"
@@ -18,6 +20,13 @@ import (
 const (
 	marsControlDevice  = "/dev/htcd"
 	marsVisibleDevices = "HPCC_VISIBLE_DEVICES"
+	marsDeviceDir      = "/dev/dri"
+	marsDRMByPathDir   = marsDeviceDir + "/by-path"
+)
+
+var (
+	marsRenderNode  = regexp.MustCompile(`^renderD[0-9]+$`)
+	marsPrimaryNode = regexp.MustCompile(`^card[0-9]+$`)
 )
 
 var _ DriverAwareInjector = (*MarsProber)(nil)
@@ -30,9 +39,6 @@ func (p *MarsProber) RuntimeInjectionForDriver(indexes []int, target agentruntim
 	if len(indexes) == 0 {
 		return RuntimeInjection{}
 	}
-	fail := func(code, reason string) RuntimeInjection {
-		return rejectedInjection(proto.RuntimeFailure{Code: code, Vendor: p.Vendor()}, reason)
-	}
 	actual := accelerator.HostRuntime{OS: runtime.GOOS, Arch: runtime.GOARCH, Driver: target.Name}
 	if p.platform != nil {
 		actual = p.platform()
@@ -40,6 +46,13 @@ func (p *MarsProber) RuntimeInjectionForDriver(indexes []int, target agentruntim
 	}
 	if err := RuntimeRequirementError(p.Vendor(), actual); err != nil {
 		return rejectedInjection(err.Failure, err.Error())
+	}
+	return p.marsGrantForIndexes(indexes, target.View)
+}
+
+func (p *MarsProber) marsGrantForIndexes(indexes []int, view agentruntime.DeviceView) RuntimeInjection {
+	fail := func(code, reason string) RuntimeInjection {
+		return rejectedInjection(proto.RuntimeFailure{Code: code, Vendor: p.Vendor()}, reason)
 	}
 	selectedSet := make(map[int]bool, len(indexes))
 	hostVisible := make([]string, 0, len(indexes))
@@ -54,13 +67,9 @@ func (p *MarsProber) RuntimeInjectionForDriver(indexes []int, target agentruntim
 		hostVisible = append(hostVisible, strconv.Itoa(index))
 	}
 	visible := ""
-	switch target.View {
+	switch view {
 	case agentruntime.ViewGranted:
-		parts := make([]string, len(indexes))
-		for i := range indexes {
-			parts[i] = strconv.Itoa(i)
-		}
-		visible = strings.Join(parts, ",")
+		visible = compactVisibleDevices(len(indexes))
 	case agentruntime.ViewHost:
 		visible = strings.Join(hostVisible, ",")
 	default:
@@ -112,13 +121,19 @@ func (p *MarsProber) RuntimeInjectionForDriver(indexes []int, target agentruntim
 		devices = append(devices, agentruntime.Device{Path: render, Access: agentruntime.DeviceAccessAll})
 		selectedNodes = append(selectedNodes, cardNodes...)
 	}
-	if err := p.requireCharDevice(marsControlDevice); err != nil {
-		return fail(proto.ErrorAcceleratorDeviceUnavailable, "required Mars control device is unavailable: "+marsControlDevice+": "+err.Error())
-	}
 	managed := make([]string, 0, 3+len(selectedNodes)+2*len(cards)+8)
 	managed = append(managed, marsControlDevice)
 	managed = append(managed, p.marsDRMPaths()...)
 	managed = append(managed, selectedNodes...)
+	for _, listed := range cards {
+		if selectedSet[listed.Index] {
+			continue
+		}
+		managed = append(managed, p.marsCardDRMNodes(listed.PCIeBDF)...)
+	}
+	if err := p.requireCharDevice(marsControlDevice); err != nil {
+		return fail(proto.ErrorAcceleratorDeviceUnavailable, "required Mars control device is unavailable: "+marsControlDevice+": "+err.Error())
+	}
 	return RuntimeInjection{
 		ClearEnv: []string{marsVisibleDevices, accelerator.EnvCUDAVisibleDevices},
 		Env: map[string]string{
@@ -128,7 +143,7 @@ func (p *MarsProber) RuntimeInjectionForDriver(indexes []int, target agentruntim
 		Grant: agentruntime.DeviceGrant{
 			RuntimeClass: agentruntime.PlainRuntimeClass,
 			Devices:      devices,
-			Replaces:     agentruntime.Replaced{ToolkitRequest: true, Devices: metaxUniquePaths(managed)},
+			Replaces:     agentruntime.Replaced{ToolkitRequest: true, Devices: marsUniquePaths(managed)},
 		},
 	}
 }
@@ -148,18 +163,18 @@ func (p *MarsProber) marsCardNodes(bdf string) (string, []string, error) {
 	for _, entry := range entries {
 		name := entry.Name()
 		switch {
-		case metaxRenderNode.MatchString(name):
+		case marsRenderNode.MatchString(name):
 			if render != "" {
 				return "", nil, fmt.Errorf("ambiguous render nodes")
 			}
-			node := filepath.Join(metaxDeviceDir, name)
+			node := filepath.Join(marsDeviceDir, name)
 			if err := p.verifyDeviceNode(filepath.Join(base, "drm", name), node); err != nil {
 				return "", nil, err
 			}
 			render = node
 			managed = append(managed, node)
-		case metaxPrimaryNode.MatchString(name):
-			managed = append(managed, filepath.Join(metaxDeviceDir, name))
+		case marsPrimaryNode.MatchString(name):
+			managed = append(managed, filepath.Join(marsDeviceDir, name))
 		}
 	}
 	if render == "" {
@@ -168,17 +183,73 @@ func (p *MarsProber) marsCardNodes(bdf string) (string, []string, error) {
 	return render, managed, nil
 }
 
+func (p *MarsProber) marsCardDRMNodes(bdf string) []string {
+	base := "/sys/bus/pci/devices/" + accelerator.NormalizeBDF(bdf)
+	entries, err := p.listDir(base + "/drm")
+	if err != nil {
+		return nil
+	}
+	var nodes []string
+	for _, entry := range entries {
+		name := entry.Name()
+		if marsRenderNode.MatchString(name) || marsPrimaryNode.MatchString(name) {
+			nodes = append(nodes, filepath.Join(marsDeviceDir, name))
+		}
+	}
+	return nodes
+}
+
 func (p *MarsProber) marsDRMPaths() []string {
-	paths := []string{metaxDeviceDir, metaxDRMByPathDir}
-	if entries, err := p.listDir(metaxDeviceDir); err == nil {
+	paths := []string{marsDeviceDir, marsDRMByPathDir}
+	if entries, err := p.listDir(marsDeviceDir); err == nil {
 		for _, entry := range entries {
 			name := entry.Name()
-			if metaxRenderNode.MatchString(name) || metaxPrimaryNode.MatchString(name) {
-				paths = append(paths, filepath.Join(metaxDeviceDir, name))
+			if marsRenderNode.MatchString(name) || marsPrimaryNode.MatchString(name) {
+				paths = append(paths, filepath.Join(marsDeviceDir, name))
 			}
 		}
 	}
+	if entries, err := p.listDir(marsDRMByPathDir); err == nil {
+		for _, entry := range entries {
+			name := entry.Name()
+			if name == "" || name == "." || name == ".." {
+				continue
+			}
+			paths = append(paths, filepath.Join(marsDRMByPathDir, name))
+		}
+	}
 	return paths
+}
+
+func marsUniquePaths(paths []string) []string {
+	seen := make(map[string]bool, len(paths))
+	out := make([]string, 0, len(paths))
+	for _, path := range paths {
+		cleaned := filepath.Clean(path)
+		if cleaned == "." || seen[cleaned] {
+			continue
+		}
+		seen[cleaned] = true
+		out = append(out, cleaned)
+	}
+	sort.Strings(out)
+	return out
+}
+
+func marsParseDev(raw string) (int, int, error) {
+	parts := strings.Split(strings.TrimSpace(raw), ":")
+	if len(parts) != 2 {
+		return 0, 0, fmt.Errorf("sysfs device mapping malformed")
+	}
+	major, err := strconv.Atoi(parts[0])
+	if err != nil || major <= 0 {
+		return 0, 0, fmt.Errorf("sysfs major invalid")
+	}
+	minor, err := strconv.Atoi(parts[1])
+	if err != nil || minor < 0 {
+		return 0, 0, fmt.Errorf("sysfs minor invalid")
+	}
+	return major, minor, nil
 }
 
 func (p *MarsProber) verifyDeviceNode(sysfsDir, node string) error {
@@ -186,7 +257,7 @@ func (p *MarsProber) verifyDeviceNode(sysfsDir, node string) error {
 	if err != nil {
 		return fmt.Errorf("sysfs device mapping unavailable")
 	}
-	major, minor, err := metaxParseDev(string(raw))
+	major, minor, err := marsParseDev(string(raw))
 	if err != nil {
 		return err
 	}
