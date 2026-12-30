@@ -48,4 +48,8 @@ func TestQuickRegisterRankScopedTemplateStoresRankZeroArtifact(t *testing.T) {
 	if len(selection.RankWeights) != 3 || selection.RankWeights[0].StoreModelID != model.ID {
 		t.Fatalf("rank weights = %+v, want three ranks with model %d as rank 0", selection.RankWeights, model.ID)
 	}
+	models, err := st.ListModels()
+	if err != nil || len(models) != 3 {
+		t.Fatalf("models = %d, err = %v; want rank 0 to rank 2", len(models), err)
+	}
 }

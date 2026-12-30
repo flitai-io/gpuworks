@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -189,12 +188,11 @@ func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool
 		return nil, false, invalid(productError(messages.ErrorQuickRegisterSourceUnsupported, "unsupported model source", map[string]any{"source": req.Source}))
 	}
 	req.Revision = sourceRevision(req.Source, req.Revision)
-	if deploy.RankScopedSubfolder(req.ArtifactSubfolder) {
-		// A rank-scoped source names one artifact per rank. Only rank 0's
-		// artifact is the deployment's own model; the other ranks are
-		// resolved separately when the deployment is created.
-		req.ArtifactSubfolder = deploy.ExpandRankSubfolder(req.ArtifactSubfolder, 0)
-	}
+	// Quick registers the deployment's own artifact, which for a rank-scoped
+	// source is rank 0. Use the same lookup rule as deployment resolution so
+	// both agree on the concrete subfolder; the other ranks are resolved at
+	// create.
+	req.ArtifactSubfolder = lookupSource(weightSource{Subfolder: req.ArtifactSubfolder}).Subfolder
 	if req.Name == "" {
 		req.Name = req.SourceID
 	}
