@@ -340,3 +340,179 @@ func TestAMDGfx1100DeepSeekV4CandidateTemplate(t *testing.T) {
 		}
 	}
 }
+
+func TestAMDGfx1100Qwen38CandidateTemplate(t *testing.T) {
+	yamlPath := filepath.Join("..", "..", "..", "..", "build", "inference-templates", "amd-gfx1100", "qwen3.8-27b.yaml")
+	raw, err := os.ReadFile(yamlPath)
+	if err != nil {
+		t.Fatalf("read candidate template: %v", err)
+	}
+	parsed, err := inferencecatalog.ParseYAML(raw)
+	if err != nil {
+		t.Fatalf("ParseYAML(%s): %v", yamlPath, err)
+	}
+	if len(parsed.Models) != 1 || parsed.Models[0].ModelID != "qwen/qwen3.8-27b" {
+		t.Fatalf("unexpected parsed models: %+v", parsed.Models)
+	}
+
+	cat, err := Catalog()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var base inferencecatalog.InferenceModel
+	for _, m := range cat.Models {
+		if m.ModelID == "qwen/qwen3.8-27b" {
+			base = m
+			break
+		}
+	}
+	if base.ModelID == "" {
+		t.Fatal("built-in catalog missing qwen/qwen3.8-27b")
+	}
+	meta, err := json.Marshal(base.ModelConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	st, err := store.Open(filepath.Join(t.TempDir(), "amd_qwen38.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	paths, err := json.Marshal([]proto.PathUsage{{Kind: "models", AvailableBytes: 4 << 40}})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	wantSpecs := map[string]struct {
+		gpuCount   int
+		memMiB     int64
+		expectTP   int
+		minKVToken int
+	}{
+		"int4-vllm-amd-gfx1100-mtp": {gpuCount: 1, memMiB: 40960, expectTP: 1, minKVToken: 32768},
+		"bf16-vllm-amd-gfx1100-tp2": {gpuCount: 2, memMiB: 32768, expectTP: 2, minKVToken: 65536},
+	}
+	if len(parsed.Models[0].Specs) != len(wantSpecs) {
+		t.Fatalf("got %d specs, want %d", len(parsed.Models[0].Specs), len(wantSpecs))
+	}
+
+	for _, spec := range parsed.Models[0].Specs {
+		want, ok := wantSpecs[spec.Name]
+		if !ok {
+			t.Fatalf("unexpected spec %q", spec.Name)
+		}
+		t.Run(spec.Name, func(t *testing.T) {
+			if spec.Engine != "vllm" {
+				t.Errorf("engine = %q, want vllm", spec.Engine)
+			}
+			if !strings.HasSuffix(spec.Image, ":rocm10.0-vllm0.33.0-r2") {
+				t.Errorf("image = %q, want rocm10.0-vllm0.33.0-r2", spec.Image)
+			}
+			if len(spec.ImageSources) == 0 {
+				t.Errorf("spec %s must declare public image_sources", spec.Name)
+			}
+			for _, forbidden := range []string{"ROCR_VISIBLE_DEVICES", "HIP_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES"} {
+				if _, exists := spec.Env[forbidden]; exists {
+					t.Errorf("spec env must not hardcode %s", forbidden)
+				}
+			}
+			for _, pair := range [][2]string{
+				{"--tool-call-parser", "qwen3_coder"},
+				{"--reasoning-parser", "qwen3"},
+			} {
+				if !containsArgumentPair(spec.Args, pair[0], pair[1]) {
+					t.Errorf("args missing %s %s: %v", pair[0], pair[1], spec.Args)
+				}
+			}
+
+			pred := chipmatch.Predicate{Vendor: spec.GPUs.Vendor, ArchID: spec.GPUs.ArchID}
+			if !chipmatch.Evaluate(chipmatch.ReportedGPU("AMD Radeon PRO W7800 48GB", accelerator.VendorAMD, "gfx1100", ""), pred).Matched {
+				t.Errorf("expected gfx1100 W7800 match")
+			}
+			if chipmatch.Evaluate(chipmatch.ReportedGPU("AMD Radeon AI PRO R9700", accelerator.VendorAMD, "gfx1201", ""), pred).Matched {
+				t.Errorf("unexpected gfx1201 R9700 match")
+			}
+
+			manualIdx := make([]int, want.gpuCount)
+			for i := range want.gpuCount {
+				manualIdx[i] = i
+			}
+			for _, tc := range []struct {
+				name   string
+				count  int
+				manual []int
+				memGiB int64
+				fits   bool
+			}{
+				{name: "auto_target", count: want.gpuCount, memGiB: 48, fits: true},
+				{name: "manual_target", count: want.gpuCount, manual: manualIdx, memGiB: 48, fits: true},
+				{name: "wrong_count_4_manual", count: 4, manual: []int{0, 1, 2, 3}, memGiB: 48, fits: false},
+				{name: "too_small_32GiB", count: want.gpuCount, memGiB: 32, fits: false},
+			} {
+				t.Run(tc.name, func(t *testing.T) {
+					gpus := make([]store.GPU, tc.count)
+					cards := make([]deploy.CardFacts, tc.count)
+					for i := range tc.count {
+						gpus[i] = store.GPU{
+							Index:       i,
+							Name:        "AMD Radeon PRO W7800 48GB",
+							Vendor:      accelerator.VendorAMD,
+							ArchID:      "gfx1100",
+							MemoryTotal: tc.memGiB << 30,
+						}
+						cards[i] = deploy.CardFacts{Name: gpus[i].Name, MemoryTotalBytes: gpus[i].MemoryTotal}
+					}
+					node := &store.Node{
+						UUID:          "amd-gfx1100-qwen38-node",
+						OS:            "linux",
+						Arch:          "amd64",
+						RuntimeDriver: accelerator.RuntimeDocker,
+						GPUVendor:     accelerator.VendorAMD,
+						GPUs:          gpus,
+						PathUsage:     string(paths),
+					}
+					materialized, err := deploy.Materialize(deploy.MaterializeInput{
+						Engine:       spec.Engine,
+						TemplateArgs: spec.Args,
+						Cards:        cards,
+					})
+					if err != nil {
+						t.Fatal(err)
+					}
+					out := (planning.Input{
+						Model:              &store.Model{Name: base.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},
+						Node:               node,
+						Engine:             spec.Engine,
+						Quick:              materialized.Quick,
+						GPUIndexes:         tc.manual,
+						RuntimeWeightBytes: spec.RuntimeWeightBytes,
+						KVBytesPerToken:    base.KVBytesPerToken[spec.Engine],
+						PlacementResolver:  spec.Placement.Resolver,
+					}).Evaluate(st)
+					if out.Result.OK != tc.fits || out.PlacementError != nil {
+						t.Fatalf("admitted=%v, want %v; result=%+v; placement_err=%v", out.Result.OK, tc.fits, out.Result, out.PlacementError)
+					}
+					if tc.fits {
+						if out.Result.Plan == nil || out.Result.Plan.TP != want.expectTP || len(out.Result.Plan.GPUIndexes) != want.gpuCount {
+							t.Fatalf("unexpected plan: %+v", out.Result.Plan)
+						}
+						if !out.Breakdown.Fits || out.Breakdown.EstimatedKVTokens < want.minKVToken {
+							t.Fatalf("breakdown insufficient: %+v", out.Breakdown)
+						}
+						for _, w := range out.Warnings {
+							if w.Code == messages.WarningPlanningKVBelowContext {
+								t.Fatalf("unexpected KV-below-context warning: %+v", w)
+							}
+						}
+					} else if !slices.ContainsFunc(out.Result.Explain.Rejected, func(r scheduler.Rejected) bool {
+						return r.Reason.Code == "placement_rejected" || r.Reason.Code == scheduler.ReasonNoFit
+					}) {
+						t.Fatalf("expected placement/capacity refusal: %+v", out.Result.Explain)
+					}
+				})
+			}
+		})
+	}
+}
