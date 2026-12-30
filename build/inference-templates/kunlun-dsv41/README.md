@@ -21,8 +21,8 @@ prefill/decode paths. The installer does not distribute the image.
 - **Publication status**: published to Huawei SWR (`0.01 MiB` delta over `r1`);
   verified on 2026-12-29 via unauthenticated OCI v2 manifest `GET` (HTTP 200)
   and config/layer blob `HEAD` (HTTP 200) matching the manifest digest above.
-  This image is not yet tracked in `build/runner-images/matrix.yaml`. On a site
-  with an existing profile, select the SWR `r2` image explicitly.
+  Tracked as a `catalog: false` prebuilt entry in `build/runner-images/matrix.yaml`.
+  On a site with an existing profile, select the SWR `r2` image explicitly.
 
 Register the `baidu-aicapx` W4A8 INT4 Dynamic directory as local model
 `DeepSeek-V4.1-Flash-1017-W4A8-INT4-Dynamic`. Select that local copy and one

@@ -489,6 +489,40 @@ items:
     args: {ENGINE_VERSION: "0.25.1", FRAMEWORK_VERSION: "5.0.21.46"}
     note: Opt-in P800 OAM VF profiles with seeded host filtering.
 
+  - id: xre5.0.21.46-vllm0.25.1
+    revision: r4
+    backend: xre
+    builder: prebuilt
+    engine: vllm
+    catalog: false
+    registry_sources: []
+    platforms: [linux/amd64]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:4e0e0e9d14272f0a47f70a2cb012d36c7c57c8c96aef2cd92dc6c90d4c9d994a
+    args: {ENGINE_VERSION: "0.25.1", FRAMEWORK_VERSION: "5.0.21.46"}
+    note: >-
+      Kunlunxin P800 OAM (8x 96 GiB, driver 5.42.0.0), Linux amd64; r3 base plus single 0.02 MiB
+      opt-in vllm-kunlun-fixes hook layer (inert unless ENABLE_KUNLUN_PERF_PATCHES=1).
+      Verified natively on 2026-12-28 with Qwen3.8-27B TP8 (piecewise & MTP3) and
+      Qwen3.8-Flash-Next TP8 (NoMTP & MTP3) across C=1..64, 51K..205K needle recall, and
+      Phase-2 gates; SWR manifest verified via unauthenticated OCI v2 GET/HEAD on 2026-12-29.
+
+  - id: xre5.49.0.0-sglang0.5.22
+    revision: r2
+    backend: xre
+    builder: prebuilt
+    engine: sglang
+    catalog: false
+    registry_sources: []
+    platforms: [linux/amd64]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:9e8cec0996fe94ddfa4708fb66be188a560c1a1fc2de5e1340ac69196b718f02
+    args: {SGLANG_VERSION: "0.5.22", FRAMEWORK_VERSION: "5.49.0.0"}
+    note: >-
+      Kunlunxin P800 OAM (8x 96 GiB, driver 5.42.0.0), Linux amd64; SGLang 0.5.22 + Kunlun plugin
+      9c8b5d82 + XRE 5.49.0.0 plus single 0.01 MiB opt-in sglang-kunlun-fixes hook layer
+      (inert unless ENABLE_KUNLUN_SGLANG_PERF_PATCHES=1). Verified natively on 2026-12-28 with
+      DeepSeek-V4.1-Flash-1017-W4A8 TP8 + INT8-KV + DSPARK across C=1..64, 100K..488K needle recall,
+      and 4/4 Phase-2 gates; SWR manifest verified via unauthenticated OCI v2 GET/HEAD on 2026-12-29.
+
   # =======================================================================
   # AMD ROCm
   # =======================================================================
