@@ -99,7 +99,7 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 	switch operation.Type {
 	case OperationChat:
 		request.ContentType = "application/json"
-		messages := []any{map[string]any{"role": "user", "content": exampleText(operation, ChatExampleInput, "Hello")}}
+		messages := []any{map[string]any{"role": "user", "content": chatExampleContent(operation)}}
 		body, composeErr := ComposeRequest(operation, model, map[string]any{"messages": messages, "stream": operation.Mode == "stream"}, exampleInputs(operation), nil)
 		if composeErr != nil {
 			return Example{}, composeErr
@@ -533,4 +533,22 @@ func shellLiteral(value string) string {
 // as written.
 func modelQuery(model string) string {
 	return strings.NewReplacer("%2F", "/", "%3A", ":").Replace(url.QueryEscape(model))
+}
+
+// exampleImagePNG is the picture an example sends where the request must
+// carry one inline: a 32x32 solid red PNG, base64-encoded. It is a real
+// picture because the service decodes it, and not a smaller one because an
+// image processor may refuse a side shorter than one merged patch
+// (transformers' Glm4vImageProcessor raises below 28 px up to v4.57); 32 px
+// covers the 14x2 and the 16x2 patch layouts.
+const exampleImagePNG = "iVBORw0KGgoAAAANSUhEUgAAACAAAAAgCAIAAAD8GO2jAAAAJ0lEQVR42u3NsQkAAAjAsP7/tF7hIASyp6lTCQQCgUAgEAgEgi/BAjLD/C5w/SM9AAAAAElFTkSuQmCC"
+
+func chatExampleContent(operation Operation) any {
+	if !operation.RequiresInlineImage {
+		return exampleText(operation, ChatExampleInput, "Hello")
+	}
+	return []any{
+		map[string]any{"type": "text", "text": exampleText(operation, ChatExampleInput, "Describe this image.")},
+		map[string]any{"type": "image_url", "image_url": map[string]any{"url": "data:image/png;base64," + exampleImagePNG}},
+	}
 }

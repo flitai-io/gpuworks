@@ -49,6 +49,9 @@ type Operation struct {
 	MaxReferenceImages int `yaml:"max_reference_images,omitempty" json:"max_reference_images,omitempty"`
 	// UserTurnKwargs describes arguments accepted per user turn by this spec.
 	UserTurnKwargs *UserTurnKwargs `yaml:"user_turn_kwargs,omitempty" json:"user_turn_kwargs,omitempty"`
+	// RequiresInlineImage adds an inline PNG to chat examples for services
+	// that reject text alone and cannot fetch remote images.
+	RequiresInlineImage bool `yaml:"requires_inline_image,omitempty" json:"requires_inline_image,omitempty"`
 }
 
 // ReferenceImageLimit is how many reference images a request of this operation

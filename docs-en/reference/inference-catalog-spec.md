@@ -671,6 +671,8 @@ Special cases:
 (the vllm-omni route for text-to-audio models such as Stable Audio, with the same request and response shapes; their
 `/v1/audio/speech` does not recognize clip duration). The `name` in `inputs` must not use the reserved word `model` or any primary input of the operation. `kind` accepts `text`, `number`, `select`, `json`, `audio`, `image`, or `file`. Media kinds (`audio`, `image`, `file`) require `encoding` (`data_url` or `multipart`) and may declare `max_bytes` (per-file byte ceiling) and `formats` (`[{mime, extensions[]}]`, constraining browser file pickers and normalizing empty or alias browser MIME values to the declared canonical `mime`). `audio`, `image`, `file`, and `select` may set `multiple: true` for list fields, optionally bounded by `max_items` (positive count); a `multiple: true` `select` may also declare `defaults_by_count` (a 2D list giving default selections for `1..N` items, mutually exclusive with `default`, such as `[input]` for one clip and `[reference, comparison]` for two).
 
+Set `requires_inline_image: true` on an `openai.chat` operation when the service requires an inline image. Generated examples append a 32×32 red PNG as an `image_url` data URL after the text from `example_input.message` (default `Describe this image.`). This field does not modify user requests.
+
 `example_input` provides a ready-to-run value for models that require a specific format (such as the tagged prompt for `pfnet/plamo-2-translate`):
 the curl / Python examples under "Usage" on the template page and the initial input of every Playground page use it instead of a generic example, preserving it exactly (including multiple lines and trailing newlines).
 It only affects examples and initial values and never rewrites actual requests. Keys normally name the operation's primary text input, and values must be nonempty. The primary input of `openai.chat`, `messages`, is a list, so it accepts only the key `message`: the text of the first user message (such as `<image> SVG:` for `baidu/unlimited-svg`), which Playground prefills in an empty conversation. `systemone.decide` accepts `state` (state string) and `questions` (a JSON object string of questions without duplicate keys, preserving declared Choice candidate ordering; when `questions` is declared without `state`, `state` defaults to `""`, and required multi-value `audio` inputs receive a minimal valid WAV placeholder data URL). Examples also include `request_defaults`.
@@ -981,7 +983,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: abdf0ed39eaf2beeec655218c2847cba34e18684f586ba22dede01ea074aa52d ### When the Engine Really Uses Less Memory Than Estimated (Offload, Load-Time Quantization) -->
 
-<!-- translation-source-sha256: 0fcffcedf92598f2bc27c986871d66adc4b58df8665f8f30be95276d7855534a ## api: External HTTP Contract -->
+<!-- translation-source-sha256: 7f8d571c479e6321892d94a9257af10e775a1b6fb01784a8b33fade2f847278d ## api: External HTTP Contract -->
 
 <!-- translation-source-sha256: 84231f16b4517156fcbf9445ca1870b6549f70bf8285d18ea1b5f52a99256f05 ### api.routes: A Callable Engine's Own Interfaces -->
 
