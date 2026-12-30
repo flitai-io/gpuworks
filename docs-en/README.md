@@ -135,6 +135,7 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 - [Code Map: Package Responsibilities](dev/code-map.md)
 - [Extension Points: The Module Contract and Installable Extensions](dev/extensions.md)
 - [Adding a New Accelerator Vendor](dev/add-accelerator-vendor.md)
+- [Runtime Checks and Failure Diagnostics Rules](dev/runtime-diagnostics.md)
 - [Local Setup](dev/setup.md)
 - [Testing Guide and Cloud Test Tiers](dev/testing.md)
 - [AMD Integration and Hardware Validation](dev/amd-hardware-validation.md)
@@ -172,6 +173,6 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
 
-<!-- translation-source-sha256: a096c4546561415f29fc4fdbf6620470b0c551e04e3fc30c62cdfcf6e6011438 ## Developer Documentation -->
+<!-- translation-source-sha256: 2c4234fe19597248291ce9814d3ef0355fe67a93ae643a3f79c852521ea51c9b ## Developer Documentation -->
 
 <!-- translation-source-sha256: 92d81bf6002b15cfa2d20226fb51a7edecbd6301910d3b8cc33702dd1477dc51 ## Document Placement Rules -->
