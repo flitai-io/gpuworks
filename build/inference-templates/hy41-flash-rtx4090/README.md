@@ -12,7 +12,7 @@ bash build-runtime.sh /var/tmp/hy41-verify --verify-source
 JOBS=8 bash build-runtime.sh /var/tmp/hy41-build
 ```
 
-Both commands check the source archive for [llama.cpp b13559](https://github.com/ggml-org/llama.cpp/tree/6a72ead8115d17ffe8d37bd32d49cd1135548f96), apply the patch and verify eight source hashes. Set `LLAMA_TARBALL` to the absolute path of a cached b13559 source archive to work offline. The first command stops here and requires no GPU.
+Both commands check the source archive for [llama.cpp b13559](https://github.com/ggml-org/llama.cpp/tree/6a72ead8115d17ffe8d37bd32d49cd1135548f96), apply the patch and verify seven source hashes. Set `LLAMA_TARBALL` to the absolute path of a cached b13559 source archive to work offline. The first command stops here and requires no GPU.
 
 The full build also compares the pooled keys and attention masks with their reference implementations. The output is an executable runtime directory `hy41-fast4/` and an import file `fast4.yaml` in the output directory. The template pins the generated runtime manifest, so use the pair from one build. A rebuild with a different compiler or SDK can produce a different digest. [LICENSE.txt](LICENSE.txt) retains the upstream llama.cpp MIT notice. The weights carry their own [Tencent Hy License 1.0](https://huggingface.co/Xylolabs/Hy4.1-flash-GGUF/blob/43d19f372df885d74b6eb2ff8628e2627dfba9f4/LICENSE).
 

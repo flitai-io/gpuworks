@@ -1,6 +1,8 @@
 package seed
 
 import (
+	"crypto/sha256"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -126,7 +128,8 @@ func TestHy41Fast4Import(t *testing.T) {
 	if strings.Count(string(data), token) != 1 {
 		t.Fatal("the build must replace exactly one runtime digest")
 	}
-	built := strings.ReplaceAll(string(data), token, strings.Repeat("a", 64))
+	manifest := []byte(fmt.Sprintf("%x  llama-server\n%x  libggml.so\n", sha256.Sum256([]byte("binary")), sha256.Sum256([]byte("library"))))
+	built := strings.ReplaceAll(string(data), token, fmt.Sprintf("%x", sha256.Sum256(manifest)))
 	flat, err := inferencecatalog.ParseYAML([]byte(built))
 	if err != nil {
 		t.Fatalf("operator-built fast4 file must pass the catalog importer: %v", err)
@@ -135,7 +138,48 @@ func TestHy41Fast4Import(t *testing.T) {
 		t.Fatal("expected a single optional fast4 profile")
 	}
 	checkHy41RTX4090Profile(t, flat.Models[0].Specs[0])
+	checkHy41Fast4Staging(t, flat.Models[0].Specs[0], manifest)
 }
+
+func checkHy41Fast4Staging(t *testing.T, s inferencecatalog.InferenceSpec, manifest []byte) {
+	t.Helper()
+	work := t.TempDir()
+	source := filepath.Join(work, "hy41-fast4")
+	if err := os.Mkdir(source, 0700); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name string, contents []byte, mode os.FileMode) {
+		t.Helper()
+		path := filepath.Join(source, name)
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, contents, mode); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write("SHA256SUMS", manifest, 0444)
+	write("llama-server", []byte("binary"), 0555)
+	write("libggml.so", []byte("library"), 0444)
+	run := func(ok bool) {
+		t.Helper()
+		script := strings.ReplaceAll(s.PreStartScript, "/tmp/hy41-fast4", "staged")
+		cmd := exec.Command("sh", "-c", script)
+		cmd.Dir = work
+		cmd.Env = append(os.Environ(), "GPUWORKS_MODEL_PATH="+work)
+		if out, err := cmd.CombinedOutput(); (err == nil) != ok {
+			t.Fatalf("fast4 setup (want success=%t): %v, %s", ok, err, out)
+		}
+	}
+	run(true)
+	run(true)
+	write("libggml.so", []byte("tampered"), 0444)
+	run(false)
+	write("libggml.so", []byte("library"), 0444)
+	write("SHA256SUMS", []byte(fmt.Sprintf("%x  llama-server\n", sha256.Sum256([]byte("binary")))), 0444)
+	run(false)
+}
+
 func checkHy41RTX4090Profile(t *testing.T, s inferencecatalog.InferenceSpec) {
 	t.Helper()
 	const repo = "ghcr.io/ggml-org/llama.cpp@sha256:"
@@ -151,7 +195,11 @@ func checkHy41RTX4090Profile(t *testing.T, s inferencecatalog.InferenceSpec) {
 		name string
 		want bool
 	}{
-		{"NVIDIA GeForce RTX 4090", true}, {"RTX-4090", true}, {"RTX 4090D", false}, {"NOTRTX 4090", false}, {"RTX 40900", false},
+		{"NVIDIA GeForce RTX 4090", true}, {"RTX-4090", true}, {"RTX4090", true},
+		{"GeForce RTX 4090 48GB", true}, {"RTX 4090 (24 GB)", true},
+		{"RTX 4090D", false}, {"NVIDIA GeForce RTX 4090 D", false}, {"GeForce RTX 4090 D", false},
+		{"NVIDIA GeForce RTX 4090 Laptop GPU", false}, {"GeForce RTX 4090 Laptop GPU", false},
+		{"NOTRTX 4090", false}, {"RTX 40900", false},
 	} {
 		if got := chipmatch.Evaluate(chipmatch.GPU{Vendor: "nvidia", Name: tc.name, CC: 8.9}, pred); got.Matched != tc.want {
 			t.Errorf("RTX 4090 selector on %q matched %t, want %t", tc.name, got.Matched, tc.want)

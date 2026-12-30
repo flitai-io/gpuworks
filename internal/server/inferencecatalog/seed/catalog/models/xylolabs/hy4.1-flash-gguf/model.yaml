@@ -51,7 +51,7 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.9'
-    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
+    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([ _-]+(24|48) *GB?| *\((24|48) *GB?\))?$
   shm_bytes: 4294967296
   start_timeout_sec: 3600
   placement:
@@ -174,7 +174,7 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.9'
-    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
+    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([ _-]+(24|48) *GB?| *\((24|48) *GB?\))?$
   shm_bytes: 4294967296
   start_timeout_sec: 3600
   placement:
@@ -299,7 +299,7 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.9'
-    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
+    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([ _-]+(24|48) *GB?| *\((24|48) *GB?\))?$
   shm_bytes: 4294967296
   start_timeout_sec: 3600
   placement:
