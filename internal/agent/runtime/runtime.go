@@ -239,6 +239,8 @@ type WorkloadInspection struct {
 
 	ContainerID string
 	ImageID     string
+	// Labels are the container's labels.
+	Labels      map[string]string
 	Entrypoint  []string
 	Cmd         []string
 	Path        string
