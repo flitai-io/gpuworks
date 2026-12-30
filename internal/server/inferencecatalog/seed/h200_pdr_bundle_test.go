@@ -1,11 +1,18 @@
 package seed
 
 import (
+	"encoding/json"
+	"path/filepath"
 	"strconv"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/placement"
+	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 func TestH200PrefillDecodePlacement(t *testing.T) {
@@ -18,7 +25,7 @@ func TestH200PrefillDecodePlacement(t *testing.T) {
 
 func testH200PrefillDecodePlacement(t *testing.T, name string) {
 	t.Helper()
-	_, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", name)
+	model, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", name)
 	if spec.Engine != "callable" || spec.PDMode != "" {
 		t.Fatalf("want one callable instance with internal routing, got %s/%s", spec.Engine, spec.PDMode)
 	}
@@ -48,6 +55,43 @@ func testH200PrefillDecodePlacement(t *testing.T, name string) {
 		if err != nil || (result.Reason == "") != tc.admit || (tc.admit && result.GPUMemoryMiBPerDevice != 141312) {
 			t.Errorf("placement %+v: got %+v, err=%v", tc, result, err)
 		}
+	}
+	// The 138 GiB reservation exceeds the engine's usual 90% limit.
+	// Only the full-card placement contract can admit the real eight-card host.
+	st, err := store.Open(filepath.Join(t.TempDir(), "h200.db"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	meta, err := json.Marshal(model.ModelConfig)
+	if err != nil {
+		t.Fatal(err)
+	}
+	paths, err := json.Marshal([]proto.PathUsage{{Kind: "models", AvailableBytes: 2 << 40}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	node := &store.Node{UUID: "h200", GPUVendor: "nvidia", PathUsage: string(paths)}
+	var cards []deploy.CardFacts
+	var indexes []int
+	for i := range 8 {
+		const memory = 143771 << 20
+		node.GPUs = append(node.GPUs, store.GPU{Index: i, Name: "NVIDIA H200", Vendor: "nvidia",
+			ComputeCapability: "9.0", MemoryTotal: memory})
+		cards = append(cards, deploy.CardFacts{Name: "NVIDIA H200", MemoryTotalBytes: memory})
+		indexes = append(indexes, i)
+	}
+	launch, err := deploy.Materialize(deploy.MaterializeInput{Engine: spec.Engine, TemplateArgs: spec.Args, Cards: cards})
+	if err != nil {
+		t.Fatal(err)
+	}
+	out := (planning.Input{
+		Model: &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},
+		Node:  node, Engine: spec.Engine, Quick: launch.Quick, GPUIndexes: indexes,
+		PlacementResolver: spec.Placement.Resolver,
+	}).Evaluate(st)
+	if !out.Result.OK || out.Result.Plan == nil || len(out.Result.Plan.GPUIndexes) != 8 || out.Placement.GPUMemoryMiBPerDevice != 141312 {
+		t.Fatalf("the full-card contract must admit 141312 MiB on each H200: %+v, error=%v", out.Result, out.PlacementError)
 	}
 }
 

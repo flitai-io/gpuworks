@@ -103,7 +103,7 @@ def install(directory, sites, overrides):
             overrides[role][helper] = compact
         if role == 'prefill':
             target = directory / role
-            target.mkdir()
+            target.mkdir(exist_ok=True)
             packed = 'wjl_engram_packed.py'
             raw = checked(site.parent / 'runtime' / packed, PACKED_ENGRAM)
             code = engram_source(raw.decode())

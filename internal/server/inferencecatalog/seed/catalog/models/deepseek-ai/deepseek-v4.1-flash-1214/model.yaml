@@ -418,7 +418,7 @@ specs:
   start_timeout_sec: 7200
   assets:
   - file: assets/h200-1p1d-optimized-launcher.tar.gz
-    sha256: 56841f7fdd9eb8963dd6533231c8799f5310a1b6439f06de995031c3c38319ca
+    sha256: 4c92812ad849e494c6e3de8ca222218ed311ec3eb3a5c2bd6ccf5d356c09745d
     unpack_to: /opt/gpuworks/h200-pd-launcher
   dirs:
   - name: engine-cache

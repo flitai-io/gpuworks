@@ -17,10 +17,10 @@ from pack_launcher import contents, optimized_contents, pack
 
 
 @contextmanager
-def launcher():
+def launcher(archive=contents):
     with tempfile.TemporaryDirectory() as folder:
         root = Path(folder)
-        for name, data in contents().items():
+        for name, data in archive().items():
             (root / name).write_bytes(data)
         # Test imports from the generated asset in its real layout.
         sys.path.insert(0, folder)
@@ -152,6 +152,72 @@ class LauncherTest(unittest.TestCase):
                 self.assertEqual(source.read_bytes(), raw)
                 with self.assertRaisesRegex(ValueError, 'decode weight loader'):
                     config.synchronous_loader(site, 'decode')
+
+    @unittest.skipUnless(sys.platform.startswith('linux'), 'the image uses Linux package symlinks')
+    def test_optimized_commands_use_role_overlays_before_the_image(self):
+        for mode in ('docker', 'P1'):
+            with self.subTest(mode=mode), launcher(optimized_contents) as (config, root), patch.dict(sys.modules):
+                sys.modules.pop('tuning', None)
+                import tuning as packaged
+                self.assertEqual(Path(packaged.__file__), root / 'tuning.py')
+                self.check_optimized_workers(config, packaged, root, mode)
+
+    def check_optimized_workers(self, config, packaged, root, mode):
+        sites = {role: root / role for role in ('prefill', 'decode')}
+        overlay = tempfile.TemporaryDirectory(dir=root)
+        self.addCleanup(overlay.cleanup)
+        folder = Path(overlay.name)
+        if mode == 'P1':
+            (folder / 'prefill').mkdir()
+        sm90 = (b'class Stock:\n    def select(self):\n'
+                b'        config = {\n            "block_shape": (block_shape_m, block_shape_n, block_shape_k),\n        }\n'
+                b'        if gemm_type != GemmType.INDEXED:\n            return None\n')
+        dense = b'def gemm():\n    if get_platform().is_sm90 and act_scale_ue8m0:\n        return stock()\n'
+        loader = b'use_async_loading = should_async_load(loaded_weight)\n'
+        packed = (b'def lookup():\n    if previous is None and all_indices.shape[0] != 140000:\n        return\n'
+                  b'    dist.all_reduce(packet.view(torch.int32), group=parallel.tp_group.device_group)\n'
+                  b'    restore(packet, output, start_token*hash_cols, QBYTES=qbytes)\n')
+        helper = packaged.QUANT / 'humming_utils.py'
+        fp8 = packaged.QUANT / 'fp8_utils.py'
+        for role, site in sites.items():
+            (site / packaged.QUANT).mkdir(parents=True)
+            (site / config.MODEL).parent.mkdir()
+            (site / config.MODEL).write_bytes(loader)
+            (site / fp8).write_bytes(dense)
+            (site / helper).write_bytes(b'compact' if role == 'prefill' else b'stock')
+        (root / 'runtime').mkdir()
+        (root / 'runtime/wjl_engram_packed.py').write_bytes(packed)
+        humming = sites['decode'] / 'humming/tune/sm90.py'
+        humming.parent.mkdir(parents=True)
+        humming.write_bytes(sm90)
+
+        def digest(data):
+            return hashlib.sha256(data).hexdigest()
+
+        commands = {role: {'env': {'PYTHONPATH': '/image/' + role, 'container_execmode': mode}} for role in sites}
+        with (patch.multiple(config, SITE=sites['decode'], PREFILL=sites['prefill'], SM90_SHA256=digest(sm90),
+                             MODEL_SHA256={role: digest(loader) for role in sites}),
+              patch.object(config.tempfile, 'TemporaryDirectory', return_value=overlay),
+              patch.object(config.atexit, 'register'),
+              patch.object(config.common_configuration, 'make_commands', return_value=(commands, {})),
+              patch.object(config, 'cuda_ordinals', return_value={'prefill': '0', 'decode': '1'}),
+              patch.multiple(packaged, SM90_ALIGNED=digest(config.align_w13(sm90)), STOCK_FP8=digest(dense),
+                             STOCK_HUMMING=digest(b'stock'), COMPACT_HUMMING=digest(b'compact'),
+                             PACKED_ENGRAM=digest(packed))):
+            updated, _ = config.make_commands(Namespace(cache_dir=root))
+        for role, site in sites.items():
+            tree = folder / role
+            paths = updated[role]['env']['PYTHONPATH'].split(config.os.pathsep)
+            self.assertEqual(paths, [str(tree), str(folder), '/image/' + role])
+            self.assertIn('prefill=' + str(role == 'prefill'), (tree / fp8).read_text())
+            self.assertEqual((tree / helper).read_bytes(), b'compact')
+            self.assertEqual((tree / 'wjl_engram_packed.py').exists(), role == 'prefill')
+            expected = b'use_async_loading = False\n' if mode == 'P1' else loader
+            self.assertEqual((tree / config.MODEL).read_bytes(), expected)
+            self.assertEqual((site / config.MODEL).read_bytes(), loader)
+        self.assertIn('tune_indexed', (folder / 'humming/tune/sm90.py').read_text())
+        self.assertEqual((sites['decode'] / helper).read_bytes(), b'stock')
+        self.assertEqual(humming.read_bytes(), sm90)
 
     def test_tuned_archive_does_not_change_pd_a(self):
         base = contents()
