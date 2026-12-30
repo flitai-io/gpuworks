@@ -458,6 +458,7 @@ func nvlinkPDAPIFixture(t *testing.T) (*apiHandlers, uint, *store.Store, uint) {
 
 func TestNVLinkCreationPinsUnspecifiedRoleCards(t *testing.T) {
 	h, modelID, st, _ := nvlinkPDAPIFixture(t)
+	h.d.Server = StaticServerSettings{ContainerHostAccessAllow: true}
 	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
 		t.Fatal(err)
 	}
@@ -483,6 +484,7 @@ func TestNVLinkCreationPinsUnspecifiedRoleCards(t *testing.T) {
 
 func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
 	h, modelID, st, nodeID := nvlinkPDAPIFixture(t)
+	h.d.Server = StaticServerSettings{ContainerHostAccessAllow: true}
 	const placement = `{"mode":"sglang-nvidia-mooncake-nvlink","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pd-a","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"pd-a","gpus":[1]}]}}}`
 	body := fmt.Sprintf(`{"name":"nvlink","model_id":%d,"engine":"sglang","image":"gpuworks/gpuworks-runner:cuda13.0-sglang0.5.21-r2","placement":{"pd":%s}}`, modelID, placement)
 	claims := auth.Claims{UserID: 2, Username: "member", Role: "user", TenantID: uint(store.DefaultTenantID)}
@@ -508,6 +510,13 @@ func TestNVLinkPDRequiresContainerHostAccess(t *testing.T) {
 	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
 		t.Fatal(err)
 	}
+	h.d.Server = StaticServerSettings{}
+	rec = httptest.NewRecorder()
+	h.createDeployment(rec, asDeploymentCaller(httptest.NewRequest(http.MethodPost, "/api/v1/deployments", strings.NewReader(body))))
+	if rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorDockerArgHostAccessRefused) {
+		t.Fatalf("server lock must override enabled host access: %d %s", rec.Code, rec.Body)
+	}
+	h.d.Server = StaticServerSettings{ContainerHostAccessAllow: true}
 	_, raw = evaluateForFieldErrors(t, h, body)
 	assertHostAccessWarnings(t, raw, "--ipc=host", "--pid=host")
 	rec = httptest.NewRecorder()
