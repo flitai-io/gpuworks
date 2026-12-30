@@ -151,7 +151,7 @@ func TestWebTermMaxModeAndInstantKillSwitch(t *testing.T) {
 			Store:      st,
 			AuthSigner: signer,
 			NodeCaps:   func(string) []string { return []string{proto.CapWebterm, proto.CapWebtermContainer} },
-			Terminal: mgr,
+			Terminal:   mgr,
 			OpenTerminal: func(string, string, string, uint16, uint16, int) (net.Conn, error) {
 				a, b := net.Pipe()
 				peerReady <- b
