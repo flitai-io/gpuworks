@@ -164,7 +164,7 @@ def patch_native_kv_offload(mod, *, is_rank0_fn=None) -> bool:
                     layer_spec = per_layer_specs.get(layer_name, group_spec)
                     if not isinstance(layer_spec, attention_spec_cls):
                         continue
-                    unpadded_page_size_bytes = getattr(layer_spec, "unpadded_page_size_bytes", 0)
+                    unpadded_page_size_bytes = getattr(layer_spec, "unpadded_page_size_bytes", None) or 0
                     bytes_per_physical_block = (
                         math.prod(layer_cache.shape[1:]) * layer_cache.element_size()
                     )
@@ -182,12 +182,12 @@ def patch_native_kv_offload(mod, *, is_rank0_fn=None) -> bool:
 
     orig_init = conn_cls.__init__
 
-    def _connector_init_opt(self, vllm_config, role, kv_cache_config):
+    def _connector_init_opt(self, vllm_config, role, kv_cache_config=None):
         sizing_config = kv_cache_config
-        tensors = getattr(kv_cache_config, "kv_cache_tensors", ())
+        tensors = getattr(kv_cache_config, "kv_cache_tensors", None) or ()
         if (
             getattr(kv_cache_config, "hisparse_host_num_blocks", None) is None
-            and getattr(kv_cache_config, "num_blocks", 0) > 0
+            and (getattr(kv_cache_config, "num_blocks", None) or 0) > 0
             and len(tensors) > 1
             and all(t.offset == 0 and t.layer_stride == 0 for t in tensors)
         ):

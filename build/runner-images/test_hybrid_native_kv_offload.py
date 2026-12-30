@@ -350,6 +350,35 @@ class TestHybridNativeKVOffload(unittest.TestCase):
         )
         self.assertEqual(len(orig_canon_calls), 5)
 
+    def test_none_attributes_do_not_raise_type_error(self):
+        mod, _, orig_register_calls, orig_init_calls = self._make_fake_connector_module()
+        self.helper.patch_native_kv_offload(mod, is_rank0_fn=lambda: False)
+
+        # Explicit None unpadded_page_size_bytes on AttentionSpec must not raise TypeError
+        qsa_tensor = _FakeTensor((50, 32, 1, 128), (4096, 128, 128, 1), element_size=2)
+        cfg_none_page = _FakeKVCacheConfig(
+            num_blocks=10,
+            kv_cache_tensors=None,
+            kv_cache_groups=[
+                _FakeGroup(
+                    layer_names=["qsa.none_page"],
+                    kv_cache_spec=_FakeAttentionSpec(None, 49152),
+                )
+            ],
+        )
+        worker = mod.AscendOffloadingConnectorWorker(cfg_none_page)
+        worker.register_kv_caches({"qsa.none_page": qsa_tensor})
+        self.assertEqual(len(orig_register_calls), 1)
+        self.assertIs(orig_register_calls[0]["qsa.none_page"], qsa_tensor)
+
+        # Explicit None kv_cache_tensors / num_blocks / kv_cache_config on connector init
+        cfg_none_fields = _FakeKVCacheConfig(num_blocks=None, kv_cache_tensors=None)
+        conn1 = mod.AscendOffloadingConnector("vllm_cfg", "role", cfg_none_fields)
+        conn2 = mod.AscendOffloadingConnector("vllm_cfg", "role", None)
+        self.assertEqual(len(orig_init_calls), 2)
+        self.assertIs(conn1.connector_worker.kv_cache_config, cfg_none_fields)
+        self.assertIsNone(conn2.connector_worker.kv_cache_config)
+
 
 if __name__ == "__main__":
     unittest.main()

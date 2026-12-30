@@ -3366,9 +3366,8 @@ specs:
 # 32 GiB (aarch64, host driver 26.1.1, CANN 9.3.0): 51 Host DRAM L2 tensors
 # allocated, 4 unique ~29.1K docs (116,547 tok > L1) + 10 reloads -> 10/10
 # 3-needle recall with 100% bit-exact greedy parity (EXACT=True, 28,800 cached
-# tok/reload), 4.16-4.29 s steady (5.78 s mean) cold -> 0.320 s reload TTFT
-# (18.03x mean / 13.2x steady speedup), 121.7 tok/s decode, reasoning + tool
-# calling + 5/5 math PASS.
+# tok/reload), 4.094 s mean cold -> 0.325 s mean reload TTFT (12.58x steady
+# speedup), 120.0 tok/s decode, reasoning + tool calling + 5/5 math PASS.
 - name: w4a8-vllm-ascend-910b-tp1-dflash2-32g-v034-kvoffload
   display_name_zh_cn: 910B4 · 32G × 1 · W4A8 · DFlash2 + 64G KV卸载
   display_name_en: 910B4 · 32G × 1 · W4A8 · DFlash2 + 64G KV Offload
@@ -3416,6 +3415,11 @@ specs:
   - --async-scheduling
   - --language-model-only
   - --enable-auto-tool-choice
+  # Keep the default vllm serve entrypoint (no python3 -c wrapper) so
+  # deploy.ValidateTargetFeatures sees CommandKnown=true and honors r3's
+  # capabilities.kv_offload.memory_tier: supported declaration on Ascend
+  # (ADR 0098). Eco-Tech/Qwen4-35B-A3B-w4a8@f754bbe1 uses Qwen4Exp and
+  # requires the bundled Jinja chat template.
   - --chat-template
   - /opt/gpuworks/qwen4-35b-a3b/chat_template.txt
   - --tool-call-parser
@@ -3738,12 +3742,12 @@ specs:
 # CANN 9.3.0 (DP=4 x TP=1 + EP=4, DFlash2 K=3, BF16 GDN, 128K context, 32 seqs
 # per DP rank = 128 aggregate concurrency, shared host PLE table via
 # dp_shared_memory: true). Eliminates all 40 attention/GDN AllReduces per step
-# and scales 1.92x over 2-card on 4 x 910B4 32 GiB (aarch64, host driver
+# and scales 2.01x over 2-card on 4 x 910B4 32 GiB (aarch64, host driver
 # 26.1.1, cann9.3-910b-vllm0.34.0rc1-r3): 12.55 GiB / 529,142 KV tokens per DP
-# rank (2.12M aggregate, 4.04x 128K/rank), 2,230.2 out/s at C64 (40.7 tok/s/u,
-# TTFT P50 479 ms), 3,253.7 out/s at C128 (30.9 tok/s/u, TTFT P50 733 ms),
-# 13,545 / 15,319 tot/s on uncached RAND1K C64/C128 (+35.2% over DP2xTP2+EP4),
-# reasoning + tool calling PASS.
+# rank (2.12M aggregate, 4.04x 128K/rank), 2,137.6 out/s at C64 (42.0 tok/s/u,
+# TTFT P50 668 ms), 3,391.9 out/s at C128 (34.3 tok/s/u, TTFT P50 859 ms),
+# 13,471 / 13,658 tot/s on uncached ~4.5K-in/256-out C64/C128 (baseline peak
+# 15,319 tot/s, +35.2% over DP2xTP2+EP4), reasoning + tool calling PASS.
 - name: w4a8-vllm-ascend-910b-dp4-ep4-dflash2-32g-v034-throughput
   display_name_zh_cn: 910B4 · 32G × 4 · W4A8 · DP4+EP4 高吞吐 · 128K
   display_name_en: 910B4 · 32G × 4 · W4A8 · DP4+EP4 Throughput · 128K
@@ -3864,10 +3868,11 @@ specs:
 # DFlash2 K=7, compact BF16 GDN with --block-size 768, 64 max seqs, unified
 # prefix-cache pool). Measured on 4 x 910B4 32 GiB (aarch64, host driver
 # 26.1.1, cann9.3-910b-vllm0.34.0rc1-r3): 17.65 GiB / 1,614,497 unified KV
-# tokens (1.54x full 1M context), 132.1 tok/s REAL C1 (TPOT 7.57 ms, accept
-# len 3.95), 129.8 tok/s C1 code, 178.0 tok/s C1 thinking, 467.6 out/s C8,
-# 755.8 out/s C16, 1,139.6 out/s C32, 9,021 tok/s 12K prefill -> 240 ms prefix
-# HIT (5.96x), 140K 3-needle NIAH + reasoning + tool calling PASS.
+# tokens (1.54x full 1M context), 132.1 tok/s real-text C1 (TPOT 7.57 ms,
+# accept len 3.95), 129.8 tok/s C1 code, 178.0 tok/s C1 thinking, 467.6 out/s
+# C8, 755.8 out/s C16, 1,139.6 out/s C32, 9,021 tok/s 12K prefill -> 240 ms
+# prefix HIT (5.96x), 163,836-token (160K) 3-needle NIAH (8,284 tok/s cold
+# prefill, 22.5x warm HIT) + reasoning + tool calling PASS.
 - name: w4a8-vllm-ascend-910b-tp4-ep4-dflash2-32g-v034-1m
   display_name_zh_cn: 910B4 · 32G × 4 · W4A8 · TP4+EP4 极速 · 1M 原生
   display_name_en: 910B4 · 32G × 4 · W4A8 · TP4+EP4 Fast · 1M Native

@@ -138,6 +138,12 @@ func TestQwen4Ascend910B4KVOffloadEndToEndContract(t *testing.T) {
 	if slices.Contains(spec.Args, "--kv-offloading-backend") {
 		t.Fatalf("kvoffload args %v should not carry redundant --kv-offloading-backend", spec.Args)
 	}
+	if len(spec.Entrypoint) != 0 {
+		t.Fatalf("kvoffload spec.Entrypoint = %v, want empty (custom wrapper entrypoint sets CommandKnown=false and blocks Ascend image-gated KV offload)", spec.Entrypoint)
+	}
+	if !slices.Contains(spec.Args, "--chat-template") {
+		t.Fatalf("kvoffload args %v must pass --chat-template when using default vllm entrypoint", spec.Args)
+	}
 
 	// Step 1: deploy.Materialize parses the spec's real args (including --kv-offloading-size 64).
 	mat, err := deploy.Materialize(deploy.MaterializeInput{
@@ -281,12 +287,57 @@ func TestQwen4Ascend910B4FourCardSpecsPlacementAndLaunch(t *testing.T) {
 				t.Fatal(err)
 			}
 
-			req := LaunchRequest{
+			for _, placementTC := range []struct {
+				name      string
+				placement Placement
+			}{
+				{name: "pinned", placement: Placement{GPUIndexes: []int{0, 1, 2, 3}, TP: tc.wantTP}},
+				{name: "auto", placement: Placement{}},
+			} {
+				t.Run(placementTC.name, func(t *testing.T) {
+					req := LaunchRequest{
+						Engine:     spec.Engine,
+						Model:      model,
+						Node:       node4,
+						Selection:  selection,
+						Placement:  placementTC.placement,
+						Topology:   DistTopology{NNodes: 1, Role: "leader"},
+						ModelMount: deploy.DefaultModelMount,
+						ServedName: "qwen4",
+						APIPort:    31000,
+						Quick:      mat.Quick,
+						Source:     LaunchSourceFromRequest(spec.Image, deploy.ContainerOverrides{}, deploy.ResourceLayer{}),
+					}
+					plan, refusal, err := PlanTemplateLaunch(context.Background(), st, storeNetworks(st), node4, req, selection)
+					if err != nil {
+						t.Fatalf("PlanTemplateLaunch(4x32, %s): %v", placementTC.name, err)
+					}
+					if refusal != nil || !plan.Output.Result.OK || plan.Output.Result.Plan == nil {
+						t.Fatalf("4x 910B4 32 GiB (%s) rejected: result=%+v refusal=%+v", placementTC.name, plan.Output.Result, refusal)
+					}
+					if len(plan.Output.Result.Plan.GPUIndexes) != 4 {
+						t.Fatalf("scheduled GPUs (%s) = %v, want 4 cards", placementTC.name, plan.Output.Result.Plan.GPUIndexes)
+					}
+					if plan.Resolved.ShmBytes != tc.wantShm {
+						t.Fatalf("ShmBytes (%s) = %d, want %d", placementTC.name, plan.Resolved.ShmBytes, tc.wantShm)
+					}
+					if !hasMemlockUnlimited(plan.Resolved.DockerArgs) {
+						t.Fatalf("DockerArgs (%s) = %v, want --ulimit memlock=-1:-1", placementTC.name, plan.Resolved.DockerArgs)
+					}
+					for _, flag := range tc.wantFlags {
+						if !slices.Contains(plan.Resolved.Argv, flag) {
+							t.Fatalf("Argv (%s) = %v, missing %q", placementTC.name, plan.Resolved.Argv, flag)
+						}
+					}
+				})
+			}
+
+			badReq := LaunchRequest{
 				Engine:     spec.Engine,
 				Model:      model,
-				Node:       node4,
+				Node:       node2,
 				Selection:  selection,
-				Placement:  Placement{GPUIndexes: []int{0, 1, 2, 3}, TP: tc.wantTP},
+				Placement:  Placement{GPUIndexes: []int{0, 1}, TP: 2},
 				Topology:   DistTopology{NNodes: 1, Role: "leader"},
 				ModelMount: deploy.DefaultModelMount,
 				ServedName: "qwen4",
@@ -294,28 +345,6 @@ func TestQwen4Ascend910B4FourCardSpecsPlacementAndLaunch(t *testing.T) {
 				Quick:      mat.Quick,
 				Source:     LaunchSourceFromRequest(spec.Image, deploy.ContainerOverrides{}, deploy.ResourceLayer{}),
 			}
-			plan, refusal, err := PlanTemplateLaunch(context.Background(), st, storeNetworks(st), node4, req, selection)
-			if err != nil {
-				t.Fatalf("PlanTemplateLaunch(4x32): %v", err)
-			}
-			if refusal != nil || !plan.Output.Result.OK || plan.Output.Result.Plan == nil {
-				t.Fatalf("4x 910B4 32 GiB rejected: result=%+v refusal=%+v", plan.Output.Result, refusal)
-			}
-			if plan.Resolved.ShmBytes != tc.wantShm {
-				t.Fatalf("ShmBytes = %d, want %d", plan.Resolved.ShmBytes, tc.wantShm)
-			}
-			if !hasMemlockUnlimited(plan.Resolved.DockerArgs) {
-				t.Fatalf("DockerArgs = %v, want --ulimit memlock=-1:-1", plan.Resolved.DockerArgs)
-			}
-			for _, flag := range tc.wantFlags {
-				if !slices.Contains(plan.Resolved.Argv, flag) {
-					t.Fatalf("Argv = %v, missing %q", plan.Resolved.Argv, flag)
-				}
-			}
-
-			badReq := req
-			badReq.Node = node2
-			badReq.Placement = Placement{GPUIndexes: []int{0, 1}, TP: 2}
 			badPlan, badRefusal, err := PlanTemplateLaunch(context.Background(), st, storeNetworks(st), node2, badReq, selection)
 			if err != nil {
 				t.Fatalf("unexpected error on 2x32: %v", err)

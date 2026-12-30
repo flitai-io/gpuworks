@@ -138,6 +138,7 @@ download_sizes:
   cann9.2-a3-vllm0.30.0-r1: {linux/amd64: 9210786089, linux/arm64: 8957558920}
   cann9.2-a3-vllm0.30.0rc2-r1: {linux/amd64: 9404443297, linux/arm64: 9086206042}
   cann9.2-a3-vllm0.32.0rc1-r1: {linux/amd64: 9945283436, linux/arm64: 9687743124}
+  cann9.3-910b-vllm0.34.0rc1-r3: {linux/amd64: 8669254498, linux/arm64: 8439455555}
   cann9.3-a3-sglang1.0.2.dev1122-r2: {linux/arm64: 11226147955}
   cann9.3-a3-vllm0.34.0rc1-r4: {linux/arm64: 8438725479}
   cuda12.8-sglang0.5.9-r1: {linux/amd64: 16982404208, linux/arm64: 10600956192}
@@ -1513,15 +1514,16 @@ items:
       (1) 单卡 Qwen4-35B-A3B W4A8 + DFlash2-TP1（72,557 HBM L1 tokens）启用原生 Host DRAM KV 卸载
       （--kv-offloading-size 64，不带模板卸载补丁）：51 张 Host DRAM L2 张量分配成功，连续灌入 4 份独立
       ~29.1K 文档全量驱逐 HBM 后重载 10 次，三针召回 10/10 且 100% 贪心逐 token 严格一致，重载 TTFT 由
-      4.16–4.29 s（均值 5.78 s）降至 0.320 s（18.03× 均值 / 13.2× 稳态加速），解码 121.7 tok/s，思考、
+      4.094 s 均值冷预填降至 0.325 s（12.58× 稳态加速），解码 120.0 tok/s，思考、
       工具调用与数学全通；
       (2) 2 卡 TP2+EP2（PHB）完成多轮无损 RSI 调优（BF16 单次 Cast EP 掩码 -40 Cast/step 贪心逐位一致、
       batched-tokens 6144、DFlash2 K=7 + BF16 GDN + block-size 768）：全能档 C=1 代码 119.0 tok/s / 12K
       预填充 8,605 tok/s / C=64 1,654.5 out/s，极速档 C=1 代码 141.4 tok/s / 思考 212.5 tok/s（896K KV，
       64 并发），并验证 2 卡原生 64 GiB Host DRAM KV 卸载；
-      (3) 4 卡 910B4 完成拓扑与 RSI 验证：DP4×TP1+EP4 吞吐档 C=128 持续输出 3,253.7 out/s、RAND1K C=128
-      15,319 tot/s（2.12M 总 KV）；TP4+EP4 原生 1M 上下文档（1,614,497 统一 KV tokens，1.54× 1M）
-      REAL C=1 132.1 tok/s（TPOT 7.57 ms）、思考 178.0 tok/s、12K 预填充 9,021 tok/s 并通过 140K 三针召回。
+      (3) 4 卡 910B4 完成拓扑与 RSI 验证：DP4×TP1+EP4 吞吐档 C=128 持续输出 3,391.9 out/s（2.01× 双卡扩展）、
+      无缓存 ~4.5K/256 随机提示词 C=128 13,658 tot/s（2.12M 总 KV）；TP4+EP4 原生 1M 上下文档（1,614,497 统一 KV
+      tokens，1.54× 1M）真实文本 C=1 132.1 tok/s（TPOT 7.57 ms）、思考 178.0 tok/s、12K 预填充 9,021 tok/s 并通过
+      163,836 token（160K）三针召回（冷预填 8,284 tok/s，热命中 22.5× 逐位一致）。
 
   - id: cann9.3-a3-vllm0.34.0rc1
     revision: r4
