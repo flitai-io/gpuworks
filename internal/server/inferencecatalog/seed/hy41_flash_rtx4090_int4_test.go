@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -59,6 +60,9 @@ func TestHy41RTX4090INT4Profiles(t *testing.T) {
 				{"RTX 4090", 8, 1, 47.4, false},
 				{"RTX 4090", 4, 2, 47.4, false},
 				{"RTX 4090D", 4, 1, 47.4, false},
+				{"GeForce RTX 4090 D", 4, 1, 47.4, false},
+				{"NVIDIA GeForce RTX 4090 Laptop GPU", 4, 1, 47.4, false},
+				{"RTX 4090 48GB", 4, 1, 47.4, true},
 				{"RTX 6000 Ada Generation", 4, 1, 48, false},
 			} {
 				match := chipmatch.Evaluate(chipmatch.GPU{Vendor: accelerator.VendorNVIDIA, Name: tc.name, CC: 8.9}, pred)
@@ -165,6 +169,7 @@ func checkHy41RTX4090DefaultPlacement(t *testing.T, model inferencecatalog.Infer
 	input := planning.Input{
 		Model: &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},
 		Node:  node, Engine: spec.Engine, Quick: launch.Quick,
+		KVBytesPerToken:   model.KVBytesPerToken[spec.Engine],
 		PlacementResolver: spec.Placement.Resolver, RuntimeWeightBytes: spec.RuntimeWeightBytes,
 	}
 	out := input.Evaluate(st)
@@ -176,6 +181,16 @@ func checkHy41RTX4090DefaultPlacement(t *testing.T, model inferencecatalog.Infer
 	}
 	if out.PlacementError != nil || !out.Result.OK || out.Result.Plan == nil || len(out.Result.Plan.GPUIndexes) != 4 {
 		t.Fatalf("expected a four-card replica, got %+v, placement error: %v", out.Result, out.PlacementError)
+	}
+	if memory == 48537<<20 {
+		warned := slices.ContainsFunc(out.Warnings, func(w messages.Warning) bool {
+			return w.Code == messages.WarningPlanningKVBelowContext
+		})
+		long := launch.Quick.MaxModelLen == 1048576
+		if warned != long || out.Breakdown.EstimatedKVTokens <= 0 {
+			t.Fatalf("only the 1M profile should warn without blocking placement on 47.4 GiB: KV tokens=%d, context=%d, warnings=%v",
+				out.Breakdown.EstimatedKVTokens, launch.Quick.MaxModelLen, out.Warnings)
+		}
 	}
 	engine, err := deploy.SelectEngine(spec.Engine)
 	if err != nil {

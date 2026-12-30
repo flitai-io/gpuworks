@@ -1324,7 +1324,7 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.9'
-    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
+    name: (^|[^A-Za-z0-9])RTX[ _-]*4090([ _-]+48 *GB?| *\(48 *GB?\))?$
   shm_bytes: 68719476736
   start_timeout_sec: 3600
   args:
@@ -1413,7 +1413,7 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.9'
-    name: (?i)(^|[^A-Za-z0-9])RTX[ _-]*4090([^A-Za-z0-9]|$)
+    name: (^|[^A-Za-z0-9])RTX[ _-]*4090([ _-]+48 *GB?| *\(48 *GB?\))?$
   shm_bytes: 68719476736
   start_timeout_sec: 3600
   assets:

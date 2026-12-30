@@ -157,6 +157,8 @@ Both profiles can download the Tencent INT4 weights from [Hugging Face](https://
 
 Each row covers one warm-up round and one measured round. Clients on the compute node sent independent random prompts to the two GPUWorks replicas in round-robin order. Prefix caching was enabled, with zero cached tokens reported. Concurrency counts simultaneous clients. Peak running and waiting requests were sampled separately and may include health probes.
 
+The benchmark record does not identify the host driver, installed vLLM version, `ignore_eos` setting or source of token counts. On cards reporting 48,537 MiB, the planner can estimate less KV capacity than the 1M context limit. This warning allows deployment. Check the KV pool reported by vLLM at startup before sending a full-length request.
+
 Output throughput divides all completion tokens by batch wall time, including prefill. TTFT includes queueing and ends at the first nonempty reasoning or content chunk. TPOT is the mean of each request’s time from first to last token divided by (output tokens − 1).
 
 ### Short prompts at high concurrency (256K)
