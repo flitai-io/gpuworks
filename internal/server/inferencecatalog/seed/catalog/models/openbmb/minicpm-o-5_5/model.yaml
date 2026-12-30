@@ -1,0 +1,70 @@
+model_id: openbmb/minicpm-o-5_5
+source: upstream
+display_title: MiniCPM-o 5.5
+parameter_count: 35B-A3B
+architecture: moe
+context_length: 262144
+release_date: '2026-12-29'
+model_config: {model_type: minicpmo, num_hidden_layers: 40, hidden_size: 2048, num_attention_heads: 16, num_key_value_heads: 2, head_dim: 256, max_position_embeddings: 262144, layer_types: [linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention], vision_config: {image_size: 980, patch_size: 14}, audio_config: {model_type: whisper}}
+input_modalities: [text, image, audio]
+specs:
+- name: bf16-vllm-ppu-810e-tp2-throughput
+  display_name_zh_cn: PPU 810E 双卡 · BF16 · 高吞吐
+  display_name_en: 2× PPU 810E · BF16 · Throughput
+  scenario: throughput
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: OpenBMB/MiniCPM-o-5_5
+        revision: 384451faeb99da68c1fb375f9115c779769e4261
+  weight_bytes: 71889859420
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '262144'
+  - --max-num-seqs
+  - '128'
+  - --max-num-batched-tokens
+  - '16384'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --chat-template-content-format
+  - string
+  - --limit-mm-per-prompt
+  - '{"image":2,"audio":1,"video":0}'
+  env:
+    OMP_NUM_THREADS: '6'
+    VLLM_USE_FLASHINFER_SAMPLER: '0'
+  pre_start_argv:
+  - python3
+  - /opt/gpuworks/minicpmo55/apply.py
+  assets:
+  - file: assets/minicpmo55.tar.gz
+    sha256: 6cd91a66b16da40b05b766bd3dcbf905fa0d5a8b0c98dbf394dee9556f175a12
+    size_bytes: 6157
+    unpack_to: /opt/gpuworks/minicpmo55
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("requires two PPU-ZW810E devices on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("requires 96 GiB PPU-ZW810E devices")
+          return accept(gpu_memory_mib_per_device=88474, variables={"TP_SIZE": 2, "PP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream

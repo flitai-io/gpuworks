@@ -305,6 +305,7 @@ type ppuTopologyExpectation struct {
 // grows a wildcard would silently publish a TP4-proved checkpoint as "any
 // count", which is the defect these profiles exist to prevent.
 var ppuFixedTopologyProfiles = []ppuTopologyExpectation{
+	{model: "openbmb/minicpm-o-5_5", spec: "bf16-vllm-ppu-810e-tp2-throughput", count: 2, reject: []int{1, 4, 8}, tp: 2, pp: 1},
 	{model: "qwen/qwen3-235b-a22b-instruct-2507", spec: "bf16-vllm-ppu-tp8-ac9c66cc", count: 8, reject: []int{1, 2, 4}, tp: 8, pp: 1},
 	{model: "qwen/qwen3.5-397b-a17b", spec: "int4-vllm-ppu-tp4-df333de3", count: 4, reject: []int{1, 2, 8}, tp: 4, pp: 1},
 	{model: "poolside/laguna-s-2.1", spec: "int4-vllm-ppu-tp2-a6977d07", count: 2, reject: []int{1, 4, 8}, tp: 2, pp: 1},
@@ -337,18 +338,32 @@ func catalogSpec(t *testing.T, modelID, specName string) (inferencecatalog.Infer
 // topology reason rather than a capacity one.
 func ppuResolve(t *testing.T, spec inferencecatalog.InferenceSpec, count int) placement.Result {
 	t.Helper()
+	const memoryGiB = 96
 	names := make([]string, count)
 	memories := make([]float64, count)
 	for index := range names {
-		names[index], memories[index] = ppuDeviceName, 96
+		names[index], memories[index] = ppuDeviceName, memoryGiB
 	}
 	result, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{
-		Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: 64,
+		Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: memoryGiB,
 	})
 	if err != nil {
 		t.Fatalf("%s/%s count=%d: %v", spec.Name, spec.GPUs.Vendor, count, err)
 	}
 	return result
+}
+
+func TestMiniCPMO55PPUCapacity(t *testing.T) {
+	_, spec := catalogSpec(t, "openbmb/minicpm-o-5_5", "bf16-vllm-ppu-810e-tp2-throughput")
+	for _, gpu := range []placement.GPU{
+		{Count: 2, NNodes: 1, MinMemoryGiB: 64},
+		{Count: 2, NNodes: 2, MinMemoryGiB: 96},
+	} {
+		result, err := placement.Resolve(t.Context(), spec.Placement.Resolver, gpu)
+		if err != nil || result.Reason == "" {
+			t.Fatalf("expected rejection for %+v, got %+v, err=%v", gpu, result, err)
+		}
+	}
 }
 
 func TestPPUFixedTopologyProfilesAcceptOnlyTheirProvedCardCount(t *testing.T) {
