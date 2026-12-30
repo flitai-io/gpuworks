@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -21,7 +22,8 @@ type imageCapabilitiesResolver func(image string) deploy.ImageCapabilities
 type rankPreflightChecks struct {
 	variables            map[string]map[string]any
 	verify               func(*store.Node, deploy.ResolvedLaunch) error
-	keepMissingTransport func(envKey string) bool
+	keepMissingTransport func(envKey string, inherited bool) bool
+	computeGroup         *netplan.Group
 }
 
 // preflightCreateRuntimes replays the launch of every rank on its own node
@@ -42,6 +44,7 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 					input.PlacementVariables = vars
 				}
 			}
+			input.Params.NodeName = node.DisplayName()
 			input.Params.RuntimeDriver = node.RuntimeDriver
 			input.Params.Host = deploy.RuntimeBindHost(node.RuntimeDriver)
 			if node.GPUVendor != "" {
@@ -65,7 +68,9 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 		if node != nil && input.Params.NNodes > 1 {
 			transport, ok := accelerator.CrossHostTransportOf(input.Params.Vendor)
 			if ok && transport.NICsEnv != "" && strings.TrimSpace(launch.Env[transport.NICsEnv]) == "" {
-				if checks == nil || checks.keepMissingTransport == nil || !checks.keepMissingTransport(transport.NICsEnv) {
+				inherited := strings.TrimSpace(launch.EnvLayers.System[transport.NICsEnv]) != "" ||
+					strings.TrimSpace(launch.EnvLayers.Template[transport.NICsEnv]) != ""
+				if checks == nil || checks.keepMissingTransport == nil || !checks.keepMissingTransport(transport.NICsEnv, inherited) {
 					return productError(messages.ErrorRankTransportEnv, "the rank requires a network environment variable", map[string]any{"node": node.DisplayName(), "env": transport.NICsEnv})
 				}
 			}
@@ -91,6 +96,15 @@ func preflightCreateRuntimes(base deploy.ResolveLaunchInput, rawOverrides map[st
 		}
 		input.Params.Headless = rank > 0
 		input.Params.NodeAddress = planning.RoutableHost(node)
+		if checks != nil && checks.computeGroup != nil {
+			if resolved, ok := checks.computeGroup.Ranks[node.ID]; ok {
+				topo := planning.PreviewRankTopology(len(distNodes), rank, resolved)
+				input.Params.ComputeNetwork = topo.Network
+				if topo.NodeAddress != "" {
+					input.Params.NodeAddress = topo.NodeAddress
+				}
+			}
+		}
 		if input.Params.Headless {
 			// A headless rank serves no API and is reserved no metrics port
 			// either: it launches with both variables at zero, as it will.

@@ -197,7 +197,7 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/diagnostics/debug-session": "开始调试采集 `{duration_seconds?, max_bytes?, deployment_ids?, node_uuids?}`（省略取默认值 600 秒、10 GiB），返回 201 与状态。时长不在 60–3600 秒或大小不在 1 MiB–50 GiB 时 400 `DEBUG_SESSION_INVALID`（`params.field`、`params.max`），部署或节点不存在 400 `DIAGNOSTICS_SCOPE_UNKNOWN`，已有采集 409 `DEBUG_SESSION_OPEN`，服务端未启用诊断 404 `DIAGNOSTICS_UNAVAILABLE`",
 
-	"POST /api/v1/evaluate": "显存估算、调度试算与获取预估（不创建部署）：响应的 `acquisition` 含 `present`（已持有模型、目标节点读得到的存储）、`targets`（节点取模型时可保存到的存储）、`providers`（模板的权重来源）、`image`，请求指定了节点时的 `nodes[]`，以及目标节点已知时模板组件的 `components[]`（见「评估请求与获取预估」）。默认租户之外的调用方读到节点名、uuid、卡与分区的事实和状态，读不到平台的地址、主机路径、存储与其他租户的工作（ADR 0136）：`plan` 只有 `plan`、`ok`、`message`（没有 `explain`）；`acquisition` 只有 `providers`、`image.image` 与 `image.options`；没有 `eviction`、`diagnostics`；`preflight` 的检查没有 `evidence`；`pool_partition_capability` 只有 `backend`、`display_name`、`vendor`、`maturity`、`status`、`reason_code`；`mounts` 没有 `source` 与 `volume`，没有 `docker_args`；`rank_commands` 与 PD 单元没有 `rank_address`、`address`，每个启动命令与环境里，本节点的地址写成 `${GPUWORKS_NODE_ADDR}`，rank 0 或所在单元首节点的地址写成 `${GPUWORKS_MASTER_ADDR}`，其他节点的地址写成 `<address>`；`selected_node`、`candidates`、`eligible_nodes`、`gpu_candidates`、`warnings`、`errors` 与各处的码，参数在任意层级去掉 `address`、`host`、`ip`、`interface`、`network`、`network_id`、`storage`、`storage_id`、`path`、`probe_detail`（`COMPUTE_NETWORK_MISMATCH` 另去掉 `expected`），`plan_failed` 候选的 `message` 换成不写出原因的英文，写出了去掉的值或回答中地址的 `detail` 也去掉，英文原文写出了它们时一并去掉；评估本身被拒绝时与建部署的拒绝同样处理",
+	"POST /api/v1/evaluate": "显存估算、调度试算与获取预估（不创建部署）：响应的 `acquisition` 含 `present`（已持有模型、目标节点读得到的存储）、`targets`（节点取模型时可保存到的存储）、`providers`（模板的权重来源）、`image`，请求指定了节点时的 `nodes[]`，以及目标节点已知时模板组件的 `components[]`（见「评估请求与获取预估」）。默认租户之外的调用方读到节点名、uuid、卡与分区的事实和状态，读不到平台的地址、主机路径、存储与其他租户的工作（ADR 0136）：`plan` 只有 `plan`、`ok`、`message`（没有 `explain`）；`acquisition` 只有 `providers`、`image.image` 与 `image.options`；没有 `eviction`、`diagnostics`；`preflight` 的检查没有 `evidence`；`pool_partition_capability` 只有 `backend`、`display_name`、`vendor`、`maturity`、`status`、`reason_code`；`mounts` 没有 `source` 与 `volume`，没有 `docker_args`；`rank_commands` 与 PD 单元没有 `rank_address`、`address`，每个启动命令与环境里，本节点的地址写成 `${GPUWORKS_NODE_ADDR}`，rank 0 或所在单元首节点的地址写成 `${GPUWORKS_MASTER_ADDR}`，其他节点的地址写成 `<address>`；`selected_node`、`candidates`、`eligible_nodes`、`gpu_candidates`、`warnings`、`errors` 与各处的码，参数在任意层级去掉 `address`、`host`、`ip`、`interface`、`network`、`network_id`、`storage`、`storage_id`、`path`、`probe_detail`（`COMPUTE_NETWORK_MISMATCH` 另去掉 `expected`，`RANK_TRANSPORT_ENV_INVALID` 另去掉 `available`），`plan_failed` 候选的 `message` 换成不写出原因的英文，写出了去掉的值或回答中地址的 `detail` 也去掉，英文原文写出了它们时一并去掉；评估本身被拒绝时与建部署的拒绝同样处理",
 
 	"POST /api/v1/experience/password": "为运行中的体验环境生成新密码，旧密码的会话随即失效；未运行时 409 `EXPERIENCE_FAILED`，集群上 409 `EXPERIENCE_CLUSTER_MEMBER`",
 
@@ -306,6 +306,8 @@ var writeRouteDocs = map[string]string{
 	"POST /api/v1/nodes/{}/evict": "强制驱逐：不等替代副本，把节点上每个副本立即撤下（所在副本的 leader 进入排空，follower 随之），副本在能放的地方重建，不计入重试次数；返回 `{\"evicted\": [leader UUID…]}`（202）。节点仍可调度时 409 `NODE_SCHEDULABLE`",
 
 	"POST /api/v1/nodes/{}/gpus/recheck": "立即对一张卡做一次运行时检查：`{\"pcie_bdf\":\"0000:3f:00.0\"}`（或 `uuid`）。结果像周期检查一样记到卡上，下一次上报卡的状态随之变化；返回同 `health-checks/detail` 的运行时检查详情（卡正在服务、被平台外进程占用、宿主暂时不能检查，或节点上另一项运行时检查正在进行（如这张卡超时后正在按更宽的预算复查，结论随下一次上报出现）时 `last.status` 为 `skip`，`last.code` 说明原因）。错误同上",
+
+	"POST /api/v1/nodes/{}/gpus/vf-pool": "管理员切分或恢复空闲 P800 OAM。填写父卡 `uuid`、`pcie_bdf`、当前 `from_count` 和目标 `count`。仅允许 0 与 2 或 4 之间切换。成功返回核验后的 `count`。409 时请先核对占用和实际布局",
 
 	"POST /api/v1/nodes/{}/recovery/probe": "手动触发一次离线节点恢复探测；什么都没做时 `skipped_code`（`RECOVERY_SKIPPED_*`）说明原因，失败时 `error_code` 是记在节点上的同一个码，`skipped_reason`、`error` 是英文原文",
 
@@ -441,7 +443,7 @@ var writeRouteDocs = map[string]string{
 
 	"PUT /api/v1/data-retention": "整体替换设置并立即生效（ux.db 的上限立即改，清理与按天汇总立即跑一轮）。body 必须给全 `value` 的每个字段，缺字段 400 `FIELD_INVALID`，多余字段 400 `REQUEST_FIELD_UNKNOWN`（`field`）；超出 `limits`、按天保留短于按小时、时区不存在时 400 `FIELD_INVALID`（`field`、`detail`）且不写入。改短的部分在后台分批删除。返回同 GET。`PUT /settings/data_retention` 回 400 `SETTING_HAS_OWN_ROUTE`，`GET /settings` 不含它",
 
-	"PUT /api/v1/deployments/{}": "编辑部署。**要点**：请求体是完整的 draft（`GET /api/v1/deployments/{id}/draft`，含环境变量，AI 助手读不到），只改一项时用对应的子接口：副本数 `PUT .../replicas`，健康检查、路由、出让策略、调度需求等各有 `PUT .../<项>`。提交改过的 draft 与 `base_revision`，`?dry_run=1` 只返回变更计划。启动配置的变化按 `apply`（`rolling`/`all`/`none`）替换实例；省略 `apply` 时按计划的 `default_apply` 执行，先用 `?dry_run=1` 查看。见[编辑部署](#编辑部署)。随编辑启动或加副本会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写；租户已停用时，启动、唤醒、加副本或重启副本的编辑 409 `TENANT_DISABLED`。保留部署级 L2 命令时，不能把后续副本将使用的镜像改为已知无法从 L2 唤醒的镜像，否则返回 409 `SLEEP_L2_IMAGE_UNSUPPORTED`（`params.image`）。",
+	"PUT /api/v1/deployments/{}": "编辑部署。**要点**：请求体是完整的 draft（`GET /api/v1/deployments/{id}/draft`，含环境变量，AI 助手读不到），只改一项时用对应的子接口：副本数 `PUT .../replicas`，健康检查、路由、出让策略、调度需求等各有 `PUT .../<项>`。提交改过的 draft 与 `base_revision`，`?dry_run=1` 只返回变更计划。启动配置的变化按 `apply`（`rolling`/`all`/`none`）替换实例；省略 `apply` 时按计划的 `default_apply` 执行，先用 `?dry_run=1` 查看。见[编辑部署](#编辑部署)。随编辑启动或加副本会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写；租户已停用时，启动、唤醒、加副本或重启副本的编辑 409 `TENANT_DISABLED`。保留部署级 L2 命令时，不能把后续副本将使用的镜像改为已知无法从 L2 唤醒的镜像，否则返回 409 `SLEEP_L2_IMAGE_UNSUPPORTED`（`params.image`）。默认租户之外的调用方读到的拒绝与创建、评估守同一条规则。",
 
 	"PUT /api/v1/deployments/{}/dgpu": "调整单机 dGPU 部署的 `vram_limit_gib`，返回立即生效的 `live` 与待重启的 `pending` 实例；见[调整显存上限](#调整显存上限)",
 

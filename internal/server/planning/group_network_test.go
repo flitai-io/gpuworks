@@ -292,6 +292,7 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 	group := networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"mlx5_0:1"}, 2: {"mlx5_1:1"}})
 	for id, rank := range group.Ranks {
 		rank.Interface = "rdma0"
+		rank.RailNetDevs = []string{"rdma0"}
 		group.Ranks[id] = rank
 	}
 	for _, tc := range []struct{ inventory, resource string }{
@@ -318,6 +319,13 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 		t.Fatalf("missing rail: %v %v", code, params)
 	}
 	rank.HCAs = []string{"mlx5_1:1"}
+	rank.RailNetDevs = nil
+	group.Ranks[2] = rank
+	code, params = productCodeAndParams(t, CheckGroupNetwork(nodes, group))
+	if code != messages.ErrorRankHostRDMA || params["node"] != "worker" {
+		t.Fatalf("missing rail netdev: %v %v", code, params)
+	}
+	rank.RailNetDevs = []string{"rdma0"}
 	for _, iface := range []string{"", "lo"} {
 		rank.Interface = iface
 		group.Ranks[2] = rank
@@ -330,5 +338,9 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 	group.Ranks[2] = rank
 	if err := CheckGroupNetwork(nodes[1:], group); err != nil {
 		t.Fatalf("single-node PP2: %v", err)
+	}
+	topo := PreviewRankTopology(2, 1, rank)
+	if !reflect.DeepEqual(topo.Network.RailNetDevs, []string{"rdma0"}) {
+		t.Fatalf("PreviewRankTopology RailNetDevs = %v, want [rdma0]", topo.Network.RailNetDevs)
 	}
 }

@@ -10,7 +10,10 @@
 
 package accelerator
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // Levels. A card at HealthWarning stays schedulable but is used only after the
 // cards at HealthOK; a card at HealthError is not scheduled.
@@ -107,6 +110,16 @@ func HealthLevel(code string) string {
 
 // HealthSchedulable reports whether a card at this level may be scheduled.
 func HealthSchedulable(status string) bool { return status != HealthError }
+
+// DeviceGrantBlocked reports a hardware finding the agent refuses at device
+// grant time. Ordinary health policy remains overridable by an operator.
+func DeviceGrantBlocked(vendor, code string) bool {
+	if code == "" {
+		return false
+	}
+	spec, ok := vendorSpecOf(vendor)
+	return ok && slices.Contains(spec.grantFaults, code)
+}
 
 // HealthDegraded reports whether a schedulable card should be used only after the
 // cards that are fully healthy.

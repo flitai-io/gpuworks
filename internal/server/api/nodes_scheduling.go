@@ -93,6 +93,9 @@ func (a *apiHandlers) setCardScheduling(w http.ResponseWriter, r *http.Request) 
 	case errors.Is(err, store.ErrCardNotOwned):
 		writeProductError(w, http.StatusConflict, ErrorCardNotOwned, "the card is not this node's to use", map[string]any{"pcie_bdf": req.PCIeBDF})
 		return
+	case errors.Is(err, store.ErrCardGrantBlocked):
+		writeProductError(w, http.StatusConflict, ErrorCardGrantBlocked, err.Error(), map[string]any{"pcie_bdf": req.PCIeBDF})
+		return
 	case errors.Is(err, store.ErrCardRuntimeRefused):
 		// The node's runtime does not carry this card's vendor: the error
 		// carries the runtime refusal's product code and params.

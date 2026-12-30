@@ -116,6 +116,27 @@ func QueryVendorCLIStdout(ctx context.Context, name string, args ...string) (str
 	return out, err
 }
 
+// InvalidateVendorCLI drops cached read-only query entries for name so the
+// next QueryVendorCLI or QueryVendorCLIStdout call cannot serve output
+// captured before a state-changing operation (such as an SR-IOV VF split).
+// Any in-flight query keeps running to release its binary slot, but its
+// result is detached from the cache.
+func InvalidateVendorCLI(name string) {
+	if strings.TrimSpace(name) == "" {
+		return
+	}
+	target := binaryKey(name)
+	vendorQueries.Lock()
+	defer vendorQueries.Unlock()
+	for key := range vendorQueries.byKey {
+		entry := strings.TrimPrefix(key, "stdout\x00")
+		cmdName, _, _ := strings.Cut(entry, "\x00")
+		if binaryKey(cmdName) == target {
+			delete(vendorQueries.byKey, key)
+		}
+	}
+}
+
 func queryVendorCLI(ctx context.Context, name string, args ...string) (out string, began, at time.Time, err error) {
 	return queryVendorCLIOutput(ctx, false, name, args...)
 }

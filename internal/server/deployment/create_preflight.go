@@ -132,6 +132,18 @@ func (p *launchPreflight) setServedName(req *dto.DeployRequest, servedName strin
 	}
 }
 
+func (s *Service) attachPreflightComputeGroup(preflight *launchPreflight, distNodes []*store.Node) error {
+	if len(distNodes) < 2 {
+		return nil
+	}
+	group, err := s.ComputeGroup(distNodes)
+	if err != nil {
+		return err
+	}
+	preflight.rankChecks.computeGroup = &group
+	return nil
+}
+
 // evaluateLaunchPreflight runs the create's launch preflight on an evaluated
 // draft: the create materialization of the same request, the same placement
 // data-parallel degree, and the same nodes - the draft's node, or its ranks
@@ -166,6 +178,9 @@ func (s *Service) evaluateLaunchPreflight(ctx context.Context, eng deploy.Engine
 		return err
 	}
 	preflight.setServedName(req, servedName)
+	if err := s.attachPreflightComputeGroup(&preflight, distNodes); err != nil {
+		return err
+	}
 	preflight.rankChecks.keepMissingTransport = s.keepMissingTransportEnv(base.stored(), draft.NodeUUIDs)
 	images := make(map[string]string, len(resp.RankCommands))
 	for _, rank := range resp.RankCommands {
@@ -181,8 +196,18 @@ func (s *Service) evaluateLaunchPreflight(ctx context.Context, eng deploy.Engine
 }
 
 // PreflightDistributedEdit validates the command the edited deployment would
-// use on every rank before the API plans or persists the change.
+// use on every rank before the API plans or persists the change. Non-default
+// tenant refusals are scrubbed with tenantRefusal so host RDMA rail netdevs,
+// compute-network names, and addresses never leak across tenant boundaries.
 func (s *Service) PreflightDistributedEdit(ctx context.Context, dep *store.Deployment, req *dto.DeployRequest, eng deploy.Engine, launch deploy.Materialized, snapshot deploy.CatalogSelection, model *store.Model) error {
+	err := s.preflightDistributedEdit(ctx, dep, req, eng, launch, snapshot, model)
+	if err != nil && dep != nil && dep.TenantID != 0 && dep.TenantID != store.DefaultTenantID {
+		return tenantRefusal(err)
+	}
+	return err
+}
+
+func (s *Service) preflightDistributedEdit(ctx context.Context, dep *store.Deployment, req *dto.DeployRequest, eng deploy.Engine, launch deploy.Materialized, snapshot deploy.CatalogSelection, model *store.Model) error {
 	dp, err := deploy.PlacementDataParallel(eng.Name(), launch.Quick.DP, launch.TemplateResidual, launch.UserResidual)
 	if err != nil {
 		return err
@@ -202,6 +227,9 @@ func (s *Service) PreflightDistributedEdit(ctx context.Context, dep *store.Deplo
 	if err != nil {
 		return err
 	}
+	if err := s.attachPreflightComputeGroup(&preflight, nodes); err != nil {
+		return err
+	}
 	preflight.rankChecks.keepMissingTransport = s.keepMissingTransportEnv(dep, draft.NodeUUIDs)
 	imageFor := func(node *store.Node) string {
 		return s.rankImage(eng.Name(), selection, draft.Image, node).Image
@@ -216,19 +244,28 @@ func (s *Service) PreflightDistributedEdit(ctx context.Context, dep *store.Deplo
 // keepMissingTransportEnv leaves a stored multi-node deployment's already
 // missing cross-host transport variable alone during an edit that keeps its
 // nodes, while still enforcing it for creates, changed node lists, and edits
-// that clear a variable the stored deployment already carried.
-func (s *Service) keepMissingTransportEnv(dep *store.Deployment, nodeUUIDs []string) func(string) bool {
+// that clear a variable the stored deployment already carried (explicitly or
+// via inherited system/template layers).
+func (s *Service) keepMissingTransportEnv(dep *store.Deployment, nodeUUIDs []string) func(string, bool) bool {
 	if dep == nil || !s.keepsStoredNodes(dep.ID, nodeUUIDs) {
 		return nil
 	}
-	var storedEnv map[string]string
+	var storedOverrides deploy.ContainerOverrides
 	if strings.TrimSpace(dep.ContainerOverrides) != "" {
 		if overrides, err := deploy.DecodeStoredContainerOverrides(dep.ContainerOverrides); err == nil {
-			storedEnv = overrides.Env
+			storedOverrides = overrides
 		}
 	}
-	return func(envKey string) bool {
-		return strings.TrimSpace(storedEnv[envKey]) == ""
+	return func(envKey string, inherited bool) bool {
+		if val, ok := storedOverrides.Env[envKey]; ok {
+			return strings.TrimSpace(val) == ""
+		}
+		for _, unset := range storedOverrides.EnvUnset {
+			if strings.TrimSpace(unset) == envKey {
+				return true
+			}
+		}
+		return !inherited
 	}
 }
 

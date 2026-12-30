@@ -32,7 +32,7 @@ func (s *Service) automaticReplicaDP(req *dto.DeployRequest, node *store.Node) (
 		return requestPlacementDP(req, nil)
 	}
 	draft := *req
-	selection, err := s.applyTemplateDefaults(&draft, nodeTemplateHardware(node))
+	selection, err := s.applyTemplateDefaults(&draft, nodeTemplateHardware(node, &draft))
 	if err != nil {
 		var mismatch templateHardwareMismatch
 		if node != nil && errors.As(err, &mismatch) {
