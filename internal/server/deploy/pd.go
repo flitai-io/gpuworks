@@ -284,7 +284,9 @@ func nvlinkNamespaceArgs(template, own []string) ([]string, error) {
 			if normalized, _ := hostAccessValue(flag, value); normalized != "host" {
 				return nil, messages.NewProductError(messages.ErrorPDNVLinkNamespace, flag+" must be host for NVLink IPC", map[string]any{"flag": flag})
 			}
-			host[flag] = true
+			if !arg.value {
+				host[flag] = true
+			}
 		case "--privileged", "--device", "--device-cgroup-rule", "--gpus", "--runtime":
 			if value, stated := writtenOptionValue(arg.option()); flag == "--privileged" && stated && strings.EqualFold(value, "false") {
 				continue
