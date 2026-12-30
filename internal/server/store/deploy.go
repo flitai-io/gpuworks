@@ -80,9 +80,7 @@ func (s *Store) GetModelContext(ctx context.Context, id uint) (*Model, error) {
 // API layer validates and normalizes the JSON before calling this method; the
 // store deliberately treats both arrays as opaque JSON values.
 func (s *Store) SetModelInferenceConfig(id uint, operations, inputModalities string) (*Model, error) {
-	result := s.db.Model(&Model{}).Where("id = ?", id).Updates(map[string]any{
-		"operations": operations, "input_modalities": inputModalities,
-	})
+	result := setModelInferenceConfig(s.db, id, operations, inputModalities)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -91,6 +89,15 @@ func (s *Store) SetModelInferenceConfig(id uint, operations, inputModalities str
 	}
 	s.Bus.PublishChange("model", uintKey(id), "inference_config")
 	return s.GetModel(id)
+}
+
+// Deployment readers (including the gateway) resolve the live contract by
+// artifact ID. An edit to the registration must reach those internal rows in
+// the same statement. Independently registered subfolders have no link.
+func setModelInferenceConfig(db *gorm.DB, id uint, operations, inputModalities string) *gorm.DB {
+	return db.Model(&Model{}).
+		Where("id = ? OR id IN (SELECT rank_model_id FROM local_rank_links WHERE root_model_id = ?)", id, id).
+		Updates(map[string]any{"operations": operations, "input_modalities": inputModalities})
 }
 
 // ListModels returns models newest-first, optionally limited to repository IDs.

@@ -12,6 +12,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
@@ -135,7 +136,7 @@ func TestLocalRankPlanningReadsOnlyAndPersistsChildrenOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := c.templateDeploymentSpec()
-	if spec.PrimaryModel.ID != 0 || spec.ModelID != 0 || len(spec.ExtraModels) != 2 || spec.LocalRanks == nil || spec.LocalRanks.RootModelID != root.ID || len(spec.LocalRanks.Files) != 1 || len(spec.LocalRanks.Models) != 3 || spec.LocalRanks.Models[0] != c.model {
+	if spec.PrimaryModel.ID != 0 || spec.ModelID != 0 || len(spec.ExtraModels) != 2 || spec.LocalRanks == nil || spec.LocalRanks.Root.ID != root.ID || len(spec.LocalRanks.Files) != 1 || len(spec.LocalRanks.Models) != 3 || spec.LocalRanks.Models[0] != c.model {
 		t.Fatalf("unexpected pending models: %+v", spec)
 	}
 	for i, m := range spec.LocalRanks.Models {
@@ -405,12 +406,26 @@ func TestLocalRankReuseReadsCurrentInferenceConfig(t *testing.T) {
 		return dep, model
 	}
 
+	chat := `[{"inputs":[],"request_encoding":"json","type":"openai.chat","endpoint":"/v1/chat/completions","mode":"stream"}]`
+	if _, err := s.d.Store.SetModelInferenceConfigAudited(t.Context(), by, root.ID, chat, `["text","image"]`); err != nil {
+		t.Fatal(err)
+	}
 	first, _ := create("first")
+	checkLive := func(id uint, endpoint string) {
+		t.Helper()
+		contract := inferenceapi.ResolveModelContract(s.d.Store, id)
+		if len(contract.Operations) != 1 || contract.Operations[0].Endpoint != endpoint {
+			t.Errorf("expected live endpoint %q, got %+v", endpoint, contract.Operations)
+		}
+	}
+	checkLive(first.ModelID, "/v1/chat/completions")
 	edited, err := s.d.Store.SetModelInferenceConfigAudited(t.Context(), by, root.ID, `[{"type":"openai.embeddings"}]`, `["text"]`)
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkLive(first.ModelID, "/v1/embeddings")
 	second, resolved := create("second")
+	checkLive(second.ModelID, "/v1/embeddings")
 	next, err := deploy.DecodeCatalogSelection([]byte(second.CatalogSelectionSnapshot))
 	if err != nil {
 		t.Fatal(err)

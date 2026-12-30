@@ -53,7 +53,7 @@ func (sel *templateSelection) localRankSource(root *store.Model) (weightSource, 
 // Only an observation from the files can identify a local copy. A template's
 // revision can rule a copy out, but cannot establish what is on disk.
 type localRankWeights struct {
-	rootID           uint
+	root             *store.Model
 	expectedRevision string
 	observedRevision string
 	files            []store.ModelFile
@@ -116,7 +116,7 @@ func (s *Service) localRankSources(root *store.Model, source weightSource, count
 	if err != nil {
 		return nil, err
 	}
-	plan := &localRankWeights{rootID: root.ID, expectedRevision: source.Revision}
+	plan := &localRankWeights{root: root, expectedRevision: source.Revision}
 	if plan.expectedRevision == "local" {
 		plan.expectedRevision = ""
 	}
@@ -147,7 +147,7 @@ func (s *Service) localRankSources(root *store.Model, source weightSource, count
 }
 
 func (p *localRankWeights) invalid(count int, reason string) error {
-	return productError(messages.ErrorLocalRankWeightsInvalid, fmt.Sprintf("check that the local model has %d matching rank directories", count), map[string]any{"model_id": p.rootID, "count": count, "reason": reason})
+	return productError(messages.ErrorLocalRankWeightsInvalid, fmt.Sprintf("check that the local model has %d matching rank directories", count), map[string]any{"model_id": p.root.ID, "count": count, "reason": reason})
 }
 
 // inspectLocalRanks is create-only: /evaluate must not call model.inspect_dir.
@@ -193,7 +193,7 @@ func (c *createState) inspectLocalRanks() error {
 			if dir.Rank != rank || dir.Subfolder != weight.Subfolder || dir.SizeBytes <= 0 {
 				return plan.invalid(len(weights), "wrong_rank_directory")
 			}
-			if (i > 0 || weight.StoreModelID != plan.rootID) && weight.LocalBytes != dir.SizeBytes {
+			if (i > 0 || weight.StoreModelID != plan.root.ID) && weight.LocalBytes != dir.SizeBytes {
 				return plan.invalid(len(weights), "rank_size_changed")
 			}
 			weight.LocalBytes = dir.SizeBytes
@@ -235,13 +235,13 @@ func (c *createState) bindLocalRanks(spec *store.TemplateDeploymentSpec) {
 	if plan == nil {
 		return
 	}
-	spec.LocalRanks = &store.LocalRankPlan{RootModelID: plan.rootID, Files: plan.files, ObservedRevision: plan.observedRevision}
+	spec.LocalRanks = &store.LocalRankPlan{Root: plan.root, Files: plan.files, ObservedRevision: plan.observedRevision}
 	for _, w := range c.selection.RankWeights {
 		m := c.selection.pendingRankModels[w.Rank]
 		if w.Rank == 0 {
 			m = c.model
 		}
-		if m.ID == plan.rootID {
+		if m.ID == plan.root.ID {
 			m.ID = 0
 		}
 		spec.LocalRanks.Models = append(spec.LocalRanks.Models, m)

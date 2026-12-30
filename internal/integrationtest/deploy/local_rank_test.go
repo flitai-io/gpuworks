@@ -225,4 +225,35 @@ func TestLocalRankDirectoryDeployment(t *testing.T) {
 			}
 		}
 	}
+	// The live contract follows edits to the visible registration. The
+	// archived launch settings and the identity used for transfers stay put.
+	for _, operation := range []string{"openai.chat", "openai.embeddings", ""} {
+		ops := "[]"
+		if operation != "" {
+			ops = fmt.Sprintf(`[{"type":%q}]`, operation)
+		}
+		path := fmt.Sprintf("/api/v1/models/%d/inference-config", model.ID)
+		req, err := http.NewRequest(http.MethodPatch, path, strings.NewReader(`{"operations":`+ops+`,"input_modalities":["text"]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Content-Type", "application/json")
+		res, err := api.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		res.Body.Close()
+		if res.StatusCode != http.StatusOK {
+			t.Fatalf("config %s: HTTP %d", operation, res.StatusCode)
+		}
+		var live dto.Deployment
+		readRankResource(t, api, fmt.Sprintf("deployments/%d", dep.ID), http.StatusOK, &live)
+		if operation == "" {
+			if len(live.Operations) != 0 {
+				t.Errorf("stale operations after clearing: %+v", live.Operations)
+			}
+		} else if len(live.Operations) != 1 || live.Operations[0].Type != operation {
+			t.Errorf("expected live %q: %+v", operation, live.Operations)
+		}
+	}
 }

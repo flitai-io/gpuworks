@@ -32,7 +32,7 @@ func rankTemplateSpec(root *Model, files ...ModelFile) TemplateDeploymentSpec {
 		ranks = append(ranks, &Model{Source: root.Source, SourceID: root.SourceID, Revision: root.Revision, Name: root.Name, ArtifactSubfolder: fmt.Sprintf("rank%d", i), WeightBytes: bytes})
 	}
 	return TemplateDeploymentSpec{PrimaryModel: ranks[0], ExtraModels: ranks[1:],
-		LocalRanks: &LocalRankPlan{RootModelID: root.ID, Files: files, Models: ranks},
+		LocalRanks: &LocalRankPlan{Root: root, Files: files, Models: ranks},
 		BindSnapshot: func() (string, error) {
 			return fmt.Sprintf(`{"rank_weights":[{"rank":0,"store_model_id":%d},{"rank":1,"store_model_id":%d}]}`, ranks[0].ID, ranks[1].ID), nil
 		}}
@@ -471,4 +471,16 @@ func TestLocalRankStorageCountUsesCompleteRegistrations(t *testing.T) {
 		}
 		count(2)
 	}
+}
+
+func TestLocalRankConcurrentInferenceEditRefusesStalePlan(t *testing.T) {
+	f, root, file := rankSourceFixture(t)
+	spec := rankTemplateSpec(root, *file)
+	if _, err := f.st.SetModelInferenceConfig(root.ID, `[{"type":"openai.embeddings"}]`, `["text"]`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := createRankDeployment(f.st, "stale", spec); !errors.Is(err, ErrStateChanged) {
+		t.Fatalf("committed an outdated configuration: %v", err)
+	}
+	requireLocalRankCount(t, f.st, root, 0)
 }

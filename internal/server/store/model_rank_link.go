@@ -26,9 +26,9 @@ type LocalRankLink struct {
 // template's primary weights. Models shares the pointers the deployment
 // transaction binds, including any previously materialized ranks.
 type LocalRankPlan struct {
-	RootModelID uint
-	Files       []ModelFile
-	Models      []*Model
+	Root   *Model
+	Files  []ModelFile
+	Models []*Model
 	// Only a revision verified on disk, never the template's declaration.
 	ObservedRevision string
 }
@@ -93,14 +93,19 @@ func (s *Store) LocalRankModels(rootModelID uint) ([]Model, error) {
 // bindLocalRanksTx rechecks facts read before scheduling. On failure the
 // enclosing transaction rolls back every model, file, link and deployment.
 func bindLocalRanksTx(tx *gorm.DB, plan *LocalRankPlan, primary *Model, inserted map[uint]bool) error {
-	if plan.RootModelID == 0 || len(plan.Models) == 0 || len(plan.Files) == 0 || primary == nil || plan.Models[0] != primary {
+	if plan.Root == nil || plan.Root.ID == 0 || len(plan.Models) == 0 || len(plan.Files) == 0 || primary == nil || plan.Models[0] != primary {
 		return ErrStateChanged
 	}
 	var root Model
-	if err := tx.First(&root, plan.RootModelID).Error; err != nil {
+	if err := tx.First(&root, plan.Root.ID).Error; err != nil {
 		return err
 	}
 	if root.Source != "local" || root.ArtifactSubfolder != "" {
+		return ErrStateChanged
+	}
+	// An edit before the first link exists cannot reach the pending rows.
+	// Refuse this plan so it cannot reintroduce the previous contract.
+	if root.Operations != plan.Root.Operations || root.InputModalities != plan.Root.InputModalities {
 		return ErrStateChanged
 	}
 	// A local directory can be replaced in place without changing file
@@ -141,7 +146,7 @@ func bindLocalRanksTx(tx *gorm.DB, plan *LocalRankPlan, primary *Model, inserted
 }
 
 func bindLocalRankCopy(tx *gorm.DB, plan *LocalRankPlan, expected ModelFile) error {
-	if expected.ID == 0 || expected.NodeID == 0 || expected.ModelID != plan.RootModelID || !filepath.IsAbs(expected.Path) || !expected.Ready() {
+	if expected.ID == 0 || expected.NodeID == 0 || expected.ModelID != plan.Root.ID || !filepath.IsAbs(expected.Path) || !expected.Ready() {
 		return ErrStateChanged
 	}
 	var file ModelFile

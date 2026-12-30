@@ -223,9 +223,7 @@ func (s *Store) SetModelInferenceConfigAudited(ctx context.Context, by Audit, id
 			rec.unchanged()
 			return nil
 		}
-		if err := tx.Model(&Model{}).Where("id = ?", id).Updates(map[string]any{
-			"operations": operations, "input_modalities": inputModalities,
-		}).Error; err != nil {
+		if err := setModelInferenceConfig(tx, id, operations, inputModalities).Error; err != nil {
 			return err
 		}
 		if err := tx.First(&out, id).Error; err != nil {

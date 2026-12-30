@@ -192,7 +192,7 @@ func setupLocalRankSync(t *testing.T) (*store.Store, *store.Model, *store.Node, 
 	dep, err := st.InTenant(store.DefaultTenantID).CreateDeploymentFromTemplate(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"),
 		&store.Deployment{Name: "split", ServedName: "split", OwnerAccountID: 1}, nil, store.TemplateDeploymentSpec{
 			PrimaryModel: ranks[0], ExtraModels: ranks[1:],
-			LocalRanks: &store.LocalRankPlan{RootModelID: root.ID, Files: []store.ModelFile{*file}, Models: ranks},
+			LocalRanks: &store.LocalRankPlan{Root: root, Files: []store.ModelFile{*file}, Models: ranks},
 		})
 	if err != nil {
 		t.Fatal(err)
