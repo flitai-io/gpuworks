@@ -696,6 +696,7 @@ check-ci-yaml:
 	python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
 	python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
 	python3 -B -m unittest discover -s scripts -p test_ci_seed_dind_images.py
+	python3 -B -m unittest discover -s scripts -p test_ci_apt_install.py
 	python3 -B -m unittest discover -s scripts -p test_ci_change_scope.py
 	python3 -B -m unittest discover -s scripts -p test_ha_guards.py
 

@@ -338,10 +338,7 @@ ui-check:
     # runners reach deb.debian.org too slowly. Node 22 (Debian ships 18,
     # Playwright needs 20+) as the pinned, checksummed tarball from the npm
     # mirror the UI jobs already use.
-    - sed -i 's|http://deb.debian.org|http://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
-    - mkdir -p .cache/apt/archives/partial && rm -f /etc/apt/apt.conf.d/docker-clean
-    - apt-get -qq -o Acquire::http::Timeout=20 -o Acquire::Retries=2 update
-    - apt-get -qq -o Acquire::http::Timeout=20 -o Acquire::Retries=2 -o Dir::Cache::Archives="$CI_PROJECT_DIR/.cache/apt/archives" install -y --no-install-recommends chromium fonts-noto-cjk python3-venv xz-utils >/dev/null
+    - sh scripts/ci_apt_install.sh --cache-dir "$CI_PROJECT_DIR/.cache/apt/archives" -- chromium fonts-noto-cjk python3-venv xz-utils >/dev/null
     - export CHROME_PATH=$(command -v chromium)
     - |
       node_tar=node-v22.16.0-linux-x64.tar.xz
@@ -906,9 +903,7 @@ release-docs-pdf:
       artifacts: true
   script:
     # Reuse the existing Playwright requirement; browsers are build tools only.
-    - sed -i 's|http://deb.debian.org|http://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
-    - apt-get -qq -o Acquire::http::Timeout=20 -o Acquire::Retries=2 update
-    - apt-get -qq -o Acquire::http::Timeout=20 -o Acquire::Retries=2 install -y --no-install-recommends chromium fonts-noto-cjk fontconfig python3-venv poppler-utils
+    - sh scripts/ci_apt_install.sh --cache-dir /host-go-cache/tools/apt-archives -- chromium fonts-noto-cjk fontconfig python3-venv poppler-utils
     - python3 -m venv .tmp/docs-pdf-venv
     # Avoid slow public-PyPI wheel downloads and reuse the runner's tool cache.
     - |
@@ -959,9 +954,7 @@ release-docs-pdf:
     - |
       ZSTD_DEBS=/host-go-cache/tools/apt-zstd
       if ! ls "$ZSTD_DEBS"/zstd_*.deb >/dev/null 2>&1; then
-        sed -i 's|http://deb.debian.org|http://mirrors.aliyun.com|g' /etc/apt/sources.list.d/debian.sources
-        apt_opts="-qq -o Acquire::http::Timeout=10 -o Acquire::Retries=1"
-        if apt-get $apt_opts update && apt-get $apt_opts install -y --download-only --no-install-recommends zstd >/dev/null; then
+        if sh scripts/ci_apt_install.sh --download-only --timeout 10 --update-timeout 30 --install-timeout 60 -- zstd >/dev/null; then
           mkdir -p "$ZSTD_DEBS" && tmp=$(mktemp -d "$ZSTD_DEBS/.tmp.XXXXXX") \
             && cp /var/cache/apt/archives/zstd_*.deb "$tmp/" \
             && mv -f "$tmp"/zstd_*.deb "$ZSTD_DEBS/"; rm -rf "$tmp"
