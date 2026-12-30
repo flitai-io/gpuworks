@@ -950,6 +950,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `material_incremental_reads.go` `MaterialTableCounts`（c）：物料增量推导经索引统计各表引用行数，以识别删除与补填（ADR 0148 决策 4）。
 - `model_delete.go` `modelReferences`（c）：删除模型前读引用它的部署（决策 6、7）。
 - `model_eviction.go` `modelFilesInUse`（c）：淘汰模型文件前读在用它的实例。
+- `model_rank_lifecycle.go` `discardLocalRanks`（c）清理平台模型的分片记录前，确认所有租户都已解除部署引用。
+- `model_rank_lifecycle.go` `localRankSourceUsers`（c）移除来源文件前，查询引用其分片的部署。
 - `model_file_retract.go` `retractMissingModelFiles`（c）：agent 上报模型路径缺失后收回节点上实例读的模型文件。
 - `node_delete.go` `nodeUsers`（c）：删除节点前读用它的部署（决策 6、7）。
 - `node_delete_set.go` `deleteNodesTx`（c）：按集合删除节点与它们上面空闲的部署、只等待被移除的实例（决策 7；ADR 0138 决定 1）。
@@ -1002,10 +1004,11 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `stats_query.go` `SchedulingDeploymentsAcrossTenants`（a）：调度活动按部署统计的整台安装视图（ADR 0120 决策 4.3）。
 - `stats_query.go` `StatsRowCounts`（c）：数据保留状态接口统计复制库里服务质量与调度活动的总行数（ADR 0120 决策 4.3）。
 - `stats_writes.go` `deploymentTenantsForStats`（c）：回填、本地 `stats.db` 导入与调度活动写入时按部署 id 读所属租户（含 `deleted_deployments`），随后经该租户的句柄写回（ADR 0120 决策 4.3）。
-- `storage.go` `deploymentsUsingStorage`（c）：存储在用：读保存到它的部署。
+- `storage.go` `includeStoragePins`（c）检查哪些部署明确指定了这份存储。
 - `storage_delete.go` `deleteStorageTx`（c）：删除存储前读引用它的部署。
 - `storage_references.go` `StorageModelReferences`（c）：删除存储前读它上面的模型被哪些部署引用。
 - `storage_references.go` `StorageUsers`（c）：存储在用的拒绝。
+- `storage_references.go` `localRankStorageUsers`（c）检查哪些部署依赖平台存储上的本地分片来源。
 - `storage_references.go` `storageDirectUsers`（c）：删除存储前读引用它的部署。
 - `storage_update.go` `checkStorageReaderTargets`（c）：改存储的目标节点前读在用它的实例的节点。
 - `tenant_state.go` `deploymentTenantRefusalTx`（c）：启动部署与增加副本在写入的事务里按部署 id 读它的租户，停用的租户不开始新的工作（ADR 0100 决策 5）。
