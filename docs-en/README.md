@@ -9,7 +9,7 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 | New to GPUWorks | [Install GPUWorks and Deploy Your First Model](tutorials/getting-started.md), then [Console Page Tour](reference/web-ui-tour.md) |
 | Trying it locally on a Mac | [Run Your First Local Model on a Mac](tutorials/mac-local-model.md) |
 | Trying it locally on Windows WSL2 | [Run GPUWorks on Windows WSL2 with Docker](how-to/wsl2-with-docker.md) |
-| Going to production | [Install and Upgrade the Control Plane](how-to/install-server.md) → [Production Deployment](how-to/deploy-production.md) → [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md) |
+| Going to production | [Install and Upgrade the Control Plane](how-to/install-server.md) → [Production Deployment](how-to/deploy-production.md) → [Build a Secure and Trustworthy Production Environment](how-to/security-hardening.md) → [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md) |
 | Upgrading to a new version | [Release Notes](releases/README.md) → [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md) |
 | Having a problem | [Troubleshooting](how-to/troubleshooting.md) |
 | Choosing an approach | [Choosing Between dGPU, Sleep/Wake, Multi-Node Inference, Replicas, and PD](explanation/choosing-features.md), [Typical Deployment Topologies](explanation/topologies.md) |
@@ -38,6 +38,7 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 - [Configure Node Networks](how-to/configure-networks.md)
 - [Give the Console a Public Address](how-to/expose-public-address.md)
 - [Production Deployment](how-to/deploy-production.md)
+- [Build a Secure and Trustworthy Production Environment](how-to/security-hardening.md)
 - [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md)
 - [Rent Cloud GPUs](how-to/rent-cloud-gpus.md)
 - [Onboard ZStack Cloud](how-to/onboard-zstack-cloud.md)
@@ -153,13 +154,13 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 
 <!-- translation-source-sha256: e5382ec3bb60caf60aa1a07fc1e0a1596de23c1d5a5974486fd7388ed45ab516 # GPUWorks Documentation -->
 
-<!-- translation-source-sha256: e3e65ed71dd9ac3bb9e8387740c4125fba5132bbac7bc1a1b3683c727c2ee5fd ## Where to Start -->
+<!-- translation-source-sha256: 7c43494c44891db79521310b50a94c6d1338743b0b718f31add49cb952d5601a ## Where to Start -->
 
 <!-- translation-source-sha256: 4a56da8048b441a66e760e7c6ea5c1ceb14d9ef5ffe32c1eac1237842f811878 ## User Documentation -->
 
 <!-- translation-source-sha256: 63d7675f3ab06c05cadcdbc3b84a996ad9c408ea9701e3d669b06da46ff15040 ### Tutorials -->
 
-<!-- translation-source-sha256: 5eae0d355f91af4cc91ba99b90e60d7bc4510131a485f6c77f22d5d904e433d6 ### How-To Guides -->
+<!-- translation-source-sha256: a710c3d68e949491d8a49527a5ea2fd033f5239bad73f85d8db6055eac23af12 ### How-To Guides -->
 
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 
