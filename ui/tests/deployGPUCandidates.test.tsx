@@ -247,9 +247,9 @@ test("VF tiles follow their physical GPU and preserve actual manual device index
 });
 
 test("automatic VF selection stays visible and read-only even without the parent inventory row", () => {
-  render(<I18nextProvider i18n={i18n}><DeploymentForm form={createDeployForm({ node_selection_mode: "auto" })}>
+  render(<I18nextProvider i18n={i18n}><Form initialValues={{ node_selection_mode: "auto" }}>
     <GPUGrid node={{ ...node, gpus: [child, gpus[1]] }} automatic={[8]} />
-  </DeploymentForm></I18nextProvider>);
+  </Form></I18nextProvider>);
   const group = screen.getByRole("group", { name: /00000000:0A:00.0/ });
   const tile = screen.getByRole("button", { name: "VF 8 24 GiB" }) as HTMLButtonElement;
   assert.equal(group.contains(tile), true);
@@ -284,24 +284,31 @@ test("named templates block incompatible devices in both pickers but allow clear
 
 test("expert resource step clears vram_limit_gib when a native VF slice is selected", async () => {
   installFleet(api, [{ ...node, gpus: [gpus[0], child] }]);
-  const stepForm = createDeployForm({
-    node_selection_mode: "manual",
-    node_uuid: node.uuid,
-    gpu_indexes: [0],
-    vram_limit_gib: 16,
-  });
+  let stepForm!: ReturnType<typeof Form.useForm>[0];
   const capability = { backend: "nvidia-logical", status: "ready" as const };
-  render(
-    <I18nextProvider i18n={i18n}>
-      <DeploymentForm form={stepForm}>
-        <ResourceStep
-          selectedNode={{ ...node, gpus: [gpus[0], child] }}
-          capability={capability}
-          result={null}
-        />
-      </DeploymentForm>
-    </I18nextProvider>,
-  );
+  function Host() {
+    [stepForm] = Form.useForm();
+    return (
+      <I18nextProvider i18n={i18n}>
+        <Form
+          form={stepForm}
+          initialValues={{
+            node_selection_mode: "manual",
+            node_uuid: node.uuid,
+            gpu_indexes: [0],
+            vram_limit_gib: 16,
+          }}
+        >
+          <ResourceStep
+            selectedNode={{ ...node, gpus: [gpus[0], child] }}
+            capability={capability}
+            result={null}
+          />
+        </Form>
+      </I18nextProvider>
+    );
+  }
+  render(<Host />);
   assert.equal(stepForm.getFieldValue("vram_limit_gib"), 16);
   stepForm.setFieldValue("gpu_indexes", [8]);
   await waitFor(() => {

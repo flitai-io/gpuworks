@@ -3581,7 +3581,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 48a0c94b53207706c7017f75767e0bd759b2bcc47956e2c6b81c5e49f04bdabf ### Disabling and enabling a tenant -->
 
-<!-- translation-source-sha256: 47946256d91fb5d506b4aa9d67f0077b61344bdda09ddb37f4a95a83e5adb30d ## Nodes (Node Connection) -->
+<!-- translation-source-sha256: 5ca82fc46c3cbb40ded265f53a68771e78685f09f12bf89b074a88e46024ce57 ## Nodes (Node Connection) -->
 
 <!-- translation-source-sha256: 361a459894c941a54fc504bbad1a5808c2ba6c7ea3855005b398451b894c5926 ### Bulk Agent Upgrades -->
 
@@ -3761,7 +3761,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 97f596d07a3431a2a65f3f83ccc0ab64ac789db14a30d97e9ed5aeb41cea05f6 ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 8cf2bce91df0cb5a1e3e1ca7f4087c7d5568618c2aa730608dbf9e4772376f32 ## Route Actions -->
+<!-- translation-source-sha256: 9f6781998762bd9fce7f179b2907d0cd7e3cb6e61c032ae41f5840e24ceda23f ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

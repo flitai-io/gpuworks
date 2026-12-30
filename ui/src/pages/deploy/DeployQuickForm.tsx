@@ -87,10 +87,10 @@ export default function DeployQuickForm({
     form,
     preserve: true,
   });
-  const nodeMode = String(
-    Form.useWatch("node_selection_mode", { form, preserve: true }) || "auto",
-  );
-  const indexes = Form.useWatch("gpu_indexes", { form, preserve: true }) as number[] | undefined;
+  const [nodeMode, indexes] = Form.useWatch(
+    (values) => [String(values?.node_selection_mode || "auto"), values?.gpu_indexes as number[] | undefined] as const,
+    { form, preserve: true },
+  ) ?? ["auto", undefined];
   const nativeSlice = nodeMode === "manual" ? nativeSliceLabel(selectedNode?.gpus, indexes, t) : undefined;
   const pdMode = nodeMode === "pd";
   const unitsPlacement = Form.useWatch("units_placement", { form, preserve: true });

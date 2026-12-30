@@ -1,12 +1,14 @@
 import { Button as PoolButton } from "../components/ui/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { RadioGroup, RadioItem } from "../components/ui/radio-group";
+import { message } from "../ui-kit/feedback";
+import { Notice } from "../ui-kit/Notice";
 import { apiErrorText } from "../apiError";
 import { useIsAdmin } from "../components/useIsAdmin";
 import { formatGPUCapacity } from "../gpuMemory";
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert, Badge, Button, Card, Input, message, Progress,
+  Alert, Badge, Button, Card, Input, Progress,
   Space, Tabs, Tag, Tooltip, Typography,
 } from "antd";
 import {
@@ -465,7 +467,7 @@ export function VFPoolAction({ gpu, onRefresh }: { gpu: PhysicalGPU; onRefresh: 
               onValueChange={(value) => setTarget(pool.counts.find((n) => String(n) === value) ?? null)}>
               {pool.counts.map((n, index) => <RadioItem key={n} index={index} value={String(n)} label={layout(n)} />)}
             </RadioGroup>}
-          <Alert type="warning" showIcon message={busy ? t("vf.busy", { cards: pool.busy?.join(", ") }) : t("vf.exclusive")} />
+          <Notice tone="warning" title={busy ? t("vf.busy", { cards: pool.busy?.join(", ") }) : t("vf.exclusive")} />
           <DialogFooter>
             <PoolButton variant="secondary" disabled={saving} onClick={() => setTarget(null)}>{common("actions.cancel")}</PoolButton>
             <PoolButton variant={restore ? "destructive" : "primary"} loading={saving} disabled={busy || saving} onClick={() => void apply()}>{action}</PoolButton>
