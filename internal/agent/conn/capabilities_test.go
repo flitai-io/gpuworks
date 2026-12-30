@@ -2,6 +2,7 @@ package conn
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
@@ -89,5 +90,22 @@ func TestValidatedContainerCapsAreRuntimeSpecific(t *testing.T) {
 	}
 	if got := validatedContainerCaps("udocker", all); len(got) != 1 || got[0] != proto.CapWebtermContainerUdocker {
 		t.Fatalf("udocker caps=%v", got)
+	}
+}
+
+func TestVFPoolRequiresManagerAndHost(t *testing.T) {
+	p := &gpu.KunlunProber{}
+	for _, tc := range []struct {
+		p      gpu.Prober
+		driver string
+		want   bool
+	}{
+		{capabilityProber{vendor: "kunlunxin"}, "docker", false},
+		{p, "kube", false},
+		{p, "docker", p.VFPoolSupported("docker")},
+	} {
+		if slices.Contains(helloCapabilitiesForRuntime(tc.p, tc.driver), proto.CapVFPool) != tc.want {
+			t.Fatal(tc.driver)
+		}
 	}
 }

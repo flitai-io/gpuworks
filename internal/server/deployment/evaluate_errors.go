@@ -104,7 +104,7 @@ func launchErrorField(fallback string, productErr *messages.ProductError) string
 		deploy.ErrorDockerArgUseMountField, deploy.ErrorDockerArgUseEntrypointField, deploy.ErrorDockerArgUseResourceField,
 		deploy.ErrorDockerArgNotAnOption, deploy.ErrorDockerArgValueMissing, messages.ErrorDockerArgHostAccessTenantRefused:
 		return FieldContainerDocker
-	case messages.ErrorContainerEnvSetAndUnset:
+	case messages.ErrorContainerEnvSetAndUnset, messages.ErrorRankTransportEnvInvalid:
 		return FieldContainerEnv
 	case deploy.ErrorShmSizeWithHostIPC, messages.ErrorShmBelowKVCPUTier:
 		return FieldContainerShm

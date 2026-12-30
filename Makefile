@@ -311,6 +311,9 @@ test-runner-image-scripts:
 	python3 -B build/runner-images/test_cann_vllm_ascend_fixes.py
 	python3 -B build/runner-images/test_hggc_sglang_fixes.py
 	python3 -B build/runner-images/test_maca_vllm032_fixes.py
+	python3 -B build/runner-images/test_xre_kunlun_perf_fixes.py
+	python3 -B build/runner-images/test_xre_kunlun_moe_mtp_fixes.py
+	python3 -B build/runner-images/test_xre_sglang_perf_fixes.py
 	python3 -B build/runner-images/test_assert_requires.py
 	python3 -B build/maya-runner/test_adapter.py
 	python3 -B build/maya-runner/test_hy4.py
@@ -355,6 +358,7 @@ test-inference-template-assets:
 	python3 -B build/inference-templates/ovis2.5-tokenizer-overlay/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/yolox-s -p 'test_*.py'
 	python3 -B build/inference-templates/yolox-s/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/kunlun-oam-docker-vf -p 'test_*.py'
 	python3 -B -m unittest discover -s test/runtime-wrapper-assets -p '*_test.py'
 
 .PHONY: test-strata-queue-assets

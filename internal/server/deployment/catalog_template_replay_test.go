@@ -13,6 +13,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -241,4 +242,143 @@ func TestTemplateReplayUsesTheLaunchImagesKVDeclaration(t *testing.T) {
 	}
 	replay.imageKV = deploy.ImageKVOffload{}
 	assertTemplateReason(t, replay.verify(rank, allocation, &desired), templateexport.ReasonLaunchChanged)
+}
+
+func TestTemplateReplayHostRDMARailNetDevs(t *testing.T) {
+	record := planning.ScheduleRecord{Network: &planning.ScheduleNetwork{Compute: &planning.ComputeNetworkRecord{
+		Type: netplan.TypeHostRDMA, IP: "198.51.100.10", Name: "host-rdma", Interface: "ens1f0",
+		HCAs: []string{"mlx5_0:1", "mlx5_1:1"},
+	}}}
+	rank := templateRank{
+		unit:     planning.Unit{Ranks: make([]planning.UnitRank, 2)},
+		instance: store.Instance{UUID: "leader", NNodes: 2, DistGroup: "g", DistAttempt: 1, ScheduleExpl: record.Encode()},
+		leader:   store.Instance{ScheduleExpl: record.Encode()},
+	}
+	node := &store.Node{
+		UUID: "node-a", Name: "node-a", GPUVendor: "kunlunxin",
+		GPUs: []store.GPU{
+			{Index: 0, Ident: "gpu-0", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotal: 96 << 30},
+			{Index: 1, Ident: "gpu-1", Vendor: "kunlunxin", ArchID: "kl3", MemoryTotal: 96 << 30},
+		},
+	}
+
+	// 1. With desired.Peers: recovers RailNetDevs from peer HCAs in order; missing or "lo" clears it.
+	for name, tc := range map[string]struct {
+		hcas []proto.PeerHCA
+		want []string
+	}{
+		"valid peer netdevs": {
+			hcas: []proto.PeerHCA{{Name: "mlx5_0:1", NetDev: "ens1f0"}, {Name: "mlx5_1:1", NetDev: "ens1f1"}},
+			want: []string{"ens1f0", "ens1f1"},
+		},
+		"missing peer netdev": {
+			hcas: []proto.PeerHCA{{Name: "mlx5_0:1", NetDev: "ens1f0"}, {Name: "mlx5_1:1", NetDev: ""}},
+			want: nil,
+		},
+		"loopback peer netdev": {
+			hcas: []proto.PeerHCA{{Name: "mlx5_0:1", NetDev: "ens1f0"}, {Name: "mlx5_1:1", NetDev: "lo"}},
+			want: nil,
+		},
+	} {
+		t.Run("peers-"+name, func(t *testing.T) {
+			req := planning.LaunchRequest{Node: node}
+			desired := &proto.InstanceDesiredState{
+				NNodes: 2, DistGroup: "g", DistAttempt: 1,
+				ResolvedLaunch: proto.ResolvedLaunch{
+					Peers: &proto.PeersFile{
+						NNodes: 2, MasterAddr: "198.51.100.10",
+						Ranks: []proto.PeerRank{{NodeUUID: "node-a", HCAs: tc.hcas}, {NodeUUID: "node-b"}},
+					},
+				},
+			}
+			mustCreateRow(t, rank.apply(&req, desired))
+			if !slices.Equal(req.Topology.Network.RailNetDevs, tc.want) {
+				t.Fatalf("RailNetDevs = %v, want %v", req.Topology.Network.RailNetDevs, tc.want)
+			}
+		})
+	}
+
+	// 2. Without desired.Peers: recovers RailNetDevs from EnvLayers.System[BKCL_RDMA_NICS]; missing or "lo" clears it.
+	for name, tc := range map[string]struct {
+		sysEnv map[string]string
+		want   []string
+	}{
+		"valid system env":    {sysEnv: map[string]string{"BKCL_RDMA_NICS": "ens1f0,ens1f1"}, want: []string{"ens1f0", "ens1f1"}},
+		"empty entry":         {sysEnv: map[string]string{"BKCL_RDMA_NICS": "ens1f0,"}, want: nil},
+		"loopback system env": {sysEnv: map[string]string{"BKCL_RDMA_NICS": "ens1f0,lo"}, want: nil},
+		"absent system env":   {sysEnv: nil, want: nil},
+	} {
+		t.Run("no-peers-"+name, func(t *testing.T) {
+			req := planning.LaunchRequest{Node: node}
+			desired := &proto.InstanceDesiredState{
+				NNodes: 2, DistGroup: "g", DistAttempt: 1,
+				ResolvedLaunch: proto.ResolvedLaunch{EnvLayers: proto.LaunchEnvLayers{System: tc.sysEnv}},
+			}
+			mustCreateRow(t, rank.apply(&req, desired))
+			if !slices.Equal(req.Topology.Network.RailNetDevs, tc.want) {
+				t.Fatalf("RailNetDevs = %v, want %v", req.Topology.Network.RailNetDevs, tc.want)
+			}
+		})
+	}
+
+	// 3. Full replay.verify succeeds without desired.Peers when system env carries BKCL_RDMA_NICS.
+	model := &store.Model{Name: "fixture", WeightBytes: 1 << 30}
+	allocation := templateAllocation{node: node, indexes: []int{0, 1}, idents: []string{"gpu-0", "gpu-1"}}
+	t.Run("verify-without-peers", func(t *testing.T) {
+		dep := &store.Deployment{ID: 1, Engine: "sglang", Image: "example/kunlun:sglang", NNodes: 2, Placement: `{"tp":4,"pp":1}`}
+		req, _, _, err := planning.DeploymentLaunch(dep, nil, node, model, nil)
+		mustCreateRow(t, err)
+		req.Topology = planning.DistTopology{
+			NNodes: 2, NodeRank: 0, Group: "g", Attempt: 1, NodeAddress: "198.51.100.10", NetworkName: "host-rdma",
+			Network: deploy.ComputeNetwork{
+				Type: netplan.TypeHostRDMA, Interface: "ens1f0",
+				HCAs: []string{"mlx5_0:1", "mlx5_1:1"}, RailNetDevs: []string{"ens1f0", "ens1f1"},
+			},
+		}
+		req.MasterAddr = "198.51.100.10"
+		plan, err := planning.ResolveAllocatedLaunch(req, allocation.indexes, 2, req.Placement.Parallelism(2), 30000, nil, 0, false)
+		mustCreateRow(t, err)
+		desired := proto.InstanceDesiredState{
+			UUID: rank.instance.UUID, DeploymentID: dep.ID, Image: dep.Image, Engine: dep.Engine,
+			NNodes: 2, DistGroup: "g", DistAttempt: 1, APIPort: 30000,
+			GPUIdents: allocation.idents, ResolvedLaunch: plan.Resolved,
+		}
+		replay := templateReplay{dep: dep, image: dep.Image, model: model}
+		if err := replay.verify(rank, allocation, &desired); err != nil {
+			t.Fatalf("replay without peers failed: %v", err)
+		}
+	})
+
+	// 4. Legacy pre-PR Kunlun instance with manual BKCL_RDMA_NICS and no RailNetDevs
+	// (neither Peers nor EnvLayers.System) still passes template replay.
+	t.Run("verify-legacy-pre-pr-instance", func(t *testing.T) {
+		dep := &store.Deployment{
+			ID: 1, Engine: "sglang", Image: "example/kunlun:sglang", NNodes: 2,
+			Placement: `{"tp":4,"pp":1}`, ContainerOverrides: `{"env":{"BKCL_RDMA_NICS":"rdma0"}}`,
+		}
+		req, _, _, err := planning.DeploymentLaunch(dep, nil, node, model, nil)
+		mustCreateRow(t, err)
+		req.Topology = planning.DistTopology{
+			NNodes: 2, NodeRank: 0, Group: "g", Attempt: 1, NodeAddress: "198.51.100.10", NetworkName: "host-rdma",
+			Network: deploy.ComputeNetwork{
+				Type: netplan.TypeHostRDMA, Interface: "ens1f0",
+				HCAs: []string{"mlx5_0:1", "mlx5_1:1"},
+			},
+		}
+		req.MasterAddr = "198.51.100.10"
+		plan, err := planning.ResolveAllocatedLaunch(req, allocation.indexes, 2, req.Placement.Parallelism(2), 30000, nil, 0, false)
+		mustCreateRow(t, err)
+		if plan.Resolved.Env["BKCL_RDMA_NICS"] != "rdma0" || plan.Resolved.EnvLayers.System["BKCL_RDMA_NICS"] != "" {
+			t.Fatalf("legacy fixture env = %v system = %v", plan.Resolved.Env, plan.Resolved.EnvLayers.System)
+		}
+		desired := proto.InstanceDesiredState{
+			UUID: rank.instance.UUID, DeploymentID: dep.ID, Image: dep.Image, Engine: dep.Engine,
+			NNodes: 2, DistGroup: "g", DistAttempt: 1, APIPort: 30000,
+			GPUIdents: allocation.idents, ResolvedLaunch: plan.Resolved,
+		}
+		replay := templateReplay{dep: dep, image: dep.Image, model: model}
+		if err := replay.verify(rank, allocation, &desired); err != nil {
+			t.Fatalf("legacy pre-PR replay failed: %v", err)
+		}
+	})
 }

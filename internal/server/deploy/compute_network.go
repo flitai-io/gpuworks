@@ -1,10 +1,13 @@
 package deploy
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 )
@@ -19,7 +22,8 @@ type ComputeNetwork struct {
 	// HCAs are the rails: RDMA ports as "device:port", handed to NCCL (all
 	// rails) and UCX, or accelerator cards, which no environment names (HCCL
 	// uses the cards the container was given).
-	HCAs []string
+	HCAs        []string
+	RailNetDevs []string
 	// LinkLayer is "infiniband" or "roce" as detected on this node's ports.
 	LinkLayer string
 }
@@ -110,6 +114,9 @@ func computeNetworkEnv(p Params) map[string]string {
 		env["NCCL_IB_DISABLE"] = "1"
 		return env
 	}
+	if transport, ok := accelerator.CrossHostTransportOf(p.Vendor); ok && transport.NICsEnv != "" && len(n.RailNetDevs) > 0 {
+		env[transport.NICsEnv] = strings.Join(n.RailNetDevs, ",")
+	}
 	env["NCCL_IB_DISABLE"] = "0"
 	env["NCCL_NET"] = "IB"
 	if len(n.HCAs) > 0 {
@@ -119,6 +126,49 @@ func computeNetworkEnv(p Params) map[string]string {
 		env["UCX_NET_DEVICES"] = n.HCAs[0]
 	}
 	return env
+}
+
+// checkRankRailEnv validates the merged rank environment when a deployment or
+// template overrides a vendor's per-rank host-RDMA netdev list: an override
+// applies to every rank, even when the selected network uses different device
+// names on each host, so every named netdev must belong to this rank's
+// resolved rails. Order and repeated rails are preserved as stated. When
+// replaying a stored launch whose rails could not be reconstructed (such as a
+// legacy pre-rail-netdev instance), validation is skipped.
+func checkRankRailEnv(p Params, env map[string]string, stored bool) error {
+	transport, ok := accelerator.CrossHostTransportOf(p.Vendor)
+	if !ok || transport.NICsEnv == "" || p.NNodes <= 1 || !p.ComputeNetwork.HostRDMA() || p.Symbolic {
+		return nil
+	}
+	if stored && len(p.ComputeNetwork.RailNetDevs) == 0 {
+		return nil
+	}
+	key := transport.NICsEnv
+	raw, provided := env[key]
+	// A missing or blank value leaves the rank with no mapping; preflight and
+	// agent admission report the missing variable directly.
+	if !provided || strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	available := "—"
+	if len(p.ComputeNetwork.RailNetDevs) > 0 {
+		available = strings.Join(p.ComputeNetwork.RailNetDevs, ", ")
+	}
+	for _, nic := range strings.Split(raw, ",") {
+		if nic == "" || !slices.Contains(p.ComputeNetwork.RailNetDevs, nic) {
+			node := p.NodeName
+			if node == "" {
+				node = p.NodeAddress
+			}
+			if node == "" {
+				node = fmt.Sprintf("rank %d", p.NodeRank)
+			}
+			return messages.NewProductError(messages.ErrorRankTransportEnvInvalid,
+				fmt.Sprintf("rank %d on %s: %s names %q outside selected rails (%s)", p.NodeRank, node, key, nic, available),
+				map[string]any{"node": node, "env": key, "netdev": nic, "available": available})
+		}
+	}
+	return nil
 }
 
 // onComputeNetwork reports whether the instance's traffic rides its

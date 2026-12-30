@@ -639,6 +639,8 @@ Expand a card in the accelerator table of node details; its “Scheduling” ent
 
 A card passed through to a virtual machine or without a driver is not this node's to use and cannot be allowed (`CARD_NOT_OWNED`).
 
+If a hardware fault prevents a node from granting a Kunlunxin P800 card, the card temporarily stops accepting new deployments even if you previously enabled scheduling. Trying to enable scheduling returns `CARD_GRANT_BLOCKED`. Resolve the hardware fault. The previous scheduling setting takes effect again when the card recovers. This rule does not affect existing instances.
+
 ### Card Is in Use by Processes Outside the Platform
 
 A card marked “In use outside the platform” has compute processes the agent classified as external, such as a vLLM process started by a user.
@@ -1752,7 +1754,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 59d4fd18ab6c3df62708bd59d220007ee7f82d925d5629e989bbb6fd9ae28ec8 ### Card Health Checks -->
 
-<!-- translation-source-sha256: f21b0e1066763e69c4b7a21b31d457963df4ad672a72d602f692c25d3260ec54 ### Enabling or Disabling Scheduling on a Card by Hand -->
+<!-- translation-source-sha256: 3c9d121758f40315c4790c615be08cefd4a47f620f6e6fc1e2550241f1941457 ### Enabling or Disabling Scheduling on a Card by Hand -->
 
 <!-- translation-source-sha256: 0d9958c510d808ea6b49936ece1adb98e71ca9e92b6be80d9f79ded5a37ef74c ### Card Is in Use by Processes Outside the Platform -->
 

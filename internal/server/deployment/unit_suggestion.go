@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"context"
+	"errors"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -134,13 +135,22 @@ func (u *UnitSuggestion) Propose(ctx context.Context, listed []dto.UnitInput) (*
 			}
 			refused, reason, err := d.Trials.TrialUnit(ctx, dep, facts.Requirements, model, nodes)
 			if err != nil {
-				return nil, internal(err)
+				err = internal(err)
+				var product *messages.ProductError
+				if dep.TenantID != 0 && dep.TenantID != store.DefaultTenantID && errors.As(err, &product) {
+					return nil, tenantRefusal(err)
+				}
+				return nil, err
 			}
 			if refused == nil {
 				return &UnitProposal{Network: group.Network, Arch: group.Arch, Ranks: candidatesOn(group, nodes)}, nil
 			}
 			if firstRefusal == nil {
-				firstRefusal = map[string]any{"node": refused.DisplayName(), "first_reason": &dto.ScheduleReason{Code: reason.Code, Params: reason.Params}}
+				params := reason.Params
+				if dep.TenantID != 0 && dep.TenantID != store.DefaultTenantID {
+					params, _ = withoutCodeFleetParams(reason.Code, params)
+				}
+				firstRefusal = map[string]any{"node": refused.DisplayName(), "first_reason": &dto.ScheduleReason{Code: reason.Code, Params: params}}
 			}
 			skip[refused.UUID] = true
 		}

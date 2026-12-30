@@ -6,12 +6,15 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"testing"
 
 	"github.com/go-chi/chi/v5"
 
+	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -347,5 +350,27 @@ func TestEvaluateRefusesANodeWithoutItsRuntime(t *testing.T) {
 	report(proto.SysInfo{RuntimeDriver: "kube"})
 	if eligible, reasons, _ := bigNode(); !eligible {
 		t.Fatalf("after the runtime answered: ineligible %v", reasons)
+	}
+}
+
+func TestCardSchedulingRejectsKunlunDeviceFault(t *testing.T) {
+	a, st, _ := schedulingFixture(t)
+	ok := true
+	card := proto.GPUInfo{Index: 1, Vendor: accelerator.VendorKunlunxin, Name: "P800 PCIe", PCIeBDF: "0000:21:00.0", MemoryTotalBytes: 96 << 30,
+		HealthCode: accelerator.HealthVendorFault, HealthStatus: accelerator.HealthError}
+	if err := st.UpdateNodeStatus("drain-a", proto.NodeStatus{GPUProbeOK: &ok, GPUs: []proto.GPUInfo{card}, Sys: proto.SysInfo{OS: "linux", Arch: "amd64", RuntimeDriver: "docker"}}); err != nil {
+		t.Fatal(err)
+	}
+	code, out := callNode(t, a.setCardScheduling, http.MethodPut, "drain-a", "/gpus/scheduling", `{"pcie_bdf":"0000:21:00.0","scheduling":"schedulable"}`)
+	if code != http.StatusConflict || !strings.Contains(out, `"CARD_GRANT_BLOCKED"`) {
+		t.Fatalf("enable faulted card = %d %s", code, out)
+	}
+	code, out = callNode(t, a.setCardScheduling, http.MethodPut, "drain-a", "/gpus/scheduling", `{"pcie_bdf":"0000:21:00.0","scheduling":"stopped"}`)
+	var node dto.Node
+	if code != http.StatusOK || json.Unmarshal([]byte(out), &node) != nil || len(node.GPUs) != 1 {
+		t.Fatalf("stop faulted card = %d %s", code, out)
+	}
+	if g := node.GPUs[0]; !g.SchedulingStopped || g.Schedulable || slices.Contains(g.SchedulingActions, "schedulable") {
+		t.Fatalf("stopped faulted card must not allow scheduling: %+v", g)
 	}
 }

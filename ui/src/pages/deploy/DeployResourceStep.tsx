@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import {
   Alert,
   Col,
@@ -28,7 +29,7 @@ import PartitionCapability from "../../components/PartitionCapability";
 import NodePlacementLabels from "../../components/NodePlacementLabels";
 import EligibleNodePicker from "./EligibleNodePicker";
 import DeployParallelFields from "./DeployParallelFields";
-import { gpuSelectOptions } from "./gpuOptions";
+import { gpuSelectOptions, nativeSliceLabel } from "./gpuOptions";
 import { LockedHint, useControlLocked } from "./DeployEditContext";
 import DeployYieldPolicyField from "./DeployYieldPolicyField";
 import AutoGroupPreview from "./DeployAutoGroupPreview";
@@ -68,8 +69,15 @@ export default function DeployResourceStep({
   // A multi-node group is placed by the platform unless the deployer names
   // its nodes (the quick form's switch, here as a form control).
   const groupAuto = Form.useWatch("units_placement", watchOptions) !== "manual";
-  const vramLimit = Number(Form.useWatch("vram_limit_gib", watchOptions) || 0);
-  const supportsPartition = capability?.status === "ready";
+  const vramRaw = Form.useWatch("vram_limit_gib", watchOptions) as number | undefined;
+  const vramLimit = Number(vramRaw || 0);
+  const nativeSlice = nodeMode === "manual" ? nativeSliceLabel(selectedNode?.gpus, selectedGPUs, t) : undefined;
+  useEffect(() => {
+    if (nativeSlice && vramRaw !== undefined) {
+      form.setFieldValue("vram_limit_gib", undefined);
+    }
+  }, [form, nativeSlice, vramRaw]);
+  const supportsPartition = !nativeSlice && capability?.status === "ready";
   // What an edit of the deployment cannot change (see DeployEditContext).
   const modeLocked = useControlLocked("placement_mode");
   const nodeLocked = useControlLocked("node");
@@ -216,9 +224,9 @@ export default function DeployResourceStep({
               type="info"
               showIcon
               message={
-                nodeMode === "auto"
+                nativeSlice ?? (nodeMode === "auto"
                   ? t("resource.dgpuUnavailablePool")
-                  : t("resource.dgpuUnavailable")
+                  : t("resource.dgpuUnavailable"))
               }
             />
           </Col>

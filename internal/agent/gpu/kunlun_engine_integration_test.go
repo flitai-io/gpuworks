@@ -75,7 +75,7 @@ func TestResolvedNetworkThroughEngineAndCapturedKunlun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			input := deploy.ResolveLaunchInput{Engine: eng, Params: deploy.Params{Vendor: "kunlunxin", ModelPath: "/model", AssignedGPUs: 1, TensorParallel: 2, NNodes: 2, MasterAddr: "192.0.2.1", MasterPort: 29500, ComputeNetwork: deploy.ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_1:1"}}}}
+			input := deploy.ResolveLaunchInput{Engine: eng, Params: deploy.Params{Vendor: "kunlunxin", ModelPath: "/model", AssignedGPUs: 1, TensorParallel: 2, NNodes: 2, MasterAddr: "192.0.2.1", MasterPort: 29500, ComputeNetwork: deploy.ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_1:1"}, RailNetDevs: []string{"bond0"}}}}
 			if mode == "finite-memlock" {
 				input.ContainerOverrides.DockerArgs = []string{"--ulimit", "memlock=4096"}
 			}
@@ -86,7 +86,6 @@ func TestResolvedNetworkThroughEngineAndCapturedKunlun(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			launch.Env["BKCL_RDMA_NICS"] = "bond0,bond0"
 			indexes := []int{7}
 			if mode == "duplicate-selection" {
 				indexes = []int{7, 7}
@@ -154,13 +153,12 @@ func TestKunlunWorkerVisibilityMatchesLocalSelection(t *testing.T) {
 				Vendor: "kunlunxin", ModelPath: "/model", AssignedGPUs: len(tc.indexes),
 				TensorParallel: tc.nodes * len(tc.indexes), NNodes: tc.nodes, NodeRank: tc.rank,
 				MasterAddr: "192.0.2.1", MasterPort: 29500,
-				ComputeNetwork: deploy.ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_1:1"}},
+				ComputeNetwork: deploy.ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_1:1"}, RailNetDevs: []string{"bond0"}},
 			}}
 			launch, err := deploy.ResolveLaunch(input)
 			if err != nil {
 				t.Fatal(err)
 			}
-			launch.Env["BKCL_RDMA_NICS"] = "bond0,bond0"
 			launch.Env["CUDA_VISIBLE_DEVICES"] = "0"
 			launch.Env["XPU_VISIBLE_DEVICES"] = "0"
 			got, status := driveInjection(t, t.Context(), gpu.CapturedKunlunForTest(t, false, nil), proto.InstanceDesiredState{

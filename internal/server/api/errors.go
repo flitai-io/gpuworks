@@ -39,6 +39,8 @@ const (
 	// ErrorCardNotOwned answers an operator making schedulable a card that is
 	// not the node's to use (lent to a virtual machine, without a driver).
 	ErrorCardNotOwned = "CARD_NOT_OWNED"
+	// ErrorCardGrantBlocked means the agent cannot grant a faulted device.
+	ErrorCardGrantBlocked = "CARD_GRANT_BLOCKED"
 	// ErrorCardChecksUnsupported answers a request about a card's checks to a
 	// node whose agent predates them.
 	ErrorCardChecksUnsupported                  = messages.ErrorCardChecksUnsupported

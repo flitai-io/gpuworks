@@ -102,11 +102,9 @@ type Config struct {
 	Foreign func(card Card) bool
 	// Unavailable explains why no attempt can be made at all right now —
 	// the driver is not answering, the runtime is missing — or returns "".
-	// Checked once per round, because it is a property of the host, and
-	// the round is then skipped: a host that cannot be asked says nothing
-	// about any card, and each card keeps whatever the vendor tool said.
-	// Try reports the same discovery through Inconclusive when it can only be
-	// made by attempting the check.
+	// Checked before each card, because it can turn true mid-round (such as
+	// when host maintenance begins); untried cards keep what the vendor tool
+	// said. Try reports the same via Inconclusive when discovered on attempt.
 	Unavailable func() string
 
 	Interval time.Duration
@@ -305,6 +303,11 @@ func (r *Runner) RunOnce(ctx context.Context) {
 			if ctx.Err() != nil {
 				break
 			}
+			if why := r.unavailable(); why != "" {
+				reason = why
+				r.skipAll(cards[i:], SkipUnavailable)
+				break
+			}
 			if r.yieldedSince(card.Ident, startSeq) {
 				r.skip(card.Ident, SkipBusy)
 				continue
@@ -354,14 +357,11 @@ func (r *Runner) CheckNow(ctx context.Context, idents map[string]bool) {
 // caller handed the check off to a goroutine, so a WaitIdle that runs before
 // the goroutine is scheduled still suppresses that wave.
 func (r *Runner) CheckNowSince(ctx context.Context, idents map[string]bool, startSeq uint64) {
-	if len(idents) == 0 {
-		return
-	}
-	if reason := r.unavailable(); reason != "" {
+	if len(idents) == 0 || r.unavailable() != "" {
 		return
 	}
 	for _, card := range r.cfg.Cards(ctx) {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || r.unavailable() != "" {
 			return
 		}
 		if !idents[card.Ident] || r.answeredRecently(card.Ident) || r.yieldedSince(card.Ident, startSeq) {

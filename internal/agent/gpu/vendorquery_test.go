@@ -360,3 +360,59 @@ func TestVendorCLISlowNamesABinaryByItsBaseName(t *testing.T) {
 		t.Fatal("a slow CLI run by its full path is not slow by its name")
 	}
 }
+
+func TestInvalidateVendorCLIDropsCachedAndDetachesInFlight(t *testing.T) {
+	queryTimings(t, time.Second, 10*time.Second, time.Minute)
+	dir, starts := countingCLI(t, "gw-inv-smi")
+	otherDir, _ := countingCLI(t, "gw-other-smi")
+	fullExe := filepath.Join(dir, "gw-inv-smi")
+	otherExe := filepath.Join(otherDir, "gw-other-smi")
+
+	if out, err := QueryVendorCLIStdout(t.Context(), fullExe, "-q"); err != nil || out != "answer 1\n" {
+		t.Fatalf("initial stdout query = %q err=%v", out, err)
+	}
+	if out, err := QueryVendorCLI(t.Context(), otherExe, "-q"); err != nil || out != "answer 1\n" {
+		t.Fatalf("other query = %q err=%v", out, err)
+	}
+
+	// Mark both binaries slow so cached answers would be returned immediately.
+	vendorQueries.Lock()
+	vendorBinaryLocked(fullExe).outwaited = true
+	vendorBinaryLocked(otherExe).outwaited = true
+	vendorQueries.Unlock()
+
+	// Invalidate by base name; only gw-inv-smi entries are dropped.
+	InvalidateVendorCLI("gw-inv-smi")
+
+	if out, err := QueryVendorCLI(t.Context(), otherExe, "-q"); err != nil || out != "answer 1\n" {
+		t.Fatalf("unrelated binary was invalidated: out=%q err=%v", out, err)
+	}
+	if out, err := QueryVendorCLIStdout(t.Context(), fullExe, "-q"); err != nil || out != "answer 2\n" {
+		t.Fatalf("invalidated binary served stale cache: out=%q err=%v", out, err)
+	}
+
+	// Start a slow in-flight query, invalidate while it is running, and verify
+	// a subsequent query runs fresh after the detached run releases the slot
+	// rather than reusing the pre-invalidation run's result.
+	setDelay(t, dir, "0.4")
+	inflightDone := make(chan string, 1)
+	go func() {
+		out, _ := QueryVendorCLIStdout(t.Context(), fullExe, "-q")
+		inflightDone <- out
+	}()
+	deadline := time.Now().Add(2 * time.Second)
+	for starts() < 3 {
+		if time.Now().After(deadline) {
+			t.Fatalf("in-flight query never entered fake CLI (starts=%d)", starts())
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	InvalidateVendorCLI(fullExe)
+	setDelay(t, dir, "0")
+	after, err := QueryVendorCLIStdout(t.Context(), fullExe, "-q")
+	before := <-inflightDone
+	if err != nil || before != "answer 3\n" || after != "answer 4\n" {
+		t.Fatalf("in-flight detachment failed: before=%q after=%q err=%v", before, after, err)
+	}
+	waitIdle(t, "")
+}

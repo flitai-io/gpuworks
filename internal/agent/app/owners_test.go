@@ -83,7 +83,7 @@ var extracted = map[owner]extraction{
 	ownRelay:    {prefixes: []string{"peer.relay."}, serves: func(method string) bool { return (&nodeRelay{}).handler(method) != nil }},
 	ownRuntime:  {field: "runtimeCtl", accessor: "runtimeWork", prefixes: []string{"node.set_runtime", "runtime."}, serves: func(method string) bool { return (&nodeRuntimeControl{}).handler(method) != nil }},
 	ownLogs:     {field: "logs", accessor: "logWork", prefixes: []string{"debug."}, serves: func(method string) bool { return (&nodeLogs{}).handler(method) != nil }},
-	ownCards:    {field: "cards", accessor: "cardWork", prefixes: []string{"node.card_", "node.set_accelerator", "partition."}, serves: func(method string) bool { return (&nodeCards{}).handler(method) != nil }},
+	ownCards:    {field: "cards", accessor: "cardWork", prefixes: []string{"node.card_", "node.set_accelerator", "node.vf_pool", "partition."}, serves: func(method string) bool { return (&nodeCards{}).handler(method) != nil }},
 }
 
 // rpcOwners is the owner of every RPC that no extracted owner's table serves.

@@ -1,9 +1,12 @@
 package deploy
 
 import (
+	"errors"
+	"fmt"
 	"reflect"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 )
 
@@ -34,6 +37,24 @@ func TestComputeNetworkEnvByType(t *testing.T) {
 		{"ib multi-rail", multi(ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_0:1", "mlx5_1:1"}}), map[string]string{
 			"NCCL_SOCKET_IFNAME": "bond0", "GLOO_SOCKET_IFNAME": "bond0", "NCCL_IB_DISABLE": "0", "NCCL_NET": "IB",
 			"NCCL_IB_HCA": "mlx5_0:1,mlx5_1:1", "UCX_NET_DEVICES": "mlx5_0:1",
+		}},
+		{"nvidia host RDMA with rail netdevs does not emit BKCL_RDMA_NICS", Params{NNodes: 2, Vendor: "nvidia", ComputeNetwork: ComputeNetwork{
+			Type: netplan.TypeHostRDMA, Interface: "ens1f0", HCAs: []string{"mlx5_0:1", "mlx5_1:1"}, RailNetDevs: []string{"ens1f0", "ens1f1"},
+		}}, map[string]string{
+			"NCCL_SOCKET_IFNAME": "ens1f0", "GLOO_SOCKET_IFNAME": "ens1f0", "NCCL_IB_DISABLE": "0", "NCCL_NET": "IB",
+			"NCCL_IB_HCA": "mlx5_0:1,mlx5_1:1", "UCX_NET_DEVICES": "mlx5_0:1",
+		}},
+		{"kunlun host RDMA emits BKCL_RDMA_NICS in rail order", Params{NNodes: 2, Vendor: "kunlunxin", ComputeNetwork: ComputeNetwork{
+			Type: netplan.TypeHostRDMA, Interface: "ens2f0", HCAs: []string{"mlx5_1:1", "mlx5_0:1"}, RailNetDevs: []string{"ens2f0", "ens1f0"},
+		}}, map[string]string{
+			"NCCL_SOCKET_IFNAME": "ens2f0", "GLOO_SOCKET_IFNAME": "ens2f0", "NCCL_IB_DISABLE": "0", "NCCL_NET": "IB",
+			"NCCL_IB_HCA": "mlx5_1:1,mlx5_0:1", "UCX_NET_DEVICES": "mlx5_1:1", "BKCL_RDMA_NICS": "ens2f0,ens1f0",
+		}},
+		{"kunlun host RDMA without rail netdevs omits BKCL_RDMA_NICS", Params{NNodes: 2, Vendor: "kunlunxin", ComputeNetwork: ComputeNetwork{
+			Type: netplan.TypeHostRDMA, Interface: "ens2f0", HCAs: []string{"mlx5_1:1"},
+		}}, map[string]string{
+			"NCCL_SOCKET_IFNAME": "ens2f0", "GLOO_SOCKET_IFNAME": "ens2f0", "NCCL_IB_DISABLE": "0", "NCCL_NET": "IB",
+			"NCCL_IB_HCA": "mlx5_1:1", "UCX_NET_DEVICES": "mlx5_1:1",
 		}},
 		{"roce with no matched hca still forces IB", multi(ComputeNetwork{Type: netplan.TypeHostRDMA}), map[string]string{"NCCL_IB_DISABLE": "0", "NCCL_NET": "IB"}},
 		// HCCL builds its communicator over the host address and interface it
@@ -245,5 +266,152 @@ func TestDirectFabricLaunch(t *testing.T) {
 				t.Errorf("wrong transport %v", launch.Env)
 			}
 		})
+	}
+}
+
+func TestKunlunRankRailEnvAutoPopulationAndValidation(t *testing.T) {
+	eng, err := SelectEngine(EngineVLLM)
+	if err != nil {
+		t.Fatal(err)
+	}
+	baseParams := func(rank int, addr string, rails []string) Params {
+		return Params{
+			ModelPath: "/model", Vendor: "kunlunxin", AssignedGPUs: 1, TensorParallel: 2,
+			NNodes: 2, NodeRank: rank, Headless: rank > 0, MasterAddr: "198.51.100.10", MasterPort: 29500,
+			NodeName: fmt.Sprintf("kunlun-%d", rank), NodeAddress: addr, Quick: materializedConfig(t, EngineVLLM),
+			ComputeNetwork: ComputeNetwork{
+				Type: netplan.TypeHostRDMA, Interface: rails[0],
+				HCAs: []string{"mlx5_0:1", "mlx5_1:1"}, RailNetDevs: rails,
+			},
+		}
+	}
+
+	// Automatic per-rank population preserves rail order and distinct NIC names per host.
+	r0, err := ResolveLaunch(ResolveLaunchInput{Engine: eng, Params: baseParams(0, "198.51.100.10", []string{"ens1f0", "ens1f1"})})
+	if err != nil {
+		t.Fatalf("rank 0 resolve: %v", err)
+	}
+	r1, err := ResolveLaunch(ResolveLaunchInput{Engine: eng, Params: baseParams(1, "198.51.100.11", []string{"enp8s0f0", "enp8s0f1"})})
+	if err != nil {
+		t.Fatalf("rank 1 resolve: %v", err)
+	}
+	if r0.Env["BKCL_RDMA_NICS"] != "ens1f0,ens1f1" || r0.EnvLayers.System["BKCL_RDMA_NICS"] != "ens1f0,ens1f1" {
+		t.Fatalf("rank 0 BKCL_RDMA_NICS = %q (system %q)", r0.Env["BKCL_RDMA_NICS"], r0.EnvLayers.System["BKCL_RDMA_NICS"])
+	}
+	if r1.Env["BKCL_RDMA_NICS"] != "enp8s0f0,enp8s0f1" || r1.EnvLayers.System["BKCL_RDMA_NICS"] != "enp8s0f0,enp8s0f1" {
+		t.Fatalf("rank 1 BKCL_RDMA_NICS = %q (system %q)", r1.Env["BKCL_RDMA_NICS"], r1.EnvLayers.System["BKCL_RDMA_NICS"])
+	}
+
+	// Explicit override reordering and repeating selected rails is accepted and preserved.
+	const repeated = "ens1f1,ens1f0,ens1f1"
+	custom, err := ResolveLaunch(ResolveLaunchInput{
+		Engine:             eng,
+		Params:             baseParams(0, "198.51.100.10", []string{"ens1f0", "ens1f1"}),
+		ContainerOverrides: ContainerOverrides{Env: map[string]string{"BKCL_RDMA_NICS": repeated}},
+	})
+	if err != nil || custom.Env["BKCL_RDMA_NICS"] != repeated {
+		t.Fatalf("ordered repeated override = %q, err = %v", custom.Env["BKCL_RDMA_NICS"], err)
+	}
+
+	// Template-layer override follows the same rail validation rules.
+	tplValid := baseParams(0, "198.51.100.10", []string{"ens1f0", "ens1f1"})
+	tplValid.TemplateEnv = map[string]string{"BKCL_RDMA_NICS": "ens1f1,ens1f0"}
+	tplLaunch, err := ResolveLaunch(ResolveLaunchInput{Engine: eng, Params: tplValid})
+	if err != nil || tplLaunch.Env["BKCL_RDMA_NICS"] != "ens1f1,ens1f0" {
+		t.Fatalf("template valid override = %q, err = %v", tplLaunch.Env["BKCL_RDMA_NICS"], err)
+	}
+	tplBad := baseParams(0, "198.51.100.10", []string{"ens1f0", "ens1f1"})
+	tplBad.TemplateEnv = map[string]string{"BKCL_RDMA_NICS": "eth9"}
+	if _, err := ResolveLaunch(ResolveLaunchInput{Engine: eng, Params: tplBad}); err == nil {
+		t.Fatal("template invalid BKCL_RDMA_NICS override unexpectedly accepted")
+	} else {
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != messages.ErrorRankTransportEnvInvalid || product.Params()["node"] != "kunlun-0" {
+			t.Fatalf("template invalid override err = %v", err)
+		}
+	}
+
+	// Blank user override leaves missing-env enforcement to preflight/admission
+	// instead of reporting RANK_TRANSPORT_ENV_INVALID, while preserving the
+	// auto-populated system layer.
+	for _, blank := range []string{"", "   "} {
+		blankLaunch, err := ResolveLaunch(ResolveLaunchInput{
+			Engine:             eng,
+			Params:             baseParams(0, "198.51.100.10", []string{"ens1f0", "ens1f1"}),
+			ContainerOverrides: ContainerOverrides{Env: map[string]string{"BKCL_RDMA_NICS": blank}},
+		})
+		if err != nil {
+			t.Fatalf("blank override %q err = %v", blank, err)
+		}
+		if blankLaunch.Env["BKCL_RDMA_NICS"] != blank || blankLaunch.EnvLayers.System["BKCL_RDMA_NICS"] != "ens1f0,ens1f1" {
+			t.Fatalf("blank override %q env = %q system = %q", blank, blankLaunch.Env["BKCL_RDMA_NICS"], blankLaunch.EnvLayers.System["BKCL_RDMA_NICS"])
+		}
+	}
+
+	// Explicit override naming a NIC outside this rank's selected rails or an empty item is rejected.
+	for _, bad := range []string{"eth9", "ens1f0,eth9", "ens1f0,", ",ens1f0"} {
+		_, err := ResolveLaunch(ResolveLaunchInput{
+			Engine:             eng,
+			Params:             baseParams(0, "198.51.100.10", []string{"ens1f0", "ens1f1"}),
+			ContainerOverrides: ContainerOverrides{Env: map[string]string{"BKCL_RDMA_NICS": bad}},
+		})
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != messages.ErrorRankTransportEnvInvalid {
+			t.Fatalf("override %q: err = %v, want %s", bad, err, messages.ErrorRankTransportEnvInvalid)
+		}
+		if product.Params()["node"] != "kunlun-0" || product.Params()["env"] != "BKCL_RDMA_NICS" || product.Params()["available"] != "ens1f0, ens1f1" {
+			t.Fatalf("override %q params = %v", bad, product.Params())
+		}
+	}
+
+	// Node label falls back from NodeName to NodeAddress, then to "rank N".
+	addrFallback := baseParams(1, "198.51.100.11", []string{"enp8s0f0"})
+	addrFallback.NodeName = ""
+	if err := checkRankRailEnv(addrFallback, map[string]string{"BKCL_RDMA_NICS": "eth9"}, false); err == nil {
+		t.Fatal("expected error for addr fallback")
+	} else {
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Params()["node"] != "198.51.100.11" {
+			t.Fatalf("addr fallback params = %v", product.Params())
+		}
+	}
+	rankFallback := addrFallback
+	rankFallback.NodeAddress = ""
+	if err := checkRankRailEnv(rankFallback, map[string]string{"BKCL_RDMA_NICS": "eth9"}, false); err == nil {
+		t.Fatal("expected error for rank fallback")
+	} else {
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Params()["node"] != "rank 1" {
+			t.Fatalf("rank fallback params = %v", product.Params())
+		}
+	}
+
+	// Stored launches skip rail validation when legacy records lack RailNetDevs,
+	// while still validating when RailNetDevs were reconstructed.
+	legacy := baseParams(0, "198.51.100.10", []string{"ens1f0"})
+	legacy.ComputeNetwork.RailNetDevs = nil
+	if err := checkRankRailEnv(legacy, map[string]string{"BKCL_RDMA_NICS": "rdma0"}, true); err != nil {
+		t.Fatalf("stored legacy launch without RailNetDevs rejected: %v", err)
+	}
+	if err := checkRankRailEnv(legacy, map[string]string{"BKCL_RDMA_NICS": "rdma0"}, false); err == nil {
+		t.Fatal("non-stored launch without RailNetDevs unexpectedly accepted")
+	}
+
+	// Symbolic launches skip concrete rank rail validation.
+	sym := baseParams(0, "", []string{"ens1f0"})
+	sym.Symbolic = true
+	if err := checkRankRailEnv(sym, map[string]string{"BKCL_RDMA_NICS": "other0"}, false); err != nil {
+		t.Fatalf("symbolic launch rejected: %v", err)
+	}
+
+	// NVIDIA on the same HostRDMA network never emits BKCL_RDMA_NICS and is unaffected.
+	nvParams := baseParams(0, "198.51.100.10", []string{"ens1f0", "ens1f1"})
+	nvParams.Vendor = "nvidia"
+	nvLaunch, err := ResolveLaunch(ResolveLaunchInput{Engine: eng, Params: nvParams})
+	if err != nil {
+		t.Fatalf("nvidia resolve: %v", err)
+	}
+	if _, present := nvLaunch.Env["BKCL_RDMA_NICS"]; present {
+		t.Fatalf("nvidia launch unexpectedly set BKCL_RDMA_NICS: %v", nvLaunch.Env)
 	}
 }
