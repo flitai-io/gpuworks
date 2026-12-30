@@ -67,7 +67,7 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 	if dstMF.State == proto.MFCanceled {
 		return true, nil
 	}
-	if dstMF.TransferSourceNodeID != 0 && (dstMF.State == proto.MFFailed || dstMF.State == proto.MFDownloadRequired) {
+	if dstMF.TransferSourceNodeID != 0 && dstMF.State == proto.MFFailed {
 		return true, nil // Only an explicit retry may restart a failed selected-source task.
 	}
 	// A pending download represents an explicit public choice. Once that
@@ -98,10 +98,17 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 	if localRank && dstMF.Acquisition == proto.ModelAcquireRegistered {
 		return true, nil // A missing source directory cannot become a cache.
 	}
-	// No operator can retry a derived rank. Only a missing automatic source
-	// is worth another look. Cancellations and failed transfers stand.
-	if dstMF.State == proto.MFDownloadRequired && (!localRank || dstMF.TransferErrorCode != messages.ErrorPeerNoSource) {
-		return true, nil
+	if dstMF.State == proto.MFDownloadRequired {
+		if !localRank || !retryLocalRankCopy(dstMF.TransferErrorCode) {
+			return true, nil
+		}
+		// BeginModelSync records the serving node even for an automatic
+		// copy. A derived rank has no operator-selected source. Re-select
+		// through the sync groups and pair cooldown, preserving the stored
+		// failure until a new attempt can actually start.
+		retry := *dstMF
+		retry.TransferSourceNodeID = 0
+		dstMF = &retry
 	}
 	// Without an explicit source, a shared storage mounted on the target
 	// node is the cheapest source of all: a copy on the node itself.

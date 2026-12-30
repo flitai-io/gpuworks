@@ -100,3 +100,17 @@ func (c *Controller) copyModelWithRelayRetry(ctx context.Context, key string, ru
 		}
 	}
 }
+
+// An internal rank cannot be retried from the model page. A lost source or
+// connection allows a new automatic copy. Explicit cancellation, storage
+// refusals and other terminal errors retain their original verdict.
+func retryLocalRankCopy(code string) bool {
+	switch code {
+	case messages.ErrorPeerNoSource, messages.ErrorPeerSourceDisconnected,
+		messages.ErrorPeerSourceUnavailable, messages.ErrorNodeOffline,
+		messages.ErrorPeerTransferInterrupted, messages.ErrorPeerDirectConnectFailed,
+		proto.ErrorPeerReceiveInterrupted, messages.ErrorPeerTransferFailed:
+		return true
+	}
+	return false
+}

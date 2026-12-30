@@ -346,3 +346,73 @@ func assertRelayBusyRestart(t *testing.T, st *store.Store, model *store.Model, s
 		t.Fatalf("restarted attempt = %+v, want a new id at %q", req, rel)
 	}
 }
+
+// A source session can disappear after the agent has started receiving
+// (modelsync_failure_code_test.go). Only derived ranks have no operator
+// entry point for restarting the copy.
+func TestLocalRankRetriesLostSessionAfterCooldown(t *testing.T) {
+	st, rank, src, dst, file := setupLocalRankSync(t)
+	attempts := make(chan proto.ModelSyncCopyRequest, 2)
+	hub := &modelSyncHub{online: map[string]bool{src.UUID: true, dst.UUID: true}}
+	hub.copyFn = func(ctx context.Context, req proto.ModelSyncCopyRequest) (proto.ModelSyncCopyResult, error) {
+		attempts <- req
+		if hub.requestCount() == 1 {
+			return proto.ModelSyncCopyResult{}, messages.PeerSourceDisconnected(context.Canceled)
+		}
+		<-ctx.Done()
+		return proto.ModelSyncCopyResult{}, ctx.Err()
+	}
+	c := New(st, hub, nil)
+	start := time.Now()
+	c.now = func() time.Time { return start }
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	try := func(row *store.ModelFile) {
+		t.Helper()
+		if handled, err := c.syncModelWithin(ctx, dst, rank, row, nil); !handled || err != nil {
+			t.Fatalf("sync handled=%t err=%v", handled, err)
+		}
+	}
+	next := func() proto.ModelSyncCopyRequest {
+		t.Helper()
+		select {
+		case req := <-attempts:
+			return req
+		case <-time.After(2 * time.Second):
+			t.Fatal("rank copy did not start")
+			return proto.ModelSyncCopyRequest{}
+		}
+	}
+	try(file)
+	first := next()
+	waitForModelSyncIdle(t, c, store.ModelFileKey(file.ID))
+	failed, err := st.ModelFileByID(file.ID)
+	if err != nil || failed.State != proto.MFDownloadRequired || failed.TransferErrorCode != messages.ErrorPeerSourceDisconnected || failed.TransferSourceNodeID != src.ID {
+		t.Fatalf("lost session not recorded: %+v %v", failed, err)
+	}
+	try(failed)
+	if current, err := st.ModelFileByID(file.ID); err != nil || current.State != proto.MFDownloadRequired || current.TransferID != first.TransferID {
+		t.Fatalf("retried cooling peer: %+v %v", current, err)
+	}
+	c.now = func() time.Time { return start.Add(peerCooldown + time.Second) }
+	try(failed)
+	second := next()
+	cancel()
+	waitForModelSyncIdle(t, c, store.ModelFileKey(file.ID))
+	if second.TransferID == first.TransferID || second.SourcePath != first.SourcePath || second.TargetPath != first.TargetPath || second.TargetPath != file.Path || len(hub.updates) != 0 {
+		t.Fatalf("unexpected retry: %+v -> %+v", first, second)
+	}
+}
+
+func TestLocalRankRetryOnlyForInterruptedCopies(t *testing.T) {
+	for _, code := range []string{messages.ErrorPeerTransferInterrupted, messages.ErrorPeerDirectConnectFailed, proto.ErrorPeerReceiveInterrupted, messages.ErrorNodeOffline, messages.ErrorPeerTransferFailed} {
+		if !retryLocalRankCopy(code) {
+			t.Errorf("cannot retry %s", code)
+		}
+	}
+	for _, code := range []string{"", messages.ErrorPeerTransferCanceled, proto.ErrorPeerTargetDiskFull, proto.ErrorPeerSourceReadFailed, proto.ErrorPeerArchiveTooLarge} {
+		if retryLocalRankCopy(code) {
+			t.Errorf("unexpected retry of %s", code)
+		}
+	}
+}
