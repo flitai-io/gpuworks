@@ -1207,27 +1207,28 @@ specs:
         atlas_prefix_cache_hit_rate: kv_hit_rate_instant
         atlas_prefix_cache_hit_tokens_total: prompt_tokens_cache_hit_total
 # Single-node NVIDIA GB10 (DGX Spark / RTX Spark N1X, 128 GB unified memory):
-# ALDRISE Engine V8.1 (Apache-2.0, Aldrise/aldrise-qwen4-spark c8e2537f), the
-# fastest single-Spark Qwen4-35B-A3B engine on SparkModelBench as of
-# 2026-12-14. It changes the arithmetic: RadixArk's NVFP4 checkpoint for
-# prefill; for decode the OSAQ-295 QTIP expert pair, K7 dense projections, a
-# 4-bit PLE table, a PCA-32 lm-head certificate and Top-12 routing while the
-# model reasons (Top-8 for prompts and answers); FP8 KV; four DSpark-24
-# drafters plus SAM/Spancast proposals. One C++/CUDA engine process and the
-# release's Python HTTP front end (OpenAI and Anthropic APIs, images, tools)
-# share a Unix socket in this container; 1M context, 8 sequences. Steady state
-# after start is about 68 GB; the KV cache is mapped on demand (about 10 GB
-# per 1M tokens). Measured on one DGX Spark (see README): 32K cold prefill
-# 15.1K tok/s, code decode 247-315 tok/s at concurrency 1.
+# ALDRISE Engine 8.3.2 (Apache-2.0, Aldrise/aldrise-qwen4-spark, unmodified). It
+# changes the arithmetic: RadixArk's NVFP4 checkpoint for prefill; for decode
+# the OSAQ-295 QTIP expert pair, K7 dense projections, a 4-bit PLE table, a
+# PCA-32 lm-head certificate and Top-12 routing while the model reasons (Top-8
+# for prompts and answers); FP8 KV; four DSpark-24 drafters plus SAM/Spancast
+# proposals. One C++/CUDA engine process and its native HTTP front end (OpenAI
+# API, images, tools) share a Unix socket in this container, which exits when
+# either does; 1M context, 8 sequences, further requests queue. The KV cache is
+# mapped on demand (about 10 GB per 1M tokens). Do not go back to 8.3.1: with
+# concurrent long prompts and temperature above 0 its engine aborts. Measured
+# on one DGX Spark (see README): a 996K-token prompt in 65 s, 131K in 7.2 s,
+# code decode 248 tok/s at concurrency 1.
 - name: nvfp4-aldrise-nvidia-gb10
-  display_name_zh_cn: DGX Spark (GB10) · NVFP4 + QTIP · ALDRISE · 有损加速
-  display_name_en: DGX Spark (GB10) · NVFP4 + QTIP · ALDRISE · lossy speed-up
+  display_name_zh_cn: DGX Spark (GB10) · NVFP4 + QTIP · ALDRISE · 有损加速 · 1M
+  display_name_en: DGX Spark (GB10) · NVFP4 + QTIP · ALDRISE · lossy speed-up · 1M
   scenario: latency
   engine: callable
-  image: gpuworks/aldrise-qwen4-spark:c8e2537f-r1
+  image: gpuworks/gpuworks-runner:cuda13.0-aldrise8.3.2-r1@sha256:83119e953fed05f1961eee0e13a247d3f3e877121b19faedc267ce3864dabb6a
   image_sources:
-  - docker.io/gpuworks/aldrise-qwen4-spark:c8e2537f-r1
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/aldrise-qwen4-spark:c8e2537f-r1
+  - docker.io/gpuworks/gpuworks-runner:cuda13.0-aldrise8.3.2-r1@sha256:83119e953fed05f1961eee0e13a247d3f3e877121b19faedc267ce3864dabb6a
+  - quay.io/gpuworks/gpuworks-runner:cuda13.0-aldrise8.3.2-r1@sha256:83119e953fed05f1961eee0e13a247d3f3e877121b19faedc267ce3864dabb6a
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-aldrise8.3.2-r1@sha256:83119e953fed05f1961eee0e13a247d3f3e877121b19faedc267ce3864dabb6a
   weights:
     quantization: nvfp4
     sources:
@@ -1286,19 +1287,31 @@ specs:
           revision: c3ec3195aad055550da53d7508ea34936b79fd0b
     weight_bytes: 36802566396
     mount_path: /cal
+  env:
+    # The release keeps 2 GB of finished conversations and every snapshot of
+    # each. In a 15-minute AgentX replay with 4 agents, 16 GB and the newest 4
+    # snapshots raised the prefix cache hit rate from 67% to 82%.
+    Q4_ARCHIVE_MAX_MB: '16384'
+    Q4_ARCHIVE_SNAPS_KEEP: '4'
+    # The release caps the experts of a decode step at 36 of 256 as soon as two
+    # requests run together (--batch-ecap 36), and the answers go wrong without
+    # any error: GSM8K (1319 questions, concurrency 8) scores 48.4%, against
+    # 96.4% with the cap off. A single request is not affected. Keep it off.
+    BATCH_ECAP: '0'
   start_timeout_sec: 1800
   placement:
     language: starlark
     resolver: |
       # The engine's own preflight plans 78.8 GiB at 1M context and 8
       # sequences (43.9 weights, 11.1 FP8 KV, 4.0 drafters, the rest
-      # scratch, graphs and state); about 68 GB is resident right after start.
+      # scratch, graphs and state), 2 GB of it for the prefix archive that
+      # this profile raises to 16 GB; about 68 GB is resident right after start.
       def resolve(gpu):
           if gpu.count != 1 or gpu.nnodes != 1:
               return reject("ALDRISE runs Qwen4-35B-A3B on 1 GB10 / RTX Spark node")
-          if gpu.min_memory_gib < 90:
+          if gpu.min_memory_gib < 110:
               return reject("needs a 128 GB unified-memory GB10 / RTX Spark node")
-          return accept(gpu_memory_mib_per_device=81920)
+          return accept(gpu_memory_mib_per_device=96256)
   api:
     health_endpoint: /health
     operations:
