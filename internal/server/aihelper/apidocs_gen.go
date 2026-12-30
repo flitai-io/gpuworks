@@ -335,7 +335,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/scheduling/yield-policies": "出让策略字典：四个策略按等级从高到低，每个带 `defaults` 与可能适用的参数 `applies`，加只在另一个参数取某些值时才适用的条件 `applies_when`，各数值参数的范围 `bounds`（`at_most` 为不得超过的另一个参数）、`sleep_levels`、`unfinished`，客户端据此编辑，不另存默认值；见[出让策略](#出让策略)",
 
-	"/api/v1/security/settings": "安全开关与 `server.yaml` 机器级上限：`playground_preview_network`、`inference_open_access`、`container_host_access`（受 `allow_container_host_access` 约束，默认 `false`），另只读返回 `allow_container_host_access`、`webterm_max_mode`、`console_upgrade`；设置读取失败时接口返回 500 `SECURITY_SETTINGS_UNAVAILABLE`，不返回伪造的默认值",
+	"/api/v1/security/settings": "安全开关与 `server.yaml` 机器级上限：`playground_preview_network`、`inference_open_access`、`container_host_access`（受 `allow_container_host_access` 约束，默认 `false`）、`step_up_mode`（高危操作二次确认策略：`off`/`password`/`totp`/`password_and_totp`，默认 `off`），另只读返回 `allow_container_host_access`、`webterm_max_mode`、`console_upgrade`；设置读取失败时接口返回 500 `SECURITY_SETTINGS_UNAVAILABLE`，不返回伪造的默认值",
 
 	"/api/v1/server/listen": "server 的监听地址：已保存的 `console`/`agent`/`gateway` 地址、当前实际打开的 `running` 套接字、`restart_pending`（保存的地址要重启才生效）、`config_path`，以及 `editable`/`overridden`（未用 server.yaml 启动或被 `--addr` 覆盖时不可编辑）",
 

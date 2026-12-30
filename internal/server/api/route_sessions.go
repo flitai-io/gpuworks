@@ -328,6 +328,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/auth/login/mfa":                                routeControlPlane,
 	"POST /api/v1/auth/logout":                                   routeControlPlane,
 	"POST /api/v1/auth/password":                                 routeControlPlane,
+	"POST /api/v1/auth/step-up":                                  routeControlPlane,
 	"GET /api/v1/auth/mfa":                                       routeControlPlane,
 	"POST /api/v1/auth/mfa/totp/enrollment":                      routeControlPlane,
 	"POST /api/v1/auth/mfa/totp":                                 routeControlPlane,

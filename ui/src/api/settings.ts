@@ -47,6 +47,8 @@ export interface SecuritySettings {
   webterm_max_mode?: "off" | "container" | "host";
   /** Read-only server.yaml policy for console upgrades ("signed_only", "off", or "all"). */
   console_upgrade?: "off" | "signed_only" | "all";
+  /** Platform step-up authentication requirement for high-risk actions. */
+  step_up_mode?: "off" | "password" | "totp" | "password_and_totp";
 }
 
 export interface ServerListenUpdate {

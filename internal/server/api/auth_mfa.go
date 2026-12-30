@@ -47,6 +47,7 @@ func (a *apiHandlers) mfaRoutes(r chi.Router) {
 	own.Post("/auth/mfa/totp/enrollment", a.beginTOTPEnrollment)
 	own.Post("/auth/mfa/totp", a.enableTOTP)
 	own.Post("/auth/mfa/{method}/remove", a.removeMFA)
+	own.Post("/auth/step-up", a.verifyStepUp)
 	own.Post("/users/{id}/mfa/reset", a.resetUserMFA)
 }
 
@@ -381,6 +382,9 @@ func (a *apiHandlers) resetUserMFA(w http.ResponseWriter, r *http.Request) {
 	}
 	tenant, ok := a.accountTenant(w, r, auth.ActionUsersManage)
 	if !ok {
+		return
+	}
+	if !a.requireStepUp(w, r, "reset_user_mfa") {
 		return
 	}
 	actor, _ := a.claimsFromRequest(r)

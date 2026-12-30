@@ -95,6 +95,9 @@ func (a *apiHandlers) resetUserPassword(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	if !a.requireStepUp(w, r, "reset_user_password") {
+		return
+	}
 	var req dto.ResetPasswordRequest
 	if !decodeJSONBody(w, r, &req) {
 		return

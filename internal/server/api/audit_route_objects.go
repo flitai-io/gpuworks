@@ -21,6 +21,7 @@ var auditRouteNames = map[string]string{
 	"POST /api/v1/auth/mfa/totp/enrollment": auth.AuditMFAEnrollStart,
 	"POST /api/v1/auth/mfa/totp":            auth.AuditMFAEnrollConfirm,
 	"POST /api/v1/auth/mfa/{method}/remove": auth.AuditMFARemove,
+	"POST /api/v1/auth/step-up":             auth.AuditStepUp,
 	"POST /api/v1/notices/read":             auth.AuditNoticesRead,
 
 	"POST /api/v1/users":                                auth.AuditUserCreate,

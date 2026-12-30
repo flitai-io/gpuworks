@@ -65,6 +65,9 @@ func (a *apiHandlers) createPluginOverride(w http.ResponseWriter, r *http.Reques
 		writeOverrideFieldInvalid(w, "action", "action must be delete or loosen")
 		return
 	}
+	if !a.requireStepUp(w, r, "plugin_override") {
+		return
+	}
 	out, err := p.Override(r.Context(), req, a.administrator(r))
 	if err != nil {
 		writePluginError(w, err)

@@ -32,6 +32,7 @@ Changing and recovering:
 - Afterwards all of the user's management sessions end; platform API tokens and API keys keep working. When `initial-credentials` records this user, the server tries to delete it (`reset-password` does the same).
 - For a forgotten password, an administrator runs `gpuworks reset-password` on the server; without `--password` it prompts twice in the terminal without echo, which keeps the password out of command history.
 - An account can enroll an authenticator app (TOTP) under "Two-factor authentication" in the account menu; password sign-in then also asks for a code, see [Two-factor authentication](api.md#两步验证). When the device is lost, an administrator resets the account's two-factor authentication on the accounts page; for a local administrator an operator runs `gpuworks reset-password` (which also removes it).
+- Administrators can enable step-up authentication for high-risk actions under "Settings → Security" (`step_up_mode`: `off` by default, or `password` / `totp` / `password_and_totp`). When enabled, opening a host web terminal, loosening security/terminal/outbound/auth/session/MCP policies, upgrading the server or plugins (including enable, rollback, and overrides), rotating/importing the platform SSH key, creating a `write` platform token, granting admin, linking an external identity, or resetting another user's password/MFA requires fresh verification via `POST /api/v1/auth/step-up` (valid for 5 minutes within the same login session); tightening switches, disconnecting terminals, and routine deployments are never gated. Because step-up requires an interactive login session, enabling `step_up_mode` blocks `write` platform API tokens and MCP `change_api` from invoking those guarded loosening routes. Step-up state is held per server process in memory; if a cluster entry spreads requests across multiple members without session affinity, a request hitting another member will prompt again.
 - The console of the experience mode cannot change its password; the main console manages it under **Settings › General › Feature experience mode**.
 
 ## Credential Encryption and Installation Files
@@ -100,7 +101,7 @@ For security model tradeoffs (reliance on reverse proxy TLS, token visibility in
 
 <!-- translation-source-sha256: aac3119b73509a682a6ec67c6f42ef53ec1fdfa62b50855dc07acf49b1423697 ## Management Sessions and API Tokens -->
 
-<!-- translation-source-sha256: 11f56ce194a20ecbe689d67da9e3ee058c89b6908df3ff0dde80aeac2bc84cb7 ## Administrator Password -->
+<!-- translation-source-sha256: a41bed49218cb2004c045cbb31ae6fa76f3357505d0daf2a2ee67f7e5d716cfa ## Administrator Password -->
 
 <!-- translation-source-sha256: bb990b7fda19035c050662b07f523381206c5e0c76b29c7cb2e23a7b4d71adb1 ## Credential Encryption and Installation Files -->
 

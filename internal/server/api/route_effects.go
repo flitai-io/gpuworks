@@ -400,6 +400,7 @@ var assistantKeptWrites = map[string]string{
 	"POST /api/v1/auth/login/mfa":                       "the console session",
 	"POST /api/v1/auth/logout":                          "the console session",
 	"POST /api/v1/auth/password":                        "an account password",
+	"POST /api/v1/auth/step-up":                         "the console session",
 	"POST /api/v1/auth/mfa/totp/enrollment":             "an account's second factors",
 	"POST /api/v1/auth/mfa/totp":                        "an account's second factors",
 	"POST /api/v1/auth/mfa/{method}/remove":             "an account's second factors",

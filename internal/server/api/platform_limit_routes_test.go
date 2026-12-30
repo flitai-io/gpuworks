@@ -239,6 +239,7 @@ recovery POST /api/v1/auth/login
 recovery POST /api/v1/auth/login/mfa
 recovery POST /api/v1/auth/logout
 recovery POST /api/v1/auth/password
+recovery POST /api/v1/auth/step-up
 recovery POST /api/v1/diagnostics/bundles
 recovery POST /api/v1/diagnostics/debug-session
 recovery POST /api/v1/kube/conflict

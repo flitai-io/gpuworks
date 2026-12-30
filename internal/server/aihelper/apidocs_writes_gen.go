@@ -93,7 +93,7 @@ var writeRouteDocs = map[string]string{
 
 	"PATCH /api/v1/nodes/{}/name": "修改节点显示名。传入字符串 `name`，用 `{\"name\":\"\"}` 清除显示名。缺少 `name` 或值为 `null` 时返回 400 `FIELD_INVALID`，保留原名",
 
-	"PATCH /api/v1/security/settings": "修改上述开关，只改 body 里出现的字段；当 `server.yaml` 中 `allow_container_host_access` 为 `false` 时尝试把 `container_host_access` 设为 `true` 返回 403 `CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略",
+	"PATCH /api/v1/security/settings": "修改上述开关，只改 body 里出现的字段；当 `server.yaml` 中 `allow_container_host_access` 为 `false` 时尝试把 `container_host_access` 设为 `true` 返回 403 `CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`；开启或放宽安全开关/降低 `step_up_mode` 强度时受二次确认策略约束（403 `STEP_UP_REQUIRED`，经 `POST /api/v1/auth/step-up` 验证后 5 分钟内放行）；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略",
 
 	"PATCH /api/v1/storages/settings": "修改上述设置",
 
@@ -140,6 +140,8 @@ var writeRouteDocs = map[string]string{
 	"POST /api/v1/auth/mfa/{}/remove": "解绑当前账号某种方法：`{code, current_password}`",
 
 	"POST /api/v1/auth/password": "修改当前登录用户自己的密码；成功后该用户的全部管理会话失效",
+
+	"POST /api/v1/auth/step-up": "为当前登录会话完成高危操作二次身份确认（`{password?, totp_code?}`，与登录共用限流）；通过后在本会话内授予 5 分钟有效窗口，返回 `{verified_until, ttl_seconds, mode}`；需 TOTP 但未绑定返回 403 `STEP_UP_MFA_NOT_ENROLLED`",
 
 	"POST /api/v1/batches": "创建批处理任务：`multipart/form-data`，字段 `file`（JSONL），可选 `endpoint`（不传时取文件各行共同的 `url`；各行 `url` 不同则返回 400 `BATCH_FILE_INVALID`，`reason` 为 `mixed_endpoints`，`line` 是第一处与首行不同的行）、`completion_window`（`1h` 到 `72h` 的整小时，默认 `24h`，不合法返回 400 `BATCH_REQUEST_INVALID`，`params.field` 为 `completion_window`）和 `model`（指定后每个请求的 `body.model` 都改成它，必须是某个未在删除的部署的对外模型名，否则 400 `BATCH_MODEL_UNKNOWN`；它的部署不支持任务的端点时 400 `BATCH_MODEL_ENDPOINT`）和 `priority_class`（任务的请求使用的请求优先级类，不区分大小写，不传时用字典的 `priority_class`；不存在返回 400 `PRIORITY_CLASS_NOT_FOUND`；请求优先级类是平台的，指定它还需要 `priority_classes.assign`，没有的调用方（默认租户之外的管理员都没有）不论类存不存在都得到 403 `ACTION_NOT_ALLOWED`，`params.action` 为 `priority_classes.assign`，不创建任务）；上传时逐行校验，成功返回 201 和任务对象，所选模型（未指定 `model` 时是文件里各行的模型）需要有人处理时响应带 `warnings`：手动休眠（请求不会唤醒）是 `BATCH_MODEL_SLEEP_HELD` 或 `BATCH_FILE_MODELS_SLEEP_HELD`，节点离线、启动失败、已停止是 `BATCH_MODEL_WAITS` 或 `BATCH_FILE_MODELS_WAIT`。未指定 `model` 时，文件里有模型没有部署使用，返回 400 `BATCH_FILE_MODELS_UNKNOWN`（`params` 为 `{models, more}`），有模型不支持任务的端点，返回 400 `BATCH_FILE_MODELS_ENDPOINT`（`params` 为 `{models, more, endpoint}`），都不创建任务。任务属于当前登录用户",
 

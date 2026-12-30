@@ -14,6 +14,10 @@ export interface TerminalPreflight {
   host_reason?: string;
   host_reason_code?: string;
   host_fix?: string;
+  host_step_up_required?: boolean;
+  step_up_methods?: string[];
+  step_up_password_set?: boolean;
+  step_up_mfa_enrolled?: boolean;
   container_allowed?: boolean;
   container_reason_code?: string;
   container_fix?: string;

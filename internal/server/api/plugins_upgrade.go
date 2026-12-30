@@ -16,7 +16,7 @@ import (
 // goes away.
 func (a *apiHandlers) upgradePlugin(w http.ResponseWriter, r *http.Request) {
 	p, ok := a.pluginAdmin(w, r)
-	if !ok {
+	if !ok || !a.requireStepUp(w, r, "plugin_change") {
 		return
 	}
 	id := chi.URLParam(r, "id")
@@ -49,6 +49,9 @@ func (a *apiHandlers) rollbackPlugin(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		restore = b
+	}
+	if !a.requireStepUp(w, r, "plugin_rollback") {
+		return
 	}
 	id := chi.URLParam(r, "id")
 	out, err := p.Rollback(r.Context(), id, restore, a.adminName(r))

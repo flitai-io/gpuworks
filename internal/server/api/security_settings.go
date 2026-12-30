@@ -24,11 +24,18 @@ func (a *apiHandlers) getSecuritySettings(w http.ResponseWriter, r *http.Request
 // the router admits administrators only.
 func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		PlaygroundPreviewNetwork *bool `json:"playground_preview_network"`
-		InferenceOpenAccess      *bool `json:"inference_open_access"`
-		ContainerHostAccess      *bool `json:"container_host_access"`
+		PlaygroundPreviewNetwork *bool   `json:"playground_preview_network"`
+		InferenceOpenAccess      *bool   `json:"inference_open_access"`
+		ContainerHostAccess      *bool   `json:"container_host_access"`
+		StepUpMode               *string `json:"step_up_mode"`
 	}
 	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.StepUpMode != nil && !store.ValidStepUpMode(*req.StepUpMode) {
+		writeProductError(w, http.StatusBadRequest, messages.ErrorStepUpModeInvalid,
+			"step_up_mode must be off, password, totp, or password_and_totp",
+			map[string]any{"mode": *req.StepUpMode})
 		return
 	}
 	if req.ContainerHostAccess != nil && *req.ContainerHostAccess && !a.serverSettings().AllowContainerHostAccess() {
@@ -41,6 +48,56 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		a.securitySettingsReadError(w, err)
 		return
+	}
+	// Validate target-mode prerequisites (local password / TOTP enrollment)
+	// before prompting for step-up, and enforce for both interactive sessions
+	// and write platform API tokens (any caller with a user account) so no
+	// caller can lock administrators out.
+	if req.StepUpMode != nil {
+		needPassword, needTOTP := store.StepUpModeRequires(*req.StepUpMode)
+		if needPassword || needTOTP {
+			claims, ok := a.claimsFromRequest(r)
+			if !ok || claims.UserID == 0 {
+				writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "an administrator account is required to enable step-up authentication", nil)
+				return
+			}
+			if needPassword {
+				hasPassword, err := a.userHasLocalPassword(r, claims)
+				if err != nil {
+					writeErr(w, http.StatusInternalServerError, err)
+					return
+				}
+				if !hasPassword {
+					writeProductError(w, http.StatusForbidden, messages.ErrorStepUpPasswordNotSet,
+						"this account has no local password; set a local password or use TOTP step-up instead of enabling password step-up",
+						map[string]any{"action": "security_settings"})
+					return
+				}
+			}
+			if needTOTP {
+				enrolled, err := a.userHasTOTP(r, claims)
+				if err != nil {
+					writeErr(w, http.StatusInternalServerError, err)
+					return
+				}
+				if !enrolled {
+					writeProductError(w, http.StatusForbidden, messages.ErrorStepUpMFANotEnrolled,
+						"enroll two-factor authentication (TOTP) under Account → Two-factor authentication before enabling TOTP step-up",
+						map[string]any{"action": "security_settings"})
+					return
+				}
+			}
+		}
+	}
+	loosening := (req.PlaygroundPreviewNetwork != nil && *req.PlaygroundPreviewNetwork && !policy.PlaygroundPreviewNetwork) ||
+		(req.InferenceOpenAccess != nil && *req.InferenceOpenAccess && !policy.InferenceOpenAccess) ||
+		(req.ContainerHostAccess != nil && *req.ContainerHostAccess && !policy.ContainerHostAccess) ||
+		(req.StepUpMode != nil && store.StepUpModeLoosened(policy.EffectiveStepUpMode(), *req.StepUpMode))
+	if loosening && !a.requireStepUp(w, r, "security_settings") {
+		return
+	}
+	if req.StepUpMode != nil {
+		policy.StepUpMode = *req.StepUpMode
 	}
 	if req.PlaygroundPreviewNetwork != nil {
 		policy.PlaygroundPreviewNetwork = *req.PlaygroundPreviewNetwork
@@ -70,6 +127,7 @@ func (a *apiHandlers) writeSecuritySettings(w http.ResponseWriter, policy store.
 		AllowContainerHostAccess: allowHost,
 		WebTermMaxMode:           srv.WebTermMaxMode(),
 		ConsoleUpgrade:           srv.ConsoleUpgrade(),
+		StepUpMode:               policy.EffectiveStepUpMode(),
 	})
 }
 

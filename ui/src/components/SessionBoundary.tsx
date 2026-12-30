@@ -7,6 +7,7 @@ import type { AuthUser } from "../api";
 import { SessionUserContext, SessionUserUpdateContext } from "./sessionUser";
 import { forgetConsoleManifest, loadConsoleManifest } from "../extensions/featureAccess";
 import { announceAuthenticatedIfExpired, notifySessionAuthenticated, notifySessionExpired, startSessionActivity, subscribeSessionChanges } from "../session";
+import { cancelStepUp } from "../stepUp";
 
 /**
  * SessionBoundary shows the sign-in page until a session exists and the
@@ -70,6 +71,7 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
   useEffect(() => {
     const unsubscribe = subscribeSessionChanges((change) => {
       if (change === "authenticated") { void checkSession(); return; }
+      cancelStepUp();
       request.current?.abort();
       setChecking(false);
       setExpired(true);
@@ -100,6 +102,7 @@ export default function SessionBoundary({ children, onLogout }: { children: (log
       const response = await fetch("/api/v1/auth/logout", { method: "POST", credentials: "include" });
       if (!response.ok) throw await apiResponseError(response, "");
       onLogout?.(user?.tenant?.sign_in_path);
+      cancelStepUp();
       request.current?.abort();
       setUser(undefined);
       setAuthenticated(false);

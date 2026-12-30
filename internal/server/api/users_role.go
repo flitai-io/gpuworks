@@ -34,6 +34,9 @@ func (a *apiHandlers) setAdmin(w http.ResponseWriter, r *http.Request, admin boo
 	if !ok {
 		return
 	}
+	if admin && !a.requireStepUp(w, r, "grant_admin") {
+		return
+	}
 	change, action := tenant.RevokeAdmin, "revoke_admin"
 	if admin {
 		change, action = tenant.GrantAdmin, "grant_admin"

@@ -132,6 +132,7 @@ served POST /api/v1/auth/mfa/totp
 served POST /api/v1/auth/mfa/totp/enrollment
 served POST /api/v1/auth/mfa/{method}/remove
 served POST /api/v1/auth/password
+served POST /api/v1/auth/step-up
 served POST /api/v1/batches
 served POST /api/v1/batches/{id}/cancel
 served POST /api/v1/benchmarks

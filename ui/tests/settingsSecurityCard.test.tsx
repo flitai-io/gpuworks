@@ -276,3 +276,15 @@ test("without the fragment the card does not move the page", () => {
     proto.scrollIntoView = originalScroll;
   }
 });
+
+test("changing step_up_mode patches only step_up_mode", async () => {
+  const api = stub({ load: async () => ({ ...off, step_up_mode: "off" }) });
+  const user = renderCard();
+  await waitFor(() => assert.ok(!disabled(toggle())));
+  const select = screen.getByLabelText(s.stepUpMode);
+  await user.click(select);
+  await user.click(await screen.findByText(s.stepUpPassword));
+  assert.equal(api.updates.length, 0);
+  await saveAndExpectNewSavedToast(user);
+  await waitFor(() => assert.deepEqual(api.updates, [{ step_up_mode: "password" }]));
+});

@@ -35,7 +35,7 @@ func TestSecuritySettingsReadFailureDoesNotReplacePolicy(t *testing.T) {
 				return w
 			}
 			const originalPatch = `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":true}`
-			const originalResp = `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":true,"allow_container_host_access":true,"webterm_max_mode":"host","console_upgrade":"signed_only"}`
+			const originalResp = `{"playground_preview_network":true,"inference_open_access":true,"container_host_access":true,"allow_container_host_access":true,"webterm_max_mode":"host","console_upgrade":"signed_only","step_up_mode":"off"}`
 			if w := call(http.MethodPatch, originalPatch); w.Code != http.StatusOK {
 				t.Fatalf("initial policy: %d %s", w.Code, w.Body)
 			}

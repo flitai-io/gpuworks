@@ -190,6 +190,9 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if !a.checkSettingStepUp(w, r, key, body) {
+		return
+	}
 	// The generic settings route carries an arbitrary key from the URL path.
 	// This is the one boundary where an untyped key legitimately enters the
 	// store; every in-process caller names a store.Setting* constant instead.

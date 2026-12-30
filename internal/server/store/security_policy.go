@@ -8,6 +8,14 @@ import (
 	"gorm.io/gorm"
 )
 
+// Step-up authentication modes for high-risk console operations.
+const (
+	StepUpModeOff             = "off"
+	StepUpModePassword        = "password"
+	StepUpModeTOTP            = "totp"
+	StepUpModePasswordAndTOTP = "password_and_totp"
+)
+
 // SecurityPolicy holds the platform-wide security switches an administrator
 // sets. Every field defaults to the restrictive choice, so a missing row is
 // the safe policy.
@@ -28,6 +36,52 @@ type SecurityPolicy struct {
 	// default, so they are refused unless an administrator allows them; a
 	// value written before the field existed reads as off.
 	ContainerHostAccess bool `json:"container_host_access"`
+	// StepUpMode requires fresh password and/or TOTP verification before
+	// high-risk operations (off | password | totp | password_and_totp).
+	// Empty defaults to off so existing deployments experience no friction.
+	StepUpMode string `json:"step_up_mode,omitempty"`
+}
+
+// EffectiveStepUpMode returns the normalized step-up policy, defaulting to off.
+func (p SecurityPolicy) EffectiveStepUpMode() string {
+	switch p.StepUpMode {
+	case StepUpModePassword, StepUpModeTOTP, StepUpModePasswordAndTOTP:
+		return p.StepUpMode
+	default:
+		return StepUpModeOff
+	}
+}
+
+// ValidStepUpMode reports whether mode is an accepted step-up policy value.
+func ValidStepUpMode(mode string) bool {
+	switch mode {
+	case StepUpModeOff, StepUpModePassword, StepUpModeTOTP, StepUpModePasswordAndTOTP:
+		return true
+	default:
+		return false
+	}
+}
+
+// StepUpModeRequires returns which factors mode demands.
+func StepUpModeRequires(mode string) (needPassword, needTOTP bool) {
+	switch mode {
+	case StepUpModePassword:
+		return true, false
+	case StepUpModeTOTP:
+		return false, true
+	case StepUpModePasswordAndTOTP:
+		return true, true
+	default:
+		return false, false
+	}
+}
+
+// StepUpModeLoosened reports whether changing from cur to next drops a factor
+// that cur required.
+func StepUpModeLoosened(cur, next string) bool {
+	curP, curT := StepUpModeRequires(cur)
+	nextP, nextT := StepUpModeRequires(next)
+	return (curP && !nextP) || (curT && !nextT)
 }
 
 // SecurityPolicy returns restrictive defaults when the setting is absent,

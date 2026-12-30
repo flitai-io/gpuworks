@@ -39,6 +39,9 @@ var auditCases = map[string][]auditCase{
 	"PUT /api/v1/auth/display-name": {ownCase(func(*testing.T, *tokenRig) (string, string) {
 		return "/api/v1/auth/display-name", `{"display_name":"Ann"}`
 	})},
+	"POST /api/v1/auth/step-up": {ownCase(func(t *testing.T, _ *tokenRig) (string, string) {
+		return "/api/v1/auth/step-up", signInBody(t, map[string]string{"password": testPassword})
+	})},
 	"POST /api/v1/auth/mfa/totp/enrollment": {enrollmentCase},
 	"POST /api/v1/auth/mfa/totp": {ownCase(func(t *testing.T, rig *tokenRig) (string, string) {
 		e := startTOTP(t, rig.st, store.DefaultTenantID, 1, time.Now())

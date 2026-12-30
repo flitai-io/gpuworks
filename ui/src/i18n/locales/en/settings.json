@@ -663,7 +663,14 @@
     "containerHostAccessHelp": "When off, a deployment's own docker arguments cannot use --privileged, host namespaces, added capabilities, loosened security profiles or host devices, or mount system directories such as /etc and /var/run.\nOptions from trusted built-in templates still apply, and running deployments are unaffected.",
     "adminOnly": "Only administrators can change security settings.",
     "saved": "Security settings saved",
-    "containerHostAccessLockedByServerConfig": "Locked off by allow_container_host_access: false in server.yaml. Have a server operator set allow_container_host_access: true in server.yaml and restart the server."
+    "containerHostAccessLockedByServerConfig": "Locked off by allow_container_host_access: false in server.yaml. Have a server operator set allow_container_host_access: true in server.yaml and restart the server.",
+    "stepUpMode": "Step-up authentication for high-risk actions",
+    "stepUpOff": "Off (default)",
+    "stepUpPassword": "Require password",
+    "stepUpTOTP": "Require two-factor code (TOTP)",
+    "stepUpPasswordAndTOTP": "Require password and two-factor code",
+    "stepUpHint": "Requires fresh verification before high-risk actions (valid 5 min per session).",
+    "stepUpHelp": "Covers host terminals, loosening security/outbound/auth/session policies, enabling MCP, server or plugin upgrades/enables/rollbacks/overrides, SSH key changes, write tokens, external identity links, and account elevation. Tightening switches, closing terminals, revoking tokens, and routine deployments never require step-up. Enroll an authenticator app under Account → Two-factor authentication before selecting a TOTP mode."
   },
   "telemetry": {
     "title": "Request trace export (OpenTelemetry)",
@@ -1038,5 +1045,12 @@
     "DOCKER_ARG_HOST_ACCESS_REFUSED": "{{arg}} ({{option}}) is locked off by allow_container_host_access: false in server.yaml. Remove it, or set it to true and restart.",
     "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "Mounting {{host_path}} ({{protected}}) is locked off by allow_container_host_access: false in server.yaml. Mount another path, or set it to true and restart.",
     "ENV_HOST_ACCESS_REFUSED": "{{key}} is locked off by allow_container_host_access: false in server.yaml. Remove it, or set it to true and restart."
+  },
+  "stepUp": {
+    "title": "Confirm your identity",
+    "description": "This high-risk action requires fresh verification. Once verified, your session stays confirmed for 5 minutes.",
+    "password": "Password",
+    "totpCode": "Authenticator code",
+    "confirm": "Verify and continue"
   }
 }

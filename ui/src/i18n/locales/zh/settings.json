@@ -663,7 +663,14 @@
     "containerHostAccessHelp": "关闭时，部署自己写的 docker 参数不能使用 --privileged、宿主命名空间、额外能力、放宽的安全配置和宿主设备，也不能挂载 /etc、/var/run 等系统目录。\n内置可信模板自带的参数不受限制，已在运行的部署不受影响。",
     "adminOnly": "只有管理员可以修改安全设置。",
     "saved": "安全设置已保存",
-    "containerHostAccessLockedByServerConfig": "已由 server.yaml 中的 allow_container_host_access: false 锁定关闭。如需放行，请由服务器运维将其设为 true 并重启 server。"
+    "containerHostAccessLockedByServerConfig": "已由 server.yaml 中的 allow_container_host_access: false 锁定关闭。如需放行，请由服务器运维将其设为 true 并重启 server。",
+    "stepUpMode": "高危操作二次身份确认",
+    "stepUpOff": "关闭（默认）",
+    "stepUpPassword": "验证登录密码",
+    "stepUpTOTP": "验证两步验证码（TOTP）",
+    "stepUpPasswordAndTOTP": "同时验证密码和两步验证码",
+    "stepUpHint": "高危操作前需重新验证身份，本会话 5 分钟内有效。",
+    "stepUpHelp": "涵盖宿主机终端、放宽安全/出站/认证/会话策略、开启 MCP、升级服务端或插件、变更 SSH 密钥、创建写令牌、绑定外部身份及提权操作。收紧开关、关闭终端、吊销令牌与日常部署不需要二次确认。选择两步验证前，需先在右上角「账户 → 两步验证」完成绑定。"
   },
   "telemetry": {
     "title": "请求 Trace 导出（OpenTelemetry）",
@@ -1038,5 +1045,12 @@
     "DOCKER_ARG_HOST_ACCESS_REFUSED": "{{arg}}（{{option}}）受 server.yaml 中 allow_container_host_access: false 限制。请移除该项，或改为 true 并重启。",
     "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED": "挂载 {{host_path}}（{{protected}}）受 allow_container_host_access: false 限制。请换目录，或在 server.yaml 改为 true 并重启。",
     "ENV_HOST_ACCESS_REFUSED": "{{key}} 受 server.yaml 中 allow_container_host_access: false 限制。请移除该项，或改为 true 并重启 server。"
+  },
+  "stepUp": {
+    "title": "二次身份确认",
+    "description": "该高危操作需要重新确认身份。验证通过后，当前登录会话 5 分钟内无需重复输入。",
+    "password": "当前密码",
+    "totpCode": "两步验证码",
+    "confirm": "验证并继续"
   }
 }

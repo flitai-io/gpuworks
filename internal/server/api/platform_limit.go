@@ -113,6 +113,7 @@ var platformRecoveryRoutes = map[string]bool{
 	// can be changed, while the server is limited.
 	"POST /api/v1/auth/activity": true,
 	"POST /api/v1/auth/password": true,
+	"POST /api/v1/auth/step-up":  true,
 	// The sign-in page and the console shell: without them nobody reaches
 	// the page that lifts the limit.
 	"GET /api/v1/branding":          true,

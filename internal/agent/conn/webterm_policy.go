@@ -1,8 +1,6 @@
 package conn
 
 import (
-	"context"
-
 	"gpuworks.ai/gpuworks/internal/agent/terminal"
 	"gpuworks.ai/gpuworks/internal/proto"
 )

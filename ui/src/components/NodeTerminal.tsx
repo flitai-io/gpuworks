@@ -11,6 +11,7 @@ import {
   type TerminalSocket,
   type TerminalTarget,
 } from "../terminal";
+import { requestStepUp } from "../stepUp";
 import { useTranslation } from "react-i18next";
 import { apiErrorText, productMessageText } from "../apiError";
 import { terminalPreflightReason } from "../terminalMessages";
@@ -103,6 +104,28 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
             : (terminalPreflightReason(pre.host_reason ?? "", t) || t("terminalView.cannotOpen"));
           setStatus({ kind: "error", message: msg });
           return;
+        }
+        if (target === "host" && pre.host_step_up_required) {
+          if (pre.step_up_password_set === false) {
+            ended = true;
+            lockInput();
+            setStatus({ kind: "error", message: productMessageText(tCommon, { code: "STEP_UP_PASSWORD_NOT_SET", params: { action: "host_terminal" }, message: "" }) });
+            return;
+          }
+          if (pre.step_up_mfa_enrolled === false) {
+            ended = true;
+            lockInput();
+            setStatus({ kind: "error", message: productMessageText(tCommon, { code: "STEP_UP_MFA_NOT_ENROLLED", params: { action: "host_terminal" }, message: "" }) });
+            return;
+          }
+          const ok = await requestStepUp(pre.step_up_methods ?? ["password"]);
+          if (disposed) return;
+          if (!ok) {
+            ended = true;
+            lockInput();
+            setStatus({ kind: "error", message: productMessageText(tCommon, { code: "STEP_UP_REQUIRED", params: { action: "host_terminal" }, message: "" }) });
+            return;
+          }
         }
         if (target === "container" && (pre.container_allowed === false || !pre.container_supported)) {
           ended = true;
