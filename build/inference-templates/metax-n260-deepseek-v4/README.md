@@ -30,13 +30,17 @@ from this `vLLM 0.32.0` candidate because `DeepSeek-V4.1-Flash-1214` requires
 The flags mirror a long-running 8 × MetaX N260 `DeepSeek-V4-Flash` vLLM
 deployment (`--tensor-parallel-size 8`, `--max-model-len 131072`,
 `--max-num-batched-tokens 16384`, `--max-num-seqs 16`, `--enable-prefix-caching`,
-`--enable-auto-tool-choice`, `--tool-call-parser deepseek_v4`) with three
+`--enable-auto-tool-choice`, `--tool-call-parser deepseek_v4`) with four
 conservative additions for `vllm-metax 0.32.0` + GPUWorks:
 
 - `--gpu-memory-utilization 0.9` (slightly below `0.92` for graph/KV headroom);
 - `--block-size 256` (required by `MacaDeepseekV4IndexerBackend` in `vllm_metax 0.32.0`);
 - `--tokenizer-mode deepseek_v4`, `--reasoning-parser deepseek_v4`, and
-  `--reasoning-config` matching the built-in `deepseek-v4-flash` vLLM profiles.
+  `--reasoning-config` matching the built-in `deepseek-v4-flash` vLLM profiles;
+- `VLLM_ENGINE_READY_TIMEOUT_S=1800` (explicitly set because custom entrypoint
+  `[/opt/conda/bin/vllm, serve]` does not receive automatic vLLM startup-timeout
+  injection, preventing vLLM's 600 s EngineCore default from aborting 277–286 GiB
+  8-GPU cold loads).
 
 Experimental runtime tuning (MRV2, MTP speculative decoding, custom Inductor
 fusions, `METAX_W8A8_LMHEAD=1`) is intentionally left off until baseline
@@ -49,20 +53,22 @@ agent's multi-card device grant controls card visibility.
 1. In GPUWorks, open **Inference Templates → Import Template** and upload
    `build/inference-templates/metax-n260-deepseek-v4/deepseek-v4-flash.yaml`.
 2. Deploy on a single Linux amd64 Docker node with 8 × MetaX N260 (64 GiB HBM).
-   The spec declares public `image_sources` on Docker Hub and Huawei SWR.
+   The spec uses the canonical Docker Hub runner ref (`image`) with a public
+   Huawei SWR pull source in `image_sources`.
 
 ## Verification Status
 
 - **Control-plane & wheel audit (2026-12-30, no 8-card hardware yet)**:
   - Verified statically that `vllm_metax 0.32.0+g97189b` in
-    `gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1` (`sha256:ea44dc5a0b5f68e448b875ec1d2ddf5b15f2ea8b1e474b17e16b3917d5dbc38c`)
+    `gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1` (`sha256:12a16875e47f951e886425aae6930a76065970b838d335d4624a9d45d016268c`)
     includes `DeepseekV4ForCausalLM`, `DeepseekV4FlashMLAAttention`,
     `compressed-tensors` INT8 W8A8 MoE configs, and `MacaDeepseekV4IndexerBackend`
     (`block_size=256`).
   - Verified via `internal/server/inferencecatalog/seed/metax_deepseek_v4_candidate_test.go`
-    that strict YAML import, `deploy.Materialize`, and `planning.Input.Evaluate`
-    pass on a simulated 8 × 64 GiB `MXN260` node (`TP=8`, zero warnings,
-    `~3.5M–3.7M` estimated KV tokens) and reject 2-card / 4-card / 48 GiB placements.
+    that strict YAML import (`ImportUserInferenceCatalog`), `deploy.Materialize`,
+    `deploy.ResolveLaunch`, and `planning.Input.Evaluate` pass on a simulated
+    8 × 64 GiB `MXN260` node (`TP=8`, zero warnings, `~3.4M–3.6M` estimated KV
+    tokens) and reject 2-card / 4-card / 48 GiB placements.
 - **Pending real 8 × MetaX N260 hardware validation**:
   - Live engine startup on `maca3.9.0-vllm0.32.0-r1` (confirming `mcoplib 0.4.15`
     op compatibility on the `DeepseekV4` forward path and actual KV cache sizing);

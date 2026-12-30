@@ -35,6 +35,9 @@ func TestMetaXN260DeepSeekV4CandidateTemplate(t *testing.T) {
 	if len(parsed.Models) != 2 {
 		t.Fatalf("got %d models, want 2", len(parsed.Models))
 	}
+	if warnings := inferencecatalog.CatalogWarnings(parsed); len(warnings) != 0 {
+		t.Fatalf("unexpected catalog warnings: %+v", warnings)
+	}
 
 	cat, err := Catalog()
 	if err != nil {
@@ -62,6 +65,53 @@ func TestMetaXN260DeepSeekV4CandidateTemplate(t *testing.T) {
 	}{
 		"deepseek-ai/deepseek-v4-flash":      {repoID: "metax-tech/DeepSeek-V4-Flash-FlexSMQ-AWQ-W8A8", memMiB: 40000},
 		"deepseek-ai/deepseek-v4-flash-0731": {repoID: "metax-tech/DeepSeek-V4-Flash-0731-W8A8", memMiB: 41000},
+	}
+
+	// Verify user import merges into seeded built-in models without replacing upstream specs or metadata.
+	upstreamSeed := make([]inferencecatalog.InferenceModel, 0, len(wantModels))
+	for modelID := range wantModels {
+		base, ok := builtinByID[modelID]
+		if !ok {
+			t.Fatalf("built-in catalog missing model %q", modelID)
+		}
+		upstreamSeed = append(upstreamSeed, base)
+	}
+	upstreamRows, err := inferencecatalog.ToFlatStoreModels(inferencecatalog.FlatCatalog{Models: upstreamSeed})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ReconcileInferenceCatalog(upstreamRows); err != nil {
+		t.Fatal(err)
+	}
+	userRows, err := inferencecatalog.ToFlatStoreModels(parsed)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ImportUserInferenceCatalog(userRows, false); err != nil {
+		t.Fatalf("ImportUserInferenceCatalog: %v", err)
+	}
+	for modelID := range wantModels {
+		gotModel, err := st.InferenceModelByModelID(modelID)
+		if err != nil {
+			t.Fatalf("InferenceModelByModelID(%q): %v", modelID, err)
+		}
+		var sawUpstream, sawUser bool
+		for _, s := range gotModel.Specs {
+			if s.Source == "upstream" {
+				sawUpstream = true
+			}
+			if s.Name == "w8a8-vllm-metax-n260-tp8" && s.Source == "user" {
+				sawUser = true
+			}
+		}
+		if !sawUpstream || !sawUser {
+			t.Fatalf("%s: expected both upstream and imported user specs, got %d specs (upstream=%v user=%v)", modelID, len(gotModel.Specs), sawUpstream, sawUser)
+		}
+	}
+
+	eng, err := deploy.SelectEngine(deploy.EngineVLLM)
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	for _, imported := range parsed.Models {
@@ -106,6 +156,9 @@ func TestMetaXN260DeepSeekV4CandidateTemplate(t *testing.T) {
 				if _, exists := spec.Env[forbidden]; exists {
 					t.Errorf("spec env must not set %s", forbidden)
 				}
+			}
+			if got := spec.Env["VLLM_ENGINE_READY_TIMEOUT_S"]; got != "1800" {
+				t.Errorf("spec env VLLM_ENGINE_READY_TIMEOUT_S = %q, want 1800", got)
 			}
 			for _, pair := range [][2]string{
 				{"--tensor-parallel-size", "8"},
@@ -272,6 +325,55 @@ func TestMetaXN260DeepSeekV4CandidateTemplate(t *testing.T) {
 						for _, w := range out.Warnings {
 							if w.Code == messages.WarningPlanningKVBelowContext {
 								t.Fatalf("unexpected KV-below-context warning: %+v", w)
+							}
+						}
+						if tc.name == "auto_8x64GiB_N260" {
+							launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
+								Engine:                   eng,
+								Image:                    spec.Image,
+								Entrypoint:               spec.Entrypoint,
+								APIContract:              spec.API,
+								TemplateShmBytes:         spec.ShmBytes,
+								TemplateMemlockUnlimited: spec.MemlockUnlimited,
+								DefaultStartTimeoutSec:   1800,
+								Params: deploy.Params{
+									Vendor:         accelerator.VendorMetaX,
+									RuntimeDriver:  accelerator.RuntimeDocker,
+									ModelPath:      "/model",
+									ServedName:     base.ModelID,
+									APIPort:        30000,
+									AssignedGPUs:   8,
+									TensorParallel: 8,
+									NNodes:         1,
+									Quick:          materialized.Quick,
+									TemplateArgs:   materialized.TemplateResidual,
+									TemplateEnv:    spec.Env,
+								},
+							})
+							if err != nil {
+								t.Fatalf("ResolveLaunch: %v", err)
+							}
+							if len(launch.Argv) == 0 || launch.Argv[0] != "/model" {
+								t.Fatalf("launch argv = %v, want /model first", launch.Argv)
+							}
+							if tp, ok := deploy.LaunchFlag(launch.Argv, "--tensor-parallel-size"); !ok || tp != "8" {
+								t.Fatalf("launch --tensor-parallel-size = %q (%v), want 8", tp, ok)
+							}
+							tpCount := 0
+							for _, a := range launch.Argv {
+								if a == "--tensor-parallel-size" {
+									tpCount++
+								}
+							}
+							if tpCount != 1 {
+								t.Fatalf("launch --tensor-parallel-size count = %d, want 1 (argv=%v)", tpCount, launch.Argv)
+							}
+							if launch.ShmBytes != 16<<30 || !containsArgumentPair(launch.DockerArgs, "--ulimit", "memlock=-1:-1") {
+								t.Fatalf("launch shm=%d docker_args=%v, want 16GiB + --ulimit memlock=-1:-1", launch.ShmBytes, launch.DockerArgs)
+							}
+							if launch.Env["VLLM_ENGINE_READY_TIMEOUT_S"] != "1800" || launch.EngineStartTimeoutSeconds != 1800 || launch.StartTimeoutSeconds != 1830 || launch.StartTimeoutConflict {
+								t.Fatalf("startup budget = (env=%q engine=%d start=%d conflict=%v), want (1800, 1800, 1830, false)",
+									launch.Env["VLLM_ENGINE_READY_TIMEOUT_S"], launch.EngineStartTimeoutSeconds, launch.StartTimeoutSeconds, launch.StartTimeoutConflict)
 							}
 						}
 					} else if !slices.ContainsFunc(out.Result.Explain.Rejected, func(r scheduler.Rejected) bool {

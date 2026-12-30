@@ -52,6 +52,7 @@ models:
     env:
       MACA_SMALL_PAGESIZE_ENABLE: '1'
       OMP_NUM_THREADS: '4'
+      VLLM_ENGINE_READY_TIMEOUT_S: '1800'
     placement:
       max_nodes: 1
       language: starlark
@@ -121,6 +122,7 @@ models:
     env:
       MACA_SMALL_PAGESIZE_ENABLE: '1'
       OMP_NUM_THREADS: '4'
+      VLLM_ENGINE_READY_TIMEOUT_S: '1800'
     placement:
       max_nodes: 1
       language: starlark
