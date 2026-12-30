@@ -340,11 +340,10 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	}
 	if params.PD != nil && params.PD.mode().NVLink {
 		launch.NVLinkCards = params.PD.NVLinkCards
-		groupArgs, err := nvlinkNamespaceArgs(input.TemplateDockerArgs, overrides.DockerArgs)
+		input.TemplateDockerArgs, err = nvlinkNamespaceArgs(input.TemplateDockerArgs, overrides.DockerArgs)
 		if err != nil {
 			return ResolvedLaunch{}, nil, err
 		}
-		input.TemplateDockerArgs = groupArgs
 	}
 	engram := inspectEngramLaunch(launch.Entrypoint, launch.Argv)
 	engramShared := engram.state.shared
