@@ -11,7 +11,7 @@
   (complementing the verified built-in 1 × 48 GB `int4-vllm-amd-gfx1100-w7900`
   profile):
   - `int4-vllm-amd-gfx1100-mtp`: 1 × 48 GB INT4 (`RedHatAI/Qwen3.8-27B-INT4`)
-    enabling the bundled `model_mtp.safetensors` (`qwen3_5_mtp`, `k=3`) and
+    enabling the bundled `model_mtp.safetensors` (`mtp`, `k=3`) and
     `--attention-backend TRITON_ATTN`.
   - `bf16-vllm-amd-gfx1100-tp2`: 2 × 48 GB full-precision BF16
     (`Qwen/Qwen3.8-27B`, `TP=2`, 64K context).
