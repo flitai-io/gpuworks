@@ -258,10 +258,12 @@ weights:
 Each rank of a multi-node deployment then downloads and mounts only its own part (decision in [ADR 0076](../adr/0076-rank-scoped-weights.md)):
 
 - At create, the subfolder is expanded for every rank into one model artifact per rank (same provider, repository and revision, own subfolder). Rank 0's artifact is the deployment's model; the other ranks' bindings are kept in the deployment snapshot and never resolved from the catalog again.
+- Quick registration expands the rank variable to zero. An existing repository artifact must match rank zero and any known revision. A known different revision is ineligible.
+- For local DSW weights, register the complete directory once with the matching repository ID and select that model. Each direct child (`rank0/`, `rank1/` and so on) must contain its own DSW weights and companions. Creation checks that the group matches the requested nodes. An incomplete or inconsistent group fails before transfer. The original registration remains the only list entry. Each peer receives its own directory.
 - Each node's download task, model marker and local model identity are its rank's subfolder. Admission, disk budgeting and preparation progress are per rank too: rank `r`'s node reserves disk only for rank `r`'s artifact, and a node that already holds that subfolder counts no download.
 - The mount keeps the repository-relative paths: in rank `r`'s container the weights are under `${GPUWORKS_MODEL_PATH}/rank<r>/…`, so the command writes `${GPUWORKS_MODEL_PATH}/rank${GPUWORKS_NODE_RANK}/…`.
 - `weight_bytes` (and `runtime_weight_bytes`) state one rank's size; the memory estimate multiplies it back to the group's weights.
-- A subfolder may name only the rank variable; either every source of one weights block (the spec's own or a component's) names it or none does; it cannot be combined with `pd_mode`, nor deployed as PD (`RANK_WEIGHTS_PD_UNSUPPORTED`). A request that names `model_id` must name rank 0's artifact (`RANK_WEIGHTS_MODEL_NOT_RANK_ZERO`). On a single-node deployment `${GPUWORKS_NODE_RANK}` is `0` (as the variable table states), so it reads rank 0's part only; how many parts exist is the recipe's to decide, and the platform does not check the deployment's node count against it.
+- A subfolder may name only the rank variable; either every source of one weights block (the spec's own or a component's) names it or none does; it cannot be combined with `pd_mode`, nor deployed as PD (`RANK_WEIGHTS_PD_UNSUPPORTED`). For a repository, an explicit `model_id` must name rank 0's artifact (`RANK_WEIGHTS_MODEL_NOT_RANK_ZERO`). On a single-node deployment `${GPUWORKS_NODE_RANK}` is `0` (as the variable table states), so it reads rank 0's part only; how many parts exist is the recipe's to decide, and the platform does not check the deployment's node count against it.
 
 Components can be rank-scoped too, each weights block deciding on its own. The typical shape is a primary model the same on every rank beside an auxiliary component split per rank (for example a TensorFold TP2 recipe on two GB10 nodes: the EXL3 pack is the same on both, and the Engram tables have one part each under `rank0/` and `rank1/`):
 
@@ -957,7 +959,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: c7802809c3d1a55c04b154b72206569ba0d5115d1b54316d2d1078865922bf53 ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
 
-<!-- translation-source-sha256: da0b0a8be2391dca43fb283b931a3583caec9c661ce1118fe70a91643b7bda93 ### weights.sources: Compact Single-Key Form -->
+<!-- translation-source-sha256: 54b4643d407933ff97292ae2a7a018c3e1bc85f1596e36c02eddd75142b66bcb ### weights.sources: Compact Single-Key Form -->
 
 <!-- translation-source-sha256: bee9f386d67fd025872be87fc0d6417ca7ea768faa95f1e839f32af63e0822f4 ### image_sources: Image Sources Declared by the Template -->
 

@@ -67,6 +67,9 @@ type Entry struct {
 	// FallbackConfig is relative to the inspected directory. Only a
 	// single surviving entry can supply it, and only if config.json is absent.
 	FallbackConfig string `json:"-"`
+	// RankSubfolders indexes a complete group by the ranks in its weight
+	// headers. These are child names relative to this entry, not file paths.
+	RankSubfolders []string `json:"-"`
 }
 
 type Reference struct {

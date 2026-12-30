@@ -129,4 +129,35 @@ func TestRankScopedAdmissionCountsTheRanksArtifact(t *testing.T) {
 	if out := in.Evaluate(st); out.Result.OK || out.Result.Message.Code != scheduler.ReasonInsufficientDisk {
 		t.Fatalf("rank 0's artifact on rank 1's node = %+v, want insufficient disk", out.Result)
 	}
+
+	// Per-directory bytes include companions of different sizes. The same
+	// two-GiB disk should fit only the smaller of these two candidates.
+	node.PathUsage = `[{"kind":"models","available_bytes":2147483648}]`
+	selection.RankWeights[0].LocalRootID = 3
+	for _, size := range []int64{1 << 30, 3 << 30} {
+		selection.RankWeights[0].LocalBytes = size
+		in.WeightModel, in.WeightRanks = rankWeightModel(selection, models[0], 0)
+		out := in.Evaluate(st)
+		if out.Result.OK != (size < 2<<30) || out.Breakdown.WeightBytes != 8<<30 {
+			t.Errorf("disk candidate %d: admitted %t, estimated memory %d", size, out.Result.OK, out.Breakdown.WeightBytes)
+		}
+	}
+}
+
+func TestLocalRankRuntimeBudget(t *testing.T) {
+	sel := rankSelection()
+	if rankRuntimeWeightBytes(sel) != 0 {
+		t.Fatal("public weights lost their existing fallback")
+	}
+	for rank := range sel.RankWeights {
+		sel.RankWeights[rank].LocalRootID = 3
+		sel.RankWeights[rank].LocalBytes = int64(rank+1) << 30
+	}
+	if got := rankRuntimeWeightBytes(sel); got != 2<<30 {
+		t.Fatalf("largest rank = %d", got)
+	}
+	sel.RuntimeWeightBytes = 1 << 29
+	if got := rankRuntimeWeightBytes(sel); got != 1<<29 {
+		t.Fatalf("explicit runtime = %d", got)
+	}
 }

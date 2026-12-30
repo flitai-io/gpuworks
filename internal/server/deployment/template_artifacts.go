@@ -39,7 +39,7 @@ func (s *Service) templateWeightForPlanning(source weightSource, original *store
 	if findErr != nil && findErr != store.ErrNotFound {
 		return nil, findErr
 	}
-	models, err := s.d.Store.ListModels(source.RepoID)
+	models, err := s.d.Store.VisibleModels(source.RepoID)
 	if err != nil {
 		return nil, err
 	}

@@ -244,6 +244,9 @@ func nodeRowsOf(tx *gorm.DB, ids []uint) *gorm.DB {
 // holds of those nodes, and unlinks the cloud instances that were them.
 func deleteNodeRows(tx *gorm.DB, ids []uint) error {
 	return inChunks(ids, func(chunk []uint) error {
+		if err := detachLocalRankSources(tx, nodeRowsOf(tx, chunk).Model(&ModelFile{}).Select("id")); err != nil {
+			return err
+		}
 		for _, model := range nodeKeyedRows {
 			if err := nodeRowsOf(tx, chunk).Delete(model).Error; err != nil {
 				return err

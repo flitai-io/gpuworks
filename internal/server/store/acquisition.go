@@ -88,7 +88,7 @@ func (s *Store) FindModelArtifactAnyRevision(sourceID, source, subfolder string,
 	if err != nil {
 		return nil, err
 	}
-	query := s.db.Where("lower(source) = ? AND lower(source_id) = ? AND artifact_subfolder = ?", strings.ToLower(strings.TrimSpace(source)), strings.ToLower(strings.TrimSpace(sourceID)), subfolder)
+	query := visibleModels(s.db).Where("lower(source) = ? AND lower(source_id) = ? AND artifact_subfolder = ?", strings.ToLower(strings.TrimSpace(source)), strings.ToLower(strings.TrimSpace(sourceID)), subfolder)
 	if nodeID != 0 {
 		query = query.Clauses(clause.OrderBy{Expression: clause.Expr{SQL: "CASE WHEN EXISTS (SELECT 1 FROM model_files WHERE model_files.model_id = models.id AND model_files.node_id = ? AND model_files.state IN ('present', 'registered')) THEN 0 ELSE 1 END, models.id ASC", Vars: []any{nodeID}}})
 	} else {

@@ -39,7 +39,7 @@ func (s *Service) resolveDeploymentModelFromTemplate(ctx context.Context, modelI
 		if modelID == 0 {
 			return nil, store.ErrNotFound
 		}
-		model, err := s.d.Store.GetModel(modelID)
+		model, err := s.d.Store.GetVisibleModel(modelID)
 		if err != nil {
 			return nil, err
 		}
@@ -53,20 +53,28 @@ func (s *Service) resolveDeploymentModelFromTemplate(ctx context.Context, modelI
 		return nil, store.ErrNotFound
 	}
 	var model *store.Model
+	selection.localRanks = nil
 	if modelID != 0 {
-		requested, err := s.d.Store.GetModel(modelID)
+		requested, err := s.d.Store.GetVisibleModel(modelID)
 		if err != nil {
 			return nil, err
 		}
-		if !templateWeightMatchesAnySource(append(SpecWeightSources(selection.Spec), selection.Weight), requested) {
-			return nil, productError(messages.ErrorTemplateModelMismatch,
-				fmt.Sprintf("model_id %d conflicts with template model %s@%s", modelID, selection.Weight.RepoID, selection.Weight.Revision),
-				map[string]any{"model_id": modelID, "repo_id": selection.Weight.RepoID, "revision": selection.Weight.Revision})
+		if source, ok := selection.localRankSource(requested); ok && !s.target.Managed() {
+			model, err = s.planLocalRanks(selection, requested, source)
+			if err != nil {
+				return nil, err
+			}
+		} else {
+			if !templateWeightMatchesAnySource(append(SpecWeightSources(selection.Spec), selection.Weight), requested) {
+				return nil, productError(messages.ErrorTemplateModelMismatch,
+					fmt.Sprintf("model_id %d conflicts with template model %s@%s", modelID, selection.Weight.RepoID, selection.Weight.Revision),
+					map[string]any{"model_id": modelID, "repo_id": selection.Weight.RepoID, "revision": selection.Weight.Revision})
+			}
+			if err := checkRankZeroModel(selection.Weight, requested); err != nil {
+				return nil, err
+			}
+			model = requested
 		}
-		if err := checkRankZeroModel(selection.Weight, requested); err != nil {
-			return nil, err
-		}
-		model = requested
 	}
 	if model == nil {
 		model, err = s.selectionWeightModel(selection, lookupSource(selection.Weight), selection.Model, selection.Spec.Engine, selection.Spec.Quantization, selection.Spec.WeightBytes, selection.NodeID, selection.StoragePins, selection.rankScoped(), selection.ExplicitProvider)
@@ -84,8 +92,10 @@ func (s *Service) resolveDeploymentModelFromTemplate(ctx context.Context, modelI
 	if deploy.RankScopedSubfolder(template) {
 		selection.Weight.Subfolder = template
 	}
-	if err := s.resolveRankWeights(selection, model, template); err != nil {
-		return nil, err
+	if selection.localRanks == nil {
+		if err := s.resolveRankWeights(selection, model, template); err != nil {
+			return nil, err
+		}
 	}
 	if err := s.resolveTemplateComponentModels(selection, model); err != nil {
 		return nil, err
@@ -110,7 +120,7 @@ func (s *Service) applyCatalogEstimationConfig(selection *templateSelection, mod
 		return
 	}
 	model.Meta = selection.Model.ModelConfig
-	if selection.previewWeights {
+	if selection.previewWeights || selection.localRanks != nil {
 		return
 	}
 	if _, err := s.d.Store.UpsertModel(model); err != nil {

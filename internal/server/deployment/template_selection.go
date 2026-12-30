@@ -60,6 +60,9 @@ type templateSelection struct {
 	WeightRanks int
 	RankWeights []deploy.RankWeight
 
+	// localRanks names the copies of a local root to verify at create.
+	localRanks *localRankWeights
+
 	// pendingRankModels and pendingComponentModels hold resolved in-memory
 	// models when previewWeights defers registration to the deployment create
 	// transaction (ADR 0104 decision 2).

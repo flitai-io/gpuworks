@@ -238,6 +238,7 @@
     "advanced": "Advanced options",
     "revisionNote": "Blank uses the platform default branch",
     "revisionPlaceholder": "Leave blank to use the platform default branch",
+    "localRanks": "Found all {{count}} weight shards. Register the directory once.",
     "localParsed": "Local model parsed",
     "directoryURL": "Directory URL",
     "directoryURLLabel": "Directory",

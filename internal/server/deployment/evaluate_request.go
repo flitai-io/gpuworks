@@ -112,7 +112,7 @@ func (s *Service) evaluateTemplateSelection(req *dto.DeployRequest, hardware tem
 // registering artifacts: a refused placement must never persist weights.
 func (s *Service) featurePreviewModel(id uint, selection templateSelection) (*store.Model, error) {
 	if id != 0 {
-		return s.d.Store.GetModel(id)
+		return s.d.Store.GetVisibleModel(id)
 	}
 	if selection.Model != nil {
 		return &store.Model{Arch: selection.Model.Architecture}, nil

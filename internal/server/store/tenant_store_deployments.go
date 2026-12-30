@@ -302,6 +302,13 @@ func (t *TenantStore) createDeployment(a Audit, d *Deployment, reqs nodelabel.Re
 		var registered []AuditObject
 		if config != nil {
 			var err error
+			if plan := config.spec.LocalRanks; plan != nil {
+				for i := range plan.Files {
+					if t.s.modelFiles.deleting(modelFileRef(&plan.Files[i])) {
+						return ErrCacheDeletionPending
+					}
+				}
+			}
 			if registered, err = registerTemplateModelsTx(tx, d, &config.spec); err != nil {
 				return err
 			}
@@ -361,6 +368,7 @@ func (t *TenantStore) createDeployment(a Audit, d *Deployment, reqs nodelabel.Re
 // model row (ADR 0104 decision 2).
 func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeploymentSpec) ([]AuditObject, error) {
 	var registered []AuditObject
+	inserted := map[uint]bool{}
 	registerOne := func(m *Model) error {
 		if m == nil || m.ID != 0 {
 			return nil
@@ -370,8 +378,14 @@ func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeployme
 		if err != nil {
 			return err
 		}
+		// Another create may have registered a rank since inspection. Do
+		// not replace the inspected size with a different winning row.
+		if spec.LocalRanks != nil && !created && m.Source == "local" && m.ArtifactSubfolder != "" && got.WeightBytes != m.WeightBytes {
+			return ErrStateChanged
+		}
 		*m = *got
 		if created {
+			inserted[got.ID] = true
 			registered = append(registered, RegisteredModelAuditObject(got))
 		}
 		return nil
@@ -400,6 +414,14 @@ func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeployme
 	}
 	for _, extra := range spec.ExtraModels {
 		if err := registerOne(extra); err != nil {
+			return nil, err
+		}
+	}
+	if spec.LocalRanks != nil {
+		if err := bindLocalRanksTx(tx, spec.LocalRanks, spec.PrimaryModel, inserted); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrStateChanged
+			}
 			return nil, err
 		}
 	}

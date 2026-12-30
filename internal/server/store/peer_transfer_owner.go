@@ -71,7 +71,7 @@ func (s *Store) SetModelSyncDownloadRequiredCode(ref FileRef, id, message, code 
 		}
 		return err
 	}
-	q := s.db.Model(&ModelFile{}).Where("id = ? AND state NOT IN ?", row.ID, []string{proto.MFPresent, proto.MFRegistered, proto.MFDeleting, proto.MFCanceled})
+	q := writableModelFiles(s.db.Model(&ModelFile{})).Where("id = ? AND state NOT IN ?", row.ID, []string{proto.MFPresent, proto.MFRegistered, proto.MFDeleting, proto.MFCanceled})
 	if id != "" {
 		q = q.Where("transfer_id = ?", id)
 	}

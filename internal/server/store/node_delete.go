@@ -97,7 +97,10 @@ func nodeUsers(db *gorm.DB, nodeIDs []uint) (map[uint][]uint, error) {
 	}
 	var placed []struct{ DeploymentID, NodeID uint }
 	if err := acrossTenants(db).db.Raw(`SELECT deployment_id, node_id FROM instances WHERE node_id IN @ids AND state NOT IN @leaving
-UNION SELECT id, node_id FROM deployments WHERE node_id IN @ids`,
+UNION SELECT id, node_id FROM deployments WHERE node_id IN @ids
+UNION SELECT d.id, f.node_id FROM deployments d
+JOIN local_rank_links l ON l.rank_model_id = d.model_id
+JOIN model_files f ON f.id = l.source_file_id WHERE f.node_id IN @ids AND f.node_id > 0`,
 		map[string]any{"ids": nodeIDs, "leaving": nodeLeavingStates}).Scan(&placed).Error; err != nil {
 		return nil, err
 	}

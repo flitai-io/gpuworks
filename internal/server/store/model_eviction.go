@@ -71,6 +71,9 @@ func (s *Store) evictModelFile(ref FileRef, removed *ModelFile) (ModelFileEvicti
 		}
 		out.LogicalBytes = mf.SizeBytes
 		out.PhysicalBytes = mf.Downloaded
+		if err := detachLocalRankSource(tx, mf.ID); err != nil {
+			return err
+		}
 		deletedID = mf.ID
 		return tx.Delete(&mf).Error
 	})
@@ -186,6 +189,9 @@ func modelFilesInUse(db *gorm.DB, rows []ModelFile) (map[uint][]uint, error) {
 		if row.NodeID != 0 {
 			models[row.ModelID] = true
 		}
+	}
+	if err := localRankSourceUsers(db, ids, out); err != nil {
+		return nil, err
 	}
 	var reads []struct {
 		ModelFileID  uint

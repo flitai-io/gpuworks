@@ -89,3 +89,37 @@ func TestRankWeightsSnapshotWire(t *testing.T) {
 		t.Fatalf("old snapshot = %+v %v", old, err)
 	}
 }
+
+func TestLocalRankMountAndRegistration(t *testing.T) {
+	sel := CatalogSelection{RankWeights: []RankWeight{
+		{Rank: 0, StoreModelID: 22, LocalRootID: 10, Subfolder: "rank0", LocalBytes: 8},
+		{Rank: 1, StoreModelID: 23, LocalRootID: 10, Subfolder: "rank1", LocalBytes: 9},
+	}}
+	wire, err := sel.Encode()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sel, err = DecodeCatalogSelection(wire)
+	if err != nil || sel.UserModelID(22) != 10 || sel.UserModelID(7) != 7 || sel.RankWeights[1].LocalBytes != 9 {
+		t.Fatalf("local rank snapshot %s: %v", wire, err)
+	}
+	input := ResolveLaunchInput{
+		Engine:             launchTestEngine{launch: ResolvedLaunch{Argv: []string{"--model", "/model"}}},
+		ContainerOverrides: ContainerOverrides{ModelMountPath: "/override"},
+		LocalRankDirectory: sel.LocalRankDirectory(1),
+	}
+	got, err := ResolveLaunch(input)
+	if err != nil || got.ModelMount != "/override/rank1" || len(got.Argv) != 2 || got.Argv[1] != "/override" {
+		t.Fatalf("mount %q command %v: %v", got.ModelMount, got.Argv, err)
+	}
+	for _, invalid := range []string{".", "..", "../rank1", "/rank1", "rank1/nested"} {
+		input.LocalRankDirectory = invalid
+		if _, err := ResolveLaunch(input); err == nil {
+			t.Errorf("accepted %q", invalid)
+		}
+	}
+	sel.RankWeights[0].LocalRootID = 0
+	if sel.UserModelID(22) != 22 || sel.LocalRankDirectory(0) != "" {
+		t.Error("changed public artifact")
+	}
+}

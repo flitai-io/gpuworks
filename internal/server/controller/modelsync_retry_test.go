@@ -174,24 +174,161 @@ func TestPeerRelayBusyRestorationPreservesFirstAutomaticGroupRate(t *testing.T) 
 // absolute one, which the receiver refuses.
 func TestARelayBusyRestartAsksForTheRelativePath(t *testing.T) {
 	st, model, src, dst, file := setupModelSyncController(t)
+	assertRelayBusyRestart(t, st, model, src, dst, file, relModelPath(model))
+}
+
+func setupLocalRankSync(t *testing.T) (*store.Store, *store.Model, *store.Node, *store.Node, *store.ModelFile) {
+	t.Helper()
+	st, _, src, dst, _ := setupModelSyncController(t)
+	root, file, err := st.RegisterLocalModel(&store.Model{Source: "local", SourceID: "org/split", Revision: "local", Name: "split", WeightBytes: 30},
+		store.FileRef{NodeID: src.ID}, "/models/split", 30, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranks := []*store.Model{
+		{Source: root.Source, SourceID: root.SourceID, Revision: root.Revision, Name: root.Name, ArtifactSubfolder: "rank0", WeightBytes: 20},
+		{Source: root.Source, SourceID: root.SourceID, Revision: root.Revision, Name: root.Name, ArtifactSubfolder: "rank1", WeightBytes: 10},
+	}
+	dep, err := st.InTenant(store.DefaultTenantID).CreateDeploymentFromTemplate(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"),
+		&store.Deployment{Name: "split", ServedName: "split", OwnerAccountID: 1}, nil, store.TemplateDeploymentSpec{
+			PrimaryModel: ranks[0], ExtraModels: ranks[1:],
+			LocalRanks: &store.LocalRankPlan{RootModelID: root.ID, Files: []store.ModelFile{*file}, Models: ranks},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	rank := ranks[1]
+	target, err := st.EnsureModelAcquisition(store.FileRef{ModelID: rank.ID, NodeID: dst.ID}, relModelPath(rank), dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return st, rank, src, dst, target
+}
+
+func TestLocalRankRelayBusyRestartKeepsTheAllocatedDirectory(t *testing.T) {
+	st, rank, src, dst, file := setupLocalRankSync(t)
+	if file.Path == relModelPath(rank) {
+		t.Fatal("derived rank has no generation-specific directory")
+	}
+	assertRelayBusyRestart(t, st, rank, src, dst, file, file.Path)
+}
+
+func TestLocalRankWithoutPeerDoesNotStartPublicDownload(t *testing.T) {
+	st, rank, src, dst, file := setupLocalRankSync(t)
+	hub := &modelSyncHub{online: map[string]bool{"dst": true}, called: make(chan struct{}), release: make(chan struct{})}
+	c := New(st, hub, nil)
+	if handled, err := c.syncModelWithin(context.Background(), dst, rank, file, nil); err != nil || !handled {
+		t.Fatalf("no-source sync handled=%v err=%v", handled, err)
+	}
+	got, err := st.ModelFileByID(file.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.State != proto.MFDownloadRequired || got.TransferErrorCode != messages.ErrorPeerNoSource || len(hub.updates) != 0 {
+		t.Fatalf("expected missing peer without download, got file=%+v pushes=%d", got, len(hub.updates))
+	}
+	// A second pass with no source must not reschedule itself via another
+	// row update. Once the source is online the normal reconcile may start it.
+	c.trySyncModelFromPeer(t.Context(), dst, rank, got)
+	if after, err := st.ModelFileByID(file.ID); err != nil || !after.UpdatedAt.Equal(got.UpdatedAt) {
+		t.Fatalf("rewrote missing-peer status: %+v, err=%v", after, err)
+	}
+	hub.online[src.UUID] = true
+	c.trySyncModelFromPeer(t.Context(), dst, rank, got)
+	select {
+	case <-hub.called:
+	case <-time.After(2 * time.Second):
+		t.Fatal("did not resume automatic sync after source reconnected")
+	}
+	hub.mu.Lock()
+	req := hub.requests[0]
+	hub.mu.Unlock()
+	if _, err := c.Transfers().Cancel(t.Context(), rank.ID, dst.UUID); err != nil {
+		t.Fatal(err)
+	}
+	waitForModelSyncIdle(t, c, store.ModelFileKey(file.ID))
+	if req.SourcePath != "/models/split/rank1" || req.TargetPath != file.Path || req.ExpectedFileBytes != rank.WeightBytes {
+		t.Fatalf("wrong rank after recovery: %+v", req)
+	}
+	canceled, err := st.ModelFileByID(file.ID)
+	if err != nil || canceled.TransferErrorCode != messages.ErrorPeerTransferCanceled {
+		t.Fatalf("expected explicit cancellation: %+v, err=%v", canceled, err)
+	}
+	c.trySyncModelFromPeer(t.Context(), dst, rank, canceled)
+	if after, err := st.ModelFileByID(file.ID); err != nil || after.TransferErrorCode != messages.ErrorPeerTransferCanceled || hub.requestCount() != 1 {
+		t.Fatalf("restarted canceled rank: %+v, err=%v", after, err)
+	}
+}
+
+func TestLocalRankMissingSourceDoesNotBecomeACache(t *testing.T) {
+	st, rank, src, _, _ := setupLocalRankSync(t)
+	file, err := st.ModelFileByModelNode(rank.ID, src.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.UpdateModelFileStatus(src.ID, proto.ModelFileStatus{
+		Key: store.ModelFileKey(file.ID), Acquisition: proto.ModelAcquireRegistered, State: proto.MFAbsent, Path: file.Path,
+	}); err != nil {
+		t.Fatal(err)
+	}
+	absent, err := st.ModelFileByID(file.ID)
+	if err != nil || absent.State != proto.MFAbsent {
+		t.Fatalf("missing source = %+v, err=%v", absent, err)
+	}
+	hub := &modelSyncHub{online: map[string]bool{"src": true}}
+	c := New(st, hub, nil)
+	if handled, err := c.syncModelWithin(context.Background(), src, rank, absent, nil); err != nil || !handled {
+		t.Fatalf("missing source handled=%v err=%v", handled, err)
+	}
+	got, err := st.ModelFileByID(file.ID)
+	if err != nil || got.State != proto.MFAbsent || got.Path != file.Path || got.Acquisition != proto.ModelAcquireRegistered || len(hub.updates) != 0 {
+		t.Fatalf("missing source repurposed: %+v pushes=%d err=%v", got, len(hub.updates), err)
+	}
+}
+
+func TestLocalRankIndependentlyRegisteredKeepsOrdinaryPeerPaths(t *testing.T) {
+	st, _, src, _, _ := setupModelSyncController(t)
+	model, _, err := st.RegisterLocalModel(&store.Model{Source: "local", SourceID: "org/split", Revision: "local", Name: "split", ArtifactSubfolder: "rank0"},
+		store.FileRef{NodeID: src.ID}, "/models/split/rank0", 10, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for existing, want := range map[string]string{"custom/rank0": "custom/rank0", "/models/split/rank0": relModelPath(model)} {
+		got, derived, err := peerModelTarget(st, model, existing)
+		if err != nil || derived || got != want {
+			t.Fatalf("target for %q = %q, derived=%v err=%v, want %q", existing, got, derived, err, want)
+		}
+	}
+}
+
+func assertRelayBusyRestart(t *testing.T, st *store.Store, model *store.Model, src, dst *store.Node, file *store.ModelFile, rel string) {
+	t.Helper()
 	ref := store.FileRef{ModelID: file.ModelID, StorageID: file.StorageID, NodeID: file.NodeID}
 	if err := st.BeginModelSync(ref, src.ID, "before-busy", file.SizeBytes); err != nil {
 		t.Fatal(err)
 	}
 	key := store.ModelFileKey(file.ID)
-	rel := relModelPath(model)
 	if err := st.UpdateModelFileStatus(dst.ID, proto.ModelFileStatus{Key: key, State: proto.MFSyncing, TransferID: "before-busy", Path: "/var/lib/gpuworks/models/" + rel, Acquisition: proto.ModelAcquirePeer}); err != nil {
 		t.Fatal(err)
 	}
 	if changed, err := st.MarkModelSyncWaiting(ref, "before-busy", "busy", messages.ErrorPeerRelayBusy); err != nil || !changed {
 		t.Fatalf("wait=%v %v", changed, err)
 	}
-	file, _ = st.ModelFileByID(file.ID)
+	file, err := st.ModelFileByID(file.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
 	if !filepath.IsAbs(file.Path) || file.TransferErrorCode != messages.ErrorPeerRelayBusy {
 		t.Fatalf("row before the restart = %+v, want the absolute path waiting on the relay", file)
 	}
-	h := &modelSyncHub{online: map[string]bool{"src": true, "dst": true}, called: make(chan struct{}), release: make(chan struct{})}
+	h := &probingHub{modelSyncHub: &modelSyncHub{online: map[string]bool{"src": true, "dst": true}, called: make(chan struct{}), release: make(chan struct{})}}
 	c := New(st, h, nil)
+	if err := c.Transfers().Probe(context.Background(), model.ID, dst.UUID, src.UUID); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.probed) != 1 || h.probed[0].TargetPath != rel {
+		t.Fatalf("probe = %+v, want target path %q", h.probed, rel)
+	}
 	if !c.trySyncModelFromPeer(context.Background(), dst, model, file) {
 		t.Fatal("busy restart not handled")
 	}
@@ -203,9 +340,9 @@ func TestARelayBusyRestartAsksForTheRelativePath(t *testing.T) {
 	h.mu.Lock()
 	req := h.requests[0]
 	h.mu.Unlock()
+	_, _ = c.Transfers().Cancel(context.Background(), model.ID, dst.UUID)
+	waitForModelSyncIdle(t, c, key)
 	if req.TransferID == "before-busy" || req.TargetPath != rel {
 		t.Fatalf("restarted attempt = %+v, want a new id at %q", req, rel)
 	}
-	_, _ = c.Transfers().Cancel(context.Background(), model.ID, dst.UUID)
-	waitForModelSyncIdle(t, c, key)
 }

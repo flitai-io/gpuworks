@@ -116,6 +116,9 @@ func (s *Store) beginStorageFileRemoval(storage *Storage, row *ModelFile, nodeID
 		if err := checkEvictionRows(tx, []ModelFile{*row}); err != nil {
 			return err
 		}
+		if err := detachLocalRankSource(tx, row.ID); err != nil {
+			return err
+		}
 		return checkedRemovalUpdate(tx.Model(&ModelFile{}).
 			Where("id = ? AND path = ? AND state = ? AND COALESCE(transfer_id, '') = ?", row.ID, row.Path, row.State, row.TransferID).
 			Updates(map[string]any{"path": pending.Path, "state": pending.State, "transfer_id": pending.TransferID, "removal_node_id": nodeID, "removal_mount": mount, "rate_bps": 0, "message": ErrCacheDeletionPending.Error()}))

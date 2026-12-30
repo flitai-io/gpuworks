@@ -331,6 +331,8 @@ type StorageDefaults struct {
 // page lists them: one row for a shared storage's copy, one row per node for
 // a local storage or for an nfs_cache storage's node caches (Cache set).
 type StorageModelFile struct {
+	// LocalRootID is only for linking to the registration. File actions use ModelID.
+	LocalRootID uint       `json:"local_root_id,omitempty"`
 	DeleteRoot  string     `json:"delete_root,omitempty"`
 	ID          uint       `json:"id"`
 	ModelID     uint       `json:"model_id"`

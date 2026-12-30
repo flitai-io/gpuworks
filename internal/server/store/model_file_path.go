@@ -67,6 +67,17 @@ func (s *Store) EnsureModelAcquisition(ref FileRef, path string, deploymentID ui
 	return &row, nil
 }
 
+// LocalRankCopyPath names the cache of one generation of a local artifact.
+// A re-registered source can have the same name, size and revision as a
+// retired one, but its derived models always have new IDs.
+func LocalRankCopyPath(defaultPath string, modelID uint) string {
+	suffix := fmt.Sprintf("-model-%d", modelID)
+	if strings.HasSuffix(defaultPath, suffix) {
+		return defaultPath
+	}
+	return defaultPath + suffix
+}
+
 // localModelTransferPath keeps automatically written copies of different
 // model identities apart without moving existing default directories. Agent
 // reports turn relative paths into absolute ones, so compare their relative
@@ -79,10 +90,13 @@ func localModelTransferPath(db *gorm.DB, ref FileRef, requested string) (string,
 	if err := db.Select("model_id", "path").Where("storage_id = ? AND node_id = ?", ref.StorageID, ref.NodeID).Find(&rows).Error; err != nil {
 		return "", err
 	}
-	suffix := fmt.Sprintf("-model-%d", ref.ModelID)
-	fallback := requested
-	if !strings.HasSuffix(requested, suffix) {
-		fallback += suffix
+	fallback := LocalRankCopyPath(requested, ref.ModelID)
+	ownerID, err := localRankRootID(db, ref.ModelID)
+	if err != nil {
+		return "", err
+	}
+	if ownerID != 0 {
+		requested = fallback
 	}
 	chosen := requested
 	for _, row := range rows {
@@ -200,38 +214,9 @@ func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]an
 	defer release()
 	var mf *ModelFile
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if updates["acquisition"] != proto.ModelAcquireRegistered {
-			var err error
-			path, err = localModelTransferPath(tx, ref, path)
-			if err != nil {
-				return err
-			}
-			updates["path"] = path
-		}
-		if err := sharedModelPathConflict(tx, ref, path); err != nil {
-			return err
-		}
-		if err := checkNodeRowAllowed(tx, ref); err != nil {
-			return err
-		}
 		var err error
-		mf, err = ensureModelFile(tx, ref, path)
-		if err != nil {
-			return modelFilePathWriteError(tx, ref, path, err)
-		}
-		if ref.NodeID != 0 && path != "" {
-			if err := checkNodeDirectoryOverlap(tx, ref, path, mf.ID); err != nil {
-				return err
-			}
-		}
-		res := tx.Model(&ModelFile{}).Where("id = ? AND state <> ?", mf.ID, proto.MFDeleting).Updates(updates)
-		if res.Error != nil {
-			return modelFilePathWriteError(tx, ref, path, res.Error)
-		}
-		if res.RowsAffected == 0 {
-			return ErrCacheDeletionPending
-		}
-		return tx.First(mf, mf.ID).Error
+		mf, err = prepareModelFileTx(tx, ref, path, updates)
+		return err
 	})
 	if err != nil {
 		return nil, err

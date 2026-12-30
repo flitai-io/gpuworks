@@ -35,6 +35,14 @@ Template weight sources already support `subfolder`, and the model artifact iden
 
 2026-11-25 addendum: a component's weight sources may be rank-scoped too, withdrawing "combined with `components`" from decision 6. It comes from a TensorFold TP2 recipe on two GB10 nodes: the EXL3 pack is the same on both (about 204 GB) while the Engram tables are pre-split per rank (about 101 GB each); as a whole component each node downloaded the other rank's part too, about 94 GiB more. The rule is the spec's own weights', decided per weights block: either every source of a block names the rank variable or none does; the primary component is the spec's own weights, so the two must agree, and when both are rank-scoped the rank bindings are still the deployment's `rank_weights`. A non-primary component's bindings are kept in that component's own `rank_weights` in the snapshot (the same `deploy.RankWeight` shape; the component's `store_model_id` is rank 0's artifact and its `subfolder` keeps the template's text). `planning.RankModelIDs` takes the rank's artifact of the component, and a launch mounts the artifact of the rank it was resolved for (`planning.ModelPaths.Rank`) at the component's `mount_path`. The component's `weight_bytes` is one rank's size: disk admission counts per rank and the memory estimate multiplies by the rank count, as for the primary weights. The create's admission, the component acquisition plan and the deploy evaluation's `acquisition.components` pair each rank's artifact with its own node, the last with one entry per rank. `pd_mode` and PD deployments are still refused (`RANK_WEIGHTS_PD_UNSUPPORTED` covers components as well): PD numbers its ranks per role instance, not as one group. A component in an older snapshot without `rank_weights` is not rank-scoped. No new table, column or failure code.
 
+## 2026-12-30 · Local directories containing a complete DSW group
+
+Quick registration for a repository expands the declared subfolder at rank zero. The deployment still binds every rank. For a user who has registered the full local directory, the same repository ID may identify that one registration. Existing directories work without a new registration. This exception covers a complete, direct `rank0` … `rankN` DSW group. It retains revision checks when the revision is known.
+
+Evaluation is read-only. At creation the server inspects each source through the existing agent RPC and checks the expected ranks and sizes before committing the artifacts, their `LocalRankLink` rows and the deployment together. The links belong to the platform like the source files. The list and draft expose the original registration. The snapshot records the root ID and disk bytes on each internal rank binding. Old snapshots retain their previous encoding.
+
+The source is a borrowed directory. It must survive deletion of a deployment or cache. A peer receives only the contents of its own directory, including companions. Mounting that directory read-only at the rank path preserves the command's model root. Disk admission uses that rank's bytes. In the absence of an explicit runtime estimate, the largest measured rank supplies the conservative per-rank estimate. No staging tree, full copy or additional transfer protocol is needed.
+
 <!-- translation-source-sha256: f447c915d4667ab5b0b3c9fba95b883182ea2e8271db74f184f85a815745effe # ADR 0076: Rank-scoped weights: the rank variable in a subfolder, resolved at create into one model artifact per rank -->
 
 <!-- translation-source-sha256: 33db0ca7b27da14b872ec59bb55dc04c648d655c8d4604acdb86fabe4abfcf88 ## Context -->
@@ -43,4 +51,6 @@ Template weight sources already support `subfolder`, and the model artifact iden
 
 <!-- translation-source-sha256: c6f695fe62fd325a8c3ed9f99873a72c733389f8741bfb535ce7d68b899fc49a ## Trade-offs -->
 
-<!-- translation-source-sha256: 4ac5f07c7e9f4b919269adcde30b5496c8d53f92c6a2a125792d6e0cb8ad2126 ## Consequences -->
+<!-- translation-source-sha256: b7e7cdcb94de4fa1828b96b4daf73cafe7406aeab6f9043ba3498e14333608c8 ## Consequences -->
+
+<!-- translation-source-sha256: f981267e62f5f395f89b3d5ba7a14ad8d4a673d7dc75e6a0d50529d1206d93ab ## 2026-12-30 · Local directories containing a complete DSW group -->

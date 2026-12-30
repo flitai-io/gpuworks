@@ -64,6 +64,19 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	// Storage details identify peer copies by their real model and file IDs.
+	// A borrowed source cannot be removed through its internal model ID.
+	if model.Source == "local" && model.ArtifactSubfolder != "" {
+		root, err := a.d.Store.LocalRankRootID(model.ID)
+		if err != nil {
+			writeStoreErr(w, r, err)
+			return
+		}
+		if root != 0 && (mf == nil || mf.Acquisition != proto.ModelAcquirePeer || storageID == 0 || !q.Has("file_id") || !q.Has("expected_path")) {
+			writeErr(w, http.StatusNotFound, store.ErrNotFound)
+			return
+		}
+	}
 	resumingRemoval := hasNodeFileRemoval(mf)
 	if q.Has("retired_node") || hasCacheDisposition(q) {
 		if q.Has("verify_removal_id") {

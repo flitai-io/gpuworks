@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -189,7 +190,9 @@ func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool
 	req.SourceID = strings.TrimSpace(req.SourceID)
 	req.Revision = strings.TrimSpace(req.Revision)
 	req.Name = strings.TrimSpace(req.Name)
-	req.ArtifactSubfolder = strings.TrimSpace(req.ArtifactSubfolder)
+	// Older consoles send the template's pattern. Quick registration always
+	// names the deployment's primary artifact, including for the lookup.
+	req.ArtifactSubfolder = deploy.ExpandRankSubfolder(strings.TrimSpace(req.ArtifactSubfolder), 0)
 	if req.Source == "" || req.SourceID == "" {
 		return nil, false, invalid(productError(messages.ErrorQuickRegisterFieldsRequired, "source and source_id are required", nil))
 	}

@@ -212,6 +212,12 @@ func pickWentStale(err error) bool {
 
 // CreateRowError reports conflicts detected while committing a deployment row.
 func CreateRowError(err error) error {
+	if errors.Is(err, store.ErrStateChanged) {
+		return conflict(wrapProductError(messages.ErrorStateChanged, err.Error(), nil, err))
+	}
+	if errors.Is(err, store.ErrCacheDeletionPending) {
+		return conflict(wrapProductError(messages.ErrorCacheDeletionPending, err.Error(), nil, err))
+	}
 	if errors.Is(err, store.ErrTenantDisabled) {
 		return conflict(messages.TenantDisabled())
 	}
@@ -416,6 +422,7 @@ func (c *createState) templateDeploymentSpec() store.TemplateDeploymentSpec {
 	if c.selection.Spec != nil && !c.s.target.Managed() {
 		spec.BackfillWeightBytes = c.selection.Spec.WeightBytes
 	}
+	c.bindLocalRanks(&spec)
 	seen := map[*store.Model]bool{c.model: true}
 	addExtra := func(m *store.Model) {
 		if m != nil && m.ID == 0 && !seen[m] {

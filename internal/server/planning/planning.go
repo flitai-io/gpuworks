@@ -265,11 +265,10 @@ func (in Input) Evaluate(st EvaluateReader) Output {
 		maxLen = cfg.MaxPositionEmbeddings
 	}
 	kvDtype := in.Quick.KVCacheDtype
-	storageWeightBytes := in.Model.WeightBytes
-	if storageWeightBytes <= 0 && in.SpecWeightBytes > 0 {
-		storageWeightBytes = in.SpecWeightBytes
+	weightBytes := in.Model.WeightBytes
+	if weightBytes <= 0 && in.SpecWeightBytes > 0 {
+		weightBytes = in.SpecWeightBytes
 	}
-	weightBytes := storageWeightBytes
 	if in.RuntimeWeightBytes > 0 {
 		weightBytes = in.RuntimeWeightBytes
 	}
@@ -295,7 +294,7 @@ func (in Input) Evaluate(st EvaluateReader) Output {
 	if in.RuntimeImageCached != nil && *in.RuntimeImageCached {
 		runtimeImageBytes = 0
 	}
-	storageAdmit := admitStorage(st, in, storageWeightBytes, componentWeightBytes)
+	storageAdmit := admitStorage(st, in, in.storageWeightBytes(), componentWeightBytes)
 	diskNeedBytes := storageAdmit.NeedBytes
 	managedDirs := managedDirAdmission(st, in.Node, deploy.ManagedDiskBytes(in.ManagedDirBytes, in.Quick, weightBytes), diskNeedBytes, runtimeImageBytes)
 	// KV cache is allocated dynamically by the serving engine. It is exposed as

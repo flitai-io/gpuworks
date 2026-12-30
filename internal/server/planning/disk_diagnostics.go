@@ -38,10 +38,7 @@ func explainDiskRefusal(st storageAdmissionReader, in Input, req scheduler.Reque
 	} else if _, hasStorage := result.Message.Params["storage_id"]; !hasStorage && !isNilReader(st) && in.Node != nil && in.Model != nil && in.storageModel().ID != 0 {
 		model := in.storageModel()
 		if src, err := st.ModelSourceOn(model.ID, in.Node, in.ModelRules); err == nil && src.Action == store.SourceAcquire {
-			primaryBytes := in.Model.WeightBytes
-			if primaryBytes <= 0 {
-				primaryBytes = in.SpecWeightBytes
-			}
+			primaryBytes := in.storageWeightBytes()
 			// An aggregate that also budgets unidentified components cannot be
 			// attributed to this model's directory or registration action.
 			if modelDiskNeed(st, model, in.Node, src.Location.Storage.ID, primaryBytes) == req.DiskNeedBytes {

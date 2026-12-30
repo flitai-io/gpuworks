@@ -95,7 +95,10 @@ func (s *Store) SetModelInferenceConfig(id uint, operations, inputModalities str
 
 // ListModels returns models newest-first, optionally limited to repository IDs.
 func (s *Store) ListModels(sourceIDs ...string) ([]Model, error) {
-	query := s.reader()
+	return listModels(s.reader(), sourceIDs)
+}
+
+func listModels(query *gorm.DB, sourceIDs []string) ([]Model, error) {
 	if len(sourceIDs) > 0 {
 		ids := make([]string, len(sourceIDs))
 		for i, id := range sourceIDs {
@@ -115,7 +118,7 @@ func (s *Store) FindModelBySourceID(sourceID, preferredSource string) (*Model, e
 	preferredSource = strings.ToLower(strings.TrimSpace(preferredSource))
 	var model Model
 	if preferredSource != "" {
-		err := s.db.Where("lower(source_id) = ? AND lower(source) = ?", sourceID, preferredSource).Order("id asc").First(&model).Error
+		err := visibleModels(s.db).Where("lower(source_id) = ? AND lower(source) = ?", sourceID, preferredSource).Order("id asc").First(&model).Error
 		if err == nil {
 			return &model, nil
 		}
@@ -123,7 +126,7 @@ func (s *Store) FindModelBySourceID(sourceID, preferredSource string) (*Model, e
 			return nil, err
 		}
 	}
-	err := s.db.Where("lower(source_id) = ?", sourceID).Order("id asc").First(&model).Error
+	err := visibleModels(s.db).Where("lower(source_id) = ?", sourceID).Order("id asc").First(&model).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -150,7 +153,7 @@ func (s *Store) FindModelArtifact(sourceID, source, revision, subfolder string) 
 		return nil, err
 	}
 	var model Model
-	err := modelIdentityQuery(s.db, &identity).First(&model).Error
+	err := modelIdentityQuery(visibleModels(s.db), &identity).First(&model).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}

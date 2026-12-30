@@ -514,13 +514,13 @@ func (s *Store) DeploymentsUsingStorage(storageID uint) ([]uint, error) {
 	return deploymentsUsingStorage(s.reader(), storageID, readers)
 }
 
-func deploymentsUsingStorage(db *gorm.DB, storageID uint, readers []uint) ([]uint, error) {
+func includeStoragePins(db *gorm.DB, storageID uint, readers []uint) ([]uint, error) {
 	var pinned []uint
 	if err := acrossTenants(db).db.Model(&DeploymentNodeRequirement{}).Where("key = ? AND value = ?", nodelabel.KeyStorage, strconv.FormatUint(uint64(storageID), 10)).
 		Pluck("deployment_id", &pinned).Error; err != nil {
 		return nil, err
 	}
-	return sortedUnique(append(append([]uint{}, readers...), pinned...)), nil
+	return sortedUnique(append(pinned, readers...)), nil
 }
 
 // StorageTasksForNode is the storage part of a node's desired state.

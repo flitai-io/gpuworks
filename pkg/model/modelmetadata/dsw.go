@@ -171,6 +171,14 @@ func parseDSW(ctx context.Context, in Input, files FileView) (RuleResult, error)
 	// The header can establish the DSW group, but cannot authorize removal
 	// of unrelated files in the tree.
 	e.DeclaredFilesPresent = uint32(len(found)) == first.world && len(r.Issues) == 0
+	if split && e.DeclaredFilesPresent {
+		// discoverDSW found one shard per immediate child. Only once all
+		// ranks are accounted for is it safe to index by the header's rank.
+		e.RankSubfolders = make([]string, len(peers))
+		for _, peer := range peers {
+			e.RankSubfolders[peer.rank] = path.Base(path.Dir(peer.name))
+		}
+	}
 	r.Entries = []Entry{e}
 	return r, nil
 }

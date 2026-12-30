@@ -5,6 +5,8 @@
 package deploy
 
 import (
+	"fmt"
+	"path"
 	"regexp"
 	"slices"
 	"strconv"
@@ -105,6 +107,32 @@ type RankWeight struct {
 	Rank         int    `json:"rank"`
 	Subfolder    string `json:"subfolder"`
 	StoreModelID uint   `json:"store_model_id"`
+	// A local directory is already the rank's subdirectory. A hub
+	// download, in contrast, contains the subdirectory inside its root.
+	LocalRootID uint  `json:"local_root_id,omitempty"`
+	LocalBytes  int64 `json:"local_bytes,omitempty"`
+}
+
+// UserModelID projects an execution artifact back to the user's local
+// registration. Existing snapshots and public ranks keep their own model.
+func (s CatalogSelection) UserModelID(executionID uint) uint {
+	for _, w := range s.RankWeights {
+		if w.Rank == 0 && w.StoreModelID == executionID && w.LocalRootID != 0 {
+			return w.LocalRootID
+		}
+	}
+	return executionID
+}
+
+// LocalRankDirectory gives the suffix of the local rank's mount. The
+// template sees the same model root as for a downloaded artifact.
+func (s CatalogSelection) LocalRankDirectory(rank int) string {
+	for _, weight := range s.RankWeights {
+		if weight.Rank == rank && weight.LocalRootID != 0 {
+			return weight.Subfolder
+		}
+	}
+	return ""
 }
 
 // RankWeightModelID is the model rank mounts in place of the deployment's own,
@@ -145,4 +173,14 @@ func (s CatalogSelection) BoundRanks() []int {
 	}
 	slices.Sort(ranks)
 	return ranks
+}
+
+func rankModelMount(root, directory string) (string, error) {
+	if directory == "" {
+		return root, nil
+	}
+	if directory == "." || directory == ".." || strings.ContainsAny(directory, "/\\") {
+		return "", fmt.Errorf("invalid local rank directory %q", directory)
+	}
+	return path.Join(root, directory), nil
 }

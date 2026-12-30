@@ -280,6 +280,14 @@ func prepareModelFileTx(tx *gorm.DB, ref FileRef, path string, updates map[strin
 		return nil, modelFilePathWriteError(tx, ref, path, err)
 	}
 	if ref.NodeID != 0 && path != "" {
+		if size, ok := updates["size_bytes"].(int64); ok && updates["acquisition"] == proto.ModelAcquireRegistered {
+			err = replaceLocalRankSource(tx, mf, path, size)
+		} else if mf.Ready() || mf.Acquisition == proto.ModelAcquireRegistered {
+			err = detachLocalRankSource(tx, mf.ID)
+		}
+		if err != nil {
+			return nil, err
+		}
 		if err := checkNodeDirectoryOverlap(tx, ref, path, mf.ID); err != nil {
 			return nil, err
 		}
@@ -330,6 +338,9 @@ func reassignRegisteredModelFileTx(tx *gorm.DB, dest FileRef, source uint, path 
 		return 0, ErrStateChanged
 	}
 	if err := checkEvictionRows(tx, []ModelFile{moved}); err != nil {
+		return 0, err
+	}
+	if err := detachLocalRankSource(tx, moved.ID); err != nil {
 		return 0, err
 	}
 	if err := tx.Model(&moved).Update("storage_id", dest.StorageID).Error; err != nil {
@@ -425,6 +436,9 @@ func (s *Store) EvictConfirmedModelFileAudited(ctx context.Context, by Audit, m 
 		}
 		out.LogicalBytes = mf.SizeBytes
 		out.PhysicalBytes = mf.Downloaded
+		if err := detachLocalRankSource(tx, mf.ID); err != nil {
+			return err
+		}
 		if err := tx.Delete(&mf).Error; err != nil {
 			return err
 		}
@@ -439,6 +453,9 @@ func (s *Store) EvictConfirmedModelFileAudited(ctx context.Context, by Audit, m 
 // its audit event in the same transaction.
 func (s *Store) DeleteModelFileRowAudited(ctx context.Context, by Audit, m *Model, id uint) error {
 	return s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		if err := detachLocalRankSource(tx, id); err != nil {
+			return err
+		}
 		res := tx.Where("state <> ?", proto.MFDeleting).Delete(&ModelFile{}, id)
 		if res.Error != nil {
 			return res.Error

@@ -174,6 +174,9 @@ const (
 	// (repo_id@revision is the source the spec resolved). The server refuses
 	// the choice rather than substituting another model.
 	ErrorTemplateModelMismatch = "TEMPLATE_MODEL_MISMATCH"
+	// ErrorLocalRankWeightsInvalid: a local repository (model_id) cannot
+	// supply the selected template's rank directories (count, reason).
+	ErrorLocalRankWeightsInvalid = "LOCAL_RANK_WEIGHTS_INVALID"
 	// ErrorRankWeightsModelNotRankZero: the request names a model (model_id)
 	// for a spec with rank-scoped weights, and the model is not rank 0's
 	// subfolder (want) of the repository but subfolder: the named model is

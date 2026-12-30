@@ -37,6 +37,24 @@ func (c *Controller) trySyncModelFromPeer(ctx context.Context, dstNode *store.No
 	return handled
 }
 
+// An agent may have replaced the requested relative path with its absolute
+// location. A derived local rank must resume in this generation's cache and
+// has no public download source. A separately registered subfolder keeps the
+// ordinary peer path contract.
+func peerModelTarget(st *store.Store, model *store.Model, existing string) (path string, localRank bool, err error) {
+	defaultPath := relModelPath(model)
+	if model.Source == "local" && model.ArtifactSubfolder != "" {
+		rootID, err := st.LocalRankRootID(model.ID)
+		if err != nil {
+			return "", false, err
+		}
+		if rootID != 0 {
+			return store.LocalRankCopyPath(defaultPath, model.ID), true, nil
+		}
+	}
+	return peerSyncTargetPath(existing, defaultPath), false, nil
+}
+
 // syncModelWithin is trySyncModelFromPeer for a deployment limited to some
 // storages (store.SourceRules.Pinned): a shared storage outside them is not
 // copied from. Nil or empty allows every storage. The error is a download
@@ -61,9 +79,6 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 	if dstMF.Acquisition == proto.ModelAcquireCopy && dstMF.State != proto.MFFailed {
 		return false, nil
 	}
-	if dstMF.State == proto.MFDownloadRequired && dstMF.TransferSourceNodeID == 0 {
-		return true, nil
-	}
 	if dstMF.State == proto.MFFailed && dstMF.Acquisition == proto.ModelAcquirePeer && dstMF.TransferSourceNodeID == 0 {
 		return c.fallbackModelDownload(model, dstNode, dstMF)
 	}
@@ -76,11 +91,23 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 			return true, nil
 		}
 	}
+	targetPath, localRank, err := peerModelTarget(c.store, model, dstMF.Path)
+	if err != nil {
+		return true, err
+	}
+	if localRank && dstMF.Acquisition == proto.ModelAcquireRegistered {
+		return true, nil // A missing source directory cannot become a cache.
+	}
+	// No operator can retry a derived rank. Only a missing automatic source
+	// is worth another look. Cancellations and failed transfers stand.
+	if dstMF.State == proto.MFDownloadRequired && (!localRank || dstMF.TransferErrorCode != messages.ErrorPeerNoSource) {
+		return true, nil
+	}
 	// Without an explicit source, a shared storage mounted on the target
 	// node is the cheapest source of all: a copy on the node itself.
 	if dstMF.TransferSourceNodeID == 0 {
 		if storageID, ok := c.mountedSharedSource(model.ID, dstNode, pinned); ok {
-			mf, err := c.store.PrepareModelCopy(refOf(dstMF), peerSyncTargetPath(dstMF.Path, relModelPath(model)))
+			mf, err := c.store.PrepareModelCopy(refOf(dstMF), targetPath)
 			if err == nil {
 				if err := c.store.SetModelCopySource(mf.ID, storageID, dstNode.ID); err == nil {
 					mf, _ = c.store.ModelFileByID(mf.ID)
@@ -156,7 +183,7 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 		// (a resumed or restarted copy), which the receiver refuses: every
 		// branch asks for the relative path.
 		target := *dstMF
-		target.Path = peerSyncTargetPath(dstMF.Path, relModelPath(model))
+		target.Path = targetPath
 		c.log.Info("starting peer model sync", "model", model.ID, "src", src.node.UUID, "dst", dstNode.UUID, "transfer", transferID)
 		go c.runModelSync(copyCtx, key, run, src, dstNode, &target, path)
 		return true, nil
@@ -164,6 +191,12 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 	if dstMF.TransferSourceNodeID != 0 {
 		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), dstMF.TransferID, "selected source node is offline, no longer has a complete model, or shares no storage-sync network with this node", messages.ErrorPeerSourceUnavailable)
 		return true, nil
+	}
+	if localRank {
+		if dstMF.State == proto.MFDownloadRequired {
+			return true, nil // Still absent. Do not trigger a new pass by rewriting the same verdict.
+		}
+		return true, c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), dstMF.TransferID, "no online peer holds this local model rank", messages.ErrorPeerNoSource)
 	}
 	return c.fallbackModelDownload(model, dstNode, dstMF)
 }
@@ -396,14 +429,17 @@ func (c *Controller) probeModelSync(ctx context.Context, st *store.Store, nets N
 	}
 	dst, err := st.ModelFileByModelNode(model.ID, target.ID)
 	if err != nil && errors.Is(err, store.ErrNotFound) {
-		dst = &store.ModelFile{Path: relModelPath(model)}
+		dst = &store.ModelFile{}
 	} else if err != nil {
 		return err
 	}
 	// The path the receiver is asked for is the one a real sync would use: a
 	// row left by an earlier registration can hold an absolute path, which the
 	// receiver refuses.
-	dst.Path = peerSyncTargetPath(dst.Path, relModelPath(model))
+	dst.Path, _, err = peerModelTarget(st, model, dst.Path)
+	if err != nil {
+		return err
+	}
 	path, err := c.storagePathOn(nets, source, target)
 	if err != nil {
 		return err

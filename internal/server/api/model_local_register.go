@@ -27,6 +27,7 @@ import (
 // platform can deploy without downloading anything.
 
 type localModelPreview struct {
+	RankCount       int                      `json:"rank_count,omitempty"`
 	NodeUUID        string                   `json:"node_uuid"`
 	Path            string                   `json:"path"`
 	SourceID        string                   `json:"source_id"`
@@ -96,7 +97,7 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
-	return localModelPreview{NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: name, SourceIDHint: hint, Arch: modelmeta.Arch(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: deployment.InferredInputModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
+	return localModelPreview{RankCount: len(inspection.RankDirectories), NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: name, SourceIDHint: hint, Arch: modelmeta.Arch(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: deployment.InferredInputModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
 }
 
 // localModelIdentity is the model ID and name a node's directory registers

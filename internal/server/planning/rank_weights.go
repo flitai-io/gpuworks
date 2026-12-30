@@ -18,9 +18,8 @@ func (in Input) storageModel() *store.Model {
 // rankWeightModel is the artifact rank reads under rank-scoped weights
 // (ADR 0076) and how many ranks the selection binds, or nil and zero for
 // weights the same on every rank. The row is the deployment's model with the
-// rank's identity: the ranks are one model cut into equal parts, so
-// everything but the artifact (its architecture, its per-rank size) is the
-// same, and planning reads no row for it.
+// rank's identity: the ranks are one model. Local directories may differ
+// in size, and the snapshot carries each directory's measured bytes.
 func rankWeightModel(selection deploy.CatalogSelection, model *store.Model, rank int) (*store.Model, int) {
 	if !selection.RankScoped() || model == nil {
 		return nil, 0
@@ -31,7 +30,33 @@ func rankWeightModel(selection deploy.CatalogSelection, model *store.Model, rank
 		}
 		artifact := *model
 		artifact.ID, artifact.ArtifactSubfolder = weight.StoreModelID, weight.Subfolder
+		if weight.LocalRootID != 0 && weight.LocalBytes > 0 {
+			artifact.WeightBytes = weight.LocalBytes
+		}
 		return &artifact, len(selection.RankWeights)
 	}
 	return nil, len(selection.RankWeights)
+}
+
+// storageWeightBytes counts only the artifact the node would acquire.
+func (in Input) storageWeightBytes() int64 {
+	if m := in.storageModel(); m != nil && m.WeightBytes > 0 {
+		return m.WeightBytes
+	}
+	return in.SpecWeightBytes
+}
+
+// An explicit runtime estimate takes precedence. Otherwise use the largest
+// local shard for each rank, so a small rank zero cannot admit a larger peer.
+func rankRuntimeWeightBytes(selection deploy.CatalogSelection) int64 {
+	if selection.RuntimeWeightBytes > 0 {
+		return selection.RuntimeWeightBytes
+	}
+	var largest int64
+	for _, w := range selection.RankWeights {
+		if w.LocalRootID != 0 {
+			largest = max(largest, w.LocalBytes)
+		}
+	}
+	return largest
 }

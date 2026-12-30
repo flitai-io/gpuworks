@@ -159,7 +159,7 @@ func (s *Store) SetModelSourceIDAudited(ctx context.Context, by Audit, id uint, 
 	var changed bool
 	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var current Model
-		if err := tx.First(&current, id).Error; err != nil {
+		if err := visibleModels(tx).First(&current, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -188,6 +188,9 @@ func (s *Store) SetModelSourceIDAudited(ctx context.Context, by Audit, id uint, 
 		}
 		if active > 0 {
 			return ErrModelTransferActive
+		}
+		if err := discardLocalRanks(tx, []uint{id}); err != nil {
+			return err
 		}
 		if err := tx.Model(&Model{}).Where("id = ?", id).Update("source_id", sourceID).Error; err != nil {
 			return err
@@ -324,15 +327,28 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	if len(ids) == 0 {
 		return out, gone, nil
 	}
-	var models []Model
-	if err := tx.Select("ID", "Name", "SourceID").Where("id IN ?", ids).Find(&models).Error; err != nil {
+	// Read ownership with the public names. An ordinary batch needs no
+	// additional statements, regardless of the number of models.
+	var models []struct {
+		ID             uint
+		Name, SourceID string
+		RankModelID    uint
+	}
+	if err := visibleModels(tx).Model(&Model{}).
+		Select("DISTINCT models.id, models.name, models.source_id, local_rank_links.rank_model_id").
+		Joins("LEFT JOIN local_rank_links ON local_rank_links.root_model_id = models.id").
+		Where("models.id IN ?", ids).Scan(&models).Error; err != nil {
 		return nil, nil, err
 	}
 	names := make(map[uint]string, len(models))
+	owners := make(map[uint]uint)
 	for _, m := range models {
 		names[m.ID] = cmp.Or(m.Name, m.SourceID, fmt.Sprintf("#%d", m.ID))
+		if m.RankModelID != 0 {
+			owners[m.RankModelID] = m.ID
+		}
 	}
-	refs, err := modelReferences(tx, ids)
+	refs, err := modelReferences(tx, ids, owners)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -362,7 +378,7 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	for n, i := range eligible {
 		together[n] = ids[i]
 	}
-	rows, err := deleteModelsSavepoint(tx, together, refs)
+	rows, err := deleteModelsSavepoint(tx, together, refs, len(owners) > 0)
 	if err == nil {
 		for _, i := range eligible {
 			out[i].Deployments = refs[ids[i]]
@@ -374,7 +390,7 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	}
 	for _, i := range eligible {
 		id := ids[i]
-		rows, err := deleteModelsSavepoint(tx, []uint{id}, refs)
+		rows, err := deleteModelsSavepoint(tx, []uint{id}, refs, len(owners) > 0)
 		switch {
 		case err == nil:
 			out[i].Deployments = refs[id]
@@ -426,6 +442,9 @@ func (s *Store) RegisterLocalModelAudited(ctx context.Context, by Audit, m *Mode
 		found := err == nil
 		switch {
 		case found:
+			if err := checkLocalRankRegistration(tx, &existing); err != nil {
+				return err
+			}
 			out = existing
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			if err := tx.Create(m).Error; err != nil {
@@ -472,6 +491,9 @@ func (s *Store) RegisterLocalModelAudited(ctx context.Context, by Audit, m *Mode
 		} else {
 			if createOnly {
 				return &ModelRegisteredError{Model: &out}
+			}
+			if err := replaceLocalRankSource(tx, &mf, path, sizeBytes); err != nil {
+				return err
 			}
 			res := tx.Model(&mf).Where("state <> ?", proto.MFDeleting).Updates(map[string]any{"path": path, "state": proto.MFRegistered, "acquisition": proto.ModelAcquireRegistered, "size_bytes": sizeBytes, "downloaded": sizeBytes, "message": ""})
 			if res.Error != nil {

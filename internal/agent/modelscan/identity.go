@@ -133,15 +133,22 @@ func hfDownloadDir(dir string) string {
 // downloaded in parts over time - name no single commit, and neither does a
 // directory whose metadata is too large to read whole: both are "".
 func huggingFaceRevision(downloadDir string) string {
+	revision, _ := probeHuggingFaceRevision(downloadDir)
+	return revision
+}
+
+// A known conflict prevents using these files as a pre-split group, while
+// missing evidence leaves their revision unknown.
+func probeHuggingFaceRevision(downloadDir string) (string, bool) {
+	mixed := false
 	probed := 0
 	rev := ""
-	mixed := false
 	_ = filepath.WalkDir(downloadDir, func(path string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || !strings.HasSuffix(d.Name(), ".metadata") {
 			return nil //nolint:nilerr // Optional revision discovery tolerates unreadable metadata.
 		}
 		if probed++; probed > maxMetadataProbe {
-			mixed = true
+			rev = ""
 			return filepath.SkipAll
 		}
 		sha := firstLine(path)
@@ -156,20 +163,25 @@ func huggingFaceRevision(downloadDir string) string {
 		return nil
 	})
 	if mixed {
-		return ""
+		return "", true
 	}
-	return rev
+	return rev, false
 }
 
 // HuggingFaceCommit is the commit a model directory downloaded by the
 // huggingface tools (huggingface-cli download --local-dir) was fetched at,
 // or "" when it was not, or not at one commit.
 func HuggingFaceCommit(dir string) string {
+	revision, _ := inspectHuggingFaceCommit(dir)
+	return revision
+}
+
+func inspectHuggingFaceCommit(dir string) (string, bool) {
 	download := hfDownloadDir(dir)
 	if download == "" {
-		return ""
+		return "", false
 	}
-	return huggingFaceRevision(download)
+	return probeHuggingFaceRevision(download)
 }
 
 func firstLine(path string) string {

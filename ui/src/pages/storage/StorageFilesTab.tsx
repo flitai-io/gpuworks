@@ -80,7 +80,7 @@ export default function StorageFilesTab({ storage, files, loading, error, isAdmi
       sortValue: (f) => f.model_name || f.source_id,
       render: (_, f) => (
         <>
-          <Link to={`/models?detail=${f.model_id}`} onClick={(event) => event.stopPropagation()}>{f.model_name || f.source_id}</Link>
+          <Link to={`/models?detail=${f.local_root_id ?? f.model_id}`} onClick={(event) => event.stopPropagation()}>{f.model_name || f.source_id}</Link>
           {f.source && <span className="resource-table-sub">{f.source}</span>}
         </>
       ),

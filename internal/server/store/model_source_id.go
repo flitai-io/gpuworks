@@ -47,7 +47,7 @@ func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, change
 	sourceID = strings.Trim(strings.TrimSpace(sourceID), "/")
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var current Model
-		if err := tx.First(&current, id).Error; err != nil {
+		if err := visibleModels(tx).First(&current, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -74,6 +74,9 @@ func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, change
 		}
 		if active > 0 {
 			return ErrModelTransferActive
+		}
+		if err := discardLocalRanks(tx, []uint{id}); err != nil {
+			return err
 		}
 		if err := tx.Model(&Model{}).Where("id = ?", id).Update("source_id", sourceID).Error; err != nil {
 			return err
@@ -114,7 +117,7 @@ func (s *Store) ModelArtifactsBySourceIDs(sourceIDs ...string) ([]Model, error) 
 // modelArtifactsBySourceIDsQuery reads through idx_model_source_id_lower; the
 // ids must already be case-folded.
 func modelArtifactsBySourceIDsQuery(db *gorm.DB, ids []string) *gorm.DB {
-	return db.Model(&Model{}).Select("id", "source", "source_id", "revision", "artifact_subfolder").
+	return visibleModels(db).Model(&Model{}).Select("id", "source", "source_id", "revision", "artifact_subfolder").
 		Where("lower(source_id) IN ?", ids).Order("id desc")
 }
 

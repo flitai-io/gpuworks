@@ -18,7 +18,7 @@ type StorageModelReferences struct {
 func (s *Store) StorageModelReferences(storageID uint, excludedStates []string) (StorageModelReferences, error) {
 	db := s.reader()
 	var refs StorageModelReferences
-	target := acrossTenants(db).db.Model(&ModelFile{}).Where("storage_id = ?", storageID).Distinct("model_id")
+	target := acrossTenants(db).db.Model(&ModelFile{}).Where("storage_id = ? AND model_id NOT IN (SELECT rank_model_id FROM local_rank_links)", storageID).Distinct("model_id")
 	if err := target.Order("model_id").Pluck("model_id", &refs.ModelIDs).Error; err != nil {
 		return refs, err
 	}
@@ -72,21 +72,41 @@ func storageDirectUsers(db *gorm.DB, storageID uint) (StorageUserIDs, error) {
 		DeploymentID uint
 		UUID         string
 	}
-	if err := acrossTenants(db).db.Table("instance_model_files").
+	mounted := acrossTenants(db).db.Table("instance_model_files").
 		Joins("JOIN instances ON instances.id = instance_model_files.instance_id").
 		Joins("JOIN model_files ON model_files.id = instance_model_files.model_file_id").
 		Where("model_files.storage_id = ?", storageID).
-		Distinct("instances.deployment_id", "instances.uuid").
-		Order("instances.deployment_id, instances.uuid").Scan(&readers).Error; err != nil {
+		Select("instances.deployment_id, instances.uuid")
+	linked := localRankStorageUsers(db, storageID).Select("deployments.id AS deployment_id, '' AS uuid")
+	if err := acrossTenants(db).db.Raw("? UNION ? ORDER BY deployment_id, uuid", mounted, linked).Scan(&readers).Error; err != nil {
 		return users, err
 	}
 	for _, reader := range readers {
 		users.DeploymentIDs = append(users.DeploymentIDs, reader.DeploymentID)
-		users.InstanceUUIDs = append(users.InstanceUUIDs, reader.UUID)
+		if reader.UUID != "" {
+			users.InstanceUUIDs = append(users.InstanceUUIDs, reader.UUID)
+		}
 	}
 	var err error
-	users.DeploymentIDs, err = deploymentsUsingStorage(db, storageID, users.DeploymentIDs)
+	users.DeploymentIDs, err = includeStoragePins(db, storageID, users.DeploymentIDs)
 	slices.Sort(users.InstanceUUIDs)
 	users.InstanceUUIDs = slices.Compact(users.InstanceUUIDs)
 	return users, err
+}
+
+func deploymentsUsingStorage(db *gorm.DB, storageID uint, readers []uint) ([]uint, error) {
+	var linked []uint
+	if err := localRankStorageUsers(db, storageID).Distinct("deployments.id").Pluck("deployments.id", &linked).Error; err != nil {
+		return nil, err
+	}
+	return includeStoragePins(db, storageID, append(linked, readers...))
+}
+
+// Sources of ranks running elsewhere can be in use even with no live
+// instance on this storage.
+func localRankStorageUsers(db *gorm.DB, storageID uint) *gorm.DB {
+	return acrossTenants(db).db.Model(&Deployment{}).
+		Joins("JOIN local_rank_links l ON l.rank_model_id = deployments.model_id").
+		Joins("JOIN model_files f ON f.id = l.source_file_id").
+		Where("f.storage_id = ?", storageID)
 }

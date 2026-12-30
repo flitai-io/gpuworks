@@ -35,7 +35,7 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 		writeProductError(w, http.StatusBadRequest, messages.ErrorWeightSourceProbeQueryInvalid, "template_id, spec_source, spec_name, provider and repo_id are required", nil)
 		return
 	}
-	raw, err := a.inTenant(r).VisibleWeightSources(r.Context(), a.deploymentCaller(r).Account, uint(templateID), field("spec_source"), field("spec_name"))
+	selection, err := a.inTenant(r).VisibleWeightSources(r.Context(), a.deploymentCaller(r).Account, uint(templateID), field("spec_source"), field("spec_name"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -44,7 +44,7 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	sources, err := inferencecatalog.DecodeWeightSources(raw)
+	sources, err := inferencecatalog.DecodeWeightSources(selection.Sources)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

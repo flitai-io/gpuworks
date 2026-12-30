@@ -21,6 +21,18 @@ export type WeightModel = ModelCore & { presence?: ModelPresenceSummary };
 
 const LOOKUP_RETRY_MS = 15000;
 
+// Match the declaration exactly, including its original subfolder pattern.
+function declaredSource(answer: Pick<TemplateWeightModels, "sources">, source: WeightSource) {
+  const same = (a?: string, b?: string) => (a || "") === (b || "");
+  return answer.sources.find(
+    (item) =>
+      same(item.provider, source.provider) &&
+      same(item.repo_id, source.repo_id) &&
+      same(item.revision, source.revision) &&
+      same(item.subfolder, source.subfolder),
+  );
+}
+
 /**
  * The registered model the server says a choice of this declared source
  * reuses, if any. The source is found by its declared fields, which the
@@ -30,14 +42,7 @@ export function reusedModel(
   answer: { models: WeightModel[]; sources: TemplateWeightModels["sources"] },
   source: WeightSource,
 ): WeightModel | undefined {
-  const same = (a?: string, b?: string) => (a || "") === (b || "");
-  const declared = answer.sources.find(
-    (item) =>
-      same(item.provider, source.provider) &&
-      same(item.repo_id, source.repo_id) &&
-      same(item.revision, source.revision) &&
-      same(item.subfolder, source.subfolder),
-  );
+  const declared = declaredSource(answer, source);
   if (!declared?.reuse_model_id) return undefined;
   return answer.models.find((model) => model.id === declared.reuse_model_id);
 }
@@ -170,7 +175,7 @@ export default function useTemplateWeightSource({
     };
   }, [key, lookupRetry]);
 
-  const register = async (source: WeightSource, registrationKey: string) => {
+  const register = async (source: WeightSource, registrationKey: string, answer: Pick<TemplateWeightModels, "sources">) => {
     if (!mayRegister) return;
     const requestSelection = activeSelection.current;
     if (requestSelection.key !== registrationKey || !source.repo_id ||
@@ -183,7 +188,7 @@ export default function useTemplateWeightSource({
         source: source.provider,
         source_id: source.repo_id,
         revision: source.revision,
-        artifact_subfolder: source.subfolder,
+        artifact_subfolder: declaredSource(answer, source)?.registration_subfolder ?? source.subfolder,
         name: source.repo_id,
         weight_bytes: selection?.spec.weight_bytes,
         quantization: selection?.spec.quantization,
@@ -286,7 +291,7 @@ export default function useTemplateWeightSource({
         setUnregisteredKey(key);
         return;
       }
-      void register(linkedSource || sources[0], key);
+      void register(linkedSource || sources[0], key, lookup);
     }
   }, [engineProfile, lookup, selection, template, search, mayRegister]);
 
@@ -298,6 +303,9 @@ export default function useTemplateWeightSource({
       // The user confirmed a registered model: it serves the template.
       const picked = matches.find((item) => item.id === useModel);
       if (!picked) return;
+      // A public provider retained from an earlier choice must not override
+      // the registered local directory the operator just confirmed.
+      if (picked.source === "local") form.setFieldValue(["model_source", "provider"], undefined);
       pickedRef.current = { key: confirmKey, model: picked };
       form.setFieldValue("model_id", picked.id);
       setLookup((prev) => ({
@@ -333,7 +341,7 @@ export default function useTemplateWeightSource({
       setChoice(undefined);
       return;
     }
-    void register(choice, confirmKey);
+    void register(choice, confirmKey, answer);
   };
 
   return {

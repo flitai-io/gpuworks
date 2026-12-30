@@ -111,21 +111,29 @@ func (s *Store) InferenceModelIDTaken(modelID string) (bool, error) {
 	return err == nil, err
 }
 
+// VisibleTemplateWeights pairs the declared sources with the release
+// ownership of the exact spec. A private derivative may have source "user"
+// and still be managed.
+type VisibleTemplateWeights struct {
+	Sources string
+	Managed bool
+}
+
 // VisibleWeightSources keeps the chooser and the provider probe scoped to
 // the same current, unambiguous spec a deployment may request.
-func (t *TenantStore) VisibleWeightSources(ctx context.Context, account, template uint, source, name string) (string, error) {
+func (t *TenantStore) VisibleWeightSources(ctx context.Context, account, template uint, source, name string) (VisibleTemplateWeights, error) {
 	target, err := t.deploymentTemplate(t.s.db.WithContext(ctx), account, template, source, name, nil)
 	if err != nil {
-		return "", err
+		return VisibleTemplateWeights{}, err
 	}
 	if target == nil {
-		return "", ErrNotFound
+		return VisibleTemplateWeights{}, ErrNotFound
 	}
 	spec, err := uniqueDeploymentSpec(target.Model.Specs, source, name)
 	if err != nil {
-		return "", err
+		return VisibleTemplateWeights{}, err
 	}
-	return spec.WeightSources, nil
+	return VisibleTemplateWeights{Sources: spec.WeightSources, Managed: target.Managed()}, nil
 }
 
 func (t *TenantStore) CanReadCatalogPackage(account uint, digest string) error {

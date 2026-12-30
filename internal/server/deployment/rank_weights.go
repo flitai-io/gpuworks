@@ -138,13 +138,9 @@ func (s *Service) resolveComponentModel(selection *templateSelection, component 
 // inspectWeights is inspectDeploymentModel for every weight target: the
 // deployment's model on every rank node, or each rank's artifact on its own
 // rank's node. The checks are concatenated; the first refusal is returned.
-func (s *Service) inspectWeights(ctx context.Context, selection templateSelection, model *store.Model, rules store.SourceRules, rankNodes []*store.Node) (*dto.DiagnosticReport, error) {
-	if len(selection.RankWeights) == 0 {
-		return s.inspectDeploymentModel(ctx, model, rules, rankNodes, false)
-	}
-	targets, err := s.weightTargets(selection, model, rankNodes, rankNodes)
-	if err != nil {
-		return nil, err
+func (s *Service) inspectWeights(ctx context.Context, targets []weightTarget, rules store.SourceRules) (*dto.DiagnosticReport, error) {
+	if len(targets) == 1 {
+		return s.inspectDeploymentModel(ctx, targets[0].model, rules, targets[0].nodes, false)
 	}
 	var out *dto.DiagnosticReport
 	var firstErr error
@@ -168,6 +164,7 @@ func (s *Service) inspectWeights(ctx context.Context, selection templateSelectio
 // weightTarget is one model a create admits and may start downloading, and
 // the nodes that read it.
 type weightTarget struct {
+	rank  int
 	model *store.Model
 	nodes []*store.Node
 }
@@ -196,7 +193,7 @@ func (s *Service) weightTargets(selection templateSelection, model *store.Model,
 		if weight.Rank < len(rankNodes) && rankNodes[weight.Rank] != nil {
 			nodes = []*store.Node{rankNodes[weight.Rank]}
 		}
-		out = append(out, weightTarget{model: rankModel, nodes: nodes})
+		out = append(out, weightTarget{rank: weight.Rank, model: rankModel, nodes: nodes})
 	}
 	return out, nil
 }

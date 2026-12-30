@@ -112,7 +112,7 @@ func (a *apiHandlers) modelsMatchingFilter(w http.ResponseWriter, f dto.ModelLis
 		writeErr(w, http.StatusBadRequest, err)
 		return nil, false
 	}
-	models, err := a.d.Store.ListModels()
+	models, err := a.d.Store.VisibleModels()
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return nil, false

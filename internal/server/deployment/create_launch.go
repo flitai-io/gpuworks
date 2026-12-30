@@ -139,6 +139,12 @@ func (c *createState) resolveModel() error {
 	if err != nil {
 		return invalid(err)
 	}
+	if err := c.inspectLocalRanks(); err != nil {
+		if errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded) {
+			return err
+		}
+		return invalid(err)
+	}
 	c.launch, err = materializeDeployRequest(c.eng.Name(), c.req, c.selection, requestTargetCards(c.profileNode, c.req), c.s.requestEngineVersion(c.eng.Name(), c.req, c.selection, c.targetVendor, c.profileNode))
 	if err != nil {
 		return invalid(err)

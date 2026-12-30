@@ -398,11 +398,14 @@ type WeightSourceProbe struct {
 // registered model a choice of that source reuses: the newest one from the
 // same provider that serves it. Absent when the source would be registered.
 type TemplateWeightMatch struct {
-	Provider     string `json:"provider"`
-	RepoID       string `json:"repo_id"`
-	Revision     string `json:"revision,omitempty"`
-	Subfolder    string `json:"subfolder,omitempty"`
-	ReuseModelID uint   `json:"reuse_model_id,omitempty"`
+	Provider  string `json:"provider"`
+	RepoID    string `json:"repo_id"`
+	Revision  string `json:"revision,omitempty"`
+	Subfolder string `json:"subfolder,omitempty"`
+	// RegistrationSubfolder gives the primary directory when the spec
+	// declares a pattern. Subfolder still identifies the declared source.
+	RegistrationSubfolder string `json:"registration_subfolder,omitempty"`
+	ReuseModelID          uint   `json:"reuse_model_id,omitempty"`
 }
 
 // Coverage says which control-plane members a read over member-local data

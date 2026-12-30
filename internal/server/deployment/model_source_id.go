@@ -27,7 +27,7 @@ type ModelSourceIDs interface {
 // It is KindInvalid for an id that is missing (nil) or cannot be stored and
 // for a model of a public repository, KindNotFound for no such model, and
 // KindConflict when another model has the id or a transfer of the model is in
-// progress.
+// progress, or the model is already serving a deployment through its ranks.
 func ChangeModelSourceID(st ModelSourceIDs, modelID uint, requested *string) (*store.Model, error) {
 	if requested == nil {
 		return nil, sourceIDInvalid("source_id is required")
@@ -47,6 +47,8 @@ func ChangeModelSourceID(st ModelSourceIDs, modelID uint, requested *string) (*s
 		return nil, invalid(productError(messages.ErrorModelSourceIDFixed, err.Error(), nil))
 	case errors.As(err, &taken):
 		return nil, conflict(productError(messages.ErrorModelSourceIDTaken, err.Error(), map[string]any{"model_id": taken.ModelID}))
+	case errors.Is(err, store.ErrStateChanged):
+		return nil, conflict(wrapProductError(messages.ErrorStateChanged, err.Error(), nil, err))
 	case errors.Is(err, store.ErrModelTransferActive):
 		return nil, conflict(productError(messages.ErrorModelTransferActive, err.Error(), nil))
 	}

@@ -452,6 +452,36 @@ test("a confirmed model waits for its engine profile before the template is writ
   assert.equal(registered.length, 0);
 });
 
+test("ranked registration sends the server's concrete directory while matching the declared template", async () => {
+  const source = { provider: "modelscope", repo_id: "org/model", subfolder: "weights/rank${GPUWORKS_NODE_RANK}" };
+  const { registered } = serve([]);
+  apiAny.templateWeightModels = async () => ({
+    models: [],
+    sources: [{ ...source, registration_subfolder: "weights/rank0" }],
+  });
+  mount(spec([source]));
+  await waitFor(() => assert.equal(text("model-id"), "101"));
+  assert.deepEqual(registered.map((r) => (r as { artifact_subfolder: string }).artifact_subfolder), ["weights/rank0"]);
+});
+
+test("a ranked template takes one local registration without a stale mirror or a quick registration", async () => {
+  const { registered } = serve([]);
+  const source = { provider: "modelscope", repo_id: "org/model", subfolder: "rank${NODE_RANK}" };
+  apiAny.templateWeightModels = async () => ({
+    models: [{ id: 7, source: "local", source_id: "org/model", revision: "local", name: "Local weights", presence: { ready_nodes: 1 } }],
+    sources: [{ ...source, registration_subfolder: "rank0" }],
+  });
+  render(<I18nextProvider i18n={i18n}>
+    <Host selection={spec([source])} initialSource={{ provider: "modelscope", storage_id: 9 }} />
+  </I18nextProvider>);
+  await waitFor(() => assert.equal(text("modal-state"), "open"));
+  assert.equal(text("model-id"), "", "the model must be confirmed");
+  fireEvent.click(okButton(useModelLabel));
+  await waitFor(() => assert.equal(text("model-id"), "7"));
+  assert.deepEqual(JSON.parse(text("source-choice")!), { storage_id: 9 });
+  assert.deepEqual(registered, []);
+});
+
 test("subfolders: a whole-repo model serves a subfolder request, another subfolder does not (R7)", async () => {
   const subfolder = spec([{ provider: "modelscope", repo_id: "org/model", subfolder: "int4" }]);
   const whole = serve([{ id: 9, source: "modelscope", source_id: "org/model" }]);

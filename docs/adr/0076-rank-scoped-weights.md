@@ -34,3 +34,11 @@
 2026-11-20 补充：按 rank 拆分的来源，revision 是制品身份的一部分，不是偏好。各 rank 是同一个 commit 的一组预切文件，所以已登记的制品只要 revision 已知且与模板现在写的不同，就不匹配（模板重新导入新 revision 后，创建部署为每个 rank 新建该 revision 的制品并下载；空 revision 仍表示未知，不算不同）。整仓库来源仍按 ADR 0018 把 revision 当偏好。同一规则下，部署页「使用已登记的模型」只列 rank 0 在该 revision 的制品：其余 rank 的制品由平台创建，选了会被 `RANK_WEIGHTS_MODEL_NOT_RANK_ZERO` 拒绝；显式指定其他 revision 的制品返回 `TEMPLATE_MODEL_MISMATCH`。不新增表、列或失败码。
 
 2026-11-25 补充：组件的权重来源也可以按 rank 拆分，撤回决策 6 中"不能与 `components` 一起写"。起因是两台 GB10 上 TP2 的 TensorFold 配方：EXL3 主包两机相同（约 204 GB），Engram 表按 rank 预切（每个 rank 约 101 GB），只能整体当组件时每个节点要多下载另一个 rank 的约 94 GiB。规则与 spec 自己的权重相同、逐组决定：每组权重的来源要么都写 rank 变量、要么都不写；primary 组件就是 spec 自己的权重，二者必须一致，都拆时 rank 绑定仍是部署的 `rank_weights`。非 primary 组件的绑定记在快照该组件自己的 `rank_weights`（同一个 `deploy.RankWeight` 形状，组件的 `store_model_id` 为 rank 0 的制品，`subfolder` 保留模板原文）；`planning.RankModelIDs` 按 rank 取组件的制品，启动按解析时的 rank（`planning.ModelPaths.Rank`）挂载该 rank 的制品到组件的 `mount_path`；组件的 `weight_bytes` 是一个 rank 的大小，磁盘准入按 rank 计，显存估算乘以 rank 数，与主权重一致；创建时的准入、组件获取规划与部署评估的 `acquisition.components` 按"每个 rank 的制品只对它自己的节点"，后者每个 rank 一项。`pd_mode` 与 PD 部署仍拒绝（`RANK_WEIGHTS_PD_UNSUPPORTED` 同样覆盖组件）：PD 的 rank 按角色实例编号，不是一个组。旧快照的组件没有 `rank_weights` 即不按 rank 拆分。不新增表、列或失败码。
+
+## 2026-12-30 · 包含完整 DSW 分组的本地目录
+
+仓库快速登记时按 rank 0 展开模板的子目录，部署时仍绑定各个 rank。用户已登记完整本地目录时，可以按同一仓库 ID 选中原登记，无需重登。例外限于直接包含 `rank0` 到最后一个 rank 的完整 DSW 分组，已知 revision 仍须匹配。
+
+评估只读。创建时服务端通过已有的节点目录检查核对每个来源的分片编号、份数和大小，再在同一事务内保存制品、`LocalRankLink` 和部署。关联随来源文件归平台。列表与部署草稿展示原登记，部署快照在各内部绑定上记录原登记 ID 和该份磁盘字节数，旧快照的编码保持不变。
+
+来源目录由用户持有，删除部署或清理缓存时保留原文件。节点间只传输目标分片目录内的文件，包括伴随文件。只读挂载到容器中的分片路径，保持命令中的模型根路径。磁盘按各份实际大小准入。没有显式运行时估算时，按最大的分片保守估算单份显存。无需中转目录、整包复制或新的传输协议。

@@ -46,6 +46,9 @@ func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes
 		found := err == nil
 		switch {
 		case found:
+			if err := checkLocalRankRegistration(tx, &existing); err != nil {
+				return err
+			}
 			out = existing
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			if err := tx.Create(m).Error; err != nil {
@@ -94,6 +97,9 @@ func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes
 		} else {
 			if createOnly {
 				return &ModelRegisteredError{Model: &out}
+			}
+			if err := replaceLocalRankSource(tx, &mf, path, sizeBytes); err != nil {
+				return err
 			}
 			res := tx.Model(&mf).Where("state <> ?", proto.MFDeleting).Updates(map[string]any{"path": path, "state": proto.MFRegistered, "acquisition": proto.ModelAcquireRegistered, "size_bytes": sizeBytes, "downloaded": sizeBytes, "message": ""})
 			if res.Error != nil {
@@ -168,8 +174,13 @@ func (s *Store) LocalModelDirectoryActions(storageID, nodeID uint, dirs []string
 	if len(paths) == 0 {
 		return actions, nil
 	}
-	var rows []ModelFile
-	if err := db.Select("id", "path").Where("storage_id = ? AND node_id = ? AND path IN ?", storageID, nodeID, paths).Order("id asc").Find(&rows).Error; err != nil {
+	var rows []struct {
+		ID      uint
+		Path    string
+		Derived bool
+	}
+	if err := db.Model(&ModelFile{}).Select("id, path, EXISTS (SELECT 1 FROM local_rank_links WHERE rank_model_id = model_files.model_id) AS derived").
+		Where("storage_id = ? AND node_id = ? AND path IN ?", storageID, nodeID, paths).Order("id asc").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -181,6 +192,10 @@ func (s *Store) LocalModelDirectoryActions(storageID, nodeID uint, dirs []string
 			}
 		}
 		rel = filepath.ToSlash(rel)
+		if row.Derived {
+			delete(actions, rel)
+			continue
+		}
 		if action, exists := actions[rel]; exists && action.FileID == 0 {
 			actions[rel] = LocalModelDirectoryAction{FileID: row.ID}
 		}
@@ -198,7 +213,13 @@ type LocalModelDirectoryAction struct {
 // An unknown root cannot establish that two directories are disjoint.
 func checkNodeDirectoryOverlap(tx *gorm.DB, ref FileRef, path string, exceptID uint) error {
 	var copies []ModelFile
-	if err := tx.Select("id", "model_id", "storage_id", "path").Where("node_id = ? AND path <> '' AND id <> ?", ref.NodeID, exceptID).Find(&copies).Error; err != nil {
+	query := tx.Select("id", "model_id", "storage_id", "path").Where("node_id = ? AND path <> '' AND id <> ?", ref.NodeID, exceptID)
+	// The source owns its linked subdirectories. Do not exempt unrelated
+	// directories or a child attempting to replace its own source.
+	if exceptID != 0 {
+		query = query.Where("id NOT IN (SELECT rank_file_id FROM local_rank_links WHERE root_model_id = ? AND source_file_id = ?)", ref.ModelID, exceptID)
+	}
+	if err := query.Find(&copies).Error; err != nil {
 		return err
 	}
 	rootIDs := []uint{ref.StorageID}

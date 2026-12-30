@@ -18,7 +18,7 @@ import (
 // (model_id); it reads neither table whole.
 func (s *Store) LocalModelAtNodePath(nodeID uint, path string) (*Model, error) {
 	var m Model
-	err := s.db.Model(&Model{}).
+	err := visibleModels(s.db).Model(&Model{}).
 		Joins("JOIN model_files ON model_files.model_id = models.id").
 		Where("model_files.node_id = ? AND model_files.path = ? AND models.source = ?", nodeID, path, "local").
 		Order("models.id").First(&m).Error
