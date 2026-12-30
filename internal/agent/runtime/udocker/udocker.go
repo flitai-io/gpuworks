@@ -386,7 +386,7 @@ func (d *Driver) RunWithProgress(ctx context.Context, spec runtime.WorkloadSpec,
 		cmd.Dir = processDir
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true} // own session and process group
 	}
-	slog.Info("runtime command", "runtime", d.launcherName(), "args", commandlog.Argv(commandlog.RedactArgv(args)))
+	slog.Info("runtime command", "runtime", d.launcherName(), "args", commandlog.Argv(commandlog.RedactLaunchArgv(args)))
 	cmd.Stdout = logf
 	cmd.Stderr = logf
 	// Claimed before the launch exists, so an engine process that outlives
@@ -394,7 +394,7 @@ func (d *Driver) RunWithProgress(ctx context.Context, spec runtime.WorkloadSpec,
 	// <defunct> entry under an init that does not reap.
 	procgroup.AdoptOrphans()
 	if err := cmd.Start(); err != nil {
-		slog.Warn("runtime command failed", "runtime", "udocker", "args", commandlog.Argv(commandlog.RedactArgv(args)), "err", err)
+		slog.Warn("runtime command failed", "runtime", "udocker", "args", commandlog.Argv(commandlog.RedactLaunchArgv(args)), "err", err)
 		logf.Close()
 		return "", err
 	}

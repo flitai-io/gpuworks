@@ -409,8 +409,7 @@ func (m *Manager) DebugStatus() (DebugSession, bool) {
 			m.log.Warn("debug session record not read", "err", err)
 		}
 		if ok && (last == nil || (rec.ID != last.ID && rec.StartedAt.After(last.StartedAt))) {
-			return DebugSession{ID: rec.ID, StartedBy: rec.StartedBy, StartedAt: rec.StartedAt, Until: rec.Until,
-				Open: rec.Ended == "", Ended: rec.Ended, EndedAt: rec.EndedAt, Nodes: []NodeDebug{}}, true
+			return m.sessionFromRecord(rec), true
 		}
 	}
 	if last != nil {

@@ -1,6 +1,7 @@
 package modelmetadata
 
 import (
+	"cmp"
 	"encoding/json"
 	"slices"
 	"strings"
@@ -15,6 +16,7 @@ type Documents struct {
 	README        string
 	Configuration string
 	Modules       string
+	configPath    string // Relative source for evidence and diagnostics.
 }
 
 type TaskResult struct {
@@ -86,6 +88,7 @@ func InferTasks(d Documents) TaskResult {
 			add([]string{ms.Pipeline.Type}, configurationTaskPriority, "configuration.json", "pipeline.type")
 		}
 	}
+	configPath := cmp.Or(d.configPath, "config.json")
 	var cfg struct {
 		Architectures []string                   `json:"architectures"`
 		NumLabels     *int                       `json:"num_labels"`
@@ -95,7 +98,7 @@ func InferTasks(d Documents) TaskResult {
 	}
 	if d.Config != "" {
 		if err := json.Unmarshal([]byte(d.Config), &cfg); err != nil {
-			out.Issues = append(out.Issues, issue("config.json", "invalid_metadata", err))
+			out.Issues = append(out.Issues, issue(configPath, "invalid_metadata", err))
 		}
 	}
 	hasTag := func(tag string) bool {
@@ -124,19 +127,19 @@ func InferTasks(d Documents) TaskResult {
 	for _, arch := range cfg.Architectures {
 		switch {
 		case strings.HasSuffix(arch, "ForRanking"):
-			add([]string{"text-ranking"}, configurationTaskPriority, "config.json", "architectures")
+			add([]string{"text-ranking"}, configurationTaskPriority, configPath, "architectures")
 		case strings.HasSuffix(arch, "ForSequenceClassification"):
 			labels := len(cfg.ID2Label)
 			if cfg.NumLabels != nil {
 				labels = *cfg.NumLabels
 			}
 			if labels == 1 && (hasTag("sentence-transformers") || card.Library == "sentence-transformers") {
-				add([]string{"text-ranking"}, moduleTaskPriority, "config.json", "architectures+labels+sentence-transformers")
+				add([]string{"text-ranking"}, moduleTaskPriority, configPath, "architectures+labels+sentence-transformers")
 			}
 		case strings.HasSuffix(arch, "ForCausalLM"):
-			add([]string{"text-generation"}, architectureTaskPriority, "config.json", "architectures")
+			add([]string{"text-generation"}, architectureTaskPriority, configPath, "architectures")
 		case strings.HasSuffix(arch, "ForConditionalGeneration") && cfg.VisionConfig != nil && cfg.AudioConfig == nil:
-			add([]string{"image-text-to-text"}, architectureTaskPriority, "config.json", "architectures+vision_config")
+			add([]string{"image-text-to-text"}, architectureTaskPriority, configPath, "architectures+vision_config")
 			// ConditionalGeneration alone also includes speech models; it does
 			// not establish a text generation API.
 		}

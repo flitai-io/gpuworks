@@ -60,7 +60,7 @@ If the NFS already contains models organized as `<organization>/<repository>/`:
 3. Select the entries and click **Import selected**. The platform checks the directories again, matches existing registrations, or creates new records. Importing only registers files; it neither writes files to the storage nor moves directories.
 4. On the **Models** page, confirm each model's identity, storage, and availability, then select a matching inference template. Recognition as a model entry only confirms that its directory structure meets the rules; it does not guarantee support by every engine.
 
-Scan again after the library changes. New directories are marked **New**; imported directories that disappear are marked missing and blocked from new starts. Full recognition requires a newer agent. Older agents use a compatible method of reading text metadata.
+Scan again after the library changes. New directories are marked **New**; imported directories that disappear are marked missing and blocked from new starts. If prompted, upgrade the agent on the inspecting node and retry.
 
 ### Recognized Formats, Task Types, and Import Boundaries
 
@@ -75,10 +75,7 @@ Scan again after the library changes. New directories are marked **New**; import
 
 Independent subdirectories within a repository are registered as local models using their actual relative paths. They are not automatically associated with subdirectory artifacts from remote downloads that retain the repository hierarchy. Pipeline components such as `audio_vae` and encoders are not listed as standalone models.
 
-Composite models are checked against each component's file requirements:
-
-- For Sentence Transformers, Transformer and Dense components require configuration and weight checks; Pooling and LogitScore require only configuration checks; Normalize does not require a separate directory.
-- For Diffusers, model components require configuration, weights, and indexed shards; schedulers require configuration; common CLIP/T5 tokenizers require vocabulary files.
+For composite models, GPUWorks checks the component directories and indexed weight shards. An unfamiliar Python class or a missing configuration, weight, or vocabulary file inferred from the class alone does not block registration. The engine verifies its runtime requirements at load time.
 
 #### Check Tasks and API Capabilities
 
@@ -92,12 +89,12 @@ When determining tasks, note the following precedence and outcomes:
 
 #### Determine Why an Entry Cannot Be Imported
 
-Both single-model registration and scan-and-import reject confirmed component directories, directories containing multiple models, and recognized entries whose files are missing or cannot be verified. Both paths require metadata to identify exactly one complete model entry in the selected directory; parent directories, non-model directories, and unknown layouts are rejected.
+Ordinary registration requires one identifiable independent model entry. If there are no entries, multiple entries, missing declared files, or an unreadable index, check the directory and reported paths. If you have verified the model, you can choose **Force registration** when registering a single directory. Empty directories, unfinished downloads, and dependent components owned by other models always remain blocked.
 
-Do not treat an entry as verified complete when either of these messages appears:
+- **Component file layout could not be verified**. This finding alone does not establish that files are missing. An older agent may have skipped the component index. Upgrade it and retry if prompted.
+- **Recognition is incomplete**. Hitting a read limit leaves the contents unknown. It does not establish corruption or missing shards.
 
-- **Component file layout could not be verified**: unknown custom components are not marked complete just because their directories exist. Current weight checks cover standard default filenames and shards; layouts that require extra variant parameters are not inferred automatically.
-- **Recognition is incomplete**: the read limit was reached. This is not evidence of corrupted files or missing shards. Large weight indexes are parsed in chunks, retaining only referenced shard paths; GGUF supports reading larger tokenizer metadata.
+When removing a registration, GPUWorks checks the directory again. If it can verify only the declared files, it removes the record and leaves the files in place.
 
 ## Select Storage for a Deployment
 
@@ -296,9 +293,9 @@ Images are not stored in storage; they reside in each node's container runtime. 
 
 <!-- translation-source-sha256: 3d0d937371a58d904751fa38ca03ea1f51a95c35bbc8ae15c87781ccfd5a7ecb ## Add NFS Storage -->
 
-<!-- translation-source-sha256: a9160f16b80a6cd23e0c4d59a8eab9ddfe4359f66dab1dcebbf3aef550121cf8 ## Import an Existing Model Library -->
+<!-- translation-source-sha256: 4823f9763e0a5bbc839586bb00bf3c65e39bd614c38f826ef88e3b42857c6d2f ## Import an Existing Model Library -->
 
-<!-- translation-source-sha256: 7f0f7ac67d2775707d2d118dd27a69ca244feaa08c9c0ca78f7adbace232d9d1 ### Recognized Formats, Task Types, and Import Boundaries -->
+<!-- translation-source-sha256: 977add398ca084daf986755f6abec141d30a0cdcbc33946240c560e6ef802189 ### Recognized Formats, Task Types, and Import Boundaries -->
 
 <!-- translation-source-sha256: 336ba1bbecbd672919c3f36d753dfffc35db6d78d0a9e496e5a249b30b368b17 ## Select Storage for a Deployment -->
 

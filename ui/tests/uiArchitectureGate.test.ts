@@ -63,6 +63,20 @@ test("the UI and architecture gates enforce copy budgets", (t) => {
   assert.doesNotMatch(inline.stderr, /Page\.tsx:1/);
   assert.doesNotMatch(inline.stderr, /Page\.tsx:4/, "a HelpTip in a section title's extra is the HelpTip the rule asks for");
   writeFileSync(page, "");
+  // Console overlays copied into ui/src/extensions/<id>/ are not this repository's code,
+  // while files directly under ui/src/extensions/ belong to this repository and are still audited.
+  mkdirSync(join(root, "ui/src/extensions/auditext/parts"), { recursive: true });
+  writeFileSync(join(root, "ui/src/extensions/auditext/parts/EventDrawer.tsx"), '<p className="muted">{t("objectRequestedHelp")}</p>\n');
+  const withOverlay = run(JSON.stringify({ infoHelp: "说明" }));
+  assert.equal(withOverlay.status, 0, withOverlay.stderr);
+  assert.match(withOverlay.stdout, /ui_copy_inline_help_refs 0\/0 \(max\)/);
+  const extSdkFile = join(root, "ui/src/extensions/Shell.tsx");
+  writeFileSync(extSdkFile, '<p className="muted">{t("infoHelp")}</p>\n');
+  const extDirect = run(JSON.stringify({ infoHelp: "说明" }));
+  assert.equal(extDirect.status, 1);
+  assert.match(extDirect.stderr, /inlinehelp\textensions\/Shell\.tsx:1/);
+  unlinkSync(extSdkFile);
+  rmSync(join(root, "ui/src/extensions/auditext"), { recursive: true, force: true });
   writeFileSync(join(enDir, "common.json"), JSON.stringify({ title: "x".repeat(241) }));
   const english = run(JSON.stringify({ title: "短标题" }));
   assert.equal(english.status, 1);

@@ -1,8 +1,10 @@
 package runtime
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"log/slog"
 	"os"
 	"path/filepath"
 	"strings"
@@ -223,5 +225,31 @@ func TestRunDetachedTimeoutPreservesObservedDriverErrorWithoutGuessingCause(t *t
 	}
 	if got := rec.next(t); got != "late-id" {
 		t.Fatalf("removed %q, want late-id", got)
+	}
+}
+
+func TestRunDetachedLogRedactsMultiValueKeyFlags(t *testing.T) {
+	var logs bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	cli := fakeRunCLI(t, "echo cid-123")
+	id, err := RunDetached(context.Background(), DetachedRun{
+		CLI:  cli,
+		Args: []string{"run", "-d", "img", "vllm", "serve", "--api-key", "CANARY_KEY1", "CANARY_KEY2", "--hf-token", "CANARY_HF", "--port", "8000"},
+		Name: "gpuworks-x",
+	})
+	if err != nil || id != "cid-123" {
+		t.Fatalf("id=%q err=%v", id, err)
+	}
+	logged := logs.String()
+	for _, secret := range []string{"CANARY_KEY1", "CANARY_KEY2", "CANARY_HF"} {
+		if strings.Contains(logged, secret) {
+			t.Errorf("RunDetached log leaked %s:\n%s", secret, logged)
+		}
+	}
+	if !strings.Contains(logged, "--port 8000") {
+		t.Errorf("RunDetached log lost benign args:\n%s", logged)
 	}
 }

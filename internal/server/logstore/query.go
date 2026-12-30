@@ -285,49 +285,72 @@ func (s *sqliteStore) Tail(instance string, limit int) ([]Entry, error) {
 	return res.Entries, nil
 }
 
-// Context assembles before + match + after around (ts,id) for one instance.
-// Window rows come from the match's own day partition; a window that would
-// cross midnight truncates there (documented behavior).
+// Context assembles before + match + after around (ts,id) for one instance or
+// node. Window rows come from the match's own day partition; a window that
+// would cross midnight truncates there (documented behavior).
 //
 // matchIndex is the index of the anchor row inside the returned slice, or -1
-// when the anchor id is not in that partition. The anchor can legitimately be
-// missing: retention prunes the boundary partition between a search and a
-// click on one of its rows, and a caller may pass a ts from a different day
-// than the id's. Such a window is still worth returning - the neighbouring
-// lines are real - so the anchor's absence is reported by the index rather
-// than by dropping the window or failing the read. -1 is deliberately chosen
-// over len(rows): every bounds-checked read (0 <= i && i < len(rows)) rejects
-// it, whereas len(rows) is a valid index once after rows exist and silently
-// pointed callers at a neighbour before this contract existed.
+// when the anchor id is not in that partition (or does not belong to the
+// requested instance/node scope). The anchor or its entire day partition can
+// legitimately be missing: retention prunes expired partitions between a
+// search and a click on one of its rows, and a caller may pass a future date
+// or a ts from a different day than the id's. When neighbouring rows still
+// exist in the partition they are returned with matchIndex == -1; when the
+// partition itself does not exist, an empty slice and -1 are returned rather
+// than an error. -1 is deliberately chosen over len(rows): every
+// bounds-checked read (0 <= i && i < len(rows)) rejects it, whereas len(rows)
+// is a valid index once after rows exist and silently pointed callers at a
+// neighbour before this contract existed.
 func (s *sqliteStore) Context(instance, node string, ts, id int64, before, after int) ([]Entry, int, error) {
 	if before < 0 || after < 0 {
 		return nil, 0, fmt.Errorf("negative context window")
 	}
 	day := partitionDay(ts)
 	name := partitionPrefix + day
+	// Run the existence check and all three window queries in one read
+	// transaction so they observe a single WAL snapshot even if Retain drops
+	// the partition concurrently.
+	tx, err := s.reader.Begin()
+	if err != nil {
+		return nil, 0, err
+	}
+	defer func() { _ = tx.Rollback() }()
+	exists, err := partitionExists(tx, day)
+	if err != nil {
+		return nil, 0, err
+	}
+	if !exists {
+		return []Entry{}, -1, nil
+	}
 	// Scope: same instance when the row has one (agent/server rows have
 	// none), otherwise the same node, so an infrastructure warning still gets
-	// a meaningful neighborhood.
+	// a meaningful neighborhood. The anchor query enforces the same scope so
+	// an unrelated row (another instance, another node, or a server log) is
+	// never returned as the match.
 	scope, sargs := "m.instance = ?", []any{instance}
 	if instance == "" && node != "" {
 		scope, sargs = "m.node = ?", []any{node}
 	}
-	beforeRows, err := scanEntries(s.reader.Query(
+	beforeArgs := append(append([]any(nil), sargs...), ts, ts, id, before)
+	beforeRows, err := scanEntries(tx.Query(
 		fmt.Sprintf(`SELECT %s FROM %s m WHERE %s AND (m.ts < ? OR (m.ts = ? AND m.id < ?)) ORDER BY m.ts DESC, m.id DESC LIMIT ?`,
 			rowSelect, name, scope),
-		append(sargs, ts, ts, id, before)...))
+		beforeArgs...))
 	if err != nil {
 		return nil, 0, err
 	}
-	match, err := scanEntries(s.reader.Query(
-		fmt.Sprintf(`SELECT %s FROM %s m WHERE m.id = ?`, rowSelect, name), id))
+	matchArgs := append(append([]any(nil), sargs...), id)
+	match, err := scanEntries(tx.Query(
+		fmt.Sprintf(`SELECT %s FROM %s m WHERE %s AND m.id = ?`, rowSelect, name, scope),
+		matchArgs...))
 	if err != nil {
 		return nil, 0, err
 	}
-	afterRows, err := scanEntries(s.reader.Query(
+	afterArgs := append(append([]any(nil), sargs...), ts, ts, id, after)
+	afterRows, err := scanEntries(tx.Query(
 		fmt.Sprintf(`SELECT %s FROM %s m WHERE %s AND (m.ts > ? OR (m.ts = ? AND m.id > ?)) ORDER BY m.ts ASC, m.id ASC LIMIT ?`,
 			rowSelect, name, scope),
-		append(sargs, ts, ts, id, after)...))
+		afterArgs...))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -335,10 +358,10 @@ func (s *sqliteStore) Context(instance, node string, ts, id int64, before, after
 	for i := len(beforeRows) - 1; i >= 0; i-- {
 		out = append(out, beforeRows[i])
 	}
-	// The anchor is matched by primary key, so match holds zero or one row.
-	// Deriving the index from len(out) before appending it made a missing
-	// anchor report the position of the first after row - or len(out), one
-	// past the end, when there were none.
+	// The anchor is matched by primary key within the same scope, so match
+	// holds zero or one row. Deriving the index from len(out) before appending
+	// it made a missing anchor report the position of the first after row - or
+	// len(out), one past the end, when there were none.
 	matchIndex := -1
 	if len(match) == 1 {
 		matchIndex = len(out)

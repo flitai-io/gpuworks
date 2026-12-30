@@ -65,7 +65,7 @@ func RedactResolvedLaunch(in proto.ResolvedLaunch) proto.ResolvedLaunch {
 	out.EnvLayers.System = commandlog.RedactEnv(in.EnvLayers.System)
 	out.EnvLayers.Template = commandlog.RedactEnv(in.EnvLayers.Template)
 	out.EnvLayers.User = commandlog.RedactEnv(in.EnvLayers.User)
-	out.DockerArgs = commandlog.RedactArgv(in.DockerArgs)
+	out.DockerArgs = RedactLaunchArgv(in.DockerArgs)
 	out.ModelMount = commandlog.RedactScript(in.ModelMount)
 	out.HealthPath = commandlog.RedactScript(in.HealthPath)
 	if in.EngineAPIKey != "" {

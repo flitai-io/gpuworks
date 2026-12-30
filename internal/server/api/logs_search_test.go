@@ -335,6 +335,98 @@ func TestLogsContextContract(t *testing.T) {
 	if code != http.StatusOK {
 		t.Fatalf("before=1000 status = %d, want 200", code)
 	}
+
+	// Non-numeric window/anchor parameters must be rejected rather than
+	// silently coerced to 0.
+	for _, bad := range []string{
+		"instance=i&ts=11&id=76&before=abc&after=1",
+		"instance=i&ts=11&id=76&before=1&after=def",
+		"instance=i&ts=abc&id=76&before=1&after=1",
+		"instance=i&ts=11&id=abc&before=1&after=1",
+	} {
+		h.contextReq = [6]any{}
+		code, body := h.get(t, "/api/v1/logs/context?"+bad)
+		if code != http.StatusBadRequest || body["code"] != ErrorLogsContextInvalid {
+			t.Fatalf("%s: got %d %v, want 400 %s", bad, code, body["code"], ErrorLogsContextInvalid)
+		}
+		if h.contextReq != ([6]any{}) {
+			t.Fatalf("%s: LogsContext must not be called on invalid parameters", bad)
+		}
+	}
+}
+
+// TestLogsSearchAndHistogramRejectInvalidNumericParams pins GWKS-1241:
+// non-numeric or non-positive from/to/limit/cursor_ts/cursor_id/bucket
+// parameters must return 400 FIELD_INVALID instead of being silently ignored
+// and falling back to an unrestricted query.
+func TestLogsSearchAndHistogramRejectInvalidNumericParams(t *testing.T) {
+	h := newLogsHarness(t)
+	cases := []struct {
+		path  string
+		field string
+	}{
+		{"/api/v1/logs/search?source=server&from=abc&to=def&limit=abc&with_total=1", "from"},
+		{"/api/v1/logs/search?source=server&from=0", "from"},
+		{"/api/v1/logs/search?source=server&from=-10", "from"},
+		{"/api/v1/logs/search?source=server&to=def", "to"},
+		{"/api/v1/logs/search?source=server&to=0", "to"},
+		{"/api/v1/logs/search?source=server&to=-5", "to"},
+		{"/api/v1/logs/search?source=server&limit=abc", "limit"},
+		{"/api/v1/logs/search?source=server&limit=0", "limit"},
+		{"/api/v1/logs/search?source=server&limit=-1", "limit"},
+		{"/api/v1/logs/search?source=server&cursor_ts=abc", "cursor_ts"},
+		{"/api/v1/logs/search?source=server&cursor_ts=0", "cursor_ts"},
+		{"/api/v1/logs/search?source=server&cursor_id=abc", "cursor_id"},
+		{"/api/v1/logs/search?source=server&cursor_id=-2", "cursor_id"},
+		{"/api/v1/logs/histogram?source=server&from=abc&to=def", "from"},
+		{"/api/v1/logs/histogram?source=server&to=def", "to"},
+		{"/api/v1/logs/histogram?source=server&limit=abc", "limit"},
+		{"/api/v1/logs/histogram?source=server&bucket=abc", "bucket"},
+		{"/api/v1/logs/histogram?source=server&bucket=0", "bucket"},
+		{"/api/v1/logs/histogram?source=server&bucket=-1000", "bucket"},
+	}
+	for _, tc := range cases {
+		h.searchF = nil
+		code, body := h.get(t, tc.path)
+		if code != http.StatusBadRequest {
+			t.Fatalf("%s: status = %d, want 400 (body=%v)", tc.path, code, body)
+		}
+		if body["code"] != ErrorFieldInvalid {
+			t.Fatalf("%s: code = %v, want %s (body=%v)", tc.path, body["code"], ErrorFieldInvalid, body)
+		}
+		params, _ := body["params"].(map[string]any)
+		if params["field"] != tc.field {
+			t.Fatalf("%s: params.field = %v, want %q (body=%v)", tc.path, params["field"], tc.field, body)
+		}
+		if h.searchF != nil {
+			t.Fatalf("%s: backend callback must not run on invalid numeric params", tc.path)
+		}
+	}
+}
+
+// TestLogsSearchAndHistogramRejectInvertedWindow pins GWKS-1241: both search
+// and histogram must reject from >= to with 400 QUERY_WINDOW_INVALID rather
+// than clearing the bounds and returning all logs.
+func TestLogsSearchAndHistogramRejectInvertedWindow(t *testing.T) {
+	h := newLogsHarness(t)
+	for _, path := range []string{
+		"/api/v1/logs/search?source=server&from=1797867963610&to=1000",
+		"/api/v1/logs/search?source=server&from=1000&to=1000",
+		"/api/v1/logs/histogram?source=server&from=1797867963610&to=1000",
+		"/api/v1/logs/histogram?source=server&from=1000&to=1000",
+	} {
+		h.searchF = nil
+		code, body := h.get(t, path)
+		if code != http.StatusBadRequest {
+			t.Fatalf("%s: status = %d, want 400 (body=%v)", path, code, body)
+		}
+		if body["code"] != ErrorQueryWindowInvalid {
+			t.Fatalf("%s: code = %v, want %s (body=%v)", path, body["code"], ErrorQueryWindowInvalid, body)
+		}
+		if h.searchF != nil {
+			t.Fatalf("%s: backend callback must not run on inverted window", path)
+		}
+	}
 }
 
 func TestLogsHistogramContract(t *testing.T) {

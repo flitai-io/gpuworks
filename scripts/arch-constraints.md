@@ -168,7 +168,7 @@ node scripts/ui_copy_audit.mjs long     # 或 caveat；list 逐条列出
 node scripts/ui_copy_audit.mjs helper   # 或 message、sentences、en、inlinehelp；list 逐条列出
 ```
 
-排除：无。超出的文案删减、拆成"事实 + 下一步"、移进 `HelpTip` 或文档；不靠改 key 名或拆 key 过关。
+排除：本仓库文案无排除；`ui_copy_inline_help_refs` 跳过控制台覆盖层 `ui/src/extensions/<id>/`（见 ee_ui_internal_imports）。超出的文案删减、拆成"事实 + 下一步"、移进 `HelpTip` 或文档；不靠改 key 名或拆 key 过关。
 
 ### ui_copy_clauses_strings / ui_copy_command_strings（基线 24 / 12，2026-11-21）
 

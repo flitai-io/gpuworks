@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/commandlog"
 )
 
 const maxManagementResponseBytes = int64(4 << 20)
@@ -237,18 +239,14 @@ func (c *HTTPDeploymentClient) readyObservation(deployment apiDeployment) (Deplo
 	}
 	argv := append([]string(nil), leader.Entrypoint...)
 	argv = append(argv, leader.Argv...)
-	environment := make(map[string]string, len(leader.Env))
-	for key, value := range leader.Env {
-		if sensitiveName(key) {
-			environment[key] = "<redacted>"
-		} else {
-			environment[key] = value
-		}
+	environment := commandlog.RedactEnv(leader.Env)
+	if environment == nil {
+		environment = map[string]string{}
 	}
 	return DeploymentObservation{
 		DeploymentID: deployment.ID, BaseURL: c.BaseURL, Model: deployment.ServedName,
 		ImageStarted: true, WeightsLoaded: true, Healthy: true,
-		ImageDigest: leader.ImageDigestID, EnvironmentMap: environment, EngineArgv: redactArgv(argv),
+		ImageDigest: leader.ImageDigestID, EnvironmentMap: environment, EngineArgv: commandlog.RedactLaunchArgv(argv),
 	}, true
 }
 
@@ -294,34 +292,4 @@ func managementStatusError(status int, body []byte) error {
 		return fmt.Errorf("HTTP %d: %s", status, strings.TrimSpace(response.Error))
 	}
 	return fmt.Errorf("HTTP %d", status)
-}
-
-func redactArgv(argv []string) []string {
-	out := append([]string(nil), argv...)
-	for index := 0; index < len(out); index++ {
-		token := out[index]
-		name := token
-		if split := strings.IndexByte(token, '='); split >= 0 {
-			name = token[:split]
-			if sensitiveName(name) {
-				out[index] = name + "=<redacted>"
-			}
-			continue
-		}
-		if sensitiveName(name) && index+1 < len(out) {
-			out[index+1] = "<redacted>"
-			index++
-		}
-	}
-	return out
-}
-
-func sensitiveName(name string) bool {
-	normalized := strings.ToUpper(strings.NewReplacer("-", "_", ".", "_").Replace(name))
-	for _, marker := range []string{"TOKEN", "API_KEY", "ACCESS_KEY", "PRIVATE_KEY", "SECRET", "PASSWORD", "CREDENTIAL", "AUTHORIZATION"} {
-		if strings.Contains(normalized, marker) {
-			return true
-		}
-	}
-	return false
 }
