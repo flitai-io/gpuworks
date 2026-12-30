@@ -2997,7 +2997,6 @@ specs:
     OMP_PROC_BIND: 'false'
     OMP_NUM_THREADS: '1'
     OPENBLAS_NUM_THREADS: '1'
-    SGLANG_USE_MODELSCOPE: 'false'
     SGLANG_NPU_USE_MULTI_STREAM: '1'
     SGLANG_NPU_FUSED_INDEXER_PREP: '1'
     SGLANG_NPU_ATTN_BACKEND_NEEDS_CPU_SEQ_LENS: '0'
@@ -3022,7 +3021,7 @@ specs:
     max_nodes: 2
     resolver: |
       # SGLang DP attention on Atlas A3 (910C) uses --tp-size 8 --ep-size 8
-      # --enable-dp-attention --attn-dp-size 2 across either 1 node x 8 dies or
+      # --attn-dp-size 2 across either 1 node x 8 dies or
       # 2 nodes x 4 dies (each attention DP rank spans 4 dies; Engram tables live
       # in host RAM via host_uva).
       # Measured per-die footprint at --mem-fraction-static 0.83: 47.57 GB
