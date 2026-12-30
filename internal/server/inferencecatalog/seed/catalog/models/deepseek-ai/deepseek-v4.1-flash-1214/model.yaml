@@ -551,25 +551,18 @@ specs:
   display_name_en: RTX PRO 6000 · 4 GPUs · Hyperflare · Speculative
   scenario: latency
   engine: callable
-  image: quay.io/gpuworks/gpuworks-runner:cuda13.2-flare0.7.5-r1
-  # Pulled in this order (ADR 0038): SWR first, reachable from the mainland
-  # without a proxy, then the image itself.
-  image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.2-flare0.7.5-r1
+  image: ghcr.io/local-inference-lab/flare:0.8.0
   weights:
     quantization: fp4
     sources:
     - huggingface:
-        # The head of branch gb202 ("v3", core gb202-tp3+tp4-202612160309). The
-        # publisher squashes the branch history when it rewrites blobs, and a
-        # retired commit no longer resolves: re-pin to the new head after
-        # checking the file list.
+        # Pin the signed gb202 TP3 + TP4 bundle. Upstream rewrites branch history.
         repo_id: local-inference-lab/DeepSeek-V4.1-Flash-1214-FLARE
-        revision: 9248bf345088d0855741ce30da5bf848257ffff0
+        revision: 78f843312713e659ad02c9ba429dca93b663a373
   # The whole pinned commit (305 files): the signed core (model.safetensors),
   # weight shards shared by its TP3 and TP4 deployments, the graphs of both, the
   # 188.8 GiB Engram tables and publisher.json.
-  weight_bytes: 516890288639
+  weight_bytes: 516785263349
   # What the four ranks hold on the GPUs (Flare: "Allocate model memory.
   # 300.8 GiB GPU", 2026-12-22); the Engram tables stay in host memory.
   runtime_weight_bytes: 322981540659
@@ -583,6 +576,8 @@ specs:
   # --ulimit memlock=-1:-1).
   memlock_unlimited: true
   start_timeout_sec: 1800
+  env:
+    CUDA_DEVICE_MAX_CONNECTIONS: '32'
   entrypoint:
   - /usr/local/bin/flare
   - run
@@ -597,6 +592,8 @@ specs:
   # Without --gpus Flare takes the four GPUs the platform assigned.
   args:
   - ${GPUWORKS_MODEL_PATH}/model.safetensors
+  - --deployment
+  - gb202-tp4
   - --publisher-keys
   - ${GPUWORKS_MODEL_PATH}/publisher.json
   - --dangerously-approve-key
@@ -616,14 +613,8 @@ specs:
   - --mtp-draft-tokens
   - '7'
   - --mtp-adaptive-verification
-  - --mtp-max-verification-token-budget
-  - '256'
-  - --mtp-adaptive-verification-alpha
-  - '1.0'
   - --scheduler-policy
   - balanced
-  - --kv-cache-limit
-  - memory
   # Engram tables (188.8 GiB) in host RAM, read once at start: faster than
   # the disk tables and needs no io_uring. With the 64 GiB prefix cache the
   # server uses about 260 GiB of host memory.
