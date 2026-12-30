@@ -4,12 +4,12 @@
 
 | 网页导入文件 | 模型和精度 | 一台节点 | 两台节点 |
 | --- | --- | --- | --- |
-| qwen06-oam.tgz | Qwen3-0.6B，原版 BF16，FP16 计算，SWR XRE r3 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
-| qwen27-oam.tgz | Qwen3.8-27B，原版 BF16，FP16 计算；两套多卡档位固定 SWR XRE r4（`trial` 启用原生性能钩子，`debug32` 保持关闭对照），单卡档（`bf16-vllm-kunlun-oam-qwen27-single-card`）固定 Docker Hub XRE r1 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
-| qwen4-oam.tgz | Qwen4-35B-A3B，原版 FP8，FP16 计算，SWR XRE r2 | 1 卡 | — |
+| qwen06-oam.tgz | Qwen3-0.6B，原版 BF16，FP16 计算，SWR XRE r4 | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
+| qwen27-oam.tgz | Qwen3.8-27B，原版 BF16，FP16 计算；三套档位均固定 SWR XRE r4（`trial` 启用原生性能钩子，`debug32` 与 `single-card` 保持关闭） | 1 / 2 / 4 / 8 卡 | 每机 1 / 2 / 4 / 8 卡 |
+| qwen4-oam.tgz | Qwen4-35B-A3B，原版 FP8，FP16 计算，SWR XRE r4 | 1 卡 | — |
 | 可选的 flash-oam.tgz | Qwen3.8-Flash-Next（MoE），原版 BF16，BF16 计算，原生 SWR XRE r4 已提供单机八卡 Non-MTP 分段图与 MTP3 档（见 `kunlun-oam-flash-256k`）；双机需另备定制镜像 | 8 卡 | 每机 4 卡 |
 
-27B 多卡试用档（`bf16-vllm-kunlun-oam-parallel-trial`）固定 SWR `xre5.0.21.46-vllm0.25.1-r4`，默认最大活跃序列为 32、每批 token 为 8192、上下文为 auto，开启前缀缓存和分块预填充，显存利用率为 0.85，使用 `FULL_AND_PIECEWISE` `[1, 2, 4, 8, 16, 32]` 捕获，启用 BKCL 推理集合通信优化（`BKCL_SKIP_STREAM_SYNC=0`）、`Q38_IDXSEL` / `XPU_USE_FAST_SWIGLU` 与已验证的 `r4` 原生运行时性能钩子（`ENABLE_KUNLUN_PERF_PATCHES=1`、`KL_OPT_KL_LINEAR=1`、`KL_OPT_KL_LMHEAD=1`、`KL_OPT_FUSED_SNR=1`、`KL_OPT_DIRECT_RMS_GATED=1`、`KL_OPT_PACKED_GDN=1`、`KL_OPT_FAST_EXP=1`、`KL_OPT_MTP_VERIFIER=0`）；`debug32` 档同样指向 `xre5.0.21.46-vllm0.25.1-r4`，但保持关闭 `ENABLE_KUNLUN_PERF_PATCHES` 并沿用保守的 0.70 显存利用率与 `PIECEWISE [1]` 作为排障对照。27B 模板默认未启用 MTP。单卡回退档（`bf16-vllm-kunlun-oam-qwen27-single-card`）保持 Docker Hub `xre5.0.21.46-vllm0.25.1-r1` 不变。其原版权重 revision 为 `1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0`。
+27B 多卡试用档（`bf16-vllm-kunlun-oam-parallel-trial`）固定 SWR `xre5.0.21.46-vllm0.25.1-r4`，默认最大活跃序列为 32、每批 token 为 8192、上下文为 auto，开启前缀缓存和分块预填充，显存利用率为 0.85，使用 `FULL_AND_PIECEWISE` `[1, 2, 4, 8, 16, 32]` 捕获，启用 BKCL 推理集合通信优化（`BKCL_SKIP_STREAM_SYNC=0`）、`Q38_IDXSEL` / `XPU_USE_FAST_SWIGLU` 与已验证的 `r4` 原生运行时性能钩子（`ENABLE_KUNLUN_PERF_PATCHES=1`、`KL_OPT_KL_LINEAR=1`、`KL_OPT_KL_LMHEAD=1`、`KL_OPT_FUSED_SNR=1`、`KL_OPT_DIRECT_RMS_GATED=1`、`KL_OPT_PACKED_GDN=1`、`KL_OPT_FAST_EXP=1`、`KL_OPT_MTP_VERIFIER=0`）；`debug32` 档同样指向 `xre5.0.21.46-vllm0.25.1-r4`，但保持关闭 `ENABLE_KUNLUN_PERF_PATCHES` 并沿用保守的 0.70 显存利用率与 `PIECEWISE [1]` 作为排障对照。27B 模板默认未启用 MTP。单卡回退档（`bf16-vllm-kunlun-oam-qwen27-single-card`）亦已统一至 SWR `xre5.0.21.46-vllm0.25.1-r4`（保持关闭 `ENABLE_KUNLUN_PERF_PATCHES`，2026-12-30 真机单卡通过）。其原版权重 revision 为 `1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0`。
 
 Flash-Next revision 为 `de4b8e4d43b917e7706784d8bb445c9af86a3540`。使用原生 `r4` 镜像时请导入 [kunlun-oam-flash-256k](../kunlun-oam-flash-256k/README.md) 中的单机八卡 BF16 分段图档或 MTP3 档（两档均需 `--no-enable-prefix-caching`，在 `r3`/`r4` 上开启前缀缓存会触发 `SHORT_CONV` 断言）。可选独立导入包是定制镜像的跨机 MTP3 配方，跨机配置、重启恢复、长文本质量与性能均须现场测量。
 
@@ -36,6 +36,8 @@ Flash-Next revision 为 `de4b8e4d43b917e7706784d8bb445c9af86a3540`。使用原�
     2. **Gate 3B（`race_16x`）**：16 路并发同前缀 greedy（`temperature=0.0`）请求 `16/16` 成功且逐字节一致（`unique=1`，输出 `"1591"`）。
     3. **Gate 3C（`cancel_8x_math_16x`）**：8 路流式中断取消（`cancelled=8`）与 16 路精确算术校验并发隔离，`16/16` 精确通过。
     4. **Gate 3D（`zero_leak`）**：排空后 Prometheus 指标确认 `num_running=0.0`、`num_waiting=0.0`、`kv_usage_gauge=0.0`（无残留请求与 KV 泄漏）。
+- **单卡档原生 `r4` 真机验证（2026-12-30，`bf16-vllm-kunlun-oam-qwen27-single-card`，1× 96 GiB P800 OAM，驱动 `5.42.0.0`，内核 `5.4.241-24.0017.32.2`，`ENABLE_KUNLUN_PERF_PATCHES` 未设 / `0` 钩子日志行）**：
+  - `/health` 就绪耗时 `133 s`；直连容器 `/v1/chat/completions` 非流式（`temperature=0`、`37 * 43`）耗时 `2.803 s`（`prompt=67`、`completion=71`）精确输出 `"1591"`；SSE 流式（`PONG`）耗时 `1.606 s`（`TTFT 1,534.6 ms`、`[DONE]` 完整结束）精确输出 `"PONG"`。
 - **待真机验证拓扑与显存余量提示**：`bf16-vllm-kunlun-oam-parallel-trial` 在 `--gpu-memory-utilization 0.85`、`--max-num-batched-tokens 8192` 与 `FULL_AND_PIECEWISE` `[1, 2, 4, 8, 16, 32]` 下的 `1×1`（单张 96 GiB 卡承载约 51.77 GiB 权重）、`1×2`、`1×4` 以及双机拓扑均**待直接真机验证**。若在较小卡数拓扑上遇到图捕获显存不足（OOM），请改选保守的排障对照规格 `bf16-vllm-kunlun-oam-parallel-debug32`（`--gpu-memory-utilization 0.7`、`PIECEWISE [1]`，未启用 `ENABLE_KUNLUN_PERF_PATCHES`）。
 
 PCIe 现场专用镜像的 eager、FULL_DECODE_ONLY 与固定卡对 131072 上下文配方依赖各自的镜像和设备拓扑。公开 r1 在 OAM 上的实际上下文容量、跨机集合通信、正确出字与性能均待真机验证。
