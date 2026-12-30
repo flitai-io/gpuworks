@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -147,7 +148,7 @@ func TestLocalRankPlanningReadsOnlyAndPersistsChildrenOnly(t *testing.T) {
 		t.Fatal("preparation must leave the root unchanged and register no child")
 	}
 	tenant := s.d.Store.InTenant(store.DefaultTenantID)
-	dep, err := tenant.CreateDeploymentFromTemplate(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{Name: "local", ServedName: "local", ModelID: root.ID}, nil, spec)
+	dep, err := tenant.CreateDeploymentFromTemplate(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), &store.Deployment{OwnerAccountID: 1, Name: "local", ServedName: "local", ModelID: root.ID}, nil, spec)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -372,5 +373,53 @@ func TestLocalRankRefusesSharedDownloadBeforeCommit(t *testing.T) {
 		req:       &dto.DeployRequest{ModelSource: &dto.ModelSource{StorageID: f.nfs.ID}}}
 	if err := c.admitWeights(); !containsProductCode(err, messages.ErrorAcquisitionCandidateStale) {
 		t.Fatalf("stale shared destination: %v", err)
+	}
+}
+
+func TestLocalRankReuseReadsCurrentInferenceConfig(t *testing.T) {
+	s, root, sel := localRankFixture(t)
+	s.d.CallNode = func(context.Context, string, string, any) (json.RawMessage, error) {
+		return json.Marshal(localRankInspection())
+	}
+	tenant := s.d.Store.InTenant(store.DefaultTenantID)
+	by := store.SystemAudit(store.AuditSourceSeed, "tests.prepare")
+	create := func(name string) (*store.Deployment, *store.Model) {
+		t.Helper()
+		c := &createState{ctx: t.Context(), s: s, selection: sel, req: &dto.DeployRequest{Image: "example/runner:1"}}
+		model, err := s.resolveDeploymentModelFromTemplate(t.Context(), root.ID, &c.selection, sel.Model.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.model = model
+		if err := c.inspectLocalRanks(); err != nil {
+			t.Fatal(err)
+		}
+		c.model, c.templateConfig, err = s.initTemplateModelInferenceConfig(&c.selection, c.model)
+		if err != nil {
+			t.Fatal(err)
+		}
+		dep, err := tenant.CreateDeploymentFromTemplate(by, &store.Deployment{OwnerAccountID: 1, Name: name, ServedName: name, ModelID: root.ID}, nil, c.templateDeploymentSpec())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return dep, model
+	}
+
+	first, _ := create("first")
+	edited, err := s.d.Store.SetModelInferenceConfigAudited(t.Context(), by, root.ID, `[{"type":"openai.embeddings"}]`, `["text"]`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, resolved := create("second")
+	next, err := deploy.DecodeCatalogSelection([]byte(second.CatalogSelectionSnapshot))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ModelID != first.ModelID || resolved.InputModalities != edited.InputModalities || !strings.Contains(string(next.APIContract), "/v1/embeddings") {
+		t.Fatalf("expected reused weights with updated config, model=%d modalities=%s contract=%s", second.ModelID, resolved.InputModalities, next.APIContract)
+	}
+	existing, err := tenant.Deployment(first.ID)
+	if err != nil || existing.CatalogSelectionSnapshot != first.CatalogSelectionSnapshot || strings.Contains(first.CatalogSelectionSnapshot, "/v1/embeddings") {
+		t.Fatalf("first deployment changed after edit: %v", err)
 	}
 }

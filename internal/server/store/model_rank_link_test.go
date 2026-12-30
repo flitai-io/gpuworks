@@ -440,3 +440,35 @@ func TestLocalRankObservedRevisionProtectsSameSizeCaches(t *testing.T) {
 		}
 	}
 }
+
+func TestLocalRankStorageCountUsesCompleteRegistrations(t *testing.T) {
+	f, root, file := rankSourceFixture(t)
+	count := func(want int) {
+		t.Helper()
+		if n, err := f.st.CountModelsInStorage(f.local.ID); err != nil || n != want {
+			t.Fatalf("complete registrations = %d, want %d: %v", n, want, err)
+		}
+	}
+	count(1)
+	if _, err := createRankDeployment(f.st, "split", rankTemplateSpec(root, *file)); err != nil {
+		t.Fatal(err)
+	}
+	count(1)
+	rank := requireLocalRankCount(t, f.st, root, 2)[1]
+	if _, err := f.st.UpsertModelFile(&ModelFile{ModelID: rank.ID, StorageID: f.local.ID, NodeID: f.n2.ID, State: proto.MFPresent, Acquisition: proto.ModelAcquirePeer, Path: "/cache/rank1", SizeBytes: rank.WeightBytes}); err != nil {
+		t.Fatal(err)
+	}
+	count(1)
+	// A separate, user-registered subfolder counts independently, once
+	// even if more than one node holds it.
+	manual, err := f.st.UpsertModel(&Model{Source: "local", SourceID: "org/separate", Revision: "local", Name: "manual", ArtifactSubfolder: "rank0"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, n := range []*Node{f.n1, f.n2} {
+		if _, err := f.st.UpsertModelFile(&ModelFile{ModelID: manual.ID, StorageID: f.local.ID, NodeID: n.ID, Path: "/models/separate/rank0", State: proto.MFRegistered, Acquisition: proto.ModelAcquireRegistered}); err != nil {
+			t.Fatal(err)
+		}
+		count(2)
+	}
+}

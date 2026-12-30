@@ -95,11 +95,14 @@ func (s *Service) planLocalRanks(sel *templateSelection, root *store.Model, sour
 			model = &store.Model{ID: root.ID, Source: root.Source, SourceID: root.SourceID, Revision: root.Revision, ArtifactSubfolder: part,
 				Name: root.Name, Arch: cmp.Or(root.Arch, sel.Model.Architecture), QuantLabel: cmp.Or(root.QuantLabel, sel.Spec.Quantization),
 				WeightBytes: sel.Spec.WeightBytes, Meta: root.Meta,
-				Dtype: root.Dtype, ContextLength: cmp.Or(root.ContextLength, sel.Model.ContextLength), Precision: root.Precision, Operations: root.Operations, InputModalities: root.InputModalities}
+				Dtype: root.Dtype, ContextLength: cmp.Or(root.ContextLength, sel.Model.ContextLength), Precision: root.Precision}
 			if model.WeightBytes <= 0 && root.WeightBytes > 0 {
 				model.WeightBytes = 1 + (root.WeightBytes-1)/int64(count)
 			}
 		}
+		// Users edit the registered model. Reusing a rank's file identity
+		// must still snapshot the current settings for this deployment.
+		model.Operations, model.InputModalities = root.Operations, root.InputModalities
 		sel.pendingRankModels[rank] = model
 		sel.RankWeights[rank] = deploy.RankWeight{Rank: rank, Subfolder: part, StoreModelID: model.ID, LocalRootID: root.ID, LocalBytes: model.WeightBytes}
 	}

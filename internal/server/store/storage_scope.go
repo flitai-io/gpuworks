@@ -192,8 +192,8 @@ func StorageOnNode(storage *Storage, targets []StorageNode, node *Node) (Effecti
 // storage, on any node.
 func (s *Store) CountModelsInStorage(storageID uint) (int, error) {
 	var n int64
-	err := s.reader().Model(&ModelFile{}).Where("storage_id = ? AND state IN ?", storageID, []string{proto.MFPresent, proto.MFRegistered}).
-		Distinct("model_id").Count(&n).Error
+	err := storageModelIDs(s.reader(), storageID).
+		Where("state IN ?", []string{proto.MFPresent, proto.MFRegistered}).Count(&n).Error
 	return int(n), err
 }
 

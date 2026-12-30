@@ -15,10 +15,18 @@ type StorageModelReferences struct {
 	DirectUsers   StorageUserIDs
 }
 
+// storageModelIDs is the set of user registrations on a storage. Neither
+// borrowed directories nor individual peer shards are complete registrations.
+func storageModelIDs(db *gorm.DB, storageID uint) *gorm.DB {
+	return db.Model(&ModelFile{}).
+		Where("storage_id = ? AND model_id NOT IN (SELECT rank_model_id FROM local_rank_links)", storageID).
+		Distinct("model_id")
+}
+
 func (s *Store) StorageModelReferences(storageID uint, excludedStates []string) (StorageModelReferences, error) {
 	db := s.reader()
 	var refs StorageModelReferences
-	target := acrossTenants(db).db.Model(&ModelFile{}).Where("storage_id = ? AND model_id NOT IN (SELECT rank_model_id FROM local_rank_links)", storageID).Distinct("model_id")
+	target := storageModelIDs(acrossTenants(db).db, storageID)
 	if err := target.Order("model_id").Pluck("model_id", &refs.ModelIDs).Error; err != nil {
 		return refs, err
 	}
