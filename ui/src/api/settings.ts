@@ -41,6 +41,12 @@ export interface SecuritySettings {
    * 0129); off by default. The server judges which options that covers.
    */
   container_host_access: boolean;
+  /** Read-only server.yaml ceiling: when false, container_host_access cannot be enabled via the console. */
+  allow_container_host_access?: boolean;
+  /** Read-only server.yaml ceiling for Web Terminal targets ("host", "container", or "off"). */
+  webterm_max_mode?: "off" | "container" | "host";
+  /** Read-only server.yaml policy for console upgrades ("signed_only", "off", or "all"). */
+  console_upgrade?: "off" | "signed_only" | "all";
 }
 
 export interface ServerListenUpdate {

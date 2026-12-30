@@ -34,6 +34,7 @@ func TestDeploymentContainerHostAccess(t *testing.T) {
 	const hostAccess = `{"docker_args":["--group-add","video","--privileged","--cap-add","SYS_ADMIN"],"extra_mounts":[{"host_path":"/data/cache","container_path":"/cache"},{"host_path":"/var/run/docker.sock","container_path":"/var/run/docker.sock"}]}`
 	allow := func(t *testing.T, on bool) {
 		t.Helper()
+		h.d.Server = StaticServerSettings{ContainerHostAccessAllow: true}
 		if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: on}); err != nil {
 			t.Fatal(err)
 		}
@@ -215,6 +216,7 @@ func TestDeploymentContainerHostAccessSettingUnreadable(t *testing.T) {
 	}
 
 	// A deployment that states host access, created while the setting allows it.
+	h.d.Server = StaticServerSettings{ContainerHostAccessAllow: true}
 	if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: true}); err != nil {
 		t.Fatal(err)
 	}

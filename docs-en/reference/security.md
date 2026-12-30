@@ -50,6 +50,7 @@ AI service/cloud provider credentials (AI/provider) are encrypted with the serve
 - In Linux systemd mode, `gpuworks install` runs the unit as the dedicated system user `gpuworks` by default. It explicitly falls back to root only when `--service-user root` is specified.
 - The initial password is passed only through `<data>/initial-credentials` (`0600` by default; `0660` for the trusted Linux platform group). The unit file is globally readable, so the password is never written to it.
 - `gpuworks upgrade` verifies the release package's sha256 before replacing it atomically. If the health check fails, it rolls back to the pre-upgrade snapshot.
+- Console upgrades are governed by `console_upgrade` in `server.yaml` (default `signed_only`): online channel upgrades verify the signed release index, and browser-uploaded archives must pass embedded official Ed25519 signature (`RELEASE.sig`) and binary hash verification before the staged binary is executed (archives published before this change carry no `RELEASE.sig`; install them with `sudo gpuworks upgrade --archive <file>` on the host or temporarily set `console_upgrade: all` in `server.yaml`). Setting `console_upgrade: off` disables all console upgrades (`403 CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG`), requiring host CLI upgrades.
 - The server neither stores nor infers its own external address. The address in node installation commands is supplied explicitly by the caller (browser, API caller, or `--server`); see [ADR 0025](../adr/0025-server-holds-no-external-address.md).
 - Both installation and upgrades write audit records to `<data>/install-history.jsonl` (`0600` by default; `0660` for installations shared with the trusted Linux platform group).
 
@@ -57,9 +58,9 @@ AI service/cloud provider credentials (AI/provider) are encrypted with the serve
 
 The docker arguments and mounts written by anyone who can create a deployment (a member is enough) cannot, by default, give the container access to the node itself: `--privileged`, host namespaces, capabilities beyond docker's defaults, loosened security profiles, host devices, and mounts of host system directories such as `/etc`, `/var/run` and `/var/lib` are all refused. The full list is in [Items That Take Host Access](deployment-launch-sources.md#取得宿主访问的项), and the rationale in [ADR 0129](../adr/0129-container-host-access-refused-by-default.md).
 
-- A platform administrator can allow them by turning on `container_host_access` in the security settings (off by default; "Settings → Security" in the console, or `PATCH /api/v1/security/settings`); once it is on, anyone who can create a deployment can give its container root on the node.
+- `allow_container_host_access` in `server.yaml` (default `false`) acts as a machine-level ceiling: while `false`, `container_host_access` cannot be enabled from the console (`403 CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`), and host-access items introduced by custom user templates (`user`) or unsigned browser-uploaded official catalogs are also refused. Only after a server operator sets `allow_container_host_access: true` and restarts the server can a platform administrator allow host access under "Settings → Security". Upgrade note: sites that already had `container_host_access` enabled and sites using custom templates with host-access items keep running existing deployments (and built-in templates are unaffected), but must add `allow_container_host_access: true` to `server.yaml`, restart the server, and ensure the security switch is on to keep creating or cloning deployments with host-access items (see [Upgrades and Version Compatibility](../how-to/upgrade-and-compatibility.md)).
 - The switch allows nothing for deployments outside the default tenant: any host path, named volume or host access item is refused, and an edit does not keep an existing one. Accounts of those tenants also start evaluations from the server only, not from a node (403 `BENCHMARK_NODE_ORIGIN_NOT_ALLOWED`).
-- Such arguments a template brings still apply and are only warned about in evaluation: only a platform administrator can write templates.
+- Such arguments brought by trusted built-in templates (`upstream`) still apply and are only warned about in evaluation.
 - Deployments that already carry these items are not affected by the switch and keep running; members may keep them when editing but cannot add new ones, and a clone is refused.
 - Mounts are judged by the path as written; a symlink on the node pointing at a protected directory is not caught.
 - Among a deployment's environment keys, the switches a vendor's runtime reads to hand over host devices (such as `NVIDIA_MOFED=enabled`) share the same setting as these items; the Ascend options that change host state (`ASCEND_VNPU_SPECS`, `ASCEND_RUNTIME_OPTIONS`) are refused whatever the setting says; card selection keys are only warned about, and the agent makes them unread. See [Environment Variables Vendor Runtimes Read](deployment-launch-sources.md#厂商运行时读取的环境变量).
@@ -91,7 +92,7 @@ Private files retain their own 0600 permissions.
   - Tokens are not stored in the database or displayed in the UI. Inference engine ports remain published only on `127.0.0.1`.
   - Regenerating the node token rotates the TLS keys and all instance tokens together.
 - The gateway's Playground entry point returns 404 for paths outside the API contract. Public `/v1` does not perform this check and lets the engine handle them; see [OpenAI-Compatible Gateway](openai-gateway.md#支持的操作). Sleeping or unavailable instances return 503. Logs redact external commands and credentials.
-- The web terminal is subject to a kill switch, concurrency limits, idle timeouts, and audit policies.
+- Web terminals (node host, inference container, and compute container terminals) are subject to `webterm_max_mode` in `server.yaml` (`off` / `container` / `host`, default `host`), a kill switch, concurrency limits, idle timeouts, and audit policies. Turning off the kill switch replicates across all cluster members and immediately terminates active sessions (`TERMINAL_DISABLED_BY_POLICY`); the admin disconnect endpoints (`disconnect-all` / single `disconnect`) act on active sessions held by the server member handling the request (`TERMINAL_DISCONNECTED_BY_ADMIN`).
 
 For security model tradeoffs (reliance on reverse proxy TLS, token visibility in target processes, and trust boundaries), see [Security Model](../explanation/security-model.md). Production deployments should also back up the database and master key, and rotate the admin password/API key.
 
@@ -105,10 +106,10 @@ For security model tradeoffs (reliance on reverse proxy TLS, token visibility in
 
 <!-- translation-source-sha256: 582510246b3bea0f808e8375b784ba9f6999a3cc1002313cdafa4cf3102eddc4 ### Agent Installation -->
 
-<!-- translation-source-sha256: c23bee76d4b2a5e61d30b0d9679be219be185065ea8282b6f65d85fd17c15bc3 ### Control Plane Installation and Upgrades -->
+<!-- translation-source-sha256: a5b0ca4f1004529de5d2b56ed5ab759470dd2584cf97d5c1b686adf552ab7c48 ### Control Plane Installation and Upgrades -->
 
-<!-- translation-source-sha256: eac223649b64f9d82f6d754110e5136f0466783c090c1816000017d693183924 ## Host Access from Inference Containers -->
+<!-- translation-source-sha256: 87b3f0d5f9b505b869d6f9e005ab39db12f3ba0933b8ecd4f13e6171a4041810 ## Host Access from Inference Containers -->
 
 <!-- translation-source-sha256: fd0c5424e439da2be0e3d92acedded1073cc6c0326c12004f973de495eab8d24 ## Directory Permissions for udocker/runveil -->
 
-<!-- translation-source-sha256: 09a437d60caa4714d647529929a7e618b2c6d5b4fe4936c1f6f047a76c6b6a21 ## Network Connections and Terminal Access -->
+<!-- translation-source-sha256: 260244318ed9954b4aa502361898278ff15d3b9a2694ee58181bedceb224bb03 ## Network Connections and Terminal Access -->

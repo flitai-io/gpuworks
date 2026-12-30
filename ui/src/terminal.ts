@@ -9,6 +9,11 @@ import { apiResponseError, type ProductMessage } from "./apiError";
 
 export interface TerminalPreflight {
   enabled: boolean;
+  max_mode?: "off" | "container" | "host";
+  host_allowed?: boolean;
+  host_reason?: string;
+  host_reason_code?: string;
+  container_allowed?: boolean;
   idle_timeout_min: number;
   max_per_node: number;
   max_global: number;
@@ -16,6 +21,7 @@ export interface TerminalPreflight {
   active_node: number;
   can_open: boolean;
   reason: string;
+  reason_code?: string;
   container_supported: boolean;
   container_reason: string;
   /** Runtime selected for this node (for diagnostics and UI messaging). */

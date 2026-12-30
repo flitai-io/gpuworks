@@ -30,6 +30,7 @@ func TestRequestedAuditObjects(t *testing.T) {
 		auditObjectAPIKey:            {[]string{"gw-012345678"}, []string{"gw-0123456789", "gw-01", "sk-012345678"}},
 		auditObjectSetting:           {[]string{"network", "auth_policy", "branding"}, []string{"scheduling.owner", "my_password"}},
 		auditObjectPriorityClass:     {[]string{"gold"}, []string{"Not a name"}},
+		auditObjectTerminalSession:   {[]string{"4"}, []string{"sess-1"}},
 		auditObjectEvent:             {nil, []string{"1"}},
 		"gadget":                     {nil, []string{"1"}},
 	} {

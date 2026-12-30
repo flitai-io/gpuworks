@@ -11,6 +11,7 @@ import {
 } from "antd";
 import { useTranslation } from "react-i18next";
 import { HelpTip } from "../ui-kit/HelpTip";
+import { Notice } from "../ui-kit/Notice";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { api, unreadableSetting } from "../api";
 import { defaultTerminalSettings, type TerminalSettings } from "../terminal";
@@ -350,10 +351,14 @@ function extensionTerms(t: (key: string) => string, entry: { searchKeys?: string
 function TerminalCard() {
   const { t } = useTranslation("settings");
   const [cfg, setCfg] = useState<TerminalSettings>(defaultTerminalSettings);
+  const [maxMode, setMaxMode] = useState<"off" | "container" | "host">("host");
   const [saving, setSaving] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   useEffect(() => {
+    let cancelled = false;
     api.settings()
       .then((settings) => {
+        if (cancelled) return;
         // Only a stored policy object is laid over the defaults: a marker, a
         // string or an array would add keys the server refuses on save.
         const value: unknown = settings?.terminal;
@@ -361,6 +366,12 @@ function TerminalCard() {
         setCfg((current) => ({ ...current, ...(value as Partial<TerminalSettings>) }));
       })
       .catch(() => {});
+    api.securitySettings()
+      .then((sec) => {
+        if (!cancelled && sec.webterm_max_mode) setMaxMode(sec.webterm_max_mode);
+      })
+      .catch(() => {});
+    return () => { cancelled = true; };
   }, []);
   const save = async () => {
     setSaving(true);
@@ -373,6 +384,17 @@ function TerminalCard() {
       setSaving(false);
     }
   };
+  const disconnectAll = async () => {
+    setDisconnecting(true);
+    try {
+      const res = await api.disconnectAllTerminalSessions();
+      message.success(res.disconnected > 0 ? t("terminal.disconnectedCount", { count: res.disconnected }) : t("terminal.noActiveSessions"));
+    } catch (e) {
+      message.error(t("error.save", { detail: (e as { message?: string })?.message ?? String(e) }));
+    } finally {
+      setDisconnecting(false);
+    }
+  };
   const labelWithHelp = (label: string, help: string) => <span className="inline-flex items-center gap-1">{label}<HelpTip content={help} /></span>;
   const field = (label: string, help: string, value: number, min: number, max: number, set: (v: number) => void) => (
     <Form.Item label={labelWithHelp(label, help)} style={{ marginBottom: 12 }}>
@@ -380,8 +402,19 @@ function TerminalCard() {
     </Form.Item>
   );
   return (
-    <SettingsSection title={t("terminal.title")} extra={<Button type="primary" loading={saving} onClick={save}>{t("common.save")}</Button>}>
+    <SettingsSection
+      title={t("terminal.title")}
+      extra={(
+        <div className="flex items-center gap-2">
+          <Button loading={disconnecting} onClick={() => void disconnectAll()}>{t("terminal.disconnectAll")}</Button>
+          <Button type="primary" loading={saving} onClick={save}>{t("common.save")}</Button>
+        </div>
+      )}
+    >
       <Space direction="vertical" size={4} style={{ width: "100%", maxWidth: 720 }}>
+        {maxMode !== "host" && (
+          <Notice tone="info" title={t(maxMode === "off" ? "terminal.maxModeOff" : "terminal.maxModeContainer")} />
+        )}
         <Text type="secondary">{t("terminal.description")} <Text strong>{t("terminal.privacy")}</Text> <HelpTip content={t("terminal.auditHelp")} /></Text>
         <Form layout="vertical" style={{ marginTop: 8 }}>
           <Form.Item label={labelWithHelp(t("terminal.enabled"), t("terminal.enabledHelp"))} style={{ marginBottom: 12 }}>

@@ -105,6 +105,16 @@ type File struct {
 	Plugins Plugins `yaml:"plugins,omitempty"`
 	// Auth is how users sign in (ADR 0085).
 	Auth Auth `yaml:"auth,omitempty"`
+	// WebTermMaxMode caps which Web Terminal targets the console may open:
+	// "host" (default when empty), "container", or "off".
+	WebTermMaxMode string `yaml:"webterm_max_mode,omitempty"`
+	// AllowContainerHostAccess lets the platform security setting
+	// container_host_access be turned on and lets non-builtin templates carry
+	// host-access options; false by default.
+	AllowContainerHostAccess bool `yaml:"allow_container_host_access,omitempty"`
+	// ConsoleUpgrade caps console-initiated server upgrades:
+	// "signed_only" (default when empty), "off", or "all".
+	ConsoleUpgrade string `yaml:"console_upgrade,omitempty"`
 }
 
 // Auth is the sign-in policy, a site decision rather than a business setting:
@@ -205,6 +215,12 @@ func decodeFile(path string, raw []byte) (File, error) {
 		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := f.Auth.Validate(); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := ValidateWebTermMaxMode(f.WebTermMaxMode); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := ValidateConsoleUpgrade(f.ConsoleUpgrade); err != nil {
 		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 	for i, raw := range f.TrustedOrigins {

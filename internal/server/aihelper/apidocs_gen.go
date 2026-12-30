@@ -267,9 +267,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/nodes/{}/ssh": "查看节点 SSH 凭据配置（不含明文密钥）",
 
-	"/api/v1/nodes/{}/terminal": "打开 Web 终端会话（WS upgrade；host 或 container target）。客户端可发 `{\"type\":\"ping\"}` 保活，服务端回 `{\"type\":\"pong\"}`（不刷新空闲超时）。会话结束时服务端发 `{\"type\":\"exit\",\"code\":…}`；不是 Shell 自己退出时另带 `cause`（`{code, message}`，`message` 为英文 fallback）：`TERMINAL_AGENT_DISCONNECTED`（与节点 agent 的连接被切断）、`TERMINAL_INPUT_FAILED`（节点上的 Shell 不再接收输入，连接本身没断）、`TERMINAL_ACCESS_ENDED`（会话期间调用方的登录或终端权限失效）、`TERMINAL_ACCESS_UNCHECKED`（服务端一时无法复核调用方的权限，不是拒绝）；空闲超时带 `reason`。没有 exit 就断开的连接是与控制面的连接中断",
+	"/api/v1/nodes/{}/terminal": "打开 Web 终端会话（WS upgrade；host 或 container target）。受 `server.yaml` 的 `webterm_max_mode`（`off`/`container`/`host`）约束，超限时 403 `WEBTERM_RESTRICTED_BY_SERVER_CONFIG`。客户端可发 `{\"type\":\"ping\"}` 保活，服务端回 `{\"type\":\"pong\"}`（不刷新空闲超时）。会话结束时服务端发 `{\"type\":\"exit\",\"code\":…}`；不是 Shell 自己退出时另带 `cause`（`{code, message}`，`message` 为英文 fallback）：`TERMINAL_AGENT_DISCONNECTED`（与节点 agent 的连接被切断）、`TERMINAL_INPUT_FAILED`（节点上的 Shell 不再接收输入，连接本身没断）、`TERMINAL_ACCESS_ENDED`（会话期间调用方的登录或终端权限失效）、`TERMINAL_ACCESS_UNCHECKED`（服务端一时无法复核调用方的权限，不是拒绝）、`TERMINAL_DISABLED_BY_POLICY`（终端总开关被关闭，会话立即断开）、`TERMINAL_DISCONNECTED_BY_ADMIN`（管理员主动断开该会话）；空闲超时带 `reason`。没有 exit 就断开的连接是与控制面的连接中断",
 
-	"/api/v1/nodes/{}/terminal/settings": "该节点终端能力与限制（kill switch、并发上限等）",
+	"/api/v1/nodes/{}/terminal/settings": "该节点终端能力与限制（kill switch、`max_mode`、`host_allowed`/`host_reason_code`、`container_allowed`、并发上限等）",
 
 	"/api/v1/notices": "页头通知铃铛 `{notices: [{id, severity, kind, title?, body?, url?, published_at, read}], unread}`：发布方签名发布的、适用于本安装的通知（`kind` 为 `security` / `release` / `event`，`title`/`body` 按语言给出纯文本）；按紧急程度、再按时间排序，`read` 与 `unread` 按调用者计算",
 
@@ -335,7 +335,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/scheduling/yield-policies": "出让策略字典：四个策略按等级从高到低，每个带 `defaults` 与可能适用的参数 `applies`，加只在另一个参数取某些值时才适用的条件 `applies_when`，各数值参数的范围 `bounds`（`at_most` 为不得超过的另一个参数）、`sleep_levels`、`unfinished`，客户端据此编辑，不另存默认值；见[出让策略](#出让策略)",
 
-	"/api/v1/security/settings": "安全开关：`playground_preview_network`（试验场 HTML 预览是否允许发起网络请求，默认 `false`）与 `inference_open_access`（是否接受不带 API key 的 `/v1` 请求，默认 `false`；打开后不带 key 的请求被匿名放行，带了 key 的仍照常校验，网关读不到设置按关闭处理），见[OpenAI 兼容网关的认证](openai-gateway.md#认证)；`container_host_access`（部署自己写的 docker 参数与挂载能否取得宿主访问，默认 `false`；关闭时这些项被拒绝，见[推理容器的宿主访问](security.md#推理容器的宿主访问)）；设置读取失败时接口返回 500 `SECURITY_SETTINGS_UNAVAILABLE`，不返回伪造的默认值",
+	"/api/v1/security/settings": "安全开关与 `server.yaml` 机器级上限：`playground_preview_network`、`inference_open_access`、`container_host_access`（受 `allow_container_host_access` 约束，默认 `false`），另只读返回 `allow_container_host_access`、`webterm_max_mode`、`console_upgrade`；设置读取失败时接口返回 500 `SECURITY_SETTINGS_UNAVAILABLE`，不返回伪造的默认值",
 
 	"/api/v1/server/listen": "server 的监听地址：已保存的 `console`/`agent`/`gateway` 地址、当前实际打开的 `running` 套接字、`restart_pending`（保存的地址要重启才生效）、`config_path`，以及 `editable`/`overridden`（未用 server.yaml 启动或被 `--addr` 覆盖时不可编辑）",
 

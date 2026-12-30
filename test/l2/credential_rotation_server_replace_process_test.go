@@ -30,6 +30,7 @@ import (
 func TestServerUpgradeAndRestartKeepRotatedCredentials(t *testing.T) {
 	archive := releasePackage(t, "v1.2.4", readFileAt(t, buildServerRelease(t, "v1.2.4")))
 	fx := installControlPlane(t, "v1.2.3")
+	allowUnsignedConsoleUpgrades(t, fx.dir)
 	s := supervise(t, fx)
 	assertHealthVersion(t, fx.base, "v1.2.3")
 	token := loginWithPassword(t, fx.base, controlPlanePassword)

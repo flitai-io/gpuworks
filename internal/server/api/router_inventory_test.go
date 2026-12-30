@@ -514,6 +514,8 @@ POST /api/v1/telemetry/export/test [action=settings.manage]
 POST /api/v1/tenants [action=tenants.manage]
 POST /api/v1/tenants/{id}/disable [action=tenants.manage]
 POST /api/v1/tenants/{id}/enable [action=tenants.manage]
+POST /api/v1/terminal/sessions/disconnect-all [action=nodes.terminal]
+POST /api/v1/terminal/sessions/{id}/disconnect [action=nodes.terminal]
 POST /api/v1/updates/prefetch
 POST /api/v1/updates/server [action=server.upgrade]
 POST /api/v1/updates/server/upload [action=server.upgrade]

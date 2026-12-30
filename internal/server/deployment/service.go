@@ -90,6 +90,10 @@ type Deps struct {
 	// CountLimits judges the writes that ask for more against their
 	// tenant's count limits; nil limits nothing.
 	CountLimits CountLimits
+	// AllowContainerHostAccess is server.yaml's allow_container_host_access
+	// ceiling; false refuses container host access in deployment overrides and
+	// non-builtin templates regardless of the database toggle.
+	AllowContainerHostAccess bool
 }
 
 // Service runs the deployment use cases over Deps. It keeps no state of its

@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/store/marketstate"
 	"gpuworks.ai/gpuworks/internal/server/usagereport"
+	"gpuworks.ai/gpuworks/internal/server/webterm"
 )
 
 func init() {
@@ -54,6 +55,37 @@ func init() {
 		"PATCH /api/v1/branding": {{
 			request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
 				return "/api/v1/branding", `{"product_name":"` + auditSentinel + `"}`, settingObject(store.SettingBranding)
+			},
+		}},
+		"POST /api/v1/terminal/sessions/{id}/disconnect": {{
+			afterEffect: true,
+			deps: func(d *Deps) {
+				mgr := webterm.New(d.Store.WebTermRepo())
+				d.Terminal.Sessions = mgr
+			},
+			request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
+				sess, err := rig.deps.Terminal.Sessions.Begin(webterm.Request{UserID: 1, Username: "admin", NodeUUID: "n-1", Target: "host"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = sess.Close(webterm.ReasonAdminDisconnected) })
+				idStr := fmt.Sprintf("%d", sess.ID)
+				return "/api/v1/terminal/sessions/" + idStr + "/disconnect", "", auditCaseObject{kind: "terminal_session", id: idStr}
+			},
+		}},
+		"POST /api/v1/terminal/sessions/disconnect-all": {{
+			afterEffect: true,
+			deps: func(d *Deps) {
+				mgr := webterm.New(d.Store.WebTermRepo())
+				d.Terminal.Sessions = mgr
+			},
+			request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
+				sess, err := rig.deps.Terminal.Sessions.Begin(webterm.Request{UserID: 1, Username: "admin", NodeUUID: "n-1", Target: "host"})
+				if err != nil {
+					t.Fatal(err)
+				}
+				t.Cleanup(func() { _ = sess.Close(webterm.ReasonAdminDisconnected) })
+				return "/api/v1/terminal/sessions/disconnect-all", "", auditCaseObject{}
 			},
 		}},
 		"PUT /api/v1/data-retention": {{

@@ -89,13 +89,28 @@ export default function NodeTerminal({ nodeUUID, hostname, target = "host", ref_
         if (!pre.can_open) {
           ended = true;
           lockInput();
-          setStatus({ kind: "error", message: terminalPreflightReason(pre.reason, t) || t("terminalView.cannotOpen") });
+          const msg = pre.reason_code
+            ? productMessageText(tCommon, { code: pre.reason_code, params: { target, max_mode: pre.max_mode ?? "off" }, message: pre.reason })
+            : (terminalPreflightReason(pre.reason, t) || t("terminalView.cannotOpen"));
+          setStatus({ kind: "error", message: msg });
           return;
         }
-        if (target === "container" && !pre.container_supported) {
+        if (target === "host" && pre.host_allowed === false) {
           ended = true;
           lockInput();
-          setStatus({ kind: "error", message: terminalPreflightReason(pre.container_reason, t) || t("terminalView.containerUnsupported") });
+          const msg = pre.host_reason_code
+            ? productMessageText(tCommon, { code: pre.host_reason_code, params: { target: "host", max_mode: pre.max_mode ?? "container" }, message: pre.host_reason ?? "" })
+            : (terminalPreflightReason(pre.host_reason ?? "", t) || t("terminalView.cannotOpen"));
+          setStatus({ kind: "error", message: msg });
+          return;
+        }
+        if (target === "container" && (pre.container_allowed === false || !pre.container_supported)) {
+          ended = true;
+          lockInput();
+          const msg = pre.max_mode === "off"
+            ? productMessageText(tCommon, { code: "WEBTERM_RESTRICTED_BY_SERVER_CONFIG", params: { target: "container", max_mode: "off" }, message: pre.container_reason })
+            : (terminalPreflightReason(pre.container_reason, t) || t("terminalView.containerUnsupported"));
+          setStatus({ kind: "error", message: msg });
           return;
         }
 

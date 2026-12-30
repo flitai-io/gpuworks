@@ -28,6 +28,12 @@ const (
 	// ReasonInputFailed: the agent ended the session because the shell's
 	// pty took no more input (proto.TermExitInputFailed).
 	ReasonInputFailed = "input_failed"
+	// ReasonPolicyClosed: the platform kill switch was turned off or
+	// server.yaml no longer allows the session's target.
+	ReasonPolicyClosed = "policy_closed"
+	// ReasonAdminDisconnected: an administrator explicitly terminated the
+	// active session.
+	ReasonAdminDisconnected = "admin_disconnected"
 )
 
 // Admission failures. Callers map these to status codes; the package does not
@@ -111,6 +117,7 @@ type Manager struct {
 
 	mu      sync.Mutex
 	perNode map[string]int
+	live    map[uint]*Session
 	total   int
 }
 
@@ -134,7 +141,7 @@ func WithClock(now func() time.Time) Option {
 
 // New returns a Manager backed by s.
 func New(s Sessions, opts ...Option) *Manager {
-	m := &Manager{sessions: s, now: time.Now, perNode: map[string]int{}}
+	m := &Manager{sessions: s, now: time.Now, perNode: map[string]int{}, live: map[uint]*Session{}}
 	for _, o := range opts {
 		o(m)
 	}
@@ -194,16 +201,49 @@ func (m *Manager) Begin(req Request) (*Session, error) {
 	s := &Session{
 		ID:       rec.ID,
 		NodeUUID: req.NodeUUID,
+		Target:   req.Target,
 		Grace:    cfg.Grace(),
 		mgr:      m,
 		idle:     idle,
 		expired:  make(chan struct{}),
+		kicked:   make(chan struct{}),
 	}
+	m.mu.Lock()
+	m.live[s.ID] = s
+	m.mu.Unlock()
 	s.touch(m.now())
 	if s.idle > 0 {
 		go s.watchIdle()
 	}
 	return s, nil
+}
+
+// Disconnect terminates one live session by id with reason, reporting whether
+// a live session with that id was found.
+func (m *Manager) Disconnect(id uint, reason string) bool {
+	m.mu.Lock()
+	s := m.live[id]
+	m.mu.Unlock()
+	if s == nil {
+		return false
+	}
+	s.Kick(reason)
+	return true
+}
+
+// DisconnectAll terminates every live session with reason and returns how many
+// sessions were signaled.
+func (m *Manager) DisconnectAll(reason string) int {
+	m.mu.Lock()
+	sessions := make([]*Session, 0, len(m.live))
+	for _, s := range m.live {
+		sessions = append(sessions, s)
+	}
+	m.mu.Unlock()
+	for _, s := range sessions {
+		s.Kick(reason)
+	}
+	return len(sessions)
 }
 
 func (m *Manager) release(nodeUUID string) {
@@ -230,6 +270,7 @@ func (m *Manager) Active(nodeUUID string) (total, node int) {
 type Session struct {
 	ID       uint
 	NodeUUID string
+	Target   string
 	// Grace is the SIGTERM-to-SIGKILL window the agent should use; it travels in
 	// the stream header so the agent needs no settings of its own.
 	Grace time.Duration
@@ -244,8 +285,35 @@ type Session struct {
 	expiredOnce sync.Once
 	expired     chan struct{}
 
+	kickOnce   sync.Once
+	kicked     chan struct{}
+	kickReason atomic.Value
+
 	closeOnce sync.Once
 	closeErr  error
+}
+
+// Kick requests immediate termination of the live session with reason.
+func (s *Session) Kick(reason string) {
+	if reason == "" {
+		reason = ReasonAdminDisconnected
+	}
+	s.kickOnce.Do(func() {
+		s.kickReason.Store(reason)
+		close(s.kicked)
+	})
+}
+
+// Kicked is closed when the session is forcefully disconnected by policy or an
+// administrator.
+func (s *Session) Kicked() <-chan struct{} { return s.kicked }
+
+// KickReason returns the reason passed to Kick, or ReasonAdminDisconnected.
+func (s *Session) KickReason() string {
+	if v, ok := s.kickReason.Load().(string); ok && v != "" {
+		return v
+	}
+	return ReasonAdminDisconnected
 }
 
 func (s *Session) touch(t time.Time) { s.lastActivity.Store(t.UnixNano()) }
@@ -304,6 +372,9 @@ func (s *Session) Close(reason string) error {
 		s.expiredOnce.Do(func() { close(s.expired) }) // stop the idle watchdog
 		in, out := s.Bytes()
 		s.closeErr = s.mgr.sessions.CloseTerminalSession(s.ID, in, out, reason)
+		s.mgr.mu.Lock()
+		delete(s.mgr.live, s.ID)
+		s.mgr.mu.Unlock()
 		s.mgr.release(s.NodeUUID)
 	})
 	return s.closeErr

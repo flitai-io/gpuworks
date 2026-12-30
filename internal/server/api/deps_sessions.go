@@ -378,7 +378,9 @@ var depsMemberGroups = map[string]memberGroup{
 	"SchedulingActivity.DeploymentsOnNodes":    memberNone,
 	"SchedulingActivity.SharingRows":           memberNone, // reads the series through the query it is given: MetricsQuery's group
 	"SchedulingActivity.SharingStats":          memberNone,
+	"Server.AllowContainerHostAccess":          memberNone,
 	"Server.AutoCheckUpdates":                  memberNone,
+	"Server.ConsoleUpgrade":                    memberNone,
 	"Server.InstallDir":                        memberNone,
 	"Server.InstallID":                         memberNone,
 	"Server.Listen":                            memberNone,
@@ -394,6 +396,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Server.UpdateChannel":                     memberNone,
 	"Server.UpdateListen":                      memberNone,
 	"Server.Upgrade":                           memberNone,
+	"Server.WebTermMaxMode":                    memberNone,
 	"ServerDialAgent":                          memberCall,
 	"Store.*":                                  memberNone, // the replicated database: every method, by type (deps_sessions_test.go)
 	"Telemetry.Export":                         memberNone,
@@ -401,6 +404,8 @@ var depsMemberGroups = map[string]memberGroup{
 	"Telemetry.UpdateExport":                   memberNone,
 	"Terminal.Active":                          memberNone, // store only: admission and audit
 	"Terminal.Begin":                           memberNone, // store only: admission and audit
+	"Terminal.Disconnect":                      memberNone, // in-process session handle kick
+	"Terminal.DisconnectAll":                   memberNone, // in-process session handle kick
 	"UIHandler.ServeHTTP":                      memberNone,
 	"UsageReport.Counters":                     memberNone,
 	"UsageReport.Preview":                      memberRead, // the report counts online nodes from the session count

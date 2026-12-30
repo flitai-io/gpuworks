@@ -415,7 +415,7 @@ func evaluateFieldErrorFixture(t *testing.T, st *store.Store) *apiHandlers {
 		t.Fatal(err)
 	}
 	useDefaultImage(t, "vllm", "example/vllm:test")
-	return &apiHandlers{d: Deps{Store: st}}
+	return &apiHandlers{d: Deps{Store: st, Server: StaticServerSettings{ContainerHostAccessAllow: true}}}
 }
 
 // FormValues is the display instruction: the effective configuration with the

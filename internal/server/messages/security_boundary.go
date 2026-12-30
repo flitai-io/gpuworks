@@ -1,0 +1,35 @@
+package messages
+
+// Host security boundary product error codes: machine-level ceilings declared
+// in server.yaml that Web API callers cannot raise, plus Web Terminal policy
+// termination causes. Every refusal names the blocking ceiling and what the
+// operator must change to allow the action.
+const (
+	// ErrorWebTermRestrictedByServerConfig refuses opening a web terminal when
+	// server.yaml's webterm_max_mode ("off" or "container") does not allow the
+	// requested target ("host" or "container"). Params: target, max_mode.
+	ErrorWebTermRestrictedByServerConfig = "WEBTERM_RESTRICTED_BY_SERVER_CONFIG"
+	// ErrorTerminalDisabledByPolicy ends an active web terminal session when
+	// the platform kill switch is turned off or server.yaml no longer allows
+	// the target.
+	ErrorTerminalDisabledByPolicy = "TERMINAL_DISABLED_BY_POLICY"
+	// ErrorTerminalDisconnectedByAdmin ends an active web terminal session
+	// explicitly terminated by an administrator.
+	ErrorTerminalDisconnectedByAdmin = "TERMINAL_DISCONNECTED_BY_ADMIN"
+	// ErrorContainerHostAccessLockedByServerConfig refuses enabling
+	// container_host_access through the management API (or applying an
+	// untrusted catalog/template with host access) while server.yaml's
+	// allow_container_host_access is false. Params: config_key.
+	ErrorContainerHostAccessLockedByServerConfig = "CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG"
+	// ErrorConsoleUpgradeDisabledByServerConfig refuses a console-initiated
+	// server upgrade when server.yaml sets console_upgrade: off. Params: mode.
+	ErrorConsoleUpgradeDisabledByServerConfig = "CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG"
+	// ErrorConsoleUpgradeSignatureRequired refuses an uploaded release archive
+	// that carries no RELEASE.sig while server.yaml sets console_upgrade to
+	// signed_only (the default). Params: mode.
+	ErrorConsoleUpgradeSignatureRequired = "CONSOLE_UPGRADE_SIGNATURE_REQUIRED"
+	// ErrorConsoleUpgradeSignatureInvalid refuses an uploaded release archive
+	// whose RELEASE.sig fails Ed25519 verification or does not match the
+	// extracted executables, platform, release id or edition. Params: reason.
+	ErrorConsoleUpgradeSignatureInvalid = "CONSOLE_UPGRADE_SIGNATURE_INVALID"
+)

@@ -104,10 +104,11 @@ export default function SecurityCard() {
   };
 
   const loaded = previewNetwork !== undefined && openAccess !== undefined && hostAccess !== undefined;
+  const hostAccessLocked = stored !== undefined && stored.allow_container_host_access === false;
   const switches = [
-    { id: "security-preview-network", label: t("security.previewNetwork"), help: t("security.previewNetworkHelp"), checked: previewNetwork, onChange: setPreviewNetwork },
-    { id: "security-inference-open-access", label: t("security.inferenceOpenAccess"), help: t("security.inferenceOpenAccessHelp"), checked: openAccess, onChange: setOpenAccess },
-    { id: "security-container-host-access", label: t("security.containerHostAccess"), help: t("security.containerHostAccessHelp"), checked: hostAccess, onChange: setHostAccess },
+    { id: "security-preview-network", label: t("security.previewNetwork"), help: t("security.previewNetworkHelp"), checked: previewNetwork, onChange: setPreviewNetwork, locked: false, lockedHint: "" },
+    { id: "security-inference-open-access", label: t("security.inferenceOpenAccess"), help: t("security.inferenceOpenAccessHelp"), checked: openAccess, onChange: setOpenAccess, locked: false, lockedHint: "" },
+    { id: "security-container-host-access", label: t("security.containerHostAccess"), help: t("security.containerHostAccessHelp"), checked: hostAccess, onChange: setHostAccess, locked: hostAccessLocked, lockedHint: t("security.containerHostAccessLockedByServerConfig") },
   ];
   return (
     <div id={SECURITY_ANCHOR} ref={cardRef}>
@@ -120,7 +121,7 @@ export default function SecurityCard() {
           {loadError && <Alert type="error" showIcon message={loadError} action={<Button size="small" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />}
           {!isAdmin && <Alert type="info" showIcon message={t("security.adminOnly")} />}
           <div className="mt-2 flex flex-col gap-2">
-            {switches.map(({ id, label, help, checked, onChange }) => (
+            {switches.map(({ id, label, help, checked, onChange, locked, lockedHint }) => (
               <Field key={id}>
                 <Switch
                   id={id}
@@ -128,10 +129,10 @@ export default function SecurityCard() {
                   className="p-0"
                   checked={checked ?? false}
                   aria-busy={!loaded && !loadError}
-                  disabled={!isAdmin || !loaded}
+                  disabled={!isAdmin || !loaded || locked}
                   onCheckedChange={onChange}
                 />
-                <FieldDescription>{help}</FieldDescription>
+                <FieldDescription>{locked ? lockedHint : help}</FieldDescription>
               </Field>
             ))}
           </div>

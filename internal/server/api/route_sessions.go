@@ -468,6 +468,8 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/storages/{id}/remount":                         routeSession,
 	"POST /api/v1/storages/{id}/scan":                            routeSession,
 	"POST /api/v1/telemetry/export/test":                         routeControlPlane,
+	"POST /api/v1/terminal/sessions/{id}/disconnect":             routeControlPlane,
+	"POST /api/v1/terminal/sessions/disconnect-all":              routeControlPlane,
 	"POST /api/v1/updates/prefetch":                              routeSessionDisplay,
 	"POST /api/v1/updates/server":                                routeControlPlane,
 	"POST /api/v1/updates/server/upload":                         routeControlPlane,

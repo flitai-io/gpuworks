@@ -150,6 +150,8 @@ var platformRecoveryRoutes = map[string]bool{
 	"POST /api/v1/users/{id}/revoke-api-keys":           true,
 	"DELETE /api/v1/users/{id}/identities/{identityID}": true,
 	"POST /api/v1/tenants/{id}/disable":                 true,
+	"POST /api/v1/terminal/sessions/{id}/disconnect":    true,
+	"POST /api/v1/terminal/sessions/disconnect-all":     true,
 }
 
 // platformRecoveryPrefixes are subtrees served under any limit: the

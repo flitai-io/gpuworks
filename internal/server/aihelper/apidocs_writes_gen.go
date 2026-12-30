@@ -93,7 +93,7 @@ var writeRouteDocs = map[string]string{
 
 	"PATCH /api/v1/nodes/{}/name": "修改节点显示名。传入字符串 `name`，用 `{\"name\":\"\"}` 清除显示名。缺少 `name` 或值为 `null` 时返回 400 `FIELD_INVALID`，保留原名",
 
-	"PATCH /api/v1/security/settings": "修改上述开关，只改 body 里出现的字段；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略",
+	"PATCH /api/v1/security/settings": "修改上述开关，只改 body 里出现的字段；当 `server.yaml` 中 `allow_container_host_access` 为 `false` 时尝试把 `container_host_access` 设为 `true` 返回 403 `CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略",
 
 	"PATCH /api/v1/storages/settings": "修改上述设置",
 
@@ -403,11 +403,15 @@ var writeRouteDocs = map[string]string{
 
 	"POST /api/v1/tenants/{}/enable": "启用租户，不带请求体。返回启用后的租户；已启用的租户原样返回，什么也不写",
 
+	"POST /api/v1/terminal/sessions/disconnect-all": "主动断开当前全部活跃终端会话；返回 `{\"disconnected\":N}`",
+
+	"POST /api/v1/terminal/sessions/{}/disconnect": "主动断开指定活跃终端会话，向客户端发送 `TERMINAL_DISCONNECTED_BY_ADMIN` 退出帧；返回 `{\"disconnected\":true|false}`",
+
 	"POST /api/v1/updates/prefetch": "登录页请 server 在后台开始检查更新：不需登录，总是 204 空响应、不透露任何结果；已有新鲜的检查（成功 1 小时、失败 5 分钟内）或已有检查在跑、自动检测已关闭、或版本类型没有在线渠道时什么也不做，所以无论调用多频繁，server 对外的检查次数不变",
 
-	"POST /api/v1/updates/server": "可传入 `{channel,version,sha256,attempt}` 精确选择包。无选择时沿用渠道最新版本。下载发布包，备份并替换服务端后重启；接受返回 202 `{from,to,backup}`，下一次启动确认或回滚；见[服务端升级限制](#服务端升级限制)",
+	"POST /api/v1/updates/server": "可传入 `{channel,version,sha256,attempt}` 精确选择包。无选择时沿用渠道最新版本。下载发布包，备份并替换服务端后重启；接受返回 202 `{from,to,backup}`，下一次启动确认或回滚；`server.yaml` 中 `console_upgrade: off` 时 403 `CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG`；见[服务端升级限制](#服务端升级限制)",
 
-	"POST /api/v1/updates/server/upload": "同上，但请求体是上传的发布压缩包（上限 512 MiB）；不是可用的发布包时 400 `SERVER_UPGRADE_ARCHIVE_INVALID`；包里的版本不支持所需的控制台升级协议时 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`（`release`、`required`：控制台升级之前的版本不会确认或回滚自己的启动，要求 1；主库是单成员副本库时要求 2，因为新版本要在第一次启动时补全副本库快照），提示改用 `gpuworks upgrade --archive`",
+	"POST /api/v1/updates/server/upload": "同上，但请求体是上传的发布压缩包（上限 512 MiB）；`console_upgrade: off` 时 403 `CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG`；`console_upgrade: signed_only`（默认）时要求归档包含有效官方签名 `RELEASE.sig`，缺签名 403 `CONSOLE_UPGRADE_SIGNATURE_REQUIRED`，验签失败 400 `CONSOLE_UPGRADE_SIGNATURE_INVALID`；不是可用的发布包时 400 `SERVER_UPGRADE_ARCHIVE_INVALID`；包里的版本不支持所需的控制台升级协议时 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`（`release`、`required`：控制台升级之前的版本不会确认或回滚自己的启动，要求 1；主库是单成员副本库时要求 2，因为新版本要在第一次启动时补全副本库快照），提示改用 `gpuworks upgrade --archive`",
 
 	"POST /api/v1/users": "在本租户建一个成员账号：`{username, password?, display_name?}`。`username` 在租户内唯一；给了 `password` 就是它的本地密码，不给则没有密码，只能经之后链接的外部身份登录。总是成员，管理员角色只经 `grant-admin` 授予。返回 201 与这个账号",
 

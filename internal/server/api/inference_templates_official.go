@@ -1,13 +1,17 @@
 package api
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // The official inference template catalog (ADR 0040): "check for updates"
@@ -51,7 +55,73 @@ func (a *apiHandlers) uploadOfficialInferenceCatalog(w http.ResponseWriter, r *h
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
+	if !a.serverSettings().AllowContainerHostAccess() {
+		if blocked, spec := a.uploadedOfficialCatalogHostAccess(raw); blocked {
+			writeProductError(w, http.StatusForbidden, messages.ErrorContainerHostAccessLockedByServerConfig,
+				"uploaded official template catalog introduces container host access ("+spec+") while server.yaml sets allow_container_host_access to false; sync from the signed official channel, or set allow_container_host_access: true in server.yaml and restart the server",
+				map[string]any{"config_key": "allow_container_host_access", "spec": spec})
+			return
+		}
+	}
 	a.applyOfficialInferenceCatalog(w, r, raw)
+}
+
+// uploadedOfficialCatalogHostAccess reports whether an unsigned uploaded
+// catalog archive introduces any host-access docker args or env variables
+// beyond what this server's trusted upstream catalog already holds for the
+// same (model_id, spec.name). Signed channel syncs skip this check.
+func (a *apiHandlers) uploadedOfficialCatalogHostAccess(raw []byte) (bool, string) {
+	archive, _, err := inferencecatalog.ReadPackageArchiveTolerant(bytes.NewReader(raw))
+	if err != nil {
+		return false, ""
+	}
+	allowed := a.trustedUpstreamHostAccessKeys()
+	for _, model := range archive.Package.Catalog.Models {
+		for _, spec := range model.Specs {
+			items := append(deploy.DockerArgHostAccess(spec.DockerArgs), deploy.EnvHostAccess(spec.Env)...)
+			if len(items) == 0 {
+				continue
+			}
+			specKey := model.ModelID + "/" + spec.Name
+			known := allowed[specKey]
+			for _, item := range items {
+				if !known[item.Key()] {
+					return true, specKey
+				}
+			}
+		}
+	}
+	return false, ""
+}
+
+func (a *apiHandlers) trustedUpstreamHostAccessKeys() map[string]map[string]bool {
+	out := map[string]map[string]bool{}
+	models, err := a.d.Store.ListInferenceModels()
+	if err != nil {
+		return out
+	}
+	for _, model := range models {
+		for _, spec := range model.Specs {
+			if spec.Source != "upstream" {
+				continue
+			}
+			var dockerArgs []string
+			var env map[string]string
+			_ = json.Unmarshal([]byte(spec.DockerArgs), &dockerArgs)
+			_ = json.Unmarshal([]byte(spec.Env), &env)
+			items := append(deploy.DockerArgHostAccess(dockerArgs), deploy.EnvHostAccess(env)...)
+			if len(items) == 0 {
+				continue
+			}
+			specKey := model.ModelID + "/" + spec.Name
+			m := map[string]bool{}
+			for _, item := range items {
+				m[item.Key()] = true
+			}
+			out[specKey] = m
+		}
+	}
+	return out
 }
 
 // applyOfficialInferenceCatalog replaces the upstream specs with a catalog

@@ -165,6 +165,12 @@ func assemble(in assembleInput) (distribution.Index, error) {
 		if err != nil {
 			return distribution.Index{}, err
 		}
+		if !in.Adopted {
+			data, err = embedReleaseSignature(data, releaseID, edition, archive.os, archive.arch, in.KeyID, in.Key, parseReleaseSigModTime(in.BuiltAt))
+			if err != nil {
+				return distribution.Index{}, fmt.Errorf("%s: %w", archive.name, err)
+			}
+		}
 		file, err := writeBlob(in.OutDir, releaseDir+"/"+archive.name, data)
 		if err != nil {
 			return distribution.Index{}, err

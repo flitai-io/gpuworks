@@ -31,6 +31,7 @@ func TestDeploymentCDIAnnotation(t *testing.T) {
 	}
 	allow := func(t *testing.T, on bool) {
 		t.Helper()
+		h.d.Server = StaticServerSettings{ContainerHostAccessAllow: true}
 		if err := st.SetSecurityPolicy(store.SecurityPolicy{ContainerHostAccess: on}); err != nil {
 			t.Fatal(err)
 		}

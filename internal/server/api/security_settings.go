@@ -4,6 +4,7 @@ import (
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -16,7 +17,7 @@ func (a *apiHandlers) getSecuritySettings(w http.ResponseWriter, r *http.Request
 		a.securitySettingsReadError(w, err)
 		return
 	}
-	writeSecuritySettings(w, policy)
+	a.writeSecuritySettings(w, policy)
 }
 
 // patchSecuritySettings changes the fields the body names and leaves the rest;
@@ -28,6 +29,12 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 		ContainerHostAccess      *bool `json:"container_host_access"`
 	}
 	if !decodeJSONBody(w, r, &req) {
+		return
+	}
+	if req.ContainerHostAccess != nil && *req.ContainerHostAccess && !a.serverSettings().AllowContainerHostAccess() {
+		writeProductError(w, http.StatusForbidden, messages.ErrorContainerHostAccessLockedByServerConfig,
+			"server.yaml sets allow_container_host_access to false, so container_host_access cannot be enabled from the console; set allow_container_host_access: true in server.yaml and restart the server",
+			map[string]any{"config_key": "allow_container_host_access"})
 		return
 	}
 	policy, err := a.d.Store.ReadSecurityPolicy()
@@ -50,14 +57,19 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 	}
 	// Return the policy just committed. A second read could fail after the
 	// successful write and incorrectly tell the caller the update failed.
-	writeSecuritySettings(w, policy)
+	a.writeSecuritySettings(w, policy)
 }
 
-func writeSecuritySettings(w http.ResponseWriter, policy store.SecurityPolicy) {
+func (a *apiHandlers) writeSecuritySettings(w http.ResponseWriter, policy store.SecurityPolicy) {
+	srv := a.serverSettings()
+	allowHost := srv.AllowContainerHostAccess()
 	writeJSON(w, http.StatusOK, dto.SecuritySettings{
 		PlaygroundPreviewNetwork: policy.PlaygroundPreviewNetwork,
 		InferenceOpenAccess:      policy.InferenceOpenAccess,
-		ContainerHostAccess:      policy.ContainerHostAccess,
+		ContainerHostAccess:      allowHost && policy.ContainerHostAccess,
+		AllowContainerHostAccess: allowHost,
+		WebTermMaxMode:           srv.WebTermMaxMode(),
+		ConsoleUpgrade:           srv.ConsoleUpgrade(),
 	})
 }
 

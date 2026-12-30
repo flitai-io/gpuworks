@@ -440,6 +440,8 @@ var assistantKeptWrites = map[string]string{
 	"PUT /api/v1/server/template-repository":            "template repository",
 	"PUT /api/v1/server/outbound-policy":                "outbound access policy",
 	"POST /api/v1/server/restart":                       "restarts the control plane",
+	"POST /api/v1/terminal/sessions/{id}/disconnect":    "web terminal control",
+	"POST /api/v1/terminal/sessions/disconnect-all":     "web terminal control",
 	"POST /api/v1/updates/server":                       "upgrades the control plane",
 	"POST /api/v1/updates/server/upload":                "upgrades the control plane",
 	"PUT /api/v1/updates/auto-check":                    "update settings",

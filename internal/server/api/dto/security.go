@@ -13,4 +13,13 @@ type SecuritySettings struct {
 	// access (ADR 0129). Off by default: such docker args and mounts are
 	// refused unless an administrator allows them.
 	ContainerHostAccess bool `json:"container_host_access"`
+	// AllowContainerHostAccess is the read-only ceiling from server.yaml; when
+	// false, ContainerHostAccess cannot be enabled through the management API.
+	AllowContainerHostAccess bool `json:"allow_container_host_access"`
+	// WebTermMaxMode is the read-only web terminal ceiling from server.yaml
+	// ("host", "container", or "off").
+	WebTermMaxMode string `json:"webterm_max_mode"`
+	// ConsoleUpgrade is the read-only console upgrade policy from server.yaml
+	// ("signed_only", "off", or "all").
+	ConsoleUpgrade string `json:"console_upgrade"`
 }

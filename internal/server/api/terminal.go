@@ -91,6 +91,38 @@ func endForAccess(ctx context.Context, c *websocket.Conn, access streamAccess) {
 	writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: cause})
 }
 
+func terminalDisabledByPolicy() *dto.ProductMessage {
+	return &dto.ProductMessage{
+		Code:    messages.ErrorTerminalDisabledByPolicy,
+		Message: "this terminal session ended because web terminals were disabled or restricted by platform policy; re-enable the terminal setting or update webterm_max_mode in server.yaml to reconnect",
+	}
+}
+
+func terminalDisconnectedByAdmin() *dto.ProductMessage {
+	return &dto.ProductMessage{
+		Code:    messages.ErrorTerminalDisconnectedByAdmin,
+		Message: "this terminal session was disconnected by an administrator",
+	}
+}
+
+func endForKick(ctx context.Context, c *websocket.Conn, reason string) {
+	cause := terminalDisconnectedByAdmin()
+	if reason == webterm.ReasonPolicyClosed {
+		cause = terminalDisabledByPolicy()
+	}
+	writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: cause})
+}
+
+func writeWebTermRestrictedByServerConfig(w http.ResponseWriter, target, maxMode string) {
+	want := webTermModeHost
+	if target == proto.TermTargetContainer {
+		want = webTermModeContainer + " or " + webTermModeHost
+	}
+	writeProductError(w, http.StatusForbidden, messages.ErrorWebTermRestrictedByServerConfig,
+		"server.yaml sets webterm_max_mode to \""+maxMode+"\", which does not allow opening a "+target+" terminal; change webterm_max_mode to "+want+" in server.yaml and restart the server",
+		map[string]any{"target": target, "max_mode": maxMode})
+}
+
 const (
 	// termMaxClientMsg caps a single inbound message. Keystrokes and pastes are
 	// small; anything larger is a client bug or an attempt to push the agent
@@ -163,6 +195,10 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	if target == "" {
 		target = proto.TermTargetHost
 	}
+	if maxMode := a.serverSettings().WebTermMaxMode(); !webTermModeAllows(maxMode, target) {
+		writeWebTermRestrictedByServerConfig(w, target, maxMode)
+		return
+	}
 	ref := r.URL.Query().Get("ref")
 	switch target {
 	case proto.TermTargetHost:
@@ -229,15 +265,22 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var changes <-chan bus.Event
+	access := terminalAccess{
+		every: time.Second,
+		check: func(checkCtx context.Context) streamAccess {
+			return a.managementStreamAccess(r.WithContext(checkCtx), auth.ActionNodesTerminal)
+		},
+		policy: func() bool {
+			return a.d.Store.TerminalSettings().Enabled &&
+				webTermModeAllows(a.serverSettings().WebTermMaxMode(), target)
+		},
+	}
 	if a.d.Bus != nil {
 		sub := a.d.Bus.Subscribe(8, "management-session")
 		defer sub.Close()
-		changes = sub.C()
+		access.changes = sub.C()
 	}
-	reason := bridgeTerminal(r.Context(), c, stream, sess, func(checkCtx context.Context) streamAccess {
-		return a.managementStreamAccess(r.WithContext(checkCtx), auth.ActionNodesTerminal)
-	}, changes)
+	reason := bridgeTerminal(r.Context(), c, stream, sess, access)
 	_ = stream.Close()
 	// Close the browser WebSocket before finalizing the audit record: a slow or
 	// stalled store write during leader failover must not keep the browser's
@@ -312,10 +355,18 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 		total, node = a.d.Terminal.Active(uuid)
 	}
 
-	canOpen, reason := true, ""
+	maxMode := a.serverSettings().WebTermMaxMode()
+	hostAllowedByConfig := webTermModeAllows(maxMode, proto.TermTargetHost)
+	containerAllowedByConfig := webTermModeAllows(maxMode, proto.TermTargetContainer)
+
+	canOpen, reason, reasonCode := true, "", ""
 	switch {
 	case a.d.OpenTerminal == nil || a.d.Terminal == nil:
 		canOpen, reason = false, errTerminalUnavailable.Error()
+	case maxMode == webTermModeOff:
+		canOpen = false
+		reasonCode = messages.ErrorWebTermRestrictedByServerConfig
+		reason = "server.yaml sets webterm_max_mode to \"off\"; change webterm_max_mode to \"container\" or \"host\" in server.yaml and restart the server"
 	case !cfg.Enabled:
 		canOpen, reason = false, webterm.ErrDisabled.Error()
 	case a.d.Online != nil && !a.d.Online(uuid):
@@ -328,13 +379,29 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 		canOpen, reason = false, webterm.ErrNodeBusy.Error()
 	}
 
+	hostAllowed := canOpen && hostAllowedByConfig
+	hostReason, hostReasonCode := reason, reasonCode
+	if canOpen && !hostAllowedByConfig {
+		hostReasonCode = messages.ErrorWebTermRestrictedByServerConfig
+		hostReason = "server.yaml sets webterm_max_mode to \"" + maxMode + "\", which does not allow host terminals; change webterm_max_mode to \"host\" in server.yaml and restart the server"
+	}
+
 	// Container terminals are runtime-specific. Docker has a true exec/attach;
 	// udocker advertises a controlled shell that starts a fresh proot process and
 	// reconstructs the workload context from its persisted spec.
 	containerSupported, containerReason, containerRuntime, containerCapability := a.containerTerminalPreflight(uuid)
+	if !containerAllowedByConfig {
+		containerSupported = false
+		containerReason = "server.yaml sets webterm_max_mode to \"" + maxMode + "\"; change webterm_max_mode to \"container\" or \"host\" in server.yaml and restart the server"
+	}
 
 	writeJSON(w, http.StatusOK, map[string]any{
 		"enabled":              cfg.Enabled,
+		"max_mode":             maxMode,
+		"host_allowed":         hostAllowed,
+		"host_reason":          hostReason,
+		"host_reason_code":     hostReasonCode,
+		"container_allowed":    canOpen && containerAllowedByConfig && containerSupported,
 		"idle_timeout_min":     cfg.IdleTimeoutMin,
 		"max_per_node":         cfg.MaxPerNode,
 		"max_global":           cfg.MaxGlobal,
@@ -342,6 +409,7 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 		"active_node":          node,
 		"can_open":             canOpen,
 		"reason":               reason,
+		"reason_code":          reasonCode,
 		"container_supported":  containerSupported,
 		"container_reason":     containerReason,
 		"container_runtime":    containerRuntime,
@@ -409,4 +477,37 @@ func terminalSessionDTO(s store.TerminalSession) dto.TerminalSession {
 		out.CloseReason = s.CloseReason
 	}
 	return out
+}
+
+// disconnectTerminalSession terminates one live web terminal session by id.
+func (a *apiHandlers) disconnectTerminalSession(w http.ResponseWriter, r *http.Request) {
+	idVal, err := strconv.ParseUint(chi.URLParam(r, "id"), 10, 64)
+	if err != nil || idVal == 0 {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "session id must be a positive integer", map[string]any{"field": "id"})
+		return
+	}
+	disconnected := false
+	if a.d.Terminal != nil {
+		disconnected = a.d.Terminal.Disconnect(uint(idVal), webterm.ReasonAdminDisconnected)
+	}
+	if !disconnected {
+		MarkAuditUnchanged(r.Context())
+	} else if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.TerminalSessionAuditObject(&store.TerminalSession{ID: uint(idVal)}), store.AuditResultOK, "")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"disconnected": disconnected})
+}
+
+// disconnectAllTerminalSessions terminates every live web terminal session.
+func (a *apiHandlers) disconnectAllTerminalSessions(w http.ResponseWriter, r *http.Request) {
+	count := 0
+	if a.d.Terminal != nil {
+		count = a.d.Terminal.DisconnectAll(webterm.ReasonAdminDisconnected)
+	}
+	if count == 0 {
+		MarkAuditUnchanged(r.Context())
+	} else if a.d.Store != nil {
+		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"disconnected": count})
 }

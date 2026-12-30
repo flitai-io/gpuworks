@@ -99,6 +99,11 @@ func (c *createState) resolveTemplate() error {
 	if err != nil {
 		return invalid(err)
 	}
+	if c.selection.Spec != nil && c.selection.Spec.Source != "" && c.selection.Spec.Source != "upstream" {
+		if err := c.s.CheckUntrustedTemplateHostAccess(c.selection.Spec.Source, c.selection.dockerArgs(), c.selection.Env, nil); err != nil {
+			return err
+		}
+	}
 	c.eng, err = deploy.SelectEngine(c.req.Engine)
 	if err == nil {
 		err = c.pdReq.checkEngine(c.eng.Name())

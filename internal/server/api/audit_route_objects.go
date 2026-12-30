@@ -77,6 +77,7 @@ var auditRouteObjects = map[string]string{
 	"/api/v1/slurm/clusters/{uuid}":   "slurm_cluster",
 	"/api/v1/storages/{id}":           "storage",
 	"/api/v1/tenants/{id}":            "tenant",
+	"/api/v1/terminal/sessions/{id}":  "terminal_session",
 	"/api/v1/users/{id}":              "user",
 }
 

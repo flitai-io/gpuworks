@@ -441,6 +441,8 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.With(sessionOnly).Get("/nodes/{uuid}/terminal", a.nodeTerminal)
 			r.Get("/nodes/{uuid}/terminal/settings", a.terminalSettings)
 			r.Get("/terminal/sessions", a.terminalSessionsList)
+			r.Post("/terminal/sessions/{id}/disconnect", a.disconnectTerminalSession)
+			r.Post("/terminal/sessions/disconnect-all", a.disconnectAllTerminalSessions)
 
 			// Pull settings: where nodes get images and models from.
 			r.Get("/pull/source-rules", a.listPullSourceRules)

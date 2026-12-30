@@ -88,6 +88,66 @@ func (s *supervisor) startCount() int {
 	return s.starts
 }
 
+// allowUnsignedConsoleUpgrades writes console_upgrade: all into the installed
+// server.yaml so L2 tests exercising the self-upgrade and rollback lifecycle
+// with locally built unsigned archives are not rejected by the default
+// signed_only release signature check.
+func allowUnsignedConsoleUpgrades(t *testing.T, dir string) {
+	t.Helper()
+	path := filepath.Join(dir, "server.yaml")
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatalf("read server.yaml: %v", err)
+	}
+	if strings.Contains(string(raw), "console_upgrade:") {
+		return
+	}
+	if len(raw) > 0 && raw[len(raw)-1] != '\n' {
+		raw = append(raw, '\n')
+	}
+	raw = append(raw, []byte("console_upgrade: all\n")...)
+	if err := os.WriteFile(path, raw, 0o600); err != nil {
+		t.Fatalf("write server.yaml: %v", err)
+	}
+}
+
+// enableUnsignedConsoleUpgradesOnRunning enables console_upgrade: all in
+// server.yaml and restarts the supervised server in place via the console
+// restart route, waiting until the restarted server reports console_upgrade=all.
+func enableUnsignedConsoleUpgradesOnRunning(t *testing.T, fx controlPlane, token string) {
+	t.Helper()
+	allowUnsignedConsoleUpgrades(t, fx.dir)
+	req, err := http.NewRequest(http.MethodPost, fx.base+"/api/v1/server/restart", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatalf("restart server: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusAccepted {
+		t.Fatalf("restart server = %d, want 202", resp.StatusCode)
+	}
+	deadline := time.Now().Add(45 * time.Second)
+	for time.Now().Before(deadline) {
+		checkReq, _ := http.NewRequest(http.MethodGet, fx.base+"/api/v1/updates", nil)
+		checkReq.Header.Set("Authorization", "Bearer "+token)
+		checkResp, err := (&http.Client{Timeout: 5 * time.Second}).Do(checkReq)
+		if err == nil {
+			var body bytes.Buffer
+			_, _ = body.ReadFrom(checkResp.Body)
+			_ = checkResp.Body.Close()
+			if checkResp.StatusCode == http.StatusOK && strings.Contains(body.String(), `"console_upgrade":"all"`) {
+				return
+			}
+		}
+		time.Sleep(300 * time.Millisecond)
+	}
+	t.Fatalf("restarted server did not report console_upgrade=all within 45s")
+}
+
 // consoleUpload posts a release archive to the console upgrade endpoint.
 func consoleUpload(t *testing.T, base, token string, archive []byte) (int, string) {
 	t.Helper()
@@ -123,6 +183,7 @@ func waitForHistory(t *testing.T, dir string, n int, budget time.Duration) []his
 func TestConsoleUpgradeReplacesTheRelease(t *testing.T) {
 	archive := releasePackage(t, "v1.2.4", readFileAt(t, buildServerRelease(t, "v1.2.4")))
 	fx := installControlPlane(t, "v1.2.3")
+	allowUnsignedConsoleUpgrades(t, fx.dir)
 	s := supervise(t, fx)
 	assertHealthVersion(t, fx.base, "v1.2.3")
 	token := loginWithPassword(t, fx.base, controlPlanePassword)
@@ -175,6 +236,7 @@ func TestConsoleUpgradeRollsBackWhenTheReleaseCannotServe(t *testing.T) {
 	wrapper := "#!/bin/sh\nif [ \"$1\" = version ]; then exec " + real + " version; fi\nexec " + real + " \"$@\" --addr " + occupied.Addr().String() + "\n"
 	archive := releasePackage(t, "v2.0.0", []byte(wrapper))
 	fx := installControlPlane(t, "v1.2.3")
+	allowUnsignedConsoleUpgrades(t, fx.dir)
 	s := supervise(t, fx)
 	assertHealthVersion(t, fx.base, "v1.2.3")
 	token := loginWithPassword(t, fx.base, controlPlanePassword)
@@ -230,6 +292,7 @@ func TestConsoleUpgradeRefusesAReleaseFromBeforeIt(t *testing.T) {
 		"  *) echo \"unknown subcommand \\\"$1\\\"\" >&2; exit 2 ;;\nesac\n"
 	archive := releasePackage(t, "v0.9.0", []byte(legacy))
 	fx := installControlPlane(t, "v1.2.3")
+	allowUnsignedConsoleUpgrades(t, fx.dir)
 	s := supervise(t, fx)
 	assertHealthVersion(t, fx.base, "v1.2.3")
 	token := loginWithPassword(t, fx.base, controlPlanePassword)
@@ -265,6 +328,7 @@ func TestConsoleUpgradeRefusesAReleaseThatDoesNotStart(t *testing.T) {
 	wrapper := "#!/bin/sh\ncase \"$1\" in\n  serve) exec " + real + " \"$@\" --retired-flag ;;\n  *) exec " + real + " \"$@\" ;;\nesac\n"
 	archive := releasePackage(t, "v2.0.0", []byte(wrapper))
 	fx := installControlPlane(t, "v1.2.3")
+	allowUnsignedConsoleUpgrades(t, fx.dir)
 	s := supervise(t, fx)
 	assertHealthVersion(t, fx.base, "v1.2.3")
 	token := loginWithPassword(t, fx.base, controlPlanePassword)

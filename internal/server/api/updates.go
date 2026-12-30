@@ -16,6 +16,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/distribution"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/usagereport"
 	"gpuworks.ai/gpuworks/internal/version"
@@ -122,6 +123,11 @@ func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 		Server:          dto.ServerUpdate{Current: version.Version, CurrentBuild: serverBuildInfo(version.Version, nil)},
 	}
 	blocker := a.serverSettings().SelfUpgradeBlocker()
+	consoleUpgrade := a.serverSettings().ConsoleUpgrade()
+	status.Server.ConsoleUpgrade = consoleUpgrade
+	if consoleUpgrade == consoleUpgradeOff && blocker != "cluster_member" {
+		blocker = "disabled_by_server_config"
+	}
 	status.Server.SelfUpgrade, status.Server.SelfUpgradeBlocker = blocker == "", blocker
 	status.Server.InstallDir = a.serverSettings().InstallDir()
 	status.Server.UpgradeCommand = hostUpgradeCommand(blocker, status.Server.InstallDir, hasChannel)
@@ -302,6 +308,15 @@ const serverDownloadTimeout = 10 * time.Minute
 // release (checked against the index) and upgrades the server with it. The
 // answer comes before the restart; the console then waits for the new version.
 func (a *apiHandlers) upgradeServerFromChannel(w http.ResponseWriter, r *http.Request) {
+	if a.serverSettings().ConsoleUpgrade() == consoleUpgradeOff {
+		writeConsoleUpgradeDisabled(w)
+		return
+	}
+	target, valid := readUpgradeSelection(http.MaxBytesReader(w, r.Body, 4096))
+	if !valid {
+		writeProductError(w, http.StatusBadRequest, ErrorUpgradeSelectionInvalid, "select a channel and version", nil)
+		return
+	}
 	if !a.requireChannel(w) {
 		return
 	}
@@ -309,11 +324,6 @@ func (a *apiHandlers) upgradeServerFromChannel(w http.ResponseWriter, r *http.Re
 		return
 	}
 	defer a.serverUpgradeMu.Unlock()
-	target, valid := readUpgradeSelection(http.MaxBytesReader(w, r.Body, 4096))
-	if !valid {
-		writeProductError(w, http.StatusBadRequest, ErrorUpgradeSelectionInvalid, "select a channel and version", nil)
-		return
-	}
 	if target.Channel != "" && !a.matchChannel(w, target.Channel) {
 		return
 	}
@@ -411,6 +421,10 @@ func writeDownloadFailed(w http.ResponseWriter, file distribution.File, err erro
 // upgradeServerFromUpload upgrades the server with an archive an
 // administrator uploads, for a server that cannot reach the channel.
 func (a *apiHandlers) upgradeServerFromUpload(w http.ResponseWriter, r *http.Request) {
+	if a.serverSettings().ConsoleUpgrade() == consoleUpgradeOff {
+		writeConsoleUpgradeDisabled(w)
+		return
+	}
 	if blocker := a.serverSettings().SelfUpgradeBlocker(); blocker != "" {
 		writeServerUpgradeUnavailable(w, blocker)
 		return
@@ -419,7 +433,7 @@ func (a *apiHandlers) upgradeServerFromUpload(w http.ResponseWriter, r *http.Req
 		return
 	}
 	defer a.serverUpgradeMu.Unlock()
-	a.upgradeServer(w, r, http.MaxBytesReader(w, r.Body, maxServerArchiveBytes), dto.ServerUpgradeSelection{})
+	a.upgradeServer(w, r, http.MaxBytesReader(w, r.Body, maxServerArchiveBytes), dto.ServerUpgradeSelection{Uploaded: true})
 }
 
 func (a *apiHandlers) upgradeServer(w http.ResponseWriter, r *http.Request, archive io.Reader, target dto.ServerUpgradeSelection) {
@@ -461,6 +475,12 @@ func (a *apiHandlers) upgradeServerWithAgentGuard(w http.ResponseWriter, r *http
 
 func writeServerUpgradeUnavailable(w http.ResponseWriter, reason string) {
 	writeProductError(w, http.StatusConflict, ErrorServerUpgradeUnavailable, "this server cannot upgrade itself ("+reason+"); run gpuworks upgrade on its host", map[string]any{"reason": reason})
+}
+
+func writeConsoleUpgradeDisabled(w http.ResponseWriter) {
+	writeProductError(w, http.StatusForbidden, messages.ErrorConsoleUpgradeDisabledByServerConfig,
+		"console upgrades are disabled by server.yaml (console_upgrade: off); run `sudo gpuworks upgrade` (or `sudo gpuworks upgrade --archive <file>`) on the server host, or set `console_upgrade: signed_only` or `all` in server.yaml and restart the server",
+		map[string]any{"mode": consoleUpgradeOff})
 }
 
 // putUpdateChannel switches the channel this server follows; it is kept in

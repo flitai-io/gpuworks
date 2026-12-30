@@ -153,10 +153,28 @@ func (r *evaluateState) resolveTemplate() bool {
 		r.resp.TemplateSpecName = r.selection.Spec.Name
 	}
 	r.resp.Warnings = append(r.resp.Warnings, r.selection.Warnings...)
-	// Host access the template states is the template's (ADR 0129 decision
-	// 1) and only warned about; the deployment's own was judged above.
-	r.resp.Warnings = append(r.resp.Warnings, deploy.HostAccessWarnings(deploy.DockerArgHostAccess(r.selection.dockerArgs()))...)
-	r.resp.Warnings = append(r.resp.Warnings, deploy.HostAccessWarnings(deploy.EnvHostAccess(r.selection.Env))...)
+	// Host access declared by a trusted built-in ("upstream") template is only
+	// warned about (ADR 0129 decision 1). Non-builtin ("user") custom templates
+	// obey the same server.yaml allow_container_host_access ceiling so a
+	// compromised Web Admin cannot bypass it by importing a privileged template.
+	if r.selection.Spec != nil && r.selection.Spec.Source != "" && r.selection.Spec.Source != "upstream" {
+		tmplRefused, tmplWarnings, err := r.s.UntrustedTemplateHostAccess(r.selection.Spec.Source, r.selection.dockerArgs(), r.selection.Env, r.storedRecipe)
+		if err != nil {
+			r.out.err = err
+			return false
+		}
+		for _, err := range tmplRefused {
+			field := FieldContainerDocker
+			if containsProductCode(err, messages.ErrorEnvHostAccessRefused) || containsProductCode(err, messages.ErrorEnvPlatformOwnedRefused) {
+				field = FieldContainerEnv
+			}
+			r.errs.add(field, err)
+		}
+		r.resp.Warnings = append(r.resp.Warnings, tmplWarnings...)
+	} else {
+		r.resp.Warnings = append(r.resp.Warnings, deploy.HostAccessWarnings(deploy.DockerArgHostAccess(r.selection.dockerArgs()))...)
+		r.resp.Warnings = append(r.resp.Warnings, deploy.HostAccessWarnings(deploy.EnvHostAccess(r.selection.Env))...)
+	}
 	r.resp.Warnings = append(r.resp.Warnings, hostAccessWarnings...)
 	// Card selection keys, vendor runtime options and annotations are
 	// accepted from either layer and warned about (ADR 0129 decisions 2
