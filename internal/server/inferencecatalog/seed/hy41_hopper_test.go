@@ -187,17 +187,20 @@ func TestHy41HopperDefaultPlacement(t *testing.T) {
 		}
 		for _, tc := range []struct {
 			card   string
+			cards  int
 			mib    int64
 			engram string
 		}{
-			{"NVIDIA H20-3e", 143771, `{"cpu_offload":false}`},
-			{"NVIDIA H20", 96 * 1024, `{"cpu_offload":true}`},
-			{"NVIDIA H20", 94 * 1024, `{"cpu_offload":true}`},
-			{"NVIDIA H20", 94*1024 - 1, ""},
+			{"NVIDIA H20-3e", 4, 143771, `{"cpu_offload":false}`},
+			{"NVIDIA H200", 8, 143771, `{"cpu_offload":false}`},
+			{"NVIDIA H20", 8, 96 * 1024, `{"cpu_offload":true}`},
+			{"NVIDIA H20", 4, 96 * 1024, `{"cpu_offload":true}`},
+			{"NVIDIA H20", 4, 94 * 1024, `{"cpu_offload":true}`},
+			{"NVIDIA H20", 4, 94*1024 - 1, ""},
 		} {
-			t.Run(fmt.Sprintf("%s/%s/%dMiB", name, tc.card, tc.mib), func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/%s/%dcards/%dMiB", name, tc.card, tc.cards, tc.mib), func(t *testing.T) {
 				node := &store.Node{UUID: "hopper", GPUVendor: "nvidia", PathUsage: string(paths)}
-				for i := range 4 {
+				for i := range tc.cards {
 					node.GPUs = append(node.GPUs, store.GPU{Index: i, Name: tc.card, Vendor: node.GPUVendor, ComputeCapability: "9.0", MemoryTotal: tc.mib << 20})
 				}
 				input := planning.Input{
@@ -225,6 +228,13 @@ func TestHy41HopperDefaultPlacement(t *testing.T) {
 				}
 				if !containsArgumentPair(resolved.Argv, "--tensor-parallel-size", "4") || !containsArgumentPair(resolved.Argv, "--engram-config", tc.engram) || !slices.Contains(resolved.Argv, "--enable-expert-parallel") {
 					t.Fatalf("expected TP4, expert parallelism and Engram %s, got %v", tc.engram, resolved.Argv)
+				}
+				if strings.HasSuffix(name, "-latency") {
+					i := slices.Index(spec.Args, "--speculative-config")
+					if i < 0 || i+1 >= len(spec.Args) || !containsArgumentPair(resolved.Argv, "--speculative-config", spec.Args[i+1]) ||
+						!containsArgumentPair(resolved.Argv, "--long-prefill-token-threshold", "4608") {
+						t.Fatalf("resolved latency launch must preserve DFly and long-prefill settings: %v", resolved.Argv)
+					}
 				}
 			})
 		}
