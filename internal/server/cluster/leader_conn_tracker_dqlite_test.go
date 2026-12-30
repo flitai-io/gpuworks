@@ -3,10 +3,15 @@
 package cluster
 
 import (
+	"bytes"
 	"context"
 	"database/sql/driver"
 	"errors"
+	"fmt"
 	"net"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"syscall"
@@ -254,6 +259,17 @@ func TestPausedLeaderHelperUnblocksInFlightQueriesOnNewLeader(t *testing.T) {
 	if err := syscall.Kill(leaderPID, syscall.SIGSTOP); err != nil {
 		t.Fatalf("SIGSTOP leader helper pid=%d: %v", leaderPID, err)
 	}
+	// The signal is delivered asynchronously: until every thread has stopped,
+	// the old leader can still answer the query below without any election.
+	// Poll faster than conversionWait: the followers' election timer is already
+	// running, and the query has to be sent before it fires.
+	for !everyThreadStopped(t, leaderPID) {
+		select {
+		case <-ctx.Done():
+			t.Fatalf("leader helper pid=%d did not stop: %v", leaderPID, ctx.Err())
+		case <-time.After(2 * time.Millisecond):
+		}
+	}
 
 	// Immediately issue a query on the follower's Read pool: it picks the warm
 	// connection pointing at the SIGSTOPped old leader and blocks in recv until
@@ -295,11 +311,46 @@ func TestPausedLeaderHelperUnblocksInFlightQueriesOnNewLeader(t *testing.T) {
 		t.Fatal("follower read stayed hung waiting on SIGSTOPped old leader even after new leader election")
 	}
 
-	// Confirm the follower now sees a different leader with IdentityEpoch > 0.
-	if st := followerDB.NodeLeader(); !st.Known || st.LeaderID == leaderDB.ID || st.IdentityEpoch == 0 {
-		t.Fatalf("follower NodeLeader after election = %+v, want new leader != %d with IdentityEpoch > 0", st, leaderDB.ID)
-	}
+	// Confirm the follower sees a different leader with IdentityEpoch > 0,
+	// while the old one is still paused. The query may finish on the new leader
+	// just before the follower records it.
+	leaderCtx, cancelLeader := context.WithTimeout(ctx, 5*time.Second)
+	defer cancelLeader()
+	var logged NodeLeader
+	conversionWait(t, leaderCtx, "follower records the new leader", func() bool {
+		st := followerDB.NodeLeader()
+		if st.Known && st.LeaderID != leaderDB.ID && st.IdentityEpoch > 0 {
+			return true
+		}
+		if st != logged {
+			logged = st
+			t.Logf("follower NodeLeader after election = %+v, waiting for new leader != %d with IdentityEpoch > 0", st, leaderDB.ID)
+		}
+		return false
+	})
 	resumeLeader()
+}
+
+// everyThreadStopped reports whether each thread of process pid is stopped by
+// a signal (state T).
+func everyThreadStopped(t *testing.T, pid int) bool {
+	t.Helper()
+	stats, err := filepath.Glob(fmt.Sprintf("/proc/%d/task/*/stat", pid))
+	if err != nil || len(stats) == 0 {
+		t.Fatalf("threads of process %d: %v, %v", pid, stats, err)
+	}
+	for _, path := range stats {
+		raw, err := os.ReadFile(path)
+		if err != nil {
+			return false // the thread ended since it was listed
+		}
+		// The state follows the command name, which may itself hold ")".
+		_, state, ok := strings.Cut(string(raw[max(bytes.LastIndexByte(raw, ')'), 0):]), ") ")
+		if !ok || !strings.HasPrefix(state, "T ") {
+			return false
+		}
+	}
+	return true
 }
 
 // A connection dialed to the new leader BEFORE IdentityEpoch advances must
