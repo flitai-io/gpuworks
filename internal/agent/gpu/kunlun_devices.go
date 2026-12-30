@@ -95,7 +95,7 @@ func (p *KunlunProber) runtimeInjectionForDriver(ctx context.Context, indexes []
 		} else if !p800 || !strings.EqualFold(strings.TrimSpace(c.Arch), "KL3") {
 			return fail("Kunlun device is not a supported P800 PCIe or OAM/KL3")
 		}
-		if code := c.healthCode(); !accelerator.HealthSchedulable(accelerator.HealthLevel(code)) {
+		if code := c.healthCode(); accelerator.DeviceGrantBlocked(p.Vendor(), code) {
 			return fail(fmt.Sprintf("selected Kunlun card %d is not healthy: %s", n, code))
 		}
 		seen[n] = true

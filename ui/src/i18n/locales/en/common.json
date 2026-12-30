@@ -359,6 +359,7 @@
     "VF_POOL_CHANGED": "The layout changed or the node does not support this operation. Refresh the inventory.",
     "VF_POOL_UNVERIFIED": "Could not verify the new layout. Refresh the inventory and check the agent log and SR-IOV driver before retrying.",
     "CARD_CHECKS_UNSUPPORTED": "This node's agent predates card health checks; upgrade the agent first.",
+    "CARD_GRANT_BLOCKED": "A hardware fault prevents the agent from granting this card. Resolve the fault before enabling scheduling.",
     "CARD_NOT_OWNED": "This card is not this node's to use (passed through to a virtual machine, or without a driver), so it cannot be made schedulable.",
     "NODE_ACCELERATOR_NOT_ON_HOST": "This machine has no {{accelerator}} cards.",
     "NODE_ACCELERATOR_HAS_INSTANCES": "{{count}} instance(s) still run on this node; stop or move them before switching accelerators.",

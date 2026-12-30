@@ -161,6 +161,9 @@ type vendorSpec struct {
 	// runtimeGuide says what to run for a card its host runtime could not
 	// use; nil for a vendor whose runtime is not asked on the host.
 	runtimeGuide func(card HealthCard) (HealthGuide, bool)
+	// grantFaults are findings for which the device grant itself refuses
+	// the card, even when the operator has enabled scheduling.
+	grantFaults []string
 	// healthGuide says what to run for a finding on one card; nil for a
 	// vendor with no rules of its own (HealthGuideFor).
 	healthGuide func(card HealthCard, target string, evidence []HealthField) (HealthGuide, bool)

@@ -239,7 +239,18 @@ func (g *GPU) BeforeSave(*gorm.DB) error {
 // Why not is told by Ownership, HealthStatus and HealthCode, each of which
 // names something an operator can act on; a boolean could not.
 func (g GPU) CanTakeWork() bool {
-	return cardTakesWork(g.Ownership, g.HealthStatus, g.HeldOutsidePlatform(), g.SchedulingStopped, g.SchedulingAllowedAt != nil, g.HeldByHolder())
+	return g.canTakeWorkOn(nil)
+}
+
+func (g GPU) canTakeWorkOn(n *Node) bool {
+	return cardTakesWork(g.Ownership, g.HealthStatus, g.HeldOutsidePlatform(), g.SchedulingStopped, g.SchedulingAllowedAt != nil, g.HeldByHolder() || g.grantBlockedOn(n))
+}
+
+func (g GPU) grantBlockedOn(n *Node) bool {
+	if g.HealthCode == "" {
+		return false
+	}
+	return accelerator.DeviceGrantBlocked(n.VendorOf(g), g.HealthCode)
 }
 
 // CardRuntimeRefusal is why this node's runtime does not carry the card, or
@@ -269,18 +280,15 @@ func cardRuntimeRefusal(vendor string, host accelerator.HostRuntime, native bool
 // operator allowing a card (card_scheduling.go) does not reach the host
 // contract, which planning refuses whatever the card's state.
 func (n *Node) CardTakesWork(g GPU) bool {
-	return g.CanTakeWork() && n.CardRuntimeRefusal(g) == nil
+	return g.canTakeWorkOn(n) && n.CardRuntimeRefusal(g) == nil
 }
 
-// cardTakesWork is CanTakeWork from the columns, for readers that aggregate
-// cards in SQL rather than load them. The operator's decision comes first
-// (card_scheduling.go): a card they stopped takes nothing; then a card
-// holder's (card_hold.go): a card it holds takes nothing; a card the
-// operator allowed takes work whatever the platform judged — but never one
-// that is not this node's, which no decision changes.
-func cardTakesWork(ownership, health string, foreign, stopped, allowed, holderHeld bool) bool {
+// cardTakesWork is CanTakeWork from the columns, also used by the fleet
+// aggregate. An operator's enablement survives a hold or a device fault
+// but cannot override either one or the card's ownership.
+func cardTakesWork(ownership, health string, foreign, stopped, allowed, blocked bool) bool {
 	switch {
-	case stopped, holderHeld:
+	case stopped, blocked:
 		return false
 	case allowed:
 		return accelerator.CardUsable(ownership)

@@ -60,6 +60,7 @@ var kunlunVendor = vendorSpec{
 	ownCatalogImage:     true,
 
 	cardChecks:  true,
+	grantFaults: []string{HealthVendorFault, HealthMemoryUncorrectable, HealthInventoryInvalid},
 	healthGuide: kunlunHealthGuide,
 }
 

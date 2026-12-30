@@ -189,3 +189,71 @@ func TestGPUOperatorSchedulingMigration(t *testing.T) {
 		}
 	})
 }
+
+func TestKunlunDeviceFaultBlocksGrantWhileOperatorEnablePersists(t *testing.T) {
+	s := newTestStore(t)
+	const uuid = "kunlun-grant"
+	if _, err := s.RegisterNode(uuid, HashToken(uuid), uuid); err != nil {
+		t.Fatal(err)
+	}
+	const bdf = "0000:21:00.0"
+	ident := accelerator.CardIdent("", bdf)
+	report := func(code string) GPU {
+		t.Helper()
+		level := accelerator.HealthLevel(code)
+		card := proto.GPUInfo{Index: 1, Name: "P800 PCIe", Vendor: accelerator.VendorKunlunxin, PCIeBDF: bdf, MemoryTotalBytes: 96 << 30,
+			HealthStatus: level, HealthCode: code, Healthy: accelerator.HealthSchedulable(level)}
+		ok := true
+		if err := s.UpdateNodeStatus(uuid, proto.NodeStatus{GPUProbeOK: &ok, GPUs: []proto.GPUInfo{card}, Sys: proto.SysInfo{OS: "linux", Arch: "amd64", RuntimeDriver: "docker"}}); err != nil {
+			t.Fatal(err)
+		}
+		return cardOf(t, s, uuid, bdf)
+	}
+	if c := report(accelerator.HealthVendorFault); c.CanTakeWork() {
+		t.Fatal("a faulted card with automatic scheduling accepts work")
+	}
+	report("")
+	for _, decision := range []CardScheduling{CardSchedulingStopped, CardSchedulingSchedulable} {
+		if _, err := s.SetCardScheduling(uuid, ident, decision); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c := report(accelerator.HealthVendorFault)
+	if c.CanTakeWork() || c.SchedulingAllowedAt == nil {
+		t.Errorf("faulted card: schedulable=%v, enabled=%v, health=%s/%s", c.CanTakeWork(), c.SchedulingAllowedAt != nil, c.HealthStatus, c.HealthCode)
+	}
+	if actions := fmt.Sprint(c.SchedulingActions()); actions != "[stopped]" {
+		t.Errorf("faulted card must not offer enablement: %v", actions)
+	}
+	legacy := c
+	legacy.Vendor, legacy.ArchID = "", "kl3"
+	if legacy.CanTakeWork() {
+		t.Error("a card identified from its architecture must refuse the same device fault")
+	}
+	legacy.Name, legacy.ArchID, legacy.ComputeCapability = "", "", ""
+	node := Node{Framework: "xre", OS: "linux", Arch: "amd64", RuntimeDriver: "docker"}
+	if node.CardTakesWork(legacy) || fmt.Sprint(node.CardSchedulingActions(legacy)) != "[stopped]" {
+		t.Fatalf("framework-only Kunlun fault is actionable: allowed=%v actions=%v", node.CardTakesWork(legacy), node.CardSchedulingActions(legacy))
+	}
+	if _, err := s.SetCardScheduling(uuid, ident, CardSchedulingSchedulable); !errors.Is(err, ErrCardGrantBlocked) {
+		t.Errorf("enable during a device grant fault: %v", err)
+	}
+	groups, err := s.OnlineGPUGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups) != 1 || groups[0].Cards != 0 || groups[0].Unusable != 1 {
+		t.Errorf("fleet advertised a card the device grant refuses: %+v", groups)
+	}
+	for _, code := range []string{accelerator.HealthMemoryUncorrectable, accelerator.HealthInventoryInvalid} {
+		if g := report(code); g.CanTakeWork() || fmt.Sprint(g.SchedulingActions()) != "[stopped]" {
+			t.Errorf("%s must prevent manual re-enablement", code)
+		}
+	}
+	if c := report(accelerator.HealthTelemetryUnavailable); !c.CanTakeWork() {
+		t.Error("a telemetry warning must not block device grants")
+	}
+	if c := report(""); !c.CanTakeWork() || c.SchedulingAllowedAt == nil {
+		t.Error("recovery lost the operator's enable decision")
+	}
+}
