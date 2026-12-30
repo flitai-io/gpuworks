@@ -397,6 +397,20 @@ func nodeWithEverythingThatGoes(t *testing.T, s *Store, node Node) {
 			t.Fatal(err)
 		}
 	}
+	// A completed deployment leaves its rank bindings with the source.
+	name := fmt.Sprintf("rule-local-%d", i)
+	root, file, err := s.RegisterLocalModel(&Model{Source: "local", SourceID: "org/" + name, Name: name, Revision: "local", WeightBytes: 30},
+		FileRef{NodeID: i, StorageID: s.DefaultLocalStorageID()}, "/models/"+name, 30, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ranked, err := createRankDeployment(s, name, rankTemplateSpec(root, *file))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.DeleteDeployment(ranked.ID); err != nil {
+		t.Fatal(err)
+	}
 	// A compute container waiting for cards there, placed nowhere yet.
 	seedComputeContainerRow(t, s, fmt.Sprintf("cc-%012d", i), func(w *ComputeContainer) {
 		w.State, w.WaitNodeID, w.WantNodeID = proto.ComputeContainerWaiting, node.ID, node.ID
@@ -410,12 +424,11 @@ func nodeWithEverythingThatGoes(t *testing.T, s *Store, node Node) {
 // Slurm entry's list.
 func slurmListName(id uint) string { return fmt.Sprintf("rule-compute-%d", id) }
 
-// fateRows counts, for each table the deletion deletes or unlinks rows of,
-// the rows that still point at ids. The Slurm list names a node by its name
-// in the entry, the one nodeWithEverythingThatGoes gave it.
-func fateRows(t *testing.T, s *Store, d deleter, ids any) map[string]int64 {
+// Capture the keys before deletion. A rank link points at a node through
+// its source file, which will be gone when we check for orphaned links.
+func fateCounter(t *testing.T, s *Store, d deleter, ids any) func() map[string]int64 {
 	t.Helper()
-	out := map[string]int64{}
+	queries := map[string]*gorm.DB{}
 	for _, f := range d.Tables {
 		if f.Column == "" || (f.Fate != rowsDeleted && f.Fate != rowsUnlinked) {
 			continue
@@ -428,13 +441,27 @@ func fateRows(t *testing.T, s *Store, d deleter, ids any) map[string]int64 {
 			}
 			keys = names
 		}
-		var n int64
-		if err := s.DB().Table(f.Table).Where(f.Column+" IN ?", keys).Count(&n).Error; err != nil {
-			t.Fatal(err)
+		if d.Resource == "node" && f.Table == "local_rank_links" {
+			var files []uint
+			if err := s.DB().Model(&ModelFile{}).Where("node_id IN ?", ids).Pluck("id", &files).Error; err != nil {
+				t.Fatal(err)
+			}
+			keys = files
 		}
-		out[f.Table+"."+f.Column] = n
+		queries[f.Table+"."+f.Column] = s.DB().Table(f.Table).Where(f.Column+" IN ?", keys)
 	}
-	return out
+	return func() map[string]int64 {
+		t.Helper()
+		out := map[string]int64{}
+		for key, query := range queries {
+			var n int64
+			if err := query.Session(&gorm.Session{}).Count(&n).Error; err != nil {
+				t.Fatal(err)
+			}
+			out[key] = n
+		}
+		return out
+	}
 }
 
 func idsOfKeys(keys []string) []uint {
@@ -494,8 +521,9 @@ func TestEveryDeleteFollowsTheRule(t *testing.T) {
 					}
 					return ids(keys)
 				}
-				goneIDs, keptIDs := keyed(deletable), keyed(refused)
-				seeded, keptBefore := fateRows(t, s, d, goneIDs), fateRows(t, s, d, keptIDs)
+				gone := fateCounter(t, s, d, keyed(deletable))
+				kept := fateCounter(t, s, d, keyed(refused))
+				seeded, keptBefore := gone(), kept()
 				sub := s.Bus.Subscribe(4096, c.topics...)
 				defer sub.Close()
 				early := 0
@@ -539,12 +567,12 @@ func TestEveryDeleteFollowsTheRule(t *testing.T) {
 				}
 				// Every row the registry deletes or unlinks no longer points
 				// at a deleted item, and the refused items keep theirs.
-				for col, left := range fateRows(t, s, d, goneIDs) {
+				for col, left := range gone() {
 					if left != 0 {
 						t.Errorf("%d items: %d of %d rows of %s still point at deleted items", n, left, seeded[col], col)
 					}
 				}
-				if after := fateRows(t, s, d, keptIDs); !maps.Equal(keptBefore, after) {
+				if after := kept(); !maps.Equal(keptBefore, after) {
 					t.Errorf("%d items: the refused items' rows changed: before %v, after %v", n, keptBefore, after)
 				}
 				if len(sub.C()) == 0 {
