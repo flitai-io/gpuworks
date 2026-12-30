@@ -37,7 +37,11 @@ def _is_contiguous_tail(tensor) -> bool:
 
 
 def _try_coalesce_interleaved_parts(torch_mod, parts, num_blocks: int, unpadded_page_size_bytes: int):
+    if num_blocks <= 0 or unpadded_page_size_bytes <= 0:
+        return None
     if len(parts) <= 1 or any(not isinstance(part, torch_mod.Tensor) for part in parts):
+        return None
+    if any(len(part.shape) < 1 for part in parts):
         return None
     part_block_bytes = tuple(math.prod(part.shape[1:]) * part.element_size() for part in parts)
     if any(size <= 0 for size in part_block_bytes):
@@ -48,6 +52,8 @@ def _try_coalesce_interleaved_parts(torch_mod, parts, num_blocks: int, unpadded_
         if unpadded_page_size_bytes % part_bytes:
             continue
         factor = unpadded_page_size_bytes // part_bytes
+        if factor <= 0:
+            continue
         start = part.data_ptr()
         end = start + part_bytes
         storage_ptr = part.untyped_storage().data_ptr()
@@ -66,6 +72,8 @@ def _try_coalesce_interleaved_parts(torch_mod, parts, num_blocks: int, unpadded_
     if bytes_per_physical_block <= 0 or unpadded_page_size_bytes % bytes_per_physical_block:
         return None
     factor = unpadded_page_size_bytes // bytes_per_physical_block
+    if factor <= 0:
+        return None
 
     ordered = sorted(zip(parts, part_block_bytes), key=lambda item: item[0].data_ptr())
     first_part = ordered[0][0]
@@ -133,7 +141,9 @@ def patch_native_kv_offload(mod, *, is_rank0_fn=None) -> bool:
 
     def _register_kv_caches_opt(self, kv_caches):
         normalized = kv_caches
-        kv_cache_config = getattr(self, "_kv_cache_config", None)
+        kv_cache_config = getattr(self, "kv_cache_config", None)
+        if kv_cache_config is None:
+            kv_cache_config = getattr(self, "_kv_cache_config", None)
         if (
             attention_spec_cls is not None
             and kv_cache_config is not None
@@ -149,7 +159,7 @@ def patch_native_kv_offload(mod, *, is_rank0_fn=None) -> bool:
                 )
                 for layer_name in group.layer_names:
                     layer_cache = kv_caches.get(layer_name)
-                    if not isinstance(layer_cache, torch_mod.Tensor):
+                    if not isinstance(layer_cache, torch_mod.Tensor) or len(layer_cache.shape) < 1:
                         continue
                     layer_spec = per_layer_specs.get(layer_name, group_spec)
                     if not isinstance(layer_spec, attention_spec_cls):
@@ -188,9 +198,15 @@ def patch_native_kv_offload(mod, *, is_rank0_fn=None) -> bool:
             )
         orig_init(self, vllm_config, role, sizing_config)
         self._kv_cache_config = kv_cache_config
-        scheduler = getattr(self, "connector_scheduler", None)
-        if scheduler is not None:
-            scheduler.kv_cache_config = kv_cache_config
+        if hasattr(self, "kv_cache_config"):
+            self.kv_cache_config = kv_cache_config
+        for attr_name in ("connector_scheduler", "connector_worker"):
+            sub = getattr(self, attr_name, None)
+            if sub is not None:
+                if hasattr(sub, "kv_cache_config") or not hasattr(sub, "_kv_cache_config"):
+                    sub.kv_cache_config = kv_cache_config
+                if hasattr(sub, "_kv_cache_config"):
+                    sub._kv_cache_config = kv_cache_config
 
     mod._canonicalize_split_cache = _canonicalize_split_cache_opt
     worker_cls.register_kv_caches = _register_kv_caches_opt

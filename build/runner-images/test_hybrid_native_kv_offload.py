@@ -135,8 +135,12 @@ class TestHybridNativeKVOffload(unittest.TestCase):
             return (("ORIG_CANON", unpadded_page_size_bytes),)
 
         class _Worker:
-            def __init__(self, kv_cache_config):
-                self._kv_cache_config = kv_cache_config
+            def __init__(self, kv_cache_config, *, use_private_attr: bool = False):
+                if use_private_attr:
+                    self._kv_cache_config = kv_cache_config
+                else:
+                    # Matches upstream OffloadingConnectorWorker / AscendOffloadingConnectorWorker.
+                    self.kv_cache_config = kv_cache_config
 
             def register_kv_caches(self, kv_caches):
                 orig_register_calls.append(kv_caches)
@@ -147,6 +151,7 @@ class TestHybridNativeKVOffload(unittest.TestCase):
                 orig_init_calls.append(kv_cache_config)
                 self._kv_cache_config = kv_cache_config
                 self.connector_scheduler = types.SimpleNamespace(kv_cache_config=kv_cache_config)
+                self.connector_worker = _Worker(kv_cache_config)
 
         mod = types.SimpleNamespace(
             torch=fake_torch,
@@ -252,10 +257,98 @@ class TestHybridNativeKVOffload(unittest.TestCase):
         self.assertEqual(len(orig_init_calls), 1)
         # Sizing config passed to super().__init__ saw aggregated size in tensors[0]
         self.assertEqual(orig_init_calls[0].kv_cache_tensors[0].size, 4000)
-        # Stored configs restored to original un-mutated kv_cache_config
+        # Stored configs restored to original un-mutated kv_cache_config on connector, scheduler, AND worker
         self.assertIs(conn._kv_cache_config, orig_cfg)
         self.assertIs(conn.connector_scheduler.kv_cache_config, orig_cfg)
+        self.assertIs(conn.connector_worker.kv_cache_config, orig_cfg)
         self.assertEqual(orig_cfg.kv_cache_tensors[0].size, 1000)
+
+    def test_connector_init_skips_mutation_when_hisparse_host_num_blocks_set(self):
+        mod, _, _, orig_init_calls = self._make_fake_connector_module()
+        self.helper.patch_native_kv_offload(mod, is_rank0_fn=lambda: False)
+
+        orig_cfg = _FakeKVCacheConfig(
+            num_blocks=186,
+            kv_cache_tensors=[_FakeTensorCfg(size=1000), _FakeTensorCfg(size=2500)],
+            hisparse_host_num_blocks=64,
+        )
+        conn = mod.AscendOffloadingConnector("vllm_cfg", "role", orig_cfg)
+        self.assertEqual(len(orig_init_calls), 1)
+        self.assertIs(orig_init_calls[0], orig_cfg)
+        self.assertEqual(orig_init_calls[0].kv_cache_tensors[0].size, 1000)
+        self.assertIs(conn.connector_worker.kv_cache_config, orig_cfg)
+
+    def test_register_kv_caches_supports_private_kv_cache_config_fallback(self):
+        mod, _, orig_register_calls, _ = self._make_fake_connector_module()
+        self.helper.patch_native_kv_offload(mod, is_rank0_fn=lambda: False)
+
+        qsa_comp_tensor = _FakeTensor((50, 32, 1, 128), (4096, 128, 128, 1), element_size=2)
+        cfg = _FakeKVCacheConfig(
+            num_blocks=10,
+            kv_cache_tensors=[],
+            kv_cache_groups=[
+                _FakeGroup(
+                    layer_names=["qsa.compressed"],
+                    kv_cache_spec=_FakeAttentionSpec(40960, 49152),
+                )
+            ],
+        )
+        worker = mod.AscendOffloadingConnectorWorker(cfg, use_private_attr=True)
+        worker.register_kv_caches({"qsa.compressed": qsa_comp_tensor})
+        self.assertEqual(len(orig_register_calls), 1)
+        self.assertEqual(orig_register_calls[0]["qsa.compressed"], (qsa_comp_tensor,))
+
+    def test_edge_cases_delegate_to_upstream_without_errors(self):
+        mod, orig_canon_calls, _, _ = self._make_fake_connector_module()
+        self.helper.patch_native_kv_offload(mod, is_rank0_fn=lambda: False)
+
+        storage = _FakeStorage(0x300000)
+        part_elems = 128 * 1 * 512
+        k_view = _FakeTensor(
+            (50, 128, 1, 512), (2 * part_elems, 512, 512, 1), element_size=2, storage=storage, storage_offset=0
+        )
+        v_view = _FakeTensor(
+            (50, 128, 1, 512),
+            (2 * part_elems, 512, 512, 1),
+            element_size=2,
+            storage=storage,
+            storage_offset=part_elems,
+        )
+
+        # 1) unpadded_page_size_bytes == 0 and num_blocks <= 0 must not crash (no ZeroDivisionError)
+        self.assertEqual(mod._canonicalize_split_cache((k_view, v_view), 10, 0)[0][0], "ORIG_CANON")
+        self.assertEqual(mod._canonicalize_split_cache((k_view, v_view), 0, 5 * 2 * part_elems * 2)[0][0], "ORIG_CANON")
+
+        # 2) 0-D tensor must not raise IndexError
+        scalar_a = _FakeTensor((), (), element_size=2, storage=storage, storage_offset=0)
+        scalar_b = _FakeTensor((), (), element_size=2, storage=storage, storage_offset=1)
+        self.assertEqual(mod._canonicalize_split_cache((scalar_a, scalar_b), 10, 4)[0][0], "ORIG_CANON")
+
+        # 3) Full-view containment passthrough: full_view already spans both k_view and v_view
+        full_view = _FakeTensor(
+            (50, 2, 128, 1, 512),
+            (2 * part_elems, part_elems, 512, 512, 1),
+            element_size=2,
+            storage=storage,
+            storage_offset=0,
+        )
+        self.assertEqual(
+            mod._canonicalize_split_cache((full_view, k_view, v_view), 10, 5 * 2 * part_elems * 2)[0][0],
+            "ORIG_CANON",
+        )
+
+        # 4) Non-contiguous tail (transposed inner dims) must fall back to upstream
+        k_noncontig = _FakeTensor(
+            (50, 128, 512), (2 * part_elems, 1, 128), element_size=2, storage=storage, storage_offset=0
+        )
+        v_noncontig = _FakeTensor(
+            (50, 128, 512), (2 * part_elems, 1, 128), element_size=2, storage=storage, storage_offset=part_elems
+        )
+        self.assertEqual(
+            mod._canonicalize_split_cache((k_noncontig, v_noncontig), 10, 5 * 2 * part_elems * 2)[0][0],
+            "ORIG_CANON",
+        )
+        self.assertEqual(len(orig_canon_calls), 5)
 
 
 if __name__ == "__main__":

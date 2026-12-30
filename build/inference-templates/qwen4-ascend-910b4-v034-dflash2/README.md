@@ -12,11 +12,16 @@
 - `w4a8-vllm-ascend-910b-tp1-dflash2-32g-v034-kvoffload`
 - `w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-balanced`
 - `w4a8-vllm-ascend-910b-tp2-dflash2-32g-v034-latency`
+- `w4a8-vllm-ascend-910b-dp4-ep4-dflash2-32g-v034-throughput`
+- `w4a8-vllm-ascend-910b-tp4-ep4-dflash2-32g-v034-1m`
 
-Contains `install.sh`, `apply_patches_v034.py`, `native_kv_offload_patch.py`,
-`dflash2_fast_conv.py`, `qsa_metadata_ascend.py`, and `chat_template.txt`,
-unpacked to `/opt/gpuworks/qwen4-35b-a3b` and applied idempotently via
-`pre_start_argv` before `vllm serve` starts.
+Contains `install.sh`, `apply_patches_v034.py`, `dflash2_fast_conv.py`,
+`qsa_metadata_ascend.py`, and `chat_template.txt`, unpacked to
+`/opt/gpuworks/qwen4-35b-a3b` and applied idempotently via `pre_start_argv`
+before `vllm serve` starts. The hybrid native Host DRAM KV-offload fix is baked
+directly into `gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r3` via
+`sitecustomize_general_v4.py` / `hybrid_native_kv_offload.py`, so this overlay
+no longer carries a separate KV-offload patcher.
 
 ## Rebuild / Verify
 
@@ -32,14 +37,10 @@ python3 -B -m unittest discover -s build/inference-templates/qwen4-ascend-910b4-
   with `gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r1` (CANN 9.3.0).
 - **2026-12-25**: Re-verified on Ascend 910B4 32 GiB with
   `gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r2` (CANN 9.3.0,
-  QLI v8 + FQLIM v1 + Python V5 runtime hooks): all 11 lossless overlays (14
-  file edits) apply cleanly and idempotently alongside `r2`, with live startup,
-  chat, reasoning, and tool-calling verification.
-- **2026-12-26**: Live-verified `native_kv_offload_patch.py` on 1× Ascend 910B4
-  32 GiB with `cann9.3-910b-vllm0.34.0rc1-r2` (`--kv-offloading-backend native
-  --kv-offloading-size 64`): 68.71 GB / 2,766,165-token Host DRAM L2 pool (38×
-  the 72,557-token 1-card HBM L1 pool), 10/10 post-eviction 3-needle recall
-  with 100% bit-exact greedy parity (`EXACT=True`, 16.06× TTFT speedup:
-  4.564 s → 0.284 s on 30,720-token L2 reload at 19.63 GB/s H2D / 18.47 GB/s
-  D2H), 136.1 tok/s decode with 78.1% DFlash2 acceptance (3.34 mean accept
-  length), plus reasoning and tool calling PASS.
+  QLI v8 + FQLIM v1 + Python V5 runtime hooks).
+- **2026-12-30**: Re-verified on Ascend 910B4 32 GiB (aarch64, host driver
+  26.1.1, CANN 9.3.0) with `cann9.3-910b-vllm0.34.0rc1-r3`
+  (`sha256:b54bc4e702b7a14085d94e2f3481f71121b5700923d5ae1d96c65077e8aa4334`)
+  without any template KV-offload patcher, plus RSI BF16 single-cast EP mask
+  optimization (`-40 Casts/step`, 100% bit-exact greedy parity) across 1-card
+  KV-offload, 2-card balanced/latency, and 4-card DP4+EP4 / TP4+EP4 1M profiles.

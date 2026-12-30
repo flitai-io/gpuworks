@@ -525,11 +525,17 @@ def _patch_native_kv_offload(mod):
         helper_path = Path(__file__).resolve().with_name("hybrid_native_kv_offload.py")
         if not helper_path.is_file():
             return
-        spec = importlib.util.spec_from_file_location("gpuworks_vllm_ascend_hybrid_native_kv_offload", str(helper_path))
+        mod_name = "gpuworks_vllm_ascend_hybrid_native_kv_offload"
+        spec = importlib.util.spec_from_file_location(mod_name, str(helper_path))
         if spec is None or spec.loader is None:
             return
         helper = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(helper)
+        sys.modules[mod_name] = helper
+        try:
+            spec.loader.exec_module(helper)
+        except Exception:
+            sys.modules.pop(mod_name, None)
+            raise
     helper.patch_native_kv_offload(mod, is_rank0_fn=_is_rank0)
 
 
