@@ -33,7 +33,7 @@ func vllmMixedSM90Defaults(b *builder, p Params, q *LaunchConfig, env map[string
 	env["VLLM_ALLREDUCE_USE_SYMM_MEM"] = "0"
 	env["VLLM_ALLREDUCE_USE_FLASHINFER"] = "0"
 	const fuse = "--compilation-config.pass_config.fuse_allreduce_rms"
-	if !b.blocked["--compilation-config"] && !b.blocked["-cc"] && !b.blocked[normalizeLongFlag(fuse)] {
+	if !b.blocked["--compilation-config"] && !b.blocked["-cc"] && !b.blocked["--compilation-config.pass-config"] && !b.blocked[normalizeLongFlag(fuse)] {
 		b.injectKV(fuse, "false")
 	}
 }

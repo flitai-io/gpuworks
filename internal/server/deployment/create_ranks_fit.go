@@ -80,12 +80,12 @@ func (c *createState) checkRanksCanEverFit(overrides deploy.ContainerOverrides) 
 		for _, role := range p.mode.Roles {
 			units := p.pd.Units(role)
 			for index, unit := range units {
-				ranks := unit.Ranks()
+				rankNodes := pdRankNodes(unit.Ranks(), nodes)
+				crossesSM90 := planning.ReplicaCrossesSM90(rankNodes)
 				leader := p.group.Ranks[nodes[unit.NodeUUID].ID].IP
-				for rank, target := range ranks {
-					node := nodes[target.NodeUUID]
+				for rank, node := range rankNodes {
 					compute := p.group.Ranks[node.ID]
-					topology, err := planning.RankTopology(node, &compute, planning.GroupRank{Ranks: len(ranks), Rank: rank})
+					topology, err := planning.RankTopology(node, &compute, planning.GroupRank{Ranks: len(rankNodes), Rank: rank, CrossesSM90: crossesSM90})
 					if err != nil {
 						return nil, err
 					}

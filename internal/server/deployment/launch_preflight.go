@@ -118,10 +118,7 @@ func preflightCreatePDRuntimes(base deploy.ResolveLaunchInput, pdReq *pdRequest,
 	for _, role := range pdReq.mode.Roles {
 		for _, unit := range pdReq.pd.Units(role) {
 			ranks := unit.Ranks()
-			rankNodes := make([]*store.Node, 0, len(ranks))
-			for _, rank := range ranks {
-				rankNodes = append(rankNodes, byUUID[rank.NodeUUID])
-			}
+			rankNodes := pdRankNodes(ranks, byUUID)
 			crossesSM90 := planning.ReplicaCrossesSM90(rankNodes)
 			leaderAddress := ""
 			for index, rank := range ranks {

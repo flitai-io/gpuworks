@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -33,6 +34,43 @@ func pdByRole(insts []store.Instance) (prefill, leader, follower *store.Instance
 		}
 	}
 	return
+}
+
+func TestPDMixedArchitectureGuardsOnlyTheCrossNodeUnit(t *testing.T) {
+	f := newPDFixture(t, "pd_mixed_sm90", prefillOneDecodeAcrossNodes)
+	const ref = "gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1"
+	if _, err := f.st.UpsertImage(&store.Image{ImageRef: ref, Source: "custom", Engine: "vllm", Enabled: true}); err != nil {
+		t.Fatal(err)
+	}
+	if err := f.st.DB().Model(f.dep).Update("image", ref).Error; err != nil {
+		t.Fatal(err)
+	}
+	for key, gpu := range map[string]store.GPU{
+		"n1": {Name: "NVIDIA H20", ArchID: "sm_90", ComputeCapability: "9.0"},
+		"n2": {Name: "NVIDIA GeForce RTX 3090", ArchID: "sm_86", ComputeCapability: "8.6"},
+	} {
+		if err := f.st.DB().Model(&store.GPU{}).Where("node_id = ?", f.nodes[key].ID).Updates(gpu).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	prefill, leader, follower := pdByRole(f.reconcile(t))
+	if prefill == nil || leader == nil || follower == nil {
+		t.Fatal("expected single-node prefill and two decode ranks")
+	}
+	if spec := desiredOf(t, *prefill); slices.Contains(spec.Argv, "--disable-flashinfer-autotune") || spec.Env["VLLM_ALLREDUCE_USE_SYMM_MEM"] != "" {
+		t.Fatalf("single-node prefill inherited decode settings: %v", spec.Argv)
+	}
+	for _, rank := range []*store.Instance{leader, follower} {
+		spec := desiredOf(t, *rank)
+		if !slices.Contains(spec.Argv, "--disable-flashinfer-autotune") ||
+			argAfter(spec.Argv, "--max-num-seqs") != "256" || argAfter(spec.Argv, "--max-num-batched-tokens") != "2048" {
+			t.Errorf("decode rank %d lacks matching warmup options: %v", rank.NodeRank, spec.Argv)
+		}
+		if spec.Env["VLLM_ALLREDUCE_USE_SYMM_MEM"] != "0" || spec.Env["VLLM_ALLREDUCE_USE_FLASHINFER"] != "0" ||
+			argAfter(spec.Argv, "--compilation-config.pass_config.fuse_allreduce_rms") != "false" {
+			t.Errorf("decode rank %d lacks cross-node TP safeguards", rank.NodeRank)
+		}
+	}
 }
 
 // A generation is launched whole: the leader and its follower in one pass.

@@ -32,6 +32,14 @@ type pdRequest struct {
 	sleepable bool
 }
 
+func pdRankNodes(ranks []planning.PDRank, byUUID map[string]*store.Node) []*store.Node {
+	nodes := make([]*store.Node, len(ranks))
+	for i, rank := range ranks {
+		nodes[i] = byUUID[rank.NodeUUID]
+	}
+	return nodes
+}
+
 // placementPD returns the request's PD section, or nil for any other shape.
 // A placement that cannot be read returns its decode error so callers never
 // silently treat a malformed PD placement as an ordinary one.
@@ -238,13 +246,13 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 		row := dto.EvaluatePDRole{Role: role, TP: pd.TP(role), PP: pd.Roles[role].PP}
 		units := pd.Units(role)
 		for unitIndex, unit := range units {
-			ranks := unit.Ranks()
+			rankNodes := pdRankNodes(unit.Ranks(), byUUID)
+			crossesSM90 := planning.ReplicaCrossesSM90(rankNodes)
 			var item dto.EvaluatePDUnit
 			leaderAddress := ""
-			for index, rank := range ranks {
-				node := byUUID[rank.NodeUUID]
+			for index, node := range rankNodes {
 				compute := group.Ranks[node.ID]
-				topology, err := planning.RankTopology(node, &compute, planning.GroupRank{Ranks: len(ranks), Rank: index})
+				topology, err := planning.RankTopology(node, &compute, planning.GroupRank{Ranks: len(rankNodes), Rank: index, CrossesSM90: crossesSM90})
 				if err != nil {
 					env.errs.add(fieldPDPlacement, err)
 					out.fieldErrors(resp, env.errs)

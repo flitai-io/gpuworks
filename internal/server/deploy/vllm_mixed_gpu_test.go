@@ -56,6 +56,10 @@ func TestVLLMMixedSM90PreservesSettings(t *testing.T) {
 	if !argvHas(got, "--max-num-seqs", "128") || slices.Contains(got, "--disable-flashinfer-autotune") || slices.Contains(got, "--compilation-config.pass_config.fuse_allreduce_rms") {
 		t.Errorf("honor token budget and aliases: %v", got)
 	}
+	p.ExtraArgs = []string{"--compilation-config.pass_config", `{"fuse_allreduce_rms":true}`}
+	if got := BuildVLLM(p).Argv; !argvHas(got, p.ExtraArgs[0], p.ExtraArgs[1]) || slices.Contains(got, "--compilation-config.pass_config.fuse_allreduce_rms") {
+		t.Errorf("the explicit pass_config object must own its nested options: %v", got)
+	}
 	p.Quick = LaunchConfig{MaxModelLen: 8192, EnableChunkedPrefill: boolp(false)}
 	if got := BuildVLLM(p).Argv; !argvHas(got, "--max-num-batched-tokens", "8192") {
 		t.Errorf("unchunked prefill must admit a full prompt: %v", got)

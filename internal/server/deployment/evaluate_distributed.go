@@ -1,8 +1,6 @@
 package deployment
 
 import (
-	"fmt"
-
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
@@ -79,15 +77,7 @@ func (r *evaluateState) prepareDistributed() bool {
 			}
 			r.placement = evaluationPlacement(r.req)
 		}
-		for _, n := range nodes {
-			withGPUs, err := r.s.d.Store.NodeWithGPUs(n.UUID)
-			if err != nil {
-				r.errs.add("node_uuids", productError(messages.ErrorDeploymentNodeInvalid, fmt.Sprintf("node %s: %v", n.UUID, err), map[string]any{"node": n.UUID, "detail": err.Error()}))
-				r.writeFieldErrors()
-				return false
-			}
-			r.rankNodes = append(r.rankNodes, withGPUs)
-		}
+		r.rankNodes = nodes
 		r.resp.Warnings = append(r.resp.Warnings, distributedArchWarnings(r.rankNodes)...)
 	}
 	return true
