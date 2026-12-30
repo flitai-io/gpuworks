@@ -38,7 +38,7 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `w4a8-vllm-ascend-910b-dp8-dspark` | Ascend 910B (64 GiB) × 8, single node, ≥ 384 GiB host RAM | vLLM-Ascend `v0.34.0rc1` (`cann9.3-910b-vllm0.34.0rc1-r2`), **balanced / high concurrency**: DP8 + EP8 + DSPARK (K=5) with hybrid MoE routing, 189.42 GiB shared host INT8 Engram tables, 8.43M KV tokens; bundled hook automatically switches to 2 MiB-aligned SysV SHM on 4 KiB-page hosts when Docker `/dev/shm` lacks `huge=` so THP stays active |
 | `w4a8-vllm-ascend-910b-tp8-dspark` | Ascend 910B (64 GiB) × 8, single node, ≥ 384 GiB host RAM | Same image and weights, **low latency**: TP8 + EP8 + DSPARK (K=5), 1M context, INT8 Engram sharded across TP8 in host RAM (~25.75 GiB per rank, no shared memory or shmem THP dependency); faster single-stream decode and cold prefill |
 | `w4a8-vllm-ascend-910c-dp2-tp4-dspark` | Ascend 910C (A3, 64 GiB) × 8 dies (2 nodes × 4 dies), ≥ 256 GiB/node host RAM | vLLM-Ascend `v0.34.0rc1` (`cann9.3-a3-vllm0.34.0rc1-r4`): DP2×TP4×EP8 + DSPARK (K=5) + MegaMoe (`enable_fused_mc2=3` + `enable_shared_expert_dp=true`) + `enable_static_kernel=true` + 1M context (`2.20M` cluster KV); verified via 69.5-min production soak (`5,960/5,960`, `0` errors), see [Ascend 910C](#ascend-910c-atlas-a3) |
-| `w4a8-sglang-ascend-910c-dp2-tp4-dspark` | Ascend 910C (A3, 64 GiB) × 8 dies (2 nodes × 4 dies), ≥ 384 GiB/node host RAM | SGLang `1.0.2.dev1122` (`cann9.3-a3-sglang1.0.2.dev1122-r2`), **fast prefill**: global TP8 + EP8 + attn DP2 (`prefill=allgather` MoE), DSPARK (K=5), host UVA Engram, Radix prefix cache (~454K KV tokens/DP = 908K cluster); see [Ascend 910C SGLang](#ascend-910c-atlas-a3--sglang--24-cards--w4a8--dspark--fast-prefill) |
+| `w4a8-sglang-ascend-910c-dp2-tp4-dspark` | Ascend 910C (A3, 64 GiB) × 8 dies (1 node × 8 dies or 2 nodes × 4 dies), ≥ 384 GiB host RAM | SGLang `1.0.2.dev1122` (`cann9.3-a3-sglang1.0.2.dev1122-r2`), **fast prefill**: global TP8 + EP8 + attn DP2 (`prefill=allgather` MoE), DSPARK (K=5), host UVA Engram, Radix prefix cache (`443K–454K` KV tokens/DP = `886K–908K` cluster); see [Ascend 910C SGLang](#ascend-910c-atlas-a3--sglang) |
 
 The recipes that keep Engram in host memory need at least ~200–256 GiB of free host memory (≥ 384 GiB recommended for 8× Hygon BW1000; PPU recipes also request 256 GiB `/dev/shm` and `memlock_unlimited`). The vLLM recipes use a CUDA 13 image and need host driver 580 or newer.
 
@@ -278,7 +278,7 @@ Measured on 2026-12-15 on 8 × Ascend 910B3 64 GiB, aarch64, CANN `9.3.0.P257`, 
 
 `w4a8-sglang-ascend-910c-dp2-tp4-dspark` targets two 4-die Ascend 910C (Atlas A3 SuperPod, 64 GiB HBM3e per die, HCCS fabric, ≥ 384 GiB host RAM per node) nodes using the published ModelScope weights `gpuworks/DeepSeek-V4.1-Flash-1214-w4a8-Ascend` and the dedicated SWR runner image `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-a3-sglang1.0.2.dev1122-r2` (`CANN 9.3.0.P250`, SGLang `1.0.2.dev1122`, 6 bring-up/correctness fixes in a `113.1 KiB` overlay).
 
-- **Topology & memory**: runs `--tp-size 8 --ep-size 8 --enable-dp-attention --attn-dp-size 2 --enable-dp-lm-head --shared-experts-tp-size 4` across 2 nodes × 4 dies (`--nnodes 2 --dist-init-addr ...`), with `prefill=allgather` / `decode=low_latency` MoE, DSPARK `K=5`, `host_uva: true` Engram offload (~206 GiB RAM/node), and matched cadence `--prefill-decode-interval 6 --prefill-decode-interval-min-bs 12`. Per die at `--mem-fraction-static 0.83`: `47.57 GB` weights + `6.46 GB` `bs=2..64` ACLGraphs + `2.79 GB` KV (`1.42 GB` SWA + `454K` full tokens/DP = `908K` cluster).
+- **Topology & memory**: runs `--tp-size 8 --ep-size 8 --attn-dp-size 2 --enable-dp-lm-head --enable-shared-experts-attn-tp` across 1 node × 8 dies or 2 nodes × 4 dies (`--nnodes 2 --dist-init-addr ...`), with `prefill=allgather` / `decode=low_latency` MoE, DSPARK `K=5`, `host_uva: true` Engram offload (~206 GiB RAM per DP rank), and matched cadence `--prefill-decode-interval 6 --prefill-decode-interval-min-bs 12`. Per die at `--mem-fraction-static 0.83`: `47.57 GB` weights + `6.46 GB` `bs=2..64` ACLGraphs + `2.79 GB` KV (`1.42 GB` SWA + `454K` full tokens/DP = `908K` cluster).
 - **When to choose this recipe**: `prefill=allgather` MoE + Radix prefix cache delivers **`11,796 / 10,618 / 9,741 tok/s`** single-stream cold prefill on `128K / 256K / 384K` prompts (4 dies), making it well suited for prefill-heavy `<400K` workloads and Radix tree prefix sharing.
 
 Measured on 2026-12-28–29 on 8 × Ascend 910C (2 nodes × 4 dies, aarch64, Linux `5.10.0-285.0.0.188.oe2203sp4.aarch64`, HDK `25.2.3`, CANN `9.3.0.P250`, `gpuworks-agent bench random 1024/256`, `ignore-eos=true`, `0%` prefix cache, `708/708` requests, `0` errors):
@@ -538,3 +538,28 @@ Measured directly from the published `cann9.3-a3-vllm0.34.0rc1-r4` image (`gpuwo
 
 - **Code & Long Context**: `CODE_512 (T=0)` **`133.87 / 133.53 tok/s`** (`DP0 == DP1` bit-exact); 8-die cold prefill **`18,900 tok/s`** (`55K` PMU `99.53%` NPU busy); single-DP `128K / 256K / 512K / 938K` cold prefill `9,701 / 8,911 / 7,677 / 6,342 tok/s` with 4/4 cold & warm needle PASS (`938,768 tok` Warm HIT **`0.51s / 290.2×`**).
 - **69.5-Minute Production Soak**: `5,960/5,960` total requests (`0` errors, `0` retries) across 3 full multi-pattern cycles (`RAND64`, `MT64`, `AG10K`, `AG80K`, `RAND128`, `CHAOS_GATE` with mid-stream TCP RST cancels & `16×` shared-prefix race `unique=1`), `RAND128` drift **`-0.08%`**, `0.0%` KV leak, and `0` engine log errors.
+
+## Ascend 910C (Atlas A3) — SGLang
+
+`w4a8-sglang-ascend-910c-dp2-tp4-dspark` runs SGLang `1.0.2.dev1122` (`cann9.3-a3-sglang1.0.2.dev1122-r2`) on **8 × Ascend 910C (64 GiB HBM3e)** — supporting both **1 node × 8 dies** (single-node default) and **2 nodes × 4 dies** — with global `TP=8 / EP=8 / attention DP=2`, `prefill=allgather` / `decode=low_latency` `ascend_ops` MoE, DSPARK (`K=5`), host-offloaded UVA Engram (`--engram-config {"placement":"cpu","host_uva":true}`), Radix prefix caching, and matched decode cadence (`--prefill-decode-interval 6 --prefill-decode-interval-min-bs 12`).
+
+- **Memory & KV capacity**: `42.31 GB` target + `5.26 GB` DSPARK draft = `47.57 GB/die` HBM weights; at `--mem-fraction-static 0.83`, SGLang allocates `443,264–454,016` KV tokens/DP (`886.5K–908K` cluster KV) with `~3.0 GB/die` runtime headroom. Host RAM for UVA Engram is ~203 GiB total on `1×8` (sharded across 8 TP ranks) or ~206 GiB/node on `2×4`; provision `≥ 384 GiB` host RAM per node.
+- **Container runtime note**: Docker / containerd is strongly recommended for 8-die 910C SGLang. On docker-less `udocker` (`runveil` / PRoot) nodes, single-threaded PRoot syscall tracing pegs CPU at >90% while 8 workers load 85 safetensors shards concurrently (projecting ~55 min > `start_timeout_sec: 1800`, compared to `~57 s` native shard loading).
+- **Choosing between SGLang and vLLM-Ascend on 910C**: Choose `w4a8-sglang-ascend-910c-dp2-tp4-dspark` when **cold long-context single-stream prefill** (`+20%–27%` faster at `128K–384K` via `prefill=allgather` MoE) or SGLang's **RadixCache** prefix sharing is the primary goal. Choose `w4a8-vllm-ascend-910c-dp2-tp4-dspark` for higher single-stream / high-concurrency decode throughput and `2.4×` larger KV capacity (`2.20M` vs `0.89M–0.91M` tokens).
+
+### Measured (2026-12-28–30, 8 × Ascend 910C, HDK 25.2.3, CANN 9.3.0.P250)
+
+Measured on `cann9.3-a3-sglang1.0.2.dev1122-r2` (`gpuworks-agent bench random 1024/256`, `ignore-eos=true`, `0%` prefix cache) across both **2 nodes × 4 dies** (standalone `R8`) and **1 node × 8 dies** (unmodified GPUWorks template E2E deployment on `c3-3`):
+
+| Workload | 2 nodes × 4 dies (`R8`) | 1 node × 8 dies (GPUWorks E2E) | Notes |
+| --- | ---: | ---: | --- |
+| `CODE_512 (T=0)` | `111.89 tok/s` | **`113.18 tok/s`** | `111.52 / 112.37 / 113.18` across 3 runs |
+| `random 1024/256 · C=1` (`N=5`) | `52.75 out/s` (`56.92/u`, TPOT `17.57 ms`) | `50.37 out/s` (`56.50/u`, TPOT `17.70 ms`) | TTFT P50 `297.3 ms` |
+| `random 1024/256 · C=32` (`N=64`) | `526.40 out/s` | `432.98 out/s` (`17.86/u`) | TTFT P50 `1,058.6 ms`, TPOT `55.99 ms` |
+| `random 1024/256 · C=64` (`N=128`) | `725.78 out/s` | `695.52 out/s` (`14.17/u`) | TTFT P50 `1,665.4 ms`, TPOT `70.59 ms` |
+| `random 1024/256 · C=128` (`N=256`) | `986.78 out/s` | `956.46 out/s` (`10.28/u`) | TTFT P50 `3,441.9 ms`, TPOT `97.25 ms` |
+| `random 1024/256 · C=256` (`N=256`) | `1,290.90 out/s` (`6,594.5` total) | `1,275.50 out/s` (`6,514.3` total) | `0` errors (`709/709` across `C=1..256`) |
+| Cold single-stream `128K` prefill | `11,796 tok/s` (`11.33 s`, `133.6K`) | `11,571 tok/s` (`12.84 s`, `148.5K`) | 100% needle recall (`cached=0`) |
+| Cold single-stream `256K` / `384K` prefill | `10,618` (`25.27 s`) / `9,741 tok/s` (`41.36 s`) | — | 100% needle recall (`2×4`) |
+
+- **GPUWorks Gateway E2E & Correctness (`1×8`)**: `GET /v1/models`, Reasoning (`chat_template_kwargs: {"thinking": true}`, auto-detected `deepseek-v41`), Tool Calling (`get_weather({"city": "Tokyo"})`, auto-detected `deepseekv41`), Math `5/5`, and `16×` concurrent race burst (`16/16` `200 OK`, `unique=1` at `T=0`, both `dp_rank=0` and `dp_rank=1` active) all passed.

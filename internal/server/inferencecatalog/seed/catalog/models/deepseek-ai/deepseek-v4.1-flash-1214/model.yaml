@@ -2867,8 +2867,8 @@ specs:
 #   - CODE_512 T=0: 111.89 tok/s; Math 5/5, Tool Call, 16x Cross-DP Race (unique=1),
 #     8x Mid-Stream Cancel + 16x Recovery all PASS.
 - name: w4a8-sglang-ascend-910c-dp2-tp4-dspark
-  display_name_zh_cn: 昇腾 910C · W4A8 · 2×4 卡 · SGLang · DSPARK · 高速预填充
-  display_name_en: Ascend 910C · W4A8 · 2×4 cards · SGLang · DSPARK · Fast Prefill
+  display_name_zh_cn: 昇腾 910C · W4A8 · 8 NPU · SGLang · DSPARK
+  display_name_en: Ascend 910C · W4A8 · 8 dies · SGLang · DSPARK
   scenario: latency
   engine: sglang
   image: gpuworks/gpuworks-runner:cann9.3-a3-sglang1.0.2.dev1122-r2@sha256:9dcc19c0c971b7896af78ed4b86f5feb45c4d789ab1d3685c20668908f9a7b32
@@ -2890,6 +2890,9 @@ specs:
   start_timeout_sec: 1800
   pre_start_script: |-
     set +u
+    if [ -d /usr/local/python3.12.16/bin ]; then
+      export PATH="/usr/local/python3.12.16/bin${PATH:+:$PATH}"
+    fi
     for _env in /usr/local/Ascend/cann-9.3.0.P250/set_env.sh /usr/local/Ascend/ascend-toolkit/set_env.sh /usr/local/Ascend/cann/set_env.sh; do
       if [ -f "$_env" ]; then
         . "$_env" || true
@@ -2902,10 +2905,11 @@ specs:
         break
       fi
     done
-    if [ -f /usr/local/Ascend/nnal-sglang/atb/set_env.sh ]; then
-      . /usr/local/Ascend/nnal-sglang/atb/set_env.sh || true
-    elif [ -f /usr/local/Ascend/nnal/atb/set_env.sh ]; then
-      . /usr/local/Ascend/nnal/atb/set_env.sh --cxx_abi="${ATB_CXX_ABI:-1}" || true
+    _atb_dir="/usr/local/Ascend/nnal/atb/latest/atb/cxx_abi_${ATB_CXX_ABI:-1}"
+    if [ -d "$_atb_dir" ]; then
+      export ATB_HOME_PATH="$_atb_dir"
+      export LD_LIBRARY_PATH="${ATB_HOME_PATH}/lib:${ATB_HOME_PATH}/examples:${ATB_HOME_PATH}/tests/atbopstest${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+      export PATH="${ATB_HOME_PATH}/bin${PATH:+:$PATH}"
     fi
     _sgl_sp="/usr/local/python3.12.16/lib/python3.12/site-packages/sgl_kernel_npu/_cann/vendors"
     if [ -d "$_sgl_sp" ]; then
@@ -2933,12 +2937,11 @@ specs:
   - '8'
   - --ep-size
   - '8'
-  - --enable-dp-attention
   - --attn-dp-size
   - '2'
   - --enable-dp-lm-head
-  - --shared-experts-tp-size
-  - '4'
+  # Keep --enable-shared-experts-attn-tp (SGLang 1.0.2 rejects --shared-experts-tp-size on non-Kimi models).
+  - --enable-shared-experts-attn-tp
   - --moe-a2a-backend
   - ascend_ops
   - --moe-ascend-ops-config
@@ -3014,28 +3017,24 @@ specs:
     SGLANG_OPT_SCHEDULER_SHM_SYNC: '1'
     SGLANG_OPT_SCHEDULER_SHM_SYNC_MULTIHOST: '1'
     SGLANG_OPT_SCHEDULER_SHM_SYNC_LEADER_TCP: '1'
-  multi_node:
-    nodes: 2
-    tp: 8
-    pp: 1
-    replicas: 1
   placement:
     language: starlark
     max_nodes: 2
     resolver: |
       # SGLang DP attention on Atlas A3 (910C) uses --tp-size 8 --ep-size 8
-      # --enable-dp-attention --attn-dp-size 2 across 2 nodes x 4 dies (each node
-      # holds 1 attention DP rank of 4 dies + ~206 GiB host Engram via host_uva).
+      # --enable-dp-attention --attn-dp-size 2 across either 1 node x 8 dies or
+      # 2 nodes x 4 dies (each attention DP rank spans 4 dies; Engram tables live
+      # in host RAM via host_uva).
       # Measured per-die footprint at --mem-fraction-static 0.83: 47.57 GB
       # (44.30 GiB) W4A8+DSPARK weights + 6.46 GB bs=2..64 ACLGraphs + 2.79 GB KV
       # (1.42 GB SWA + 454K full tokens/DP = 908K cluster).
       def resolve(gpu):
-          if gpu.nnodes != 2 or gpu.count != 4:
-              return reject("this recipe requires 2 nodes with 4 Ascend 910C dies each")
+          if not ((gpu.nnodes == 1 and gpu.count == 8) or (gpu.nnodes == 2 and gpu.count == 4)):
+              return reject("this recipe requires 1 node with 8 Ascend 910C dies or 2 nodes with 4 dies each")
           if gpu.pipeline_parallel not in (0, 1):
               return reject("this recipe runs DP2 x TP4 without pipeline parallelism (PP=1)")
           if gpu.tensor_parallel not in (0, 8):
-              return reject("this recipe requires global TP=8 across 2 nodes (4 dies per node, attn DP=2)")
+              return reject("this recipe requires global TP=8 (8 dies total, attn DP=2)")
           if gpu.min_memory_gib < 60:
               return reject("each Ascend 910C die requires at least 64 GiB HBM")
           return accept(
