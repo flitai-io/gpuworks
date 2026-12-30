@@ -39,7 +39,8 @@ func rankTemplateSpec(root *Model, files ...ModelFile) TemplateDeploymentSpec {
 }
 
 func createRankDeployment(st *Store, name string, spec TemplateDeploymentSpec) (*Deployment, error) {
-	return st.defaultTenant().CreateDeploymentFromTemplate(testAudit(), &Deployment{Name: name, ServedName: name}, nil, spec)
+	d := &Deployment{Name: name, ServedName: name}
+	return st.fixtureTenant(d).CreateDeploymentFromTemplate(testAudit(), d, nil, spec)
 }
 
 func requireLocalRankCount(t *testing.T, st *Store, root *Model, n int) []Model {
