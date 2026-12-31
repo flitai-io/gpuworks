@@ -42,6 +42,7 @@
 | `cuda13.2-flare0.5.3-r1` | amd64 | `ubuntu:24.04` + `NVIDIA/hyperflare-inference` v0.5.3 | 预制 amd64 制品，按 `build/flare-runner` 配方打包官方发布二进制，矩阵固定成品摘要 `sha256:89be3f30…`。目录仅供手选。 |
 | `cuda13.0-basalt0.7.0-r1` | amd64 | `nvidia/cuda:13.0.3-runtime-ubuntu24.04` + `jesdga95/basalt` v0.7.0 | 预制 amd64 制品，按 `build/basalt-runner` 配方打包官方发布包，矩阵固定成品摘要 `sha256:51fd9f52…`。目录仅供手选。 |
 | `cuda12.8-qwen4fast0.4.0-r1` | amd64 | `nvidia/cuda:12.8.1-runtime-ubuntu24.04` + `chenwainuo/qwen4_fast` v0.4.0 | 预制 amd64 制品，按 `build/qwen4fast-runner` 配方打包官方发布包，矩阵固定成品摘要 `sha256:0cdb8b09…`。目录仅供手选。 |
+| `cuda13.0-aldrise8.3.2-r1` | arm64 | `nvidia/cuda:13.0.3-runtime-ubuntu24.04` + `Aldrise/aldrise-qwen4-spark` v8.3.2 | 预制 arm64 制品，按 `build/aldrise-runner` 配方从未修改的上游源码为 GB10（sm_121）编译，矩阵固定成品摘要 `sha256:83119e95…`。`catalog: false`，默认镜像目录不收录。 |
 | `cuda12.8-sglang0.5.9-r1` | amd64, arm64 | 历史制品，父镜像未确认 | 矩阵固定 SWR 双架构成品摘要，沿用已发布的镜像层。 |
 | `cuda12.8-vllm0.17.1-r1` | amd64, arm64 | 历史制品，父镜像未确认 | 矩阵固定 SWR 双架构成品摘要，沿用已发布的镜像层。 |
 | `cuda12.9-sglang0.5.19-r1` | amd64, arm64 | 历史制品，父镜像未确认 | 矩阵固定 SWR 双架构成品摘要，沿用已发布的镜像层。 |
