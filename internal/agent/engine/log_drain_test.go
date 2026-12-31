@@ -180,3 +180,91 @@ func TestStartupFailureDrainsDiagnosticBeforeRemoval(t *testing.T) {
 		t.Fatalf("failed startup status: %+v", states)
 	}
 }
+
+// destructiveStopDriver models Kubernetes pods, where Stop deletes the pod
+// (and its logs) rather than leaving a stopped container behind for Remove.
+type destructiveStopDriver struct {
+	*livenessDriver
+	stopCalls int
+}
+
+func (d *destructiveStopDriver) StopRemovesContainer() bool { return true }
+
+func (d *destructiveStopDriver) Stop(ctx context.Context, id string) error {
+	d.stopCalls++
+	return d.livenessDriver.Remove(ctx, id)
+}
+
+// On a runtime whose Stop deletes the container (Kubernetes pods), draining
+// must run before Stop deletes the pod, for both exited and running pods, and
+// an already-exited pod skips the redundant graceful Stop.
+func TestLogDrainRunsBeforeDestructiveStop(t *testing.T) {
+	for _, tc := range []struct {
+		name          string
+		running       bool
+		wantExited    bool
+		wantStopCalls int
+	}{
+		{"exited pod", false, true, 0},
+		{"running pod", true, false, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			base := newLivenessDriver()
+			base.logs = "fatal: cuda out of memory\n"
+			driver := &destructiveStopDriver{livenessDriver: base}
+			e, _ := newLivenessEngine(t, driver)
+			uuid := "kube-drain-" + strings.ReplaceAll(tc.name, " ", "-")
+			name := containerName(uuid)
+			base.containers[name] = &livenessContainer{running: tc.running, exitCode: 1}
+			var gotLogs string
+			var sawExists, sawExited, released, existsAtRelease bool
+			WithLogDrain(func(ctx context.Context, id string, exited bool) func() {
+				sawExited = exited
+				sawExists = base.exists(name)
+				if rc, err := driver.Logs(ctx, name, false, 100); err == nil {
+					b, _ := io.ReadAll(rc)
+					rc.Close()
+					gotLogs = string(b)
+				}
+				return func() {
+					released = true
+					existsAtRelease = base.exists(name)
+				}
+			})(e)
+			if err := e.removeContainer(context.Background(), uuid); err != nil {
+				t.Fatalf("removeContainer: %v", err)
+			}
+			if !sawExists || sawExited != tc.wantExited || gotLogs != base.logs {
+				t.Fatalf("drain saw exists=%v exited=%v logs=%q, want exists=true exited=%v logs=%q",
+					sawExists, sawExited, gotLogs, tc.wantExited, base.logs)
+			}
+			if !released || existsAtRelease || base.exists(name) {
+				t.Fatalf("after removal: released=%v existsAtRelease=%v exists=%v", released, existsAtRelease, base.exists(name))
+			}
+			if driver.stopCalls != tc.wantStopCalls {
+				t.Fatalf("stopCalls = %d, want %d", driver.stopCalls, tc.wantStopCalls)
+			}
+		})
+	}
+}
+
+// failAfterContainer must still reclaim the container when the attempt context
+// was already canceled, rather than failing immediately with context.Canceled.
+func TestFailAfterContainerReclaimsUnderCanceledContext(t *testing.T) {
+	driver := newLivenessDriver()
+	e, log := newLivenessEngine(t, driver)
+	spec := runningSpec("canceled-reclaim", 1)
+	name := containerName(spec.UUID)
+	driver.containers[name] = &livenessContainer{running: true}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	e.failAfterContainer(ctx, spec, proto.RuntimeFailure{Code: proto.ErrorContainerRunFailed, Phase: proto.PhaseContainerLaunch}, "run canceled")
+
+	if driver.exists(name) {
+		t.Fatal("container was left behind after failAfterContainer under canceled context")
+	}
+	if states := log.states(proto.InstFailed); len(states) != 1 {
+		t.Fatalf("failed states = %+v, want 1", states)
+	}
+}

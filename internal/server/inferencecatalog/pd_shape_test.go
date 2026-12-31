@@ -130,3 +130,42 @@ func TestPDShapeRefusals(t *testing.T) {
 		t.Fatalf("no layout: %v", err)
 	}
 }
+
+func TestCallableMultiNodeManualCommandSatisfiesRequiredVariables(t *testing.T) {
+	valid := `models:
+- model_id: example/my-model-gguf
+  source: user
+  specs:
+  - name: gguf-llamacpp-rpc-2nodes
+    engine: callable
+    image: registry.example/llama.cpp-rpc:cuda
+    multi_node: {nodes: 2, tp: 2}
+    gpus: {vendor: nvidia}
+    weights: {quantization: Q4_K, sources: [{huggingface: {repo_id: example/my-model-gguf}}]}
+    manual_command: |
+      set -eu
+      if [ "${GPUWORKS_HEADLESS}" = "1" ]; then
+        exec ggml-rpc-server -H "${GPUWORKS_NODE_ADDR}" -p "${GPUWORKS_MASTER_PORT}"
+      fi
+      exec llama-server -m "${GPUWORKS_MODEL_PATH}/model.gguf" --host "${GPUWORKS_API_HOST}" --port "${GPUWORKS_API_PORT}" --rpc "${PEERS}"
+    api:
+      health_endpoint: /health
+      operations: [{type: openai.chat, endpoint: /v1/chat/completions, mode: stream}]
+`
+	cat, err := ParseYAML([]byte(valid))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateFlatCatalog(&cat); err != nil {
+		t.Fatalf("callable multi_node manual_command with ${GPUWORKS_API_PORT} refused: %v", err)
+	}
+
+	missingPort := strings.ReplaceAll(valid, "${GPUWORKS_API_PORT}", "8080")
+	cat2, err := ParseYAML([]byte(missingPort))
+	if err == nil {
+		err = ValidateFlatCatalog(&cat2)
+	}
+	if err == nil || !strings.Contains(err.Error(), "${API_PORT}") {
+		t.Fatalf("callable manual_command without ${API_PORT} = %v, want refusal naming ${API_PORT}", err)
+	}
+}

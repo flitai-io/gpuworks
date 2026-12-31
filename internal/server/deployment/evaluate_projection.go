@@ -153,7 +153,7 @@ func (s *Service) evaluateInlinePreflight(req *dto.DeployRequest) *dto.Preflight
 		return summary
 	}
 	// The ranks must share a network before they can be probed on it.
-	group, err := s.ComputeGroup(nodes)
+	group, err := s.ComputeGroupForParallel(nodes, requestPP(req))
 	var productErr *messages.ProductError
 	switch {
 	case err == nil:

@@ -266,7 +266,7 @@ func distributedArchWarnings(nodes []*store.Node) []messages.Warning {
 }
 
 func (s *Service) prepareRankNetwork(req *dto.DeployRequest, nodes []*store.Node) (netplan.Group, error) {
-	group, err := s.ComputeGroup(nodes)
+	group, err := s.ComputeGroupForParallel(nodes, requestPP(req))
 	if err != nil {
 		return group, err
 	}

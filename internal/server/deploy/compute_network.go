@@ -106,13 +106,31 @@ func ComputeNetworkEnv(p Params) map[string]string {
 		cards.ApplyCardTransport(env, netplan.CardProtocol(n.Type))
 		return env
 	}
+	if !n.HostRDMA() {
+		if cards, ok := accelerator.CardNetworkOf(p.Vendor); ok {
+			if n.Interface != "" {
+				env["GLOO_SOCKET_IFNAME"] = n.Interface
+				for _, key := range cards.InterfaceEnv {
+					env[key] = n.Interface
+				}
+			}
+			if p.NodeAddress != "" {
+				for _, key := range cards.AddressEnv {
+					env[key] = p.NodeAddress
+				}
+			}
+			return env
+		}
+		if n.Interface != "" {
+			env["NCCL_SOCKET_IFNAME"] = n.Interface
+			env["GLOO_SOCKET_IFNAME"] = n.Interface
+		}
+		env["NCCL_IB_DISABLE"] = "1"
+		return env
+	}
 	if n.Interface != "" {
 		env["NCCL_SOCKET_IFNAME"] = n.Interface
 		env["GLOO_SOCKET_IFNAME"] = n.Interface
-	}
-	if !n.HostRDMA() {
-		env["NCCL_IB_DISABLE"] = "1"
-		return env
 	}
 	if transport, ok := accelerator.CrossHostTransportOf(p.Vendor); ok && transport.NICsEnv != "" && len(n.RailNetDevs) > 0 {
 		env[transport.NICsEnv] = strings.Join(n.RailNetDevs, ",")

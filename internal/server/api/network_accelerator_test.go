@@ -417,6 +417,16 @@ func TestDistributedDeployOnAscendNeedsAnAcceleratorNetwork(t *testing.T) {
 		t.Fatalf("on the management network: %s %v", code, params)
 	}
 
+	// Intra-node TP + inter-node PP (PP=2 across 2 nodes) is allowed over a
+	// host Ethernet network without requiring Accelerator RDMA/HCCS/UB.
+	ppReq := dto.DeployRequest{NodeUUIDs: []string{"npu-1", "npu-2"}, NNodes: 2, Placement: &placement.Document{TP: intp(2), PP: intp(2)}}
+	if _, err := h.deployments().PrepareDistributedDeployRequest(&ppReq, 1); err != nil {
+		t.Fatalf("ascend TP2+PP2 on management ethernet refused: %v", err)
+	}
+	if ppReq.MasterAddr != "198.51.100.31" {
+		t.Fatalf("ascend TP2+PP2 master address = %q, want 198.51.100.31", ppReq.MasterAddr)
+	}
+
 	n.expect(n.admin, http.MethodPost, "/api/v1/networks", `{"name":"npu","roles":["compute"],"type":"accelerator_rdma"}`, http.StatusCreated)
 	n.expect(n.admin, http.MethodPost, "/api/v1/networks/1/attachments/batch", `{"node_uuids":["npu-1","npu-2","npu-3"]}`, http.StatusOK)
 	req, code, params := prepare("npu-1", "npu-2")

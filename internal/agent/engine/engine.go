@@ -243,7 +243,13 @@ func (e *Engine) failAfterContainer(ctx context.Context, spec proto.InstanceDesi
 		observation = measured[0]
 	}
 	ended := e.endedContainerID(spec.UUID)
-	if err := e.reclaimInstance(ctx, spec.UUID); err != nil {
+	cleanupCtx := ctx
+	if cleanupCtx.Err() != nil {
+		var cancel context.CancelFunc
+		cleanupCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+	}
+	if err := e.reclaimInstance(cleanupCtx, spec.UUID); err != nil {
 		e.log.Error("failed instance cleanup pending", "uuid", spec.UUID, "err", err)
 		e.reportCleanupPending(spec.UUID, failure, message+"; cleanup pending: "+err.Error(), observation)
 		return
@@ -263,19 +269,33 @@ func (e *Engine) removeContainer(ctx context.Context, uuid string) error {
 	if !st.Exists {
 		return nil
 	}
-	e.log.Info("stopping instance container", "uuid", uuid, "container", name)
-	stopCtx, cancelStop := gracefulStopContext(ctx)
-	err = d.Stop(stopCtx, name)
-	cancelStop()
-	if err != nil {
-		// Remove is forced, so a stop that merely timed out is still reclaimed
-		// below; the failure only loses the graceful shutdown window.
-		e.log.Warn("instance container stop failed; continuing with forced removal", "uuid", uuid, "container", name, "err", err)
+	stopRemoves := runtime.StopRemovesContainerOf(d)
+	var release func()
+	if stopRemoves {
+		// On runtimes whose Stop deletes the container object (such as
+		// Kubernetes pods), draining after Stop hits NotFound and loses the
+		// container's crash or startup output. Drain before deletion begins
+		// while keeping the drain guard held until Remove finishes.
+		release = e.drainLogs(ctx, uuid, !st.Running)
+		defer release()
 	}
-	// Removal deletes the container's output with it. Draining after Stop
-	// also catches the engine's own shutdown lines.
-	release := e.drainLogs(ctx, uuid, !st.Running)
-	defer release()
+	if st.Running || !stopRemoves {
+		e.log.Info("stopping instance container", "uuid", uuid, "container", name)
+		stopCtx, cancelStop := gracefulStopContext(ctx)
+		err = d.Stop(stopCtx, name)
+		cancelStop()
+		if err != nil {
+			// Remove is forced, so a stop that merely timed out is still reclaimed
+			// below; the failure only loses the graceful shutdown window.
+			e.log.Warn("instance container stop failed; continuing with forced removal", "uuid", uuid, "container", name, "err", err)
+		}
+	}
+	if !stopRemoves {
+		// Removal deletes the container's output with it. Draining after Stop
+		// also catches the engine's own shutdown lines.
+		release = e.drainLogs(ctx, uuid, !st.Running)
+		defer release()
+	}
 	if err := d.Remove(ctx, name); err != nil {
 		return fmt.Errorf("remove container %s: %w", name, err)
 	}

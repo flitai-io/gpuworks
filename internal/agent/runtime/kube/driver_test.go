@@ -2,6 +2,7 @@ package kube
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"slices"
@@ -461,5 +462,39 @@ func TestNodeExists(t *testing.T) {
 	r.srv.FailNext["GET /api/v1/nodes/"] = 500
 	if _, err := r.d.NodeExists(context.Background(), "x"); err == nil {
 		t.Fatal("an API failure read as an answer")
+	}
+}
+
+// Canceling Run while a pod is still Pending must delete the unstarted pod and
+// release its borrowed card so it cannot hold cards indefinitely.
+func TestRunRemovesPendingPodAndReleasesCardOnCancel(t *testing.T) {
+	r := newRig(t, 1)
+	admit := r.srv.Kubelet
+	r.srv.Kubelet = func(p *kubeapi.Pod) {
+		if p.Metadata.Labels[LabelRole] == RoleHold {
+			admit(p)
+			return
+		}
+		// Keep the instance pod Pending so Run blocks until canceled.
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() {
+		for r.srv.Pod(testNS, "gpuworks-eeeeeeeeeeee") == nil {
+			time.Sleep(time.Millisecond)
+		}
+		cancel()
+	}()
+	id, err := r.d.Run(ctx, spec("gpuworks-eeeeeeeeeeee", 0))
+	if !errors.Is(err, context.Canceled) || id != "" {
+		t.Fatalf("Run on cancel = %q, %v; want empty id and context.Canceled", id, err)
+	}
+	if r.srv.Pod(testNS, "gpuworks-eeeeeeeeeeee") != nil {
+		t.Fatal("pending pod was left behind after Run cancellation")
+	}
+	// Card must be marked idle (no active users) so IdleReturn sweeps its hold pod.
+	r.now = r.now.Add(11 * time.Minute)
+	r.d.cards.sweep(context.Background())
+	if holds := r.holdPods(); len(holds) != 0 {
+		t.Fatalf("borrowed hold pods left behind after Run cancellation: %v", holds)
 	}
 }

@@ -14,6 +14,12 @@ import (
 // rank 0, and checks that it can carry the group (CheckGroupNetwork). Its
 // refusals are product errors.
 func SharedNetwork(networks GroupNetworks, nodes []store.Node) (netplan.Group, error) {
+	return SharedNetworkForParallel(networks, nodes, 1)
+}
+
+// SharedNetworkForParallel is SharedNetwork with the deployment's
+// pipeline-parallel degree (CheckGroupNetworkForParallel).
+func SharedNetworkForParallel(networks GroupNetworks, nodes []store.Node, pp int) (netplan.Group, error) {
 	group, err := networks.ComputeGroup(nodes)
 	var ge *netplan.GroupError
 	if errors.As(err, &ge) {
@@ -31,7 +37,7 @@ func SharedNetwork(networks GroupNetworks, nodes []store.Node) (netplan.Group, e
 	if err != nil {
 		return group, err
 	}
-	return group, CheckGroupNetwork(nodes, group)
+	return group, CheckGroupNetworkForParallel(nodes, group, pp)
 }
 
 // GroupNode is one node of a group whose programs talk to each other.

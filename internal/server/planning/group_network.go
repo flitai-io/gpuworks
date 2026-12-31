@@ -23,6 +23,15 @@ import (
 // host interface and no fallback, so a group that starts on any other network
 // fails at its first collective (docs/adr/0030-network-objects.md).
 
+// IntraNodeTPAcrossHosts reports whether a multi-node deployment with pipeline
+// parallelism pp keeps every tensor-parallel group strictly inside a single
+// host so only pipeline stages cross hosts. Because total cards = TP×PP and
+// each host holds TP×PP÷nnodes cards, every TP group stays intra-node iff
+// pp >= nnodes and pp%nnodes == 0.
+func IntraNodeTPAcrossHosts(nnodes, pp int) bool {
+	return nnodes >= 2 && pp >= nnodes && pp%nnodes == 0
+}
+
 // CheckGroupNetwork reports why the network a multi-node group shares cannot
 // carry its collectives: nodes whose cards own network ports need an
 // accelerator network, a node on one must have a card on it, and a host
@@ -30,17 +39,27 @@ import (
 // container, which udocker cannot. A single node has no collective across
 // hosts and always passes.
 func CheckGroupNetwork(nodes []store.Node, group netplan.Group) error {
+	return CheckGroupNetworkForParallel(nodes, group, 1)
+}
+
+// CheckGroupNetworkForParallel is CheckGroupNetwork with the deployment's
+// pipeline-parallel degree. When pp keeps tensor parallelism strictly inside
+// each host (IntraNodeTPAcrossHosts), accelerators whose cards own network
+// ports (Ascend) may also run over a host Ethernet compute network (sending
+// only pipeline-stage traffic over Ethernet while TP stays on intra-node links).
+func CheckGroupNetworkForParallel(nodes []store.Node, group netplan.Group, pp int) error {
 	if len(nodes) < 2 {
 		return nil
 	}
 	onCards := netplan.IsAccelerator(group.Network.Type)
+	ethernetPP := group.Network.Type == netplan.TypeHostEthernet && IntraNodeTPAcrossHosts(len(nodes), pp)
 	for _, node := range nodes {
 		if transport, ok := accelerator.CrossHostTransportOf(node.GPUVendor); ok {
 			if err := checkRankTransport(node, group, transport); err != nil {
 				return err
 			}
 		}
-		if _, cards := accelerator.CardNetworkOf(node.GPUVendor); cards && !onCards {
+		if _, cards := accelerator.CardNetworkOf(node.GPUVendor); cards && !onCards && !ethernetPP {
 			return messages.NewProductError(messages.ErrorComputeNetworkAcceleratorRequired,
 				fmt.Sprintf("node %s runs %s accelerators, whose collectives across hosts need an accelerator network; the group shares %s", node.DisplayName(), accelerator.NormalizeVendor(node.GPUVendor), group.Network.Name),
 				map[string]any{"node": node.DisplayName(), "network": group.Network.Name})

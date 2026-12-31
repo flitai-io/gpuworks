@@ -429,26 +429,36 @@ func (d *Driver) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, er
 		return "", fmt.Errorf("create pod %s: %w", spec.Name, err)
 	}
 	d.cards.settled(spec.Name)
+	cleanupPending := func() {
+		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
+		defer cancel()
+		_ = d.Remove(cleanupCtx, spec.Name)
+	}
 	deadline := time.Now().Add(d.o.StartTimeout)
 	for {
 		var p kubeapi.Pod
 		if err := d.o.API.Get(ctx, kubeapi.PodPath(d.o.Namespace, spec.Name), &p); err != nil {
+			if ctx.Err() != nil {
+				cleanupPending()
+				return "", ctx.Err()
+			}
 			return spec.Name, fmt.Errorf("read pod %s: %w", spec.Name, err)
 		}
 		if cs := engineStatus(p); cs != nil && (cs.State.Running != nil || cs.State.Terminated != nil) {
 			return spec.Name, nil
 		}
 		if why := startFailure(p); why != "" {
-			_ = d.Remove(context.WithoutCancel(ctx), spec.Name)
+			cleanupPending()
 			return "", fmt.Errorf("pod %s did not start: %s", spec.Name, why)
 		}
 		if time.Now().After(deadline) {
-			_ = d.Remove(context.WithoutCancel(ctx), spec.Name)
+			cleanupPending()
 			return "", fmt.Errorf("pod %s did not start within %s (phase %s)", spec.Name, d.o.StartTimeout, p.Status.Phase)
 		}
 		select {
 		case <-ctx.Done():
-			return spec.Name, ctx.Err()
+			cleanupPending()
+			return "", ctx.Err()
 		case <-time.After(d.o.Poll):
 		}
 	}

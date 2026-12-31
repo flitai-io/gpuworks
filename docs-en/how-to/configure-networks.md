@@ -63,7 +63,7 @@ Inferred nodes show the following warnings (orange exclamation marks): no usable
 
 ### Accelerator RDMA Networks: Ports Built Into Accelerator Cards
 
-Each Ascend 910 card has a built-in RoCE port that the host kernel cannot see (it is absent from both the interfaces and RDMA ports in the network inventory) and that can only be accessed with `hccn_tool`. HCCL over RoCE uses these ports for cross-host collectives. There is no setting to redirect it to host interfaces, and it does not fall back automatically. Therefore, **Ascend multi-node deployments must share an accelerator network**; otherwise, they are rejected (`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`).
+Each Ascend 910 card has a built-in RoCE port that the host kernel cannot see (it is absent from both the interfaces and RDMA ports in the network inventory) and that can only be accessed with `hccn_tool`. HCCL over RoCE uses these ports for cross-host tensor parallelism (TP). There is no setting to redirect it to host interfaces, and it does not fall back automatically. Therefore, **Ascend multi-node deployments with cross-host TP must share an accelerator network**; otherwise, they are rejected (`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`). Only when tensor parallelism stays strictly inside each host and pipeline parallelism splits across hosts (PP is a positive multiple of the node count, such as PP=2 on 2 nodes) may Ascend nodes use a Host Ethernet compute network (or the management network when compute traffic is allowed).
 
 Each node on an Accelerator RDMA network also uses two things:
 
@@ -168,7 +168,7 @@ Behavior and restrictions by type:
 
 - **Host Ethernet**: Sets `NCCL_IB_DISABLE=1` and uses TCP.
 - **Host RDMA**: Sets `NCCL_NET=IB`, provides all HCAs to NCCL and the first HCA to UCX, and exposes `/dev/infiniband` and the required locked-memory permissions to the container. Startup fails if the container cannot see the verbs devices; it does not silently fall back to TCP. Environment variables of the same name set by a template or user still take precedence. runveil (runtime identifier `udocker`) cannot expose RDMA devices to containers and cannot use this type of compute network (`COMPUTE_NETWORK_RUNTIME`).
-- **Accelerator RDMA**: Provides HCCL with the bootstrap IP and interface, and mounts the host's `/etc/hccn.conf` read-only. It uses accelerator ports and does not inject `/dev/infiniband`. Ascend multi-node deployments must share an accelerator network (`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`), with at least one usable card on each node (`COMPUTE_NETWORK_NO_CARDS`).
+- **Accelerator RDMA**: Provides HCCL with the bootstrap IP and interface, and mounts the host's `/etc/hccn.conf` read-only. It uses accelerator ports and does not inject `/dev/infiniband`. Ascend multi-node deployments with cross-host TP must share an accelerator network (`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`), with at least one usable card on each node (`COMPUTE_NETWORK_NO_CARDS`); intra-node TP with inter-node PP (PP a multiple of the node count) may use Host Ethernet and receives `HCCL_SOCKET_IFNAME`, `GLOO_SOCKET_IFNAME`, and `HCCL_IF_IP` automatically.
 - **Accelerator HCCS**: Selects Mooncake/HIXL's `hccs:device` path for A3/910C, and automatically sets the HCCS initialization and Fabric Memory parameters. It still mounts `/etc/hccn.conf` read-only for the Ascend runtime, while the KV path uses HCCS rather than RoCE.
 - **Accelerator UB** mounts `/etc/hccl_rootinfo.json` and `/usr/local/Ascend/driver/topo` read-only for HCCL and selects the `PEER2PEER` link priority. It does not generate or replace HiXLEP configuration required by the image.
 
@@ -313,7 +313,7 @@ Click or press Enter to open a node pair: the full card matrix shows a source-ca
 
 <!-- translation-source-sha256: e29db6c90ea54bf69cc9862576dd61beb68a020bc9f3e886444f89f88ad7ef9a ### RDMA Networks: Automatic Bootstrap and HCA Inference -->
 
-<!-- translation-source-sha256: 2720319769851e50cdba66e5751c0889f113636e1555450f7b373cea1191e52a ### Accelerator RDMA Networks: Ports Built Into Accelerator Cards -->
+<!-- translation-source-sha256: 901939da69ce39f1657c592f19d490a005a83f2fb270e5daa043a63d9f08472b ### Accelerator RDMA Networks: Ports Built Into Accelerator Cards -->
 
 <!-- translation-source-sha256: 0fb560905054db1c05783b855f3deccc5bbc6f01dde86d695b7f4cb8d682a258 ### Accelerator HCCS Networks: A3/910C LingQu Fabric -->
 
@@ -323,7 +323,7 @@ Click or press Enter to open a node pair: the full card matrix shows a source-ca
 
 <!-- translation-source-sha256: c3136ed3923b073bb6353e84976ce0b3ad560b20d3fae18cea73d0b5e16c6f61 ### Management Network -->
 
-<!-- translation-source-sha256: 0134ce7f926e34f382f2f6a41bb83a087125cf04b38b11b879c313ace7226e82 ### How Each Role Takes Effect -->
+<!-- translation-source-sha256: 2c30fd66436f8bf31d8be706ad345aac5637869487f050bb5188f85c76a9e4ab ### How Each Role Takes Effect -->
 
 <!-- translation-source-sha256: f4d28139b4d5ffe22f969a2e82a105e335f04b849682783557daaad2bce9e1a6 ## Node Proxies and Download Addresses -->
 

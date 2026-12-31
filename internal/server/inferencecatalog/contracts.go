@@ -143,17 +143,18 @@ func validateExecutableContract(modelID string, spec *InferenceSpec) error {
 
 // validateTemplateVariables refuses, at import, a launch no deployment could
 // expand. An engine's required variable (the callable adapter's ${API_PORT})
-// has to appear somewhere in the launch fields. Without a placement resolver
-// the platform's vocabulary is every name there is, so an argv or env value
-// naming anything else is a typo found now instead of at launch; the
-// preparation script is a shell's, and its other names are the shell's.
+// has to appear somewhere in the launch fields (including manual_command).
+// Without a placement resolver the platform's vocabulary is every name there
+// is, so an argv or env value naming anything else is a typo found now instead
+// of at launch; the preparation script and manual_command are shell scripts,
+// and their other names are the shell's.
 func validateTemplateVariables(where string, spec *InferenceSpec) error {
 	strict := append(append(append([]string{}, spec.Args...), spec.Entrypoint...), spec.PreStartArgv...)
 	for _, value := range spec.Env {
 		strict = append(strict, value)
 	}
 	referenced := map[string]struct{}{}
-	for _, name := range placementeval.References(append(strict, spec.PreStartScript)...) {
+	for _, name := range placementeval.References(append(strict, spec.PreStartScript, spec.ManualCommand)...) {
 		referenced[placementeval.Canonical(name)] = struct{}{}
 	}
 	for _, name := range deploy.RequiredTemplateVariables(spec.Engine) {

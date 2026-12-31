@@ -34,6 +34,9 @@ func TestComputeNetworkEnvByType(t *testing.T) {
 			"NCCL_SOCKET_IFNAME": "ens3f0", "GLOO_SOCKET_IFNAME": "ens3f0", "NCCL_IB_DISABLE": "1",
 		}},
 		{"ethernet without a matched interface", multi(ComputeNetwork{Type: netplan.TypeHostEthernet}), map[string]string{"NCCL_IB_DISABLE": "1"}},
+		{"ascend on host ethernet emits HCCL socket env without NCCL vars", Params{NNodes: 2, Vendor: "ascend", NodeAddress: "198.51.100.31", ComputeNetwork: ComputeNetwork{Type: netplan.TypeHostEthernet, Interface: "enp61s0f0"}}, map[string]string{
+			"GLOO_SOCKET_IFNAME": "enp61s0f0", "HCCL_SOCKET_IFNAME": "enp61s0f0", "HCCL_IF_IP": "198.51.100.31",
+		}},
 		{"ib multi-rail", multi(ComputeNetwork{Type: netplan.TypeHostRDMA, Interface: "bond0", HCAs: []string{"mlx5_0:1", "mlx5_1:1"}}), map[string]string{
 			"NCCL_SOCKET_IFNAME": "bond0", "GLOO_SOCKET_IFNAME": "bond0", "NCCL_IB_DISABLE": "0", "NCCL_NET": "IB",
 			"NCCL_IB_HCA": "mlx5_0:1,mlx5_1:1", "UCX_NET_DEVICES": "mlx5_0:1",
@@ -221,14 +224,30 @@ func TestResolveLaunchOnAcceleratorNetwork(t *testing.T) {
 	if launch.Env["HCCL_SOCKET_IFNAME"] != "eth9" {
 		t.Fatalf("user override lost: %q", launch.Env["HCCL_SOCKET_IFNAME"])
 	}
-	// The same rank on the management network gets none of it.
+	// On host Ethernet (used for intra-node TP + inter-node PP), the Ascend
+	// rank still gets its HCCL host socket variables without mounting
+	// /etc/hccn.conf or injecting NVIDIA NCCL variables.
 	params.ComputeNetwork = ComputeNetwork{Type: netplan.TypeHostEthernet, Interface: "br_ens3_36"}
 	launch, err = ResolveLaunch(ResolveLaunchInput{Engine: eng, Params: params})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := launch.Env["HCCL_IF_IP"]; ok || launch.Env["NCCL_IB_DISABLE"] != "1" {
-		t.Fatalf("host Ethernet env = %v", launch.Env)
+	for key, want := range map[string]string{
+		"HCCL_IF_IP":         "198.51.100.32",
+		"HCCL_SOCKET_IFNAME": "br_ens3_36",
+		"GLOO_SOCKET_IFNAME": "br_ens3_36",
+	} {
+		if got := launch.Env[key]; got != want {
+			t.Fatalf("host Ethernet %s = %q, want %q", key, got, want)
+		}
+	}
+	if _, ok := launch.Env["NCCL_IB_DISABLE"]; ok {
+		t.Fatalf("ascend host Ethernet launch should not set NCCL_IB_DISABLE: %v", launch.Env)
+	}
+	for _, m := range launch.Mounts {
+		if m.Target == "/etc/hccn.conf" {
+			t.Fatalf("host Ethernet launch should not mount /etc/hccn.conf: %+v", launch.Mounts)
+		}
 	}
 }
 
