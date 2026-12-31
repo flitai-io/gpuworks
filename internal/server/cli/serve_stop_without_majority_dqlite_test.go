@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"os"
 	"os/exec"
@@ -46,6 +47,8 @@ type clusterServeMember struct {
 	began time.Time
 	// env is added to the environment of the member's next starts.
 	env []string
+	// found is how a failed test found the member's last server process.
+	found string
 }
 
 func newClusterServeMember(t *testing.T, name string) *clusterServeMember {
@@ -54,7 +57,15 @@ func newClusterServeMember(t *testing.T, name string) *clusterServeMember {
 	if err := os.Mkdir(data, 0o700); err != nil {
 		t.Fatal(err)
 	}
-	return &clusterServeMember{name: name, data: data, http: testport.Address(t), enroll: testport.Address(t), database: testport.Address(t), log: filepath.Join(filepath.Dir(data), "server.log")}
+	m := &clusterServeMember{name: name, data: data, http: testport.Address(t), enroll: testport.Address(t), database: testport.Address(t), log: filepath.Join(filepath.Dir(data), "server.log")}
+	// Registered before any start of the member, so it runs after the logs:
+	// the job's output ends with one line for each member.
+	t.Cleanup(func() {
+		if t.Failed() && m.found != "" {
+			t.Logf("%s %s", m.name, m.found)
+		}
+	})
+	return m
 }
 
 func (m *clusterServeMember) cfg() app.Config {
@@ -79,11 +90,32 @@ func (m *clusterServeMember) start(t *testing.T) {
 	m.exited = make(chan error, 1)
 	server := m.server
 	exited := m.exited
-	go func() { exited <- server.Wait() }()
+	done := make(chan struct{})
+	go func() {
+		err := server.Wait()
+		close(done)
+		exited <- err
+	}()
 	t.Cleanup(func() {
-		if server.ProcessState == nil {
+		running := true
+		select {
+		case <-done:
+			running = false
+		default:
+		}
+		// Whatever failed, every member shows its own log: a member is as
+		// often explained by another that left as by itself. This comes
+		// before the kill, so that it says how the server was found.
+		if t.Failed() && server == m.server {
+			state := "was still running"
+			if !running {
+				state = "had exited: " + server.ProcessState.String()
+			}
+			m.report(t, state)
+		}
+		if running {
 			_ = server.Process.Kill()
-			<-exited
+			<-done
 		}
 	})
 }
@@ -120,9 +152,35 @@ func (m *clusterServeMember) dump(t *testing.T) {
 	t.Logf("%s server log:\n%s\n%s output:\n%s", m.name, logged, m.name, output)
 }
 
-// setupLogLines is how much of each member's server log and output a
-// failed cluster setup shows.
-const setupLogLines = 200
+// memberLogLines is how much of each member's server log and output a
+// failed test shows.
+const memberLogLines = 200
+
+// report logs the end of m's server log and output, and records state, what
+// each of m's addresses does and the last error m logged.
+func (m *clusterServeMember) report(t *testing.T, state string) {
+	t.Helper()
+	for _, a := range []struct{ what, address string }{{"http", m.http}, {"enrollment", m.enroll}, {"database", m.database}} {
+		connection, err := net.DialTimeout("tcp", a.address, time.Second)
+		if err != nil {
+			state += fmt.Sprintf("; %s %s not listening", a.what, a.address)
+			continue
+		}
+		_ = connection.Close()
+		state += fmt.Sprintf("; %s %s listening", a.what, a.address)
+	}
+	output, _ := os.ReadFile(m.log + ".out")
+	lines := strings.Split(string(output), "\n")
+	for i := len(lines) - 1; i >= 0; i-- {
+		if strings.Contains(lines[i], "level=ERROR") || strings.HasPrefix(lines[i], "panic:") {
+			state += "; last error: " + lines[i]
+			break
+		}
+	}
+	m.found = state
+	t.Logf("%s %s", m.name, state)
+	m.dumpTail(t, memberLogLines)
+}
 
 // dumpTail logs the last lines of m's server log and process output, or
 // says that it has none yet.
@@ -297,16 +355,6 @@ func newThreeMemberServeClusterOnTier(t *testing.T, tier storagetier.Tier) []*cl
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Minute)
 	defer cancel()
 	members := []*clusterServeMember{newClusterServeMember(t, "seed"), newClusterServeMember(t, "second"), newClusterServeMember(t, "third")}
-	// A setup that fails, at whichever step, shows what every member logged:
-	// a join refused by the seed, or a member that never answers, is
-	// explained by the other members' logs as often as by its own.
-	defer func() {
-		if t.Failed() {
-			for _, m := range members {
-				m.dumpTail(t, setupLogLines)
-			}
-		}
-	}()
 	seed := members[0]
 	seed.start(t)
 	seed.awaitStatus(t, "/healthz", http.StatusOK, 2*time.Minute)
