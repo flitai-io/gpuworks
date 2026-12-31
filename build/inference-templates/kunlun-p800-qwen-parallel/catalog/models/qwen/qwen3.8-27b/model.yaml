@@ -144,8 +144,7 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-- &kunlun_pcie_parallel
-  name: bf16-vllm-kunlun-p800-xre502146-two-node
+- name: bf16-vllm-kunlun-p800-xre502146-two-node
   display_name_zh_cn: P800 PCIe · BF16 / FP16 · 双机 TP / PP（每机一或两卡）
   display_name_en: P800 PCIe · BF16 / FP16 · Two-node TP / PP, one or two GPUs per node
   scenario: balanced
@@ -235,10 +234,84 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-- <<: *kunlun_pcie_parallel
-  name: bf16-vllm-kunlun-p800-single-node-tp8
+- name: bf16-vllm-kunlun-p800-single-node-tp8
   display_name_zh_cn: P800 PCIe · BF16 / FP16 · 单机八卡 TP8
   display_name_en: P800 PCIe · BF16 / FP16 · Single-node TP8, eight GPUs
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:xre5.0.21.46-vllm0.25.1-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: 1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
+    - modelscope:
+        repo_id: Qwen/Qwen3.8-27B
+        revision: e823e888ae179eb3be02c1a48899c4f828371376
+  weight_bytes: 55586114863
+  gpus:
+    vendor: kunlunxin
+    name: ^(Kunlunxin )?P800 PCIe$
+  entrypoint:
+  - /opt/vllm025-venv/bin/vllm
+  - serve
+  args:
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  - --dtype
+  - float16
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enable-chunked-prefill
+  - --enable-prefix-caching
+  - --language-model-only
+  - --compilation-config
+  - |-
+    {
+      "mode": 3,
+      "cudagraph_mode": "PIECEWISE",
+      "backend": "eager",
+      "cudagraph_capture_sizes": [
+        1
+      ],
+      "pass_config": {
+        "fuse_norm_quant": false,
+        "fuse_act_quant": false
+      },
+      "splitting_ops": [
+        "vllm::unified_attention_with_output",
+        "vllm::unified_mla_attention_with_output",
+        "vllm::mamba_mixer2",
+        "vllm::mamba_mixer",
+        "vllm::short_conv",
+        "vllm::linear_attention",
+        "vllm::plamo2_mamba_mixer",
+        "vllm::qwen_gdn_attention_core",
+        "vllm::gdn_attention_core_xpu",
+        "vllm::olmo_hybrid_gdn_full_forward",
+        "vllm::kda_attention",
+        "vllm::sparse_attn_indexer",
+        "vllm::rocm_aiter_sparse_attn_indexer",
+        "vllm::deepseek_v4_attention",
+        "vllm::hpc_rope_norm_forward",
+        "vllm::unified_kv_cache_update",
+        "vllm::unified_mla_kv_cache_update",
+        "vllm::gdn_attention_core"
+      ]
+    }
+  env:
+    BKCL_CHECK_AW: '0'
+    CUDA_VISIBLE_DEVICES: ${LOCAL_VISIBLE_DEVICES}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
   placement:
     language: starlark
     require_spec_name: true

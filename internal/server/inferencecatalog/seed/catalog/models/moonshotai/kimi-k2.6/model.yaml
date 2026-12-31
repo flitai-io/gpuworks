@@ -255,7 +255,7 @@ specs:
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:cann9.1-a3-vllm0.26.0rc1-r2
-  weights: &k26_w4a8
+  weights:
     quantization: w4a8
     sources:
     - modelscope:
@@ -316,7 +316,12 @@ specs:
   components:
   - name: primary
     role: primary
-    weights: *k26_w4a8
+    weights:
+      quantization: w4a8
+      sources:
+      - modelscope:
+          repo_id: Eco-Tech/Kimi-K2.6-w4a8
+          revision: 2de1ec2be30b634b1d44254426f772834160bb2f
     weight_bytes: 535908987657
     mount_path: /model
   - name: dflash-draft

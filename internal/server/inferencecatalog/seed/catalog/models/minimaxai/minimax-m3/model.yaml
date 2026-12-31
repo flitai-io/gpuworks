@@ -534,7 +534,7 @@ specs:
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:cann9.2-950-vllm0.30.0rc2-r1
-  weights: &m3_mxfp8
+  weights:
     quantization: mxfp8
     sources:
     - modelscope:
@@ -594,7 +594,12 @@ specs:
   components:
   - name: primary
     role: primary
-    weights: *m3_mxfp8
+    weights:
+      quantization: mxfp8
+      sources:
+      - modelscope:
+          repo_id: MiniMax/MiniMax-M3-MXFP8
+          revision: bfda9553334175c28dae8d3fedf4a428b5169776
     weight_bytes: 443771534872
     mount_path: /model
   - name: eagle3-draft

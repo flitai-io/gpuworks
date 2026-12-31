@@ -27,8 +27,7 @@ release_date: '2026-09-29'
 # kv_bytes_per_token 故意不写: Strata 的 KV 在 VRAM/RAM 间流式分层,平台无测量
 # 即报 no_measurement,不发明数字。
 specs:
-- &strata_gw6
-  name: iq2xs-strata-nvidia-single-gpu
+- name: iq2xs-strata-nvidia-single-gpu
   display_name_zh_cn: Turing 及以上 · IQ2_XS · Strata gw6（旧镜像）
   display_name_en: Turing+ · IQ2_XS · Strata gw6 (legacy image)
   scenario: balanced
@@ -172,8 +171,7 @@ specs:
 # comes later and wins (setup and the adapter keep the last one). The
 # admission line stays the engine's 12 GiB per card: the expert cache grows
 # into whatever the card has.
-- &strata02
-  name: iq2xs-strata-nvidia
+- name: iq2xs-strata-nvidia
   display_name_zh_cn: Turing 及以上 · IQ2_XS · Strata 0.2（并发）
   display_name_en: Turing+ · IQ2_XS · Strata 0.2 (parallel)
   scenario: balanced
@@ -265,7 +263,34 @@ specs:
 - name: q2-0-strata-nvidia
   display_name_zh_cn: Turing 及以上 · Q2_0 · Strata 0.2（并发）
   display_name_en: Turing+ · Q2_0 · Strata 0.2 (parallel)
-  <<: *strata02
+  scenario: balanced
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  gpus:
+    vendor: nvidia
+    cc: '>=7.5'
+  entrypoint:
+  - /opt/strata/gpuworks-entrypoint.sh
+  api:
+    tokenizer_ref: ms://Qwen/Qwen3.8-Flash-Next@2741eec155d03a8ce151b993ccce1a7b1e398d6b
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # Strata 0.2's /metrics answers Prometheus text under vLLM's names when the
+    # scraper asks for text/plain (serve/prometheus.py upstream): running and
+    # waiting requests (slots included), tokens, prefix-cache hits, MTP drafts,
+    # and TTFT / inter-token / end-to-end histograms. kv_cache_usage_perc is the
+    # running request's share of the context, not a KV pool.
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}
   weights:
     quantization: GSQ-RCO Q2_0
     sources:
@@ -323,7 +348,34 @@ specs:
 - name: iq3-xxs-strata-nvidia
   display_name_zh_cn: Turing 及以上 · IQ3_XXS · Strata 0.2（并发）
   display_name_en: Turing+ · IQ3_XXS · Strata 0.2 (parallel)
-  <<: *strata02
+  scenario: balanced
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  gpus:
+    vendor: nvidia
+    cc: '>=7.5'
+  entrypoint:
+  - /opt/strata/gpuworks-entrypoint.sh
+  api:
+    tokenizer_ref: ms://Qwen/Qwen3.8-Flash-Next@2741eec155d03a8ce151b993ccce1a7b1e398d6b
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # Strata 0.2's /metrics answers Prometheus text under vLLM's names when the
+    # scraper asks for text/plain (serve/prometheus.py upstream): running and
+    # waiting requests (slots included), tokens, prefix-cache hits, MTP drafts,
+    # and TTFT / inter-token / end-to-end histograms. kv_cache_usage_perc is the
+    # running request's share of the context, not a KV pool.
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}
   weights:
     quantization: GSQ-RCO IQ3_XXS
     sources:
@@ -381,7 +433,34 @@ specs:
 - name: iq3-s-strata-nvidia
   display_name_zh_cn: Turing 及以上 · IQ3_S · Strata 0.2（并发）
   display_name_en: Turing+ · IQ3_S · Strata 0.2 (parallel)
-  <<: *strata02
+  scenario: balanced
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  gpus:
+    vendor: nvidia
+    cc: '>=7.5'
+  entrypoint:
+  - /opt/strata/gpuworks-entrypoint.sh
+  api:
+    tokenizer_ref: ms://Qwen/Qwen3.8-Flash-Next@2741eec155d03a8ce151b993ccce1a7b1e398d6b
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # Strata 0.2's /metrics answers Prometheus text under vLLM's names when the
+    # scraper asks for text/plain (serve/prometheus.py upstream): running and
+    # waiting requests (slots included), tokens, prefix-cache hits, MTP drafts,
+    # and TTFT / inter-token / end-to-end histograms. kv_cache_usage_perc is the
+    # running request's share of the context, not a KV pool.
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}
   weights:
     quantization: GSQ-RCO IQ3_S
     sources:

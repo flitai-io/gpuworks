@@ -12,7 +12,7 @@ specs:
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4
-  weights: &wan_bf16_weights
+  weights:
     quantization: bf16
     sources:
     - huggingface:
@@ -104,7 +104,15 @@ specs:
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:cann9.0-910b-vllm-omni0.23.0rc1-r1
-  weights: *wan_bf16_weights
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Wan-AI/Wan2.2-T2V-A14B-Diffusers
+        revision: 5be7df9619b54f4e2667b2755bc6a756675b5cd7
+    - modelscope:
+        repo_id: Wan-AI/Wan2.2-T2V-A14B-Diffusers
+        revision: 30fe580f54530764ae038ddbd23938f0d032b51d
   weight_bytes: 126200628126
   gpus:
     vendor: ascend

@@ -6,8 +6,7 @@ context_length: 262144
 readme_zh_cn: README.zh-CN.md
 readme_en: README.en.md
 specs:
-- &chiro_910b
-  name: w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1
+- name: w4a8-vllm-ascend-910b2-tp4-dp2-ep8-dspark5-rc2-r1
   display_name_zh_cn: 910B×8 · W4A8 · TP4/EP8/DP2 · DSpark K=5 · 256K · RC2 r1
   display_name_en: 8×910B · W4A8 · TP4/EP8/DP2 · DSpark K=5 · 256K · RC2 r1
   scenario: balanced
@@ -110,10 +109,47 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-- <<: *chiro_910b
-  name: w4a8-vllm-ascend-910b2-tp8-ep8-dspark3-rc2-r1
+- name: w4a8-vllm-ascend-910b2-tp8-ep8-dspark3-rc2-r1
   display_name_zh_cn: 910B×8 · W4A8 · TP8 · DSpark K=3 · 256K · RC2 r1
   display_name_en: 8×910B · W4A8 · TP8 · DSpark K=3 · 256K · RC2 r1
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cann9.2-910b-vllm0.30.0rc2-r1
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: chiro2001/DeepSeek-V4.1-Flash-1017-w4a8-Ascend
+        revision: 18291cb3607cef10558c202d6ad8edd62288bab0
+  weight_bytes: 525654346114
+  shm_bytes: 549755813888
+  gpus:
+    vendor: ascend
+    name: '(?i)(^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)'
+  pre_start_script: |-
+    model_dir="${GPUWORKS_MODEL_PATH}"
+    for layer in 1 14; do
+      table="$model_dir/engram_int8/layers_${layer}_engram_embed"
+      if [ ! -s "$table.weight.safetensors" ] || [ ! -s "$table.scale.safetensors" ]; then
+        printf '%s\n' "Missing Engram files for layer $layer. Run engram_int8/reassemble_engram_weights.sh on the host and register the prepared model directory." >&2
+        exit 1
+      fi
+    done
+  env:
+    OMP_NUM_THREADS: '1'
+    HCCL_BUFFSIZE: '1024'
+    HCCL_CONNECT_TIMEOUT: '1200'
+    VLLM_ENGINE_READY_TIMEOUT_S: '36000'
+    PYTORCH_NPU_ALLOC_CONF: expandable_segments:True
+    TASK_QUEUE_ENABLE: '1'
+    VLLM_USE_V2_MODEL_RUNNER: '0'
+    HF_HUB_OFFLINE: '1'
+    TRANSFORMERS_OFFLINE: '1'
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
   scenario: latency
   placement:
     language: starlark
