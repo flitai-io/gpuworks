@@ -7,7 +7,7 @@
 # needs no Mac. See README.md for the contract the agent relies on.
 #
 # usage: build.sh <engine> <version> <revision> <output.tar>
-#   engine    vllm-metal | mlx-vlm | mlx-audio | llama.cpp | splash
+#   engine    vllm-metal | mlx-vlm | mlx-audio | llama.cpp | llama-omni | splash
 #   version   the engine release (vllm-metal: its GitHub tag without "v";
 #             llama.cpp: its bNNNNN build; splash: its GitHub release tag;
 #             others: the PyPI version)
@@ -104,6 +104,30 @@ if [[ $engine == llama.cpp ]]; then
   [[ -n $server ]] || { echo "no llama-server in $archive" >&2; exit 1; }
   cp -a "$(dirname "$server")"/. "$root/bin/"
   printf '{"engine": "%s", "version": "%s", "macos_min": "%s"}\n' "$engine" "$version" "$MACOS_TARGET" >"$root/gpuworks-env.json"
+  package "PATH=/bin:/usr/bin:/bin"
+  exit 0
+fi
+
+# llama-omni is OpenBMB/llama.cpp-omni built natively for macOS 15+ arm64
+# (M1-M5, embedded Metal 3/4 shaders, relocatable @loader_path dylibs) paired
+# with GPUWorks's zero-dependency Go OpenAI bridge (/bin/gpuworks-llama-omni)
+# exposing /health, /v1/models, /v1/chat/completions and full-duplex /v1/realtime.
+if [[ $engine == llama-omni ]]; then
+  archive=${GPUWORKS_LLAMA_OMNI_ARCHIVE:-$cache/llama-omni-$version-bin-macos-arm64.tar.gz}
+  [[ -s $archive ]] || { echo "llama-omni requires a prebuilt macOS arm64 tarball at GPUWORKS_LLAMA_OMNI_ARCHIVE=$archive" >&2; exit 2; }
+  mkdir -p "$work/omni" "$root/bin"
+  tar -xzf "$archive" -C "$work/omni"
+  server=$(find "$work/omni" -name llama-omni-server -type f | head -1)
+  [[ -n $server ]] || { echo "no llama-omni-server in $archive" >&2; exit 1; }
+  cp -a "$(dirname "$server")"/. "$root/bin/"
+  # Cross-compile the native darwin/arm64 Go OpenAI Realtime + Chat bridge.
+  repo=$(cd "$(dirname "$0")/../.." && pwd)
+  (cd "$repo" && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags="-s -w" \
+    -o "$root/bin/gpuworks-llama-omni" ./build/host-envs/llama-omni-bridge)
+  chmod 0755 "$root/bin/gpuworks-llama-omni"
+  archive_sha=$(sha256sum "$archive" | cut -d' ' -f1)
+  printf '{"engine": "%s", "version": "%s", "archive_sha256": "%s", "macos_min": "%s"}\n' \
+    "$engine" "$version" "$archive_sha" "$MACOS_TARGET" >"$root/gpuworks-env.json"
   package "PATH=/bin:/usr/bin:/bin"
   exit 0
 fi

@@ -115,6 +115,9 @@ func TestMiniCPMO55SpecsResolveOneClickLaunch(t *testing.T) {
 				if spec.Engine == "vllm" {
 					vars["TP_SIZE"] = tp
 				}
+				if spec.GPUs.Vendor == "apple" {
+					vars["OMNI_CONTEXT"] = 16384
+				}
 				launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
 					Engine:             engine,
 					Image:              spec.Image,
