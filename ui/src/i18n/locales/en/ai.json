@@ -37,7 +37,7 @@
     },
     "DGPU_ILLEGAL_DEVICE_ID": {
       "title": "dGPU interposer rejected CUDA device ID",
-      "fix": "Keep NCCL_CUMEM_ENABLE=0 and NCCL_CUMEM_HOST_ENABLE=0 when running with dGPU slicing (libvgpu.so), or deploy with whole GPUs."
+      "fix": "Keep NCCL_CUMEM_ENABLE=0 and NCCL_CUMEM_HOST_ENABLE=0 when running with a dGPU limit, or deploy with whole GPUs."
     },
     "KV_CACHE_INSUFFICIENT": {
       "title": "KV cache does not fit",
