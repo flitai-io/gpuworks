@@ -141,16 +141,19 @@ The three W4A8 PPU-ZW810E recipes use the shared **365 GiB** per-channel INT4/IN
 - **Long-context NIAH and Radix Prefix Cache**: 8-GPU passes 32K/64K/128K (`11.9×–26.0×` warm prefix speedup); 16-GPU passes 32K–256K (`209.5K` tokens, warm TTFT drops from `132.2s` to `2.87s`, `46.0×`).
 - **First start**: cold container JIT compilation of DeepGEMM / FlashInfer kernels takes ~18–22 minutes and persists in `jit-cache` / `ppu-rtccache`; subsequent restarts take ~4.5–5.5 minutes on local NVMe.
 
-## Hygon BW1000 Recipes and Benchmarks (2026-12-24)
+## Choosing a Hygon BW1000 recipe
 
-The two Hygon BW1000 recipes target a single **8 × Hygon BW1000 (`gfx936`, 64 GiB HBM2e/card, full-mesh HSW)** node using the public per-channel INT4/INT8 checkpoint [`gpuworks/GLM-5.4-Channel-INT4-w4a8`](https://modelscope.cn/models/gpuworks/GLM-5.4-Channel-INT4-w4a8) (365 GiB, 48.61 GB/card loaded under TP8+EP8) on `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5` (publicly pullable from Docker Hub, quay.io, and Huawei SWR). The bundled `glm54-bw1000.tar.gz` runtime patch archive installs LoopLM support, in-place 3D MRoPE MLA strides, Split-K sparse MLA decode, small-M fused-scale INT8 linear GEMM, pre-tuned BW1000 HIPC W4A8 MoE kernels, and fused standard MoE dispatch; the DFlash2 recipe also expands `Inferact/GLM-5.4-DFlash2` bit-exactly from 12 to 24 KV heads for TP=8 at startup.
+All three Hygon BW1000 recipes target a single **8 × Hygon BW1000 (`gfx936`, 64 GiB HBM2e/card, full-mesh HSW)** node using the public per-channel INT4/INT8 checkpoint [`gpuworks/GLM-5.4-Channel-INT4-w4a8`](https://modelscope.cn/models/gpuworks/GLM-5.4-Channel-INT4-w4a8) (365 GiB, 48.61 GB/card loaded under TP8+EP8) on `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5` (publicly pullable from Docker Hub, quay.io, and Huawei SWR). The bundled `glm54-bw1000.tar.gz` runtime patch archive installs LoopLM support, in-place 3D MRoPE MLA strides, Split-K sparse MLA decode, small-M fused-scale INT8 linear GEMM, pre-tuned BW1000 HIPC W4A8 MoE kernels, and fused standard MoE dispatch; the DFlash2 recipe also expands `Inferact/GLM-5.4-DFlash2` bit-exactly from 12 to 24 KV heads for TP=8 at startup.
 
 | Recipe | Hardware | Speculative Decoding | Default KV Pool | Best For |
 | --- | --- | --- | ---: | --- |
 | `w4a8-sglang-hygon-bw-tp8-dflash2` | **8 × BW1000 (64 GiB)** | Bidirectional DFlash2 (block=8) | **50,112** | **Lowest single-stream and C=1–8 latency** (up to 82.5 tok/s peak) |
 | `w4a8-sglang-hygon-bw-tp8-mtp` | **8 × BW1000 (64 GiB)** | Built-in MTP `NEXTN` (3 steps, draft=4) | **52,288** | **High-concurrency throughput (C=16–32)** with no external draft weights (733.1 tok/s at C=32) |
+| `w4a8-sglang-hygon-bw-tp8-mtp-c32` | **8 × BW1000 (64 GiB)** | Built-in MTP `NEXTN` (3 steps, draft=4) | **203,776** | **Enhanced Multi-Turn MTP** with 200K context and 4× HiCache for document follow-ups, image questions, and tool calls |
 
-**Measured on 8 × Hygon BW1000 with real weights** (driver `6.3.31-V1.5.3.beta`, DTK 26.04.1, `temperature=0`):
+The following measurements cover DFlash2 and the original MTP recipe. See the next section for the multi-turn workloads and results.
+
+**DFlash2 and original throughput MTP on 8 × BW1000 (2026-12-24)** (driver `6.3.31-V1.5.3.beta`, DTK 26.04.1, `temperature=0`):
 
 | Recipe | Single GSM8K Avg / Peak | Single Math / Code 512t | C=4 | C=8 | C=16 | C=32 |
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -163,7 +166,9 @@ The two Hygon BW1000 recipes target a single **8 × Hygon BW1000 (`gfx936`, 64 G
 
 ## Hygon BW1000 Enhanced Multi-Turn MTP with 200K context and 4× HiCache (2026-12-31)
 
-**Hygon BW1000 · W4A8 · 8 cards · Enhanced Multi-Turn MTP · 200K · HiCache** (`w4a8-sglang-hygon-bw-tp8-mtp-c32`) is a separate recipe alongside throughput MTP and low-latency DFlash2. Choose it for concurrent follow-ups on independent records, document images and tool calls. It uses the W4A8 weights and r5 image above with the built-in NEXTN draft (3 steps, 4 positions). No external draft model is needed. **Prefer the original MTP throughput recipe for short, independent requests.**
+**Hygon BW1000 · W4A8 · 8 cards · Enhanced Multi-Turn MTP · 200K · HiCache** (`w4a8-sglang-hygon-bw-tp8-mtp-c32`) supports follow-up questions about long documents, multi-turn chat, image-based questions, and consecutive tool calls. Tools are optional. Preserve the same token prefix across turns so the engine can reuse cached KV and avoid repeated prefill.
+
+The recipe uses the W4A8 weights and r5 image above with the built-in NEXTN draft (3 steps, 4 positions). No separate draft model is needed. **Prefer the original throughput MTP recipe for short independent requests and the low-latency DFlash2 recipe for a single stream.**
 
 Use a dedicated single node with eight fully interconnected BW1000 devices (gfx936, 64 GiB each, full HSW mesh). Budget at least 200 GiB of additional free host RAM and check GTT capacity for pinned memory. The tested host had 1,507 GiB of RAM, driver `6.3.31-V1.5.8`, DTK 26.04 and SGLang `0.5.23+hcu.dtk26041`. All three recipes share the image and tool-call fixes. Only the multi-turn recipe adds distributed cache and scheduling changes.
 
@@ -171,9 +176,11 @@ Use a dedicated single node with eight fully interconnected BW1000 devices (gfx9
 - The **200,000-token** context budget includes chat formatting, image placeholders, generation and engine reserves. Each request can contain up to four images. The scheduler allows up to 32 running requests and 64 additional queued requests. Submitting 32 near-limit prompts will queue work.
 - Above 2,048 visible positions, the default sparse attention policy keeps the first 256 and last 128 positions and fills the remaining positions by score, retaining 2,048 in total. This changes sparse selection. Validate quality on your own long documents and images.
 
-The throughput MTP recipe `w4a8-sglang-hygon-bw-tp8-mtp` before the image and tool fixes and this multi-turn recipe were deployed through GPUWorks on the same node. Requests went directly to each engine. We used three matching seeds per length, with 32 clients per seed and three streamed turns per client. Each client has its own synthetic record and carries its replies forward. Sampling used `temperature=0`, `max_tokens=256`, and `chat_template_kwargs.reasoning_effort=low`. Completion requires all three turns to pass field checks with no conflicting receipt IDs. Output TPS divides actual generated tokens by total batch wall time, including queueing, prefill and decoding. TTFT and TPOT are first-turn request means. A nonempty reasoning delta counts toward TTFT.
+**Three-turn conversations.** GPUWorks deployed the original throughput MTP recipe (`w4a8-sglang-hygon-bw-tp8-mtp`, before the image and tool fixes) and the enhanced recipe on the same node. The eight-card measurements below correspond to commit `e0d04d710`. The subsequent HiCache tail-layer safeguard was regression-tested on CPU. For each input length, both recipes used three matched batches of 32 sessions. Each session used a distinct synthetic document and carried its history forward across three turns to extract fields, check details, and draft a short notification. Passing required correct fields and consistent identifiers across all three turns.
 
-| First input (tokens) | Recipe | Passed / sessions | Output tokens/turn | Output TPS | Completed/min | First TTFT (s) | First TPOT (ms) | Follow-up TTFT (s), turns 2 / 3 |
+Both recipes streamed responses with `temperature=0`, `max_tokens=256`, and `chat_template_kwargs.reasoning_effort=low`. Instance output TPS divides all generated tokens by total batch wall time, including queueing, prefill and decoding. First-turn TTFT and TPOT are per-request means. A nonempty reasoning delta counts toward TTFT.
+
+| First input (tokens) | Recipe | Passed / sessions | Output tokens/turn | Output TPS | Passed sessions/min | First TTFT (s) | First TPOT (ms) | Follow-up TTFT (s), turns 2 / 3 |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2,990.5 | Before · throughput MTP | 84/96 | 38.19 | 36.91 | 16.91 | 23.97 | 89.93 | 16.92 / 20.04 |
 | 2,990.5 | After · Enhanced Multi-Turn MTP | 96/96 | 35.44 | **84.18** | 47.51 | 22.99 | 36.95 | 1.71 / 1.78 |
@@ -182,18 +189,18 @@ The throughput MTP recipe `w4a8-sglang-hygon-bw-tp8-mtp` before the image and to
 
 First turns had zero cache hits. Output throughput across three turns reached **2.28×** and **2.65×** the original at the two lengths. Most of the gain came from reusing each client's own history. At 5.3K, first-turn TTFT increased from 35.55 to 41.76 seconds. On a separate short code workload (32 clients, 52 input and 256 output tokens, one warm-up and two measured batches), the original averaged **738.48** output tok/s and the multi-turn recipe averaged **667.07**.
 
-**Two tool calls per session.** With thinking off, each client first checks a case and then asks for missing documents. We verify two tool selections, their arguments and both answers. Each row covers three batches of 32 clients. The first-call timings include any pauses between streamed tool arguments.
+**Two tool calls per session.** With thinking off, each client queried a status and then checked the required information. The script returned simulated tool results. Both tool names, argument sets and replies had to be correct. Each row covers three batches of 32 clients. First-call timings include pauses between streamed tool arguments.
 
-| First input (tokens) | Recipe | Passed / sessions | Mean output/request | Output tok/s | Completed/min | First TTFT (s) | First TPOT (ms) |
+| First input (tokens) | Recipe | Passed / sessions | Mean output/request | Output tok/s | Passed sessions/min | First TTFT (s) | First TPOT (ms) |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 3,002.3 | Before · throughput MTP | 89/96 | 34.36 | 31.79 | 13.43 | 18.85 | 216.05 |
 | 3,002.3 | After · Enhanced Multi-Turn MTP | 96/96 | 27.45 | 83.81 | 45.79 | 18.67 | 133.86 |
 | 5,385.7 | Before · throughput MTP | 47/96 | 78.50 | 32.00 | 4.21 | 40.79 | 168.01 |
 | 5,385.7 | After · Enhanced Multi-Turn MTP | 96/96 | 27.45 | 47.24 | 25.82 | 35.47 | 312.11 |
 
-At 5.4K, first-call TPOT increased. Tool errors end a session early, and incorrect text still counts toward output tokens. Compare completed workflows as well as raw throughput. At this length the new recipe completed 6.13× as many workflows per minute with 1.48× the output throughput.
+At 5.4K, first-call TPOT increased. Tool errors end a session early, and incorrect text still counts toward output tokens. Compare successful sessions as well as raw throughput. At this length the enhanced recipe passed 6.13× as many sessions per minute with 1.48× the output throughput.
 
-**Cache and image checks.** On 32 independent 8K records, the multi-turn recipe reused 3,840 tokens on device and recovered 4,352 from host memory per revisit on average. Mean TTFT went from 44.62 s on the first access to 2.08 s on revisit. The original MTP recipe took 50.50 s on revisit. A four-image test with 128 distinct receipts passed 32/32. Another four-image test with large, repeated forms passed 31/32. One reply selected the wrong form.
+**Cache reuse and image questions.** Each of 32 sessions used a distinct 8K document. On revisit, the enhanced recipe reused an average of 3,840 tokens on device and recovered 4,352 from host memory per request. Mean TTFT went from 44.62 s on first access to 2.08 s on revisit. The original MTP recipe took 50.50 s on revisit. With four images per session and 128 distinct images in total, all 32 sessions passed the field checks. With four large images containing repeated content, 31/32 passed. One reply selected the wrong image.
 
 ## Ascend 910B Recipes and Benchmarks (2026-12-24)
 

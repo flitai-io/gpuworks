@@ -2,7 +2,7 @@
 
 import os
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from mtp32 import apply_stripe
 from mtp32.glm54_hsw_layout import (
@@ -12,6 +12,7 @@ from mtp32.glm54_hsw_layout import (
     TP,
     adjust_budget,
     hot_rows,
+    hot_tag_slice,
     move_source,
     stripe_owner,
 )
@@ -29,6 +30,45 @@ class StripeTest(unittest.TestCase):
                 self.assertEqual(index // TP, layer // TP)
                 physical.append(index)
             self.assertEqual(sorted(physical), list(range(LAYERS)))
+
+    def test_restore_invalidates_tail_tags_on_every_rank(self):
+        layers = range(LAYERS)
+        for rank in range(TP):
+            for callbacks in (layers, layers[rank::TP]):
+                with self.subTest(rank=rank, callbacks=len(callbacks)):
+                    stale = set(layers)
+                    for layer in callbacks:
+                        stale.difference_update(layers[hot_tag_slice(layer)])
+                    self.assertEqual(stale, set())
+
+        # Keep the preceding group hot. A tail-only callback needn't flush it.
+        self.assertEqual(hot_tag_slice(95), slice(88, 96))
+        for layer in range(96, 104):
+            self.assertEqual(hot_tag_slice(layer), slice(96, 106))
+        for layer in (104, 105):
+            self.assertEqual(hot_tag_slice(layer), slice(104, 106))
+
+    def test_host_restore_invalidates_before_skipping_unowned_layers(self):
+        source = """\
+class Host:
+    def configure(self, buffer_info):
+        self._is_dummy = isinstance(buffer_info, MLAHostAllocation)
+
+    def load(self, device_pool, layer_id, is_draft=False):
+        device_layer_id = 0 if is_draft else layer_id
+        if not is_draft and layer_id not in self._target_layer_indices:
+            return
+        return device_layer_id
+"""
+        # @@ Exercise the injected hook without importing SGLang or Triton.
+        ns = {}
+        exec(apply_stripe.host_patch(source), ns)
+        host = ns["Host"]()
+        host._target_layer_indices = range(2, LAYERS, TP)
+        pool = Mock()
+        self.assertIsNone(host.load(pool, 104))
+        self.assertEqual(host.load(pool, LAYERS, is_draft=True), 0)
+        pool._peers.local.reset.assert_called_once_with(104)
 
     def test_accepted_draft_moves_between_any_two_offsets(self):
         for base, mask in [(0, 7), (96, 7), (104, 1)]:

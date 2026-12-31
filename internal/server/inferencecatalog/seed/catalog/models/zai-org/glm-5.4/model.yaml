@@ -2126,8 +2126,8 @@ specs:
     size_bytes: 34179
     unpack_to: /opt/gpuworks/glm54-bw1000
   - file: assets/glm54-bw1000-mtp32.tar.gz
-    sha256: 46dce2aa8008d12cef6e4d97f53b201a53bbb81a6a463bc6f7cb3546b86ab865
-    size_bytes: 9476
+    sha256: fbc60048cee878bb495148dd4e3ac01eee808eafdb9accdee67b4123b2228195
+    size_bytes: 9599
     unpack_to: /opt/gpuworks/glm54-bw1000-mtp32
   args:
   - --trust-remote-code

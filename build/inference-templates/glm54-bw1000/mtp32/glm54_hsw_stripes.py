@@ -3,7 +3,12 @@
 import torch
 import triton
 import triton.language as tl
-from sglang.srt.mem_cache.glm54_hsw_layout import hot_rows, move_source, stripe_owner
+from sglang.srt.mem_cache.glm54_hsw_layout import (
+    hot_rows,
+    hot_tag_slice,
+    move_source,
+    stripe_owner,
+)
 
 _owner = triton.jit(stripe_owner)
 _source = triton.jit(move_source)
@@ -247,8 +252,7 @@ class StripeKV:
         if layer_id is None:
             self.tags.fill_(-1)
         else:
-            start = layer_id // 8 * 8
-            self.tags[start : start + 8].fill_(-1)
+            self.tags[hot_tag_slice(layer_id)].fill_(-1)
 
     def store(self, pool, lid, loc, k, r):
         if not loc.numel():

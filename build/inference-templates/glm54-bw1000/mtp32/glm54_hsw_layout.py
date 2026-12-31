@@ -31,6 +31,16 @@ def adjust_budget(total, target, layers, page, tp, pp):
     return total - target + local, fixed
 
 
+def hot_tag_slice(layer_id: int) -> slice:
+    """Invalidate a stripe group, including the tail on ranks without tail layers."""
+    start = layer_id // TP * TP
+    end = start + TP
+    # Every rank owns a layer in 96..103, but only ranks 0 and 1 own 104..105.
+    if LAYERS - end < TP:
+        end = LAYERS
+    return slice(start, end)
+
+
 def stripe_owner(layer, slots, mask):
     # XOR permutes layer ownership every 8 slots *inside* a 64-token page.
     # A page restored by HiCache to a different base stays on the same rank.
