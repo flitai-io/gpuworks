@@ -65,7 +65,7 @@ func (b *omniBridge) handleRealtime(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	conn.SetReadLimit(32 * 1024 * 1024)
-	defer conn.CloseNow()
+	defer func() { _ = conn.CloseNow() }()
 
 	// llama-omni-server serves one active omni session at a time.
 	if !b.tryAcquireSession() {

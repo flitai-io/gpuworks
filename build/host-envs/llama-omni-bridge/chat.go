@@ -94,8 +94,11 @@ func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 	defer b.releaseSession()
 
 	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
-	bc, _, err := websocket.Dial(dialCtx, b.backendWSURL(), nil)
+	bc, resp, err := websocket.Dial(dialCtx, b.backendWSURL(), nil)
 	cancel()
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": map[string]any{"message": "connect omni backend: " + err.Error()}})
 		return

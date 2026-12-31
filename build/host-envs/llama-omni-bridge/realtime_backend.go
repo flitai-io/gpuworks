@@ -18,7 +18,10 @@ func (s *realtimeSession) ensureBackend(ctx context.Context) error {
 	}
 	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
-	bc, _, err := websocket.Dial(dialCtx, s.bridge.backendWSURL(), nil)
+	bc, resp, err := websocket.Dial(dialCtx, s.bridge.backendWSURL(), nil)
+	if resp != nil && resp.Body != nil {
+		_ = resp.Body.Close()
+	}
 	if err != nil {
 		return fmt.Errorf("connect omni backend: %w", err)
 	}
@@ -40,16 +43,16 @@ func (s *realtimeSession) ensureBackend(ctx context.Context) error {
 		"type":    "session.init",
 		"payload": payload,
 	}); err != nil {
-		bc.CloseNow()
+		_ = bc.CloseNow()
 		return fmt.Errorf("send session.init: %w", err)
 	}
 	var created map[string]any
 	if err := wsjson.Read(dialCtx, bc, &created); err != nil {
-		bc.CloseNow()
+		_ = bc.CloseNow()
 		return fmt.Errorf("read session.created: %w", err)
 	}
 	if created["type"] != "session.created" {
-		bc.CloseNow()
+		_ = bc.CloseNow()
 		return fmt.Errorf("unexpected backend init reply: %v", created["type"])
 	}
 	done := make(chan struct{})
