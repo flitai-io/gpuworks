@@ -60,6 +60,7 @@ type tenantParentKey struct {
 var tenantChildTables = []tenantChildTable{
 	{table: "deployment_node_requirements", keys: []tenantParentKey{{column: "deployment_id", parents: []string{"deployments"}}}},
 	{table: "lifecycle_schedules", keys: []tenantParentKey{{column: "deployment_id", parents: []string{"deployments"}}}},
+	{table: "pd_gpu_reservations", keys: []tenantParentKey{{column: "deployment_id", parents: []string{"deployments"}}}},
 	// An event outlives its deployment: after the deletion its parent is
 	// the deleted_deployments row written in the same transaction.
 	{table: "instance_events", keys: []tenantParentKey{{column: "deployment_id", parents: []string{"deployments", "deleted_deployments"}}}},

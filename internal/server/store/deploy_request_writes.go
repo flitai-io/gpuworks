@@ -35,7 +35,42 @@ func (s *Store) SetDeploymentStateContext(ctx context.Context, a Audit, id uint,
 		if result.RowsAffected == 0 {
 			return ErrStateChanged
 		}
-		rec.afterCommit(func() { s.publishDeployment(tenant, id, "state:"+string(state)) })
+		var prepared []preparedEvent
+		if state != DeployActive {
+			var resRows []PDGPUReservation
+			if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Find(&resRows).Error; err != nil {
+				return err
+			}
+			if len(resRows) > 0 {
+				releasedByRole := map[string]int{}
+				for _, r := range resRows {
+					releasedByRole[r.Role]++
+				}
+				if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Delete(&PDGPUReservation{}).Error; err != nil {
+					return err
+				}
+				reason := "deployment_stopped"
+				if state == DeployDeleting {
+					reason = "deployment_deleted"
+				}
+				var recs []EventRecord
+				for role, n := range releasedByRole {
+					recs = append(recs, EventRecord{
+						Kind:   EventKindLifecycle,
+						Code:   EventPDGPUReservationReleased,
+						Params: map[string]any{"role": role, "count": n, "reason": reason},
+					})
+				}
+				prepared = s.prepareDeploymentEvents(recs)
+				if err := writePreparedEvents(tx, tenant, id, prepared); err != nil {
+					return err
+				}
+			}
+		}
+		rec.afterCommit(func() {
+			s.publishDeployment(tenant, id, "state:"+string(state))
+			s.observePreparedEvents(prepared)
+		})
 		if current.State == state {
 			rec.unchanged()
 			return nil

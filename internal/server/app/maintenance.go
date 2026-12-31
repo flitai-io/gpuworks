@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // eventRetentionLoop bounds the deployment event timeline. Events are history
@@ -12,17 +14,18 @@ import (
 // the default, at most 700,000 events are kept as well.
 //
 // It runs only on the scheduling leader (business_workers.go), sweeps once
-// when the term begins and then every six hours by a monotonic ticker. The
+// when the term begins and then every six hours by the monotonic clock, or
+// five minutes after a sweep that failed: a large backlog takes an hour or
+// more, and one failed write in it must not leave the rest for six hours. The
 // age cutoff is read from this member's wall clock at each sweep
 // (eventRetentionClock), so a leader whose clock is off moves the cutoff by
 // as much; a follower's clock never enters it.
 func (a *App) eventRetentionLoop(ctx context.Context) {
-	const interval = 6 * time.Hour
 	now := a.eventRetentionClock
 	if now == nil {
 		now = time.Now
 	}
-	sweep := func() {
+	store.RepeatEventSweep(ctx, 6*time.Hour, 5*time.Minute, func() error {
 		n, err := a.termStore.SweepEventRetention(ctx, now())
 		if err != nil {
 			// What it removed before it stopped is kept; the next sweep goes on.
@@ -31,23 +34,13 @@ func (a *App) eventRetentionLoop(ctx context.Context) {
 			} else {
 				a.log.Warn("event retention sweep failed", "removed", n, "err", err)
 			}
-			return
+			return err
 		}
 		if n > 0 {
 			a.log.Info("event retention sweep", "removed", n)
 		}
-	}
-	sweep()
-	t := time.NewTicker(interval)
-	defer t.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-			sweep()
-		}
-	}
+		return nil
+	})
 }
 
 func (a *App) staleLoop(ctx context.Context) {

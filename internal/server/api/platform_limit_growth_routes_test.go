@@ -46,6 +46,7 @@ growth POST /api/v1/slurm/clusters
 judged POST /api/v1/slurm/clusters/{uuid}/apply
 judged PUT /api/v1/deployments/{id}
 judged PUT /api/v1/deployments/{id}/pd
+judged PUT /api/v1/deployments/{id}/pd/scale
 judged PUT /api/v1/deployments/{id}/replicas
 judged PUT /api/v1/nodes/{uuid}/gpus/scheduling
 judged PUT /api/v1/nodes/{uuid}/scheduling

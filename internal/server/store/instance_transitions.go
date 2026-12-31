@@ -34,6 +34,14 @@ func ReplicaFillingStates() []string {
 // another state it writes nothing and returns ErrStateChanged. It returns the
 // rows as they were before the write.
 func transitionInstances(tx *gorm.DB, depID uint, uuids []string, from []string, to, message string) ([]Instance, error) {
+	return transitionInstancesWithDrain(tx, depID, uuids, from, to, message, nil, nil)
+}
+
+// transitionInstancesWithDrain is transitionInstances with optional explicit
+// drain start and deadline timestamps (ADR 0159). When to is InstDraining and
+// startedAt or deadline is nil, it stamps now and now + DefaultDrainTimeout so
+// every drain survives restarts and leader changes.
+func transitionInstancesWithDrain(tx *gorm.DB, depID uint, uuids []string, from []string, to, message string, startedAt, deadline *time.Time) ([]Instance, error) {
 	if len(uuids) == 0 {
 		return nil, nil
 	}
@@ -44,8 +52,22 @@ func transitionInstances(tx *gorm.DB, depID uint, uuids []string, from []string,
 	if len(rows) != len(uuids) {
 		return nil, ErrStateChanged
 	}
+	updates := map[string]any{"state": to, "message": message, "runtime_failure": ""}
+	if to == proto.InstDraining {
+		now := time.Now().UTC()
+		start := now
+		if startedAt != nil {
+			start = startedAt.UTC()
+		}
+		dl := start.Add(DefaultDrainTimeout)
+		if deadline != nil {
+			dl = deadline.UTC()
+		}
+		updates["drain_started_at"] = start
+		updates["drain_deadline"] = dl
+	}
 	result := acrossTenants(tx).db.Model(&Instance{}).Where("deployment_id = ? AND uuid IN ? AND state IN ?", depID, uuids, from).
-		Updates(map[string]any{"state": to, "message": message, "runtime_failure": ""})
+		Updates(updates)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -53,6 +75,60 @@ func transitionInstances(tx *gorm.DB, depID uint, uuids []string, from []string,
 		return nil, ErrStateChanged
 	}
 	return rows, nil
+}
+
+// RetireDrainedInstance atomically moves a draining instance to removing and
+// records both its state change and drain outcome event
+// (INSTANCE_DRAIN_COMPLETED or INSTANCE_DRAIN_TIMED_OUT) in the same
+// transaction (ADR 0159). Returns retired=false without writing when the
+// instance is no longer in InstDraining (for example already stopped or
+// retired by another leader).
+func (s *Store) RetireDrainedInstance(uuid, message, eventCode string, eventParams map[string]any) (bool, error) {
+	var (
+		inst    Instance
+		retired bool
+	)
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := acrossTenants(tx).db.Where("uuid = ?", uuid).First(&inst).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return ErrNotFound
+			}
+			return err
+		}
+		if inst.State != proto.InstDraining {
+			return nil
+		}
+		res := acrossTenants(tx).db.Model(&Instance{}).
+			Where("id = ? AND state = ?", inst.ID, proto.InstDraining).
+			Updates(map[string]any{"state": proto.InstRemoving, "message": message, "runtime_failure": ""})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		retired = true
+		ev := instanceEventOf(tx, &inst)
+		if err := addEventTo(tx, inst.TenantID, &ev, "state", instanceEventStateChanged, map[string]any{"state": proto.InstRemoving, "detail": message}); err != nil {
+			return err
+		}
+		if eventCode != "" {
+			drainEv := instanceEventOf(tx, &inst)
+			if err := addEventTo(tx, inst.TenantID, &drainEv, "state", eventCode, eventParams); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return false, err
+	}
+	if !retired {
+		return false, nil
+	}
+	s.Bus.Advance("instance")
+	s.publishOwned(inst.TenantID, "instance", uuid, proto.InstRemoving)
+	return true, nil
 }
 
 // announceTransition records and publishes a committed transition.
@@ -70,10 +146,23 @@ func (s *Store) announceTransition(rows []Instance, to, message string) {
 // the from states to to, all or none (ErrStateChanged when any has moved on),
 // and records the change on each instance's timeline.
 func (s *Store) TransitionInstances(depID uint, uuids []string, from []string, to, message string) error {
+	return s.transitionInstancesCommitted(depID, uuids, from, to, message, nil, nil)
+}
+
+// TransitionInstancesAt is TransitionInstances with an explicit drain start
+// timestamp (and deadline at + DefaultDrainTimeout when to is InstDraining),
+// so controller-driven drains follow the controller's clock.
+func (s *Store) TransitionInstancesAt(depID uint, uuids []string, from []string, to, message string, at time.Time) error {
+	start := at.UTC()
+	dl := start.Add(DefaultDrainTimeout)
+	return s.transitionInstancesCommitted(depID, uuids, from, to, message, &start, &dl)
+}
+
+func (s *Store) transitionInstancesCommitted(depID uint, uuids []string, from []string, to, message string, startedAt, deadline *time.Time) error {
 	var rows []Instance
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		rows, err = transitionInstances(tx, depID, uuids, from, to, message)
+		rows, err = transitionInstancesWithDrain(tx, depID, uuids, from, to, message, startedAt, deadline)
 		return err
 	})
 	if err != nil {

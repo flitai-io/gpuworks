@@ -21,8 +21,7 @@ architecture: moe
 context_length: 1048576
 release_date: '2026-11-20'
 specs:
-- &inkling_strata
-  name: sq15-strata-nvidia
+- name: sq15-strata-nvidia
   display_name_zh_cn: Turing 及以上 · SQ-15 · 14.3 GB · Strata 0.2（并发）
   display_name_en: Turing+ · SQ-15 · 14.3 GB · Strata 0.2 (parallel)
   scenario: balanced
@@ -101,7 +100,55 @@ specs:
 - name: sq10-strata-nvidia
   display_name_zh_cn: Turing 及以上 · SQ-10 · 10.5 GB · Strata 0.2（并发）
   display_name_en: Turing+ · SQ-10 · 10.5 GB · Strata 0.2 (parallel)
-  <<: *inkling_strata
+  scenario: balanced
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  weights:
+    quantization: strata
+    sources:
+    - huggingface:
+        repo_id: strata-engine/Inkling-2-Mini-Strata
+        revision: 5623ceb47d7a01db827460ce1c23e7818a75661b
+    # The ModelScope copy holds the same .strata files byte for byte (the
+    # SHA-256 values Strata pins in inkling_family.py), reachable from the
+    # mainland without a proxy.
+    - modelscope:
+        repo_id: strata-engine/Inkling-2-Mini-Strata
+        revision: dd9efa59da02859450e82762a89553eb41e9bc87
+  weight_bytes: 64840642832
+  gpus:
+    vendor: nvidia
+    cc: '>=7.5'
+  entrypoint:
+  - /opt/strata/gpuworks-entrypoint.sh
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.min_memory_gib < 8:
+              return reject("Strata's Inkling engine needs at least 8 GiB VRAM on every card")
+          parallel = 1
+          if gpu.min_memory_gib >= 30:
+              parallel = 8
+          elif gpu.min_memory_gib >= 20:
+              parallel = 4
+          return accept(gpu_memory_mib_per_device=8192, variables={"STRATA_PARALLEL": parallel})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # The same Strata 0.2 server as Qwen3.8-Flash-Next: vLLM-named Prometheus
+    # text when the scraper asks for text/plain.
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}
   args:
   - --model
   - ${MODEL_PATH}
@@ -121,7 +168,55 @@ specs:
 - name: sq20-strata-nvidia
   display_name_zh_cn: Turing 及以上 · SQ-20 · 19.4 GB · Strata 0.2（并发）
   display_name_en: Turing+ · SQ-20 · 19.4 GB · Strata 0.2 (parallel)
-  <<: *inkling_strata
+  scenario: balanced
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-strata0.2.24-r3
+  weights:
+    quantization: strata
+    sources:
+    - huggingface:
+        repo_id: strata-engine/Inkling-2-Mini-Strata
+        revision: 5623ceb47d7a01db827460ce1c23e7818a75661b
+    # The ModelScope copy holds the same .strata files byte for byte (the
+    # SHA-256 values Strata pins in inkling_family.py), reachable from the
+    # mainland without a proxy.
+    - modelscope:
+        repo_id: strata-engine/Inkling-2-Mini-Strata
+        revision: dd9efa59da02859450e82762a89553eb41e9bc87
+  weight_bytes: 64840642832
+  gpus:
+    vendor: nvidia
+    cc: '>=7.5'
+  entrypoint:
+  - /opt/strata/gpuworks-entrypoint.sh
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.min_memory_gib < 8:
+              return reject("Strata's Inkling engine needs at least 8 GiB VRAM on every card")
+          parallel = 1
+          if gpu.min_memory_gib >= 30:
+              parallel = 8
+          elif gpu.min_memory_gib >= 20:
+              parallel = 4
+          return accept(gpu_memory_mib_per_device=8192, variables={"STRATA_PARALLEL": parallel})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    # The same Strata 0.2 server as Qwen3.8-Flash-Next: vLLM-named Prometheus
+    # text when the scraper asks for text/plain.
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}
   args:
   - --model
   - ${MODEL_PATH}

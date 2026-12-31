@@ -21,7 +21,7 @@ import (
 // final-only input_audio_buffer.commit never starts generation so no
 // transcription.done is ever sent, and connection/stream teardown cancels
 // tasks without awaiting them. The fixtures under testdata/voxtral-realtime
-// are the verbatim upstream sources of the two supported vLLM releases
+// are the verbatim upstream sources of the three supported vLLM releases
 // (Apache-2.0, see LICENSE.txt there); their SHA-256 digests are pinned by
 // the patch script itself, which refuses anything else.
 //
@@ -38,7 +38,7 @@ const (
 	voxtralHarness         = "testdata/voxtral-realtime/harness.py"
 )
 
-var voxtralFixtureVersions = []string{"v0.23.0", "v0.30.0"}
+var voxtralFixtureVersions = []string{"v0.23.0", "v0.30.0", "v0.34.0"}
 
 // pristineDefects pins the defect each scenario must report against the
 // unpatched upstream fixtures. A scenario missing here must pass on pristine
@@ -58,6 +58,26 @@ var pristineDefects = map[string]string{
 	"stream/stream-cancel-mid-frame":              "cleanup-does-not-await-tasks",
 }
 
+// fixedUpstream lists, per fixture version, the scenarios of pristineDefects
+// that upstream has repaired itself: they must pass on the pristine sources,
+// and the patch must leave that part of the source alone. v0.34.0 connection
+// cleanup aborts the engine request and awaits the cancelled generation task.
+var fixedUpstream = map[string]map[string]bool{
+	"v0.34.0": {
+		"connection/peer-disconnect-mid-generation":   true,
+		"connection/cancel-connection-mid-generation": true,
+	},
+}
+
+// expectedPristineDefect returns the defect a scenario must report on the
+// unpatched sources of one version, "" when it must pass.
+func expectedPristineDefect(version, scenario string) string {
+	if fixedUpstream[version][scenario] {
+		return ""
+	}
+	return pristineDefects[scenario]
+}
+
 func voxtralPython(t *testing.T) string {
 	t.Helper()
 	python, err := exec.LookPath("python3")
@@ -72,9 +92,13 @@ func voxtralPython(t *testing.T) string {
 
 // runHarness executes one harness mode against one source file and returns the
 // per-scenario outcome: name -> defect id ("" when the scenario passed).
-func runHarness(t *testing.T, python, mode, source string) map[string]string {
+func runHarness(t *testing.T, python, version, mode, source string) map[string]string {
 	t.Helper()
-	output, err := exec.Command(python, "-B", voxtralHarness, mode, source).CombinedOutput()
+	args := []string{"-B", voxtralHarness, mode, source}
+	if mode == "connection" && version == "v0.34.0" {
+		args = append(args, "--require-engine-abort")
+	}
+	output, err := exec.Command(python, args...).CombinedOutput()
 	outcomes := map[string]string{}
 	for _, line := range strings.Split(strings.TrimSpace(string(output)), "\n") {
 		fields := strings.Fields(line)
@@ -108,9 +132,12 @@ func runVoxtralHarnessSuite(t *testing.T, python, version, modelSource, connecti
 		{"stream", modelSource},
 		{"connection", connectionSource},
 	} {
-		for name, defect := range runHarness(t, python, group.mode, group.source) {
+		for name, defect := range runHarness(t, python, version, group.mode, group.source) {
 			merged[name] = defect
 		}
+	}
+	if len(merged) != 14 {
+		t.Fatalf("%s: got %d scenarios, want 6 buffer, 3 stream and 5 connection scenarios", version, len(merged))
 	}
 	return merged
 }
@@ -127,14 +154,14 @@ func TestVoxtralRealtimeUpstreamFixturesExhibitReportedDefects(t *testing.T) {
 				voxtralFixtureFile(version, voxtralModelFile),
 				voxtralFixtureFile(version, voxtralConnectionFile))
 			for name, defect := range outcomes {
-				expected, vulnerable := pristineDefects[name]
+				expected := expectedPristineDefect(version, name)
 				switch {
-				case vulnerable && defect == "":
+				case expected != "" && defect == "":
 					t.Errorf("%s %s: scenario unexpectedly passes on pristine upstream code; fixtures may no longer be the vulnerable sources", version, name)
-				case vulnerable && defect != expected:
+				case expected != "" && defect != expected:
 					t.Errorf("%s %s: pristine defect is %q, want %q", version, name, defect, expected)
-				case !vulnerable && defect != "":
-					t.Errorf("%s %s: guard scenario fails on pristine upstream code: %q", version, name, defect)
+				case expected == "" && defect != "":
+					t.Errorf("%s %s: scenario fails on pristine upstream code that should already handle it: %q", version, name, defect)
 				}
 			}
 			for name := range pristineDefects {
@@ -209,7 +236,7 @@ func runVoxtralPatcher(t *testing.T, python, script, root string) (string, error
 }
 
 // TestVoxtralRealtimePatchRepairsDefects applies the shipped catalog patch to
-// both supported upstream releases and asserts every defect scenario passes,
+// every supported upstream release and asserts every defect scenario passes,
 // the patch is idempotent across container restarts, and tampered sources are
 // refused instead of silently half-patched.
 func TestVoxtralRealtimePatchRepairsDefects(t *testing.T) {
@@ -314,6 +341,12 @@ func TestVoxtralRealtimeSpecShipsPatch(t *testing.T) {
 				}
 				if spec.Assets[0].SHA256 != assetDigest {
 					t.Errorf("spec %s asset sha256 %s does not match embedded file %s", spec.Name, spec.Assets[0].SHA256, assetDigest)
+				}
+				if spec.Assets[0].SizeBytes != int64(len(raw)) {
+					t.Errorf("spec %s asset size %d, want %d", spec.Name, spec.Assets[0].SizeBytes, len(raw))
+				}
+				if want := "gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4"; spec.Image != want {
+					t.Errorf("spec %s default image %q, want %q", spec.Name, spec.Image, want)
 				}
 			case "bf16-vllm-ppu-2769294d":
 				if len(spec.Assets) != 0 {

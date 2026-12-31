@@ -118,6 +118,7 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"PUT /api/v1/diagnostics/background-policy":                 {503, "DIAGNOSTICS_UNAVAILABLE", reasonRefusedFirst},
 	"PUT /api/v1/data-retention":                                {404, "NOT_FOUND", reasonRefusedFirst},
 	"PUT /api/v1/deployments/{id}/pd":                           {400, "PD_NOT_PD", reasonRefusedFirst},
+	"PUT /api/v1/deployments/{id}/pd/scale":                     {400, "PD_NOT_PD", reasonRefusedFirst},
 	"PUT /api/v1/deployments/{id}/schedule/{sid}":               {404, "NOT_FOUND", reasonRefusedFirst},
 	"PUT /api/v1/nodes/{uuid}/network":                          {410, "SETTING_REMOVED", reasonRefusedFirst},
 	"PUT /api/v1/priority-classes/{name}/default":               {404, "PRIORITY_CLASS_NOT_FOUND", reasonRefusedFirst},

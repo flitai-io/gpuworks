@@ -34,7 +34,8 @@ import { compareControls, controlFindings, SELECTORS, showsNotFound } from "./co
 import { formFindings } from "./form-rules.mjs";
 import { checkRules } from "./rule-fixtures.mjs";
 import { compareStyles, explainedBoxes, groupChanges, groupsHtml, readStyles } from "./style-diff.mjs";
-import { login, states, observePageNetwork, inspectPopups, missedPopups } from "./page-states.mjs";
+import { login, states, observePageNetwork, inspectPopups, missedPopups, settleWithin, takeWaits } from "./page-states.mjs";
+import { describe, settleReport } from "./settle-report.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, index, all) => {
   if (arg.startsWith("--")) pairs.push([arg.slice(2), all[index + 1]?.startsWith("--") || all[index + 1] == null ? "1" : all[index + 1]]);
@@ -202,7 +203,9 @@ async function run() {
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: process.env.CI ? undefined : "chrome" });
   console.log(`${await checkRules(browser)} rule samples behave`);
   const results = [], checked = { controls: 0, pressed: 0, centred: 0, footers: 0, triggers: 0, popups: 0, rows: 0 };
+  const settles = settleReport(settleWithin);
   for (const theme of themes) for (const locale of locales) for (const width of widths) {
+    const place = { theme, locale, width };
     const make = async (origin, baseline = false) => {
       const context = await browser.newContext({ colorScheme: theme, viewport: { width, height: width >= 1280 ? 900 : 768 }, locale: locale === "en" ? "en-US" : "zh-CN" });
       await context.addInitScript(setCheckPreferences, { locale, theme, baseline });
@@ -237,11 +240,14 @@ async function run() {
       const nextRefState = async () => {
         if (pending) { const state = pending; pending = null; return state; }
         const next = ahead ?? advance(); ahead = null;
-        return (await next).value;
+        const state = (await next).value;
+        settles.add("base", place, state?.id ?? route, takeWaits(ref.page));
+        return state;
       };
       for (let step = await headStates.next(); !step.done; step = await headStates.next()) {
         const state = step.value;
         shown.add(state.id);
+        settles.add("head", place, state.id, takeWaits(head.page));
         // Everything since the last state: a page fails while it loads, before it is looked at.
         const errors = head.errors.splice(0);
         await head.page.mouse.move(0, 0);
@@ -276,6 +282,7 @@ async function run() {
         if (route === "/deploy" && state.kind === "page" && missedPopups({ ...popups.checked, rows: popups.mainRows }, route))
           popups.findings.push({ rule: "popup-missing", element: route, detail: "no deployment popup rows checked" });
         includeShell = false;
+        settles.add("head", place, state.id, takeWaits(head.page));
         const popupMs = Math.round(performance.now() - started);
         for (const name of Object.keys(popups.checked)) checked[name] += popups.checked[name];
         check.findings.push(...popups.findings);
@@ -308,6 +315,7 @@ async function run() {
         results.push(entry);
         process.stdout.write(`${entry.findings.length ? "✗" : "✓"} ${theme} ${locale} ${width} ${state.id}${entry.findings.length ? `  ${entry.findings.map((f) => f.rule).join(", ")}` : ""}\n`);
       }
+      settles.add("head", place, route, takeWaits(head.page));
       // The base build may still be on its way to a state this build does not
       // have. Let that step end before the next page drives the same tab.
       if (refStates) {
@@ -344,8 +352,9 @@ async function run() {
   await browser.close();
   const inspected = results.filter(e => e.checked);
   const average = Math.round(inspected.reduce((sum, e) => sum + e.popupMs, 0) / (inspected.length || 1));
-  report(results, checked, average);
+  report(results, checked, average, settles.result());
   console.log(`checked ${checked.popups} popups, ${checked.rows} rows, ${average} ms/state`);
+  console.log(settles.summary());
   console.log(`looked at ${checked.controls} controls, pressed ${checked.pressed}, ${checked.centred} centred dialogs, ${checked.footers} with a row of buttons`);
   if (compare) {
     const alone = results.filter((e) => e.file && !e.base);
@@ -359,7 +368,7 @@ async function run() {
   process.exit(failing.length ? 1 : 0);
 }
 
-function report(results, checked, average) {
+function report(results, checked, average, settled) {
   const compared = results.filter((e) => e.styles);
   const groups = groupChanges(compared.map((e) => ({ place: `${e.theme} ${e.locale} ${e.width} ${e.id}`, changes: e.styles.changes })));
   if (compared.length) writeFileSync(join(out, "groups.json"), JSON.stringify(groups, null, 1));
@@ -367,6 +376,7 @@ function report(results, checked, average) {
   for (const e of compared) e.unexplained = e.beyond > 0.001;
   for (const e of results) { delete e.styles; delete e.explained; }
   writeFileSync(join(out, "results.json"), JSON.stringify(results, null, 1));
+  writeFileSync(join(out, "settle.json"), JSON.stringify(settled, null, 1));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
   const changed = results.filter((e) => e.diff != null && e.diff > 0.01).sort((a, b) => b.diff - a.diff);
   const popupShots = e => [...new Map(e.findings.filter(f => f.shot).map(f => [f.shot, f.trigger]))]
@@ -379,6 +389,8 @@ function report(results, checked, average) {
 <style>body{font:14px -apple-system,"PingFang SC",sans-serif;margin:24px;color:#00030a}h2{margin-top:32px}section{border-top:1px solid #e5e7eb;padding:12px 0}h3{font-size:14px;margin:0 0 6px}ul{margin:4px 0 8px;color:#a74a00}.shots{display:flex;gap:12px}figure{margin:0;flex:1}img{width:100%;border:1px solid #e5e7eb}figcaption{font-size:12px;color:#555}table{border-collapse:collapse;width:100%}th,td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left}td i{display:inline-block;width:12px;height:12px;border:1px solid #ccc;margin-right:6px;vertical-align:-2px}</style>
 <h1>UI check</h1><p>${results.length} 个状态；${results.filter((e) => e.findings.length).length} 个有问题；${changed.length} 个与目标分支有明显差异（需人工确认）。</p>
 <p>检查了 ${checked.popups} 个弹出层，共 ${checked.rows} 行，平均每个状态增加 ${average} 毫秒。</p>
+<p>等待页面加载 ${settled.waits} 次，${settled.unsettled.length} 次到 ${settled.limitMs / 1000} 秒仍未静止${settled.slowest ? `；其余最慢 ${(settled.slowest.ms / 1000).toFixed(1)} 秒` : ""}。</p>
+${settled.unsettled.length ? `<h2>到时限仍未静止的页面</h2><p>这些状态可能在没加载完时就被检查，结果需要人工确认。</p><ul>${settled.unsettled.map((one) => `<li>${esc(describe(one))}</li>`).join("")}</ul>` : ""}
 <h2>有问题的状态</h2>${results.filter((e) => e.findings.length).map(row).join("") || "<p>无</p>"}
 ${compared.length ? `<h2>按组件合并的变化</h2>${groupsHtml(groups, accepted)}<h2>有差异不在上面的变化里，需要看图</h2>${results.filter((e) => e.unexplained).sort((a, b) => b.beyond - a.beyond).map(row).join("") || "<p>无</p>"}` : ""}
 <h2>与目标分支有差异的状态</h2>${changed.map(row).join("") || "<p>无</p>"}

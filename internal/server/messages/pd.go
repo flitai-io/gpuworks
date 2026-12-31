@@ -83,6 +83,24 @@ const (
 	// ErrorPDImmutable: a runtime change to what an instance was launched
 	// with (mode, a role's TP, the KV load failure policy); clone instead.
 	ErrorPDImmutable = "PD_IMMUTABLE"
+	// ErrorPDScaleRolesEmpty: PUT /deployments/{id}/pd/scale received no roles.
+	ErrorPDScaleRolesEmpty = "PD_SCALE_ROLES_EMPTY"
+	// ErrorPDScaleCountMismatch: one or more roles no longer match from (and
+	// the deployment is not already at to), so the caller must re-read.
+	ErrorPDScaleCountMismatch = "PD_SCALE_COUNT_MISMATCH"
+	// ErrorPDScaleBounds: a role's target count is outside its mode's bounds.
+	ErrorPDScaleBounds = "PD_SCALE_BOUNDS"
+	// ErrorPDScaleDrainTimeoutInvalid: drain_timeout_seconds is outside 0..3600.
+	ErrorPDScaleDrainTimeoutInvalid = "PD_SCALE_DRAIN_TIMEOUT_INVALID"
+	// ErrorPDScaleGrowRequiresAuto: growing a PD role by count requires
+	// automatic placement and single-node units; use PUT /pd to name nodes.
+	ErrorPDScaleGrowRequiresAuto = "PD_SCALE_GROW_REQUIRES_AUTO"
+	// ErrorPDScaleRemoveInvalid: remove names an instance that cannot be
+	// removed by this scale request.
+	ErrorPDScaleRemoveInvalid = "PD_SCALE_REMOVE_INVALID"
+	// ErrorPDScaleReserveExternalLease: a full-card swap cannot reserve cards
+	// whose lease returns to an external platform when the old instance stops.
+	ErrorPDScaleReserveExternalLease = "PD_SCALE_RESERVE_EXTERNAL_LEASE"
 
 	// WarningPDUnverified names a combination the platform allows but has not
 	// verified on real hardware (plan D16); {feature} says which.

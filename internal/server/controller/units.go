@@ -139,18 +139,27 @@ func (c *Controller) reconcileUnits(ctx context.Context, dep *store.Deployment, 
 	for _, inst := range match.Excess {
 		// Only while it still fills a replica: one an operator stopped or
 		// removed meanwhile is not put back to draining.
-		err := c.store.TransitionInstances(dep.ID, []string{inst.UUID}, store.ReplicaFillingStates(), proto.InstDraining, "its replica left the placement")
+		at := c.now().UTC()
+		err := c.store.TransitionInstancesAt(dep.ID, []string{inst.UUID}, store.ReplicaFillingStates(), proto.InstDraining, "its replica left the placement", at)
 		if errors.Is(err, store.ErrStateChanged) {
 			continue
 		}
 		if err != nil {
 			return err
 		}
+		dl := at.Add(store.DefaultDrainTimeout)
 		inst.State = proto.InstDraining
+		inst.DrainStartedAt = &at
+		inst.DrainDeadline = &dl
 		draining = append(draining, inst)
 	}
-	if drained := c.drainedUnits(dep.ID, draining); len(drained) > 0 {
-		if err := c.retire(dep, insts, drained, "drained"); err != nil {
+	if drained := c.drainedUnitOutcomes(dep.ID, draining); len(drained) > 0 {
+		if err := c.retireDrained(dep, insts, drained); err != nil {
+			return err
+		}
+	}
+	if deployment.pd != nil {
+		if err := c.reconcilePDReservations(dep, deployment, match, insts); err != nil {
 			return err
 		}
 	}
@@ -387,25 +396,6 @@ func (c *Controller) settleRetiring(ctx context.Context, dep *store.Deployment, 
 		return true, err
 	}
 	return true, nil
-}
-
-// retire marks instances removing and asks their nodes to stop them;
-// settleRetiring confirms them, keeping a row on an offline node until it
-// reconnects. A failed push leaves the rows removing, and the next pass
-// pushes again.
-func (c *Controller) retire(dep *store.Deployment, insts []store.Instance, remove []store.Instance, message string) error {
-	if len(remove) == 0 {
-		return nil
-	}
-	uuids := make([]string, 0, len(remove))
-	for _, inst := range remove {
-		if err := c.store.SetInstanceState(inst.UUID, proto.InstRemoving, message); err != nil {
-			return err
-		}
-		uuids = append(uuids, inst.UUID)
-	}
-	c.q.addAfter(depKey(dep.ID), c.retryBackoff)
-	return c.pushRemoveOnline(insts, uuids)
 }
 
 // checkGeneration keeps a multi-node unit's generation whole. A collective

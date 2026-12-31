@@ -31,7 +31,7 @@ specs:
   # Pulled in this order (ADR 0038): Quay first, then Docker Hub.
   image_sources:
   - quay.io/gpuworks/gpuworks-runner:cuda13.0-strata0.1.59-r6@sha256:2de9b7d2d60c4b9873c896c76c260ef95288281d4f8dbf0ce03c9e66c02b4715
-  weights: &primary_weights
+  weights:
     quantization: gsq-rco iq2_xxs
     sources:
     - huggingface:
@@ -70,7 +70,17 @@ specs:
   components:
   - name: target
     role: primary
-    weights: *primary_weights
+    weights:
+      quantization: gsq-rco iq2_xxs
+      sources:
+      - huggingface:
+          repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
+          revision: 5e042f7dedce05f1e0acc940ada7a72e4d100ea9
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00006.gguf
+      - modelscope:
+          repo_id: ISTA-DASLab/DeepSeek-V4.1-Flash-1017-GSQ-RCO-GGUF
+          revision: bbc71dd470aee2e7aebcbb855d24326af3fff55a
+          subfolder: DeepSeek-V4.1-Flash-1017-GSQ-RCO-IQ2_XXS-00001-of-00006.gguf
     weight_bytes: 5780704
     mount_path: /model
   - name: shard2

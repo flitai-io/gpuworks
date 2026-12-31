@@ -76,6 +76,14 @@ func (c *Controller) autoPlaceUnit(ctx context.Context, deployment *unitDeployme
 		unfitRanks = append(unfitRanks, i)
 	}
 	if len(unfitRanks) == 0 {
+		for _, rank := range unit.Ranks() {
+			if node := nodes[rank.NodeUUID]; node != nil && role != "" && c.store.HasActivePDGPUReservation(dep.ID, role, node.ID, c.now()) {
+				// Cards on this healthy, uncordoned node are reserved for this
+				// PD role (ADR 0159): do not move the unit away while the hold
+				// is live, even if cards are temporarily busy waiting on drain.
+				return false, nil
+			}
+		}
 		refused, why, err := c.unitTrial(deployment, model).Unit(ctx, role, planning.PDUnit{}, unit, nodes)
 		if err != nil || refused == "" {
 			return false, err

@@ -400,6 +400,25 @@ type MonitorPD struct {
 	PrefillStageP95Ms *float64 `json:"prefill_stage_p95_ms"`
 	// KVTransfer is the engine's own KV transfer statistics.
 	KVTransfer MonitorPDKVTransfer `json:"kv_transfer"`
+	// Roles holds per-role facts (prefill, decode) over the requested window
+	// (60s or 5m) for external controllers (ADR 0159). Missing values are null.
+	Roles []MonitorPDRole `json:"roles,omitempty"`
+}
+
+// MonitorPDRole holds per-role saturation and latency facts for one PD role
+// over the requested observation window (ADR 0159). Numeric signals and as_of
+// are nil (serialized as JSON null) when no samples exist, never 0.
+type MonitorPDRole struct {
+	Role               string   `json:"role"`
+	Running            *float64 `json:"running"`
+	Waiting            *float64 `json:"waiting"`
+	QueueP95Ms         *float64 `json:"queue_p95_ms"`
+	TTFTP95Ms          *float64 `json:"ttft_p95_ms"`
+	PrefillP95Ms       *float64 `json:"prefill_p95_ms"`
+	KVUsage            *float64 `json:"kv_usage"`
+	TPOTP95Ms          *float64 `json:"tpot_p95_ms"`
+	AsOf               *int64   `json:"as_of"`
+	ReportingInstances int      `json:"reporting_instances"`
 }
 
 // MonitorPDKVTransfer is the decode instances' KV transfer over the window,

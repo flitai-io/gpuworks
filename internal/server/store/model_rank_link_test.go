@@ -283,9 +283,9 @@ func TestLocalRankLinksMigrationKeepsExistingArtifactsVisible(t *testing.T) {
 	if err := db.Create(&m).Error; err != nil {
 		t.Fatal(err)
 	}
-	v := migrationByVersion(t, 356)
+	v := migrationByVersion(t, 358)
 	if v.Name != "local_rank_links" {
-		t.Fatalf("migration 356 is %q", v.Name)
+		t.Fatalf("migration 358 is %q", v.Name)
 	}
 	checkMarker := func(want int64) {
 		t.Helper()

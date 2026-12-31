@@ -30,7 +30,7 @@ var chartMetricRename = map[string]string{
 // (rather than trusting monitor.BuildService's own not-found error, an
 // unexported type this package cannot type-assert against) so a missing id
 // maps cleanly to Deps.NotFound and, from there, to the endpoint's 404.
-func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duration) (dto.MonitorDeployment, error) {
+func (s *Service) buildDeployment(ctx context.Context, id uint, rng, window time.Duration) (dto.MonitorDeployment, error) {
 	now := s.deps.now()
 	inv, err := s.deps.Inventory(ctx)
 	if err != nil {
@@ -41,7 +41,7 @@ func (s *Service) buildDeployment(ctx context.Context, id uint, rng time.Duratio
 		return dto.MonitorDeployment{}, s.deps.NotFound
 	}
 	deps := s.depsFor(inv, now)
-	snap, err := monitor.BuildService(ctx, deps, id, rng)
+	snap, err := monitor.BuildServiceWithWindow(ctx, deps, id, rng, window)
 	if err != nil {
 		return dto.MonitorDeployment{}, err
 	}
@@ -131,7 +131,33 @@ func pdDTO(pd monitor.PDWindow) *dto.MonitorPD {
 	for reason, n := range pd.Fallbacks {
 		out.Fallbacks[reason] = n
 	}
+	if len(pd.Roles) > 0 {
+		out.Roles = make([]dto.MonitorPDRole, 0, len(pd.Roles))
+		for _, r := range pd.Roles {
+			var asOf *int64
+			if !r.AsOf.IsZero() {
+				ms := r.AsOf.UnixMilli()
+				asOf = &ms
+			}
+			out.Roles = append(out.Roles, dto.MonitorPDRole{
+				Role:               r.Role,
+				Running:            collectedFloatPtr(r.HasRunning, round1(r.Running)),
+				Waiting:            collectedFloatPtr(r.HasWaiting, round1(r.Waiting)),
+				QueueP95Ms:         collectedFloatPtr(r.HasQueueP95, round1(r.QueueP95Sec*1000)),
+				TTFTP95Ms:          collectedFloatPtr(r.HasTTFTP95, round1(r.TTFTP95Sec*1000)),
+				PrefillP95Ms:       collectedFloatPtr(r.HasPrefillP95, round1(r.PrefillP95Sec*1000)),
+				KVUsage:            collectedFloatPtr(r.HasKVUsage, round3(r.KVUsage)),
+				TPOTP95Ms:          collectedFloatPtr(r.HasTPOTP95, round1(r.TPOTP95Sec*1000)),
+				AsOf:               asOf,
+				ReportingInstances: r.ReportingInstances,
+			})
+		}
+	}
 	return out
+}
+
+func round3(v float64) float64 {
+	return math.Round(v*1000) / 1000
 }
 
 // maxLogInstances bounds MonitorDeployment.LogInstances - the same ceiling

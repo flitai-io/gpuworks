@@ -65,6 +65,8 @@ func (t UnitTrial) Unit(ctx context.Context, role string, original, unit PDUnit,
 		launch.Topology = PreviewRankTopology(len(ranks), i, group.Ranks[node.ID])
 		if t.PD != nil {
 			t.PD.RankLaunch(t.Mode, role, unit, i, launch.Topology, PDRankPorts{}).Apply(&launch)
+			launch.ReservationDeploymentID = t.Deployment.ID
+			launch.ReservationRole = role
 			launch.Preview = true
 		}
 		_, refusal, err := PlanTemplateLaunch(ctx, t.Store, t.Networks, node, launch, layer)

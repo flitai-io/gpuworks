@@ -149,6 +149,8 @@ var writeRouteDocs = map[string]string{
 
 	"PUT /api/v1/deployments/{}/pd": "PD 部署调整各角色副本（`roles.<role>.units`）与 `fallback`；`mode`、角色的 `tp`/`pp`、`kv_load_failure` 不可变（`PD_IMMUTABLE`）；放置在请求期间已被别的写入改动 409 `REPLICAS_CHANGED`，不写入任何改动；非 PD 部署 400 `PD_NOT_PD`",
 
+	"PUT /api/v1/deployments/{}/pd/scale": "PD 部署按数量独立扩缩一个或两个角色（ADR 0159）：请求体 `roles.<role>.{from,to}`，可选 `remove`（要缩掉的实例 UUID）、`drain_timeout_seconds`（0–3600，默认 300，最短排水宽限 3 秒）、`reason`（仅记入时间线）。所有角色已等于 `to` 返回 200 且不改状态（重试安全）；所有角色等于 `from` 时执行；其余 409 `PD_SCALE_COUNT_MISMATCH`。按数量扩容仅适用于自动放置且单实例不跨节点的部署（否则 400 `PD_SCALE_GROW_REQUIRES_AUTO`），缩容不受此限。满卡切换时按卡在 `pd_gpu_reservations` 保留本次释放的整卡（外部平台租借节点返回 409 `PD_SCALE_RESERVE_EXTERNAL_LEASE`）。权限 `deployments.operate`；部署详情 `pd.roles[]` 另带 `draining` 与 `nearest_drain_deadline`",
+
 	"PUT /api/v1/deployments/{}/placement-mode": "切换多机或 PD 部署的放置方式：请求体 `{\"mode\":\"auto\"}` 或 `{\"mode\":\"manual\"}`，不重启实例，单元沿用现有节点；切到 `auto` 同时去掉 PD 单元钉住的卡；200 返回部署详情（`placement_mode` 为新值）。`mode` 不是这两个值 400 `FIELD_INVALID`（`params.field` 为 `mode`），单机部署 400 `PLACEMENT_MODE_SHAPE`，PD 部署切到 `auto` 时放置在请求期间已被改动 409 `REPLICAS_CHANGED`，部署不存在 404；见[自动放置多机与 PD 部署](#自动放置多机与-pd-部署)",
 
 	"PUT /api/v1/deployments/{}/replicas": "单机部署修改副本数（增加时可加 `place_on` 指定新副本首次启动的节点），手动放置的多机部署修改副本节点列表，自动放置的多机部署按副本数增减（`place_on` 为新副本各 rank 的节点）；完整字段与条件见[普通部署的副本调整](#普通部署的副本调整)。会超出租户的[计数上限](#计数上限)时 409 `LIMIT_EXCEEDED`，什么都不写。",

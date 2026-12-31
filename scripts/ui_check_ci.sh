@@ -110,7 +110,7 @@ if [ -n "${UI_CHECK_BASE_REF:-}" ]; then
   # Harness-only changes have no page owner. Exercise the fixtures and a real picker.
   if [ "$(cat "$work/affected.json")" = "[]" ] &&
      changed scripts/ui_check_ci.sh scripts/ui_antd_inventory.mjs .github/workflows/ui-check.yml .gitlab-ci.yml \
-       test/e2e/model_picker_height ui/tests/browser/{ui-check,page-states,popup-rules,rule-fixtures}.mjs; then
+       test/e2e/model_picker_height ui/tests/browser/{ui-check,page-states,settle-report,popup-rules,rule-fixtures}.mjs; then
     echo '["/deploy"]' > "$work/affected.json"
   fi
   echo "ui-check: pages to walk: $(cat "$work/affected.json")"

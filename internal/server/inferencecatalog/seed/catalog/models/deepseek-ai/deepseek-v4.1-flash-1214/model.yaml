@@ -1439,8 +1439,7 @@ specs:
 # The first start writes the engine's index of the model files to the managed
 # directory (about a minute), loading takes 30-70 s with a warm page cache and a
 # few minutes from a cold disk.
-- &maya_xs
-  name: maya-xs-nvidia-rtx4090-48g
+- name: maya-xs-nvidia-rtx4090-48g
   display_name_zh_cn: Ampere / Ada 48G ×1 · IQ1_S · Maya · 图像
   display_name_en: Ampere / Ada 48G ×1 · IQ1_S · Maya · images
   scenario: latency
@@ -1559,7 +1558,82 @@ specs:
 - name: maya-xs-nvidia-rtx3090-x2
   display_name_zh_cn: Ampere / Ada ≥24G ×2 · IQ1_S · Maya · 图像
   display_name_en: Ampere / Ada ≥24G ×2 · IQ1_S · Maya · images
-  <<: *maya_xs
+  scenario: latency
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-maya1.2.19-r4@sha256:48d1d92b5e2a9eb2dc1e083374fe09ba6384bdd9919728cad8f3e0fbd81621bb
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-maya1.2.19-r4@sha256:48d1d92b5e2a9eb2dc1e083374fe09ba6384bdd9919728cad8f3e0fbd81621bb
+  entrypoint:
+  - /opt/maya/gpuworks-entrypoint.sh
+  args:
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  # Context per conversation (KV is about 1126 B per token per card and slot).
+  - --max-context
+  - '262144'
+  - --parallel
+  - '4'
+  - --dspark
+  - 'on'
+  - --vision
+  - 'on'
+  # The Hugging Face repository holds more than one quant folder; the adapter
+  # is told which one to serve.
+  - --quant
+  - Maya-XS
+  weights:
+    quantization: maya-xs
+    sources:
+    # The ModelScope copy holds only the nine files this recipe reads (Maya-XS
+    # shards 1-5, the DSpark drafter and the vision tower), byte for byte the
+    # Hugging Face files below (SHA-256 checked), so the adapter sees a single
+    # quant folder. The Hugging Face repository also holds a partial Maya-S
+    # folder and refusal-directions/, which the platform downloads with it
+    # (a source selects a repository or one subfolder, not a file list); the
+    # adapter serves the Maya-XS folder named by --quant.
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-Maya-GGUF
+        revision: 59e986b5ae298e95e8be3f8fa8027841afa7c185
+    - huggingface:
+        repo_id: peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF
+        revision: 5e71ff63eef9af739a935b8577391a9487c625be
+  weight_bytes: 283345878680
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  dirs:
+  - name: maya-state
+    mount_path: /var/cache/maya
+    limit_bytes: 1073741824
+  api:
+    # The server listens only once the model is loaded.
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics/prometheus
+      # `inherit` accepts only vllm and sglang, so the llama.cpp style names
+      # are mapped one by one.
+      map:
+        'llamacpp:prompt_tokens_total': prompt_tokens_total
+        'llamacpp:prompt_tokens_cached_total': prompt_tokens_cache_hit_total
+        'llamacpp:tokens_predicted_total': generation_tokens_total
+        'llamacpp:requests_processing': requests_running
+        'llamacpp:requests_deferred': requests_waiting
+        'maya:requests_total': requests_success_total
+        'maya:drafts_offered_total': spec_draft_tokens_total
+        'maya:drafts_accepted_total': spec_accepted_tokens_total
+    # The last stream chunk carries timings, as in the Strata engine.
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}
   gpus:
     vendor: nvidia
     cc: '8.6..8.9'
@@ -1586,7 +1660,82 @@ specs:
 - name: maya-xs-nvidia-rtx5090-32g
   display_name_zh_cn: RTX 5090 32G ×1 · IQ1_S · Maya · 图像
   display_name_en: RTX 5090 32G ×1 · IQ1_S · Maya · images
-  <<: *maya_xs
+  scenario: latency
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-maya1.2.19-r4@sha256:48d1d92b5e2a9eb2dc1e083374fe09ba6384bdd9919728cad8f3e0fbd81621bb
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-maya1.2.19-r4@sha256:48d1d92b5e2a9eb2dc1e083374fe09ba6384bdd9919728cad8f3e0fbd81621bb
+  entrypoint:
+  - /opt/maya/gpuworks-entrypoint.sh
+  args:
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  # Context per conversation (KV is about 1126 B per token per card and slot).
+  - --max-context
+  - '262144'
+  - --parallel
+  - '4'
+  - --dspark
+  - 'on'
+  - --vision
+  - 'on'
+  # The Hugging Face repository holds more than one quant folder; the adapter
+  # is told which one to serve.
+  - --quant
+  - Maya-XS
+  weights:
+    quantization: maya-xs
+    sources:
+    # The ModelScope copy holds only the nine files this recipe reads (Maya-XS
+    # shards 1-5, the DSpark drafter and the vision tower), byte for byte the
+    # Hugging Face files below (SHA-256 checked), so the adapter sees a single
+    # quant folder. The Hugging Face repository also holds a partial Maya-S
+    # folder and refusal-directions/, which the platform downloads with it
+    # (a source selects a repository or one subfolder, not a file list); the
+    # adapter serves the Maya-XS folder named by --quant.
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-Maya-GGUF
+        revision: 59e986b5ae298e95e8be3f8fa8027841afa7c185
+    - huggingface:
+        repo_id: peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF
+        revision: 5e71ff63eef9af739a935b8577391a9487c625be
+  weight_bytes: 283345878680
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  dirs:
+  - name: maya-state
+    mount_path: /var/cache/maya
+    limit_bytes: 1073741824
+  api:
+    # The server listens only once the model is loaded.
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics/prometheus
+      # `inherit` accepts only vllm and sglang, so the llama.cpp style names
+      # are mapped one by one.
+      map:
+        'llamacpp:prompt_tokens_total': prompt_tokens_total
+        'llamacpp:prompt_tokens_cached_total': prompt_tokens_cache_hit_total
+        'llamacpp:tokens_predicted_total': generation_tokens_total
+        'llamacpp:requests_processing': requests_running
+        'llamacpp:requests_deferred': requests_waiting
+        'maya:requests_total': requests_success_total
+        'maya:drafts_offered_total': spec_draft_tokens_total
+        'maya:drafts_accepted_total': spec_accepted_tokens_total
+    # The last stream chunk carries timings, as in the Strata engine.
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}
   gpus:
     vendor: nvidia
     name: RTX[ _-]?5090
@@ -1608,7 +1757,82 @@ specs:
 - name: maya-xs-nvidia-rtx5090-96g
   display_name_zh_cn: RTX 5090 96G / PRO 6000 ×1 · IQ1_S · Maya · 图像
   display_name_en: RTX 5090 96G / PRO 6000 ×1 · IQ1_S · Maya · images
-  <<: *maya_xs
+  scenario: latency
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:cuda13.0-maya1.2.19-r4@sha256:48d1d92b5e2a9eb2dc1e083374fe09ba6384bdd9919728cad8f3e0fbd81621bb
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-maya1.2.19-r4@sha256:48d1d92b5e2a9eb2dc1e083374fe09ba6384bdd9919728cad8f3e0fbd81621bb
+  entrypoint:
+  - /opt/maya/gpuworks-entrypoint.sh
+  args:
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  # Context per conversation (KV is about 1126 B per token per card and slot).
+  - --max-context
+  - '262144'
+  - --parallel
+  - '4'
+  - --dspark
+  - 'on'
+  - --vision
+  - 'on'
+  # The Hugging Face repository holds more than one quant folder; the adapter
+  # is told which one to serve.
+  - --quant
+  - Maya-XS
+  weights:
+    quantization: maya-xs
+    sources:
+    # The ModelScope copy holds only the nine files this recipe reads (Maya-XS
+    # shards 1-5, the DSpark drafter and the vision tower), byte for byte the
+    # Hugging Face files below (SHA-256 checked), so the adapter sees a single
+    # quant folder. The Hugging Face repository also holds a partial Maya-S
+    # folder and refusal-directions/, which the platform downloads with it
+    # (a source selects a repository or one subfolder, not a file list); the
+    # adapter serves the Maya-XS folder named by --quant.
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-Maya-GGUF
+        revision: 59e986b5ae298e95e8be3f8fa8027841afa7c185
+    - huggingface:
+        repo_id: peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF
+        revision: 5e71ff63eef9af739a935b8577391a9487c625be
+  weight_bytes: 283345878680
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  dirs:
+  - name: maya-state
+    mount_path: /var/cache/maya
+    limit_bytes: 1073741824
+  api:
+    # The server listens only once the model is loaded.
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics/prometheus
+      # `inherit` accepts only vllm and sglang, so the llama.cpp style names
+      # are mapped one by one.
+      map:
+        'llamacpp:prompt_tokens_total': prompt_tokens_total
+        'llamacpp:prompt_tokens_cached_total': prompt_tokens_cache_hit_total
+        'llamacpp:tokens_predicted_total': generation_tokens_total
+        'llamacpp:requests_processing': requests_running
+        'llamacpp:requests_deferred': requests_waiting
+        'maya:requests_total': requests_success_total
+        'maya:drafts_offered_total': spec_draft_tokens_total
+        'maya:drafts_accepted_total': spec_accepted_tokens_total
+    # The last stream chunk carries timings, as in the Strata engine.
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}
   gpus:
     vendor: nvidia
     name: RTX[ _-]?(?:5090|PRO[ _-]?6000)
@@ -3096,8 +3320,7 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-- &maya_xs_s4000
-  name: maya-xs-mthreads-s4000-tp4
+- name: maya-xs-mthreads-s4000-tp4
   display_name_zh_cn: MTT S4000 ×4 · IQ1_S · Maya · 图像
   display_name_en: MTT S4000 ×4 · IQ1_S · Maya · images
   scenario: throughput
@@ -3180,7 +3403,52 @@ specs:
 - name: maya-xs-mthreads-s4000-tp8
   display_name_zh_cn: MTT S4000 ×8 · IQ1_S · Maya · 图像
   display_name_en: MTT S4000 ×8 · IQ1_S · Maya · images
-  <<: *maya_xs_s4000
+  engine: callable
+  image: quay.io/gpuworks/gpuworks-runner:musa5.2.0-s4000-maya1.2.35-r2@sha256:f2e4f10b85a865d512b837cde0058fcc235684e3b806a9be71aab11b1a8d5901
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.2.0-s4000-maya1.2.35-r2@sha256:f2e4f10b85a865d512b837cde0058fcc235684e3b806a9be71aab11b1a8d5901
+  entrypoint:
+  - /bin/sh
+  - /opt/maya/gpuworks-entrypoint.sh
+  weights:
+    quantization: maya-xs
+    sources:
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-Maya-GGUF
+        revision: 59e986b5ae298e95e8be3f8fa8027841afa7c185
+    - huggingface:
+        repo_id: peasantsmith/DeepSeek-V4.1-Flash-1214-Maya-GGUF
+        revision: 5e71ff63eef9af739a935b8577391a9487c625be
+  weight_bytes: 283345878680
+  gpus:
+    vendor: mthreads
+    name: (^|[^A-Za-z0-9])MTT[ _-]?S4000([^A-Za-z0-9]|$)
+  memlock_unlimited: true
+  start_timeout_sec: 3600
+  dirs:
+  - name: maya-state
+    mount_path: /var/cache/maya
+    limit_bytes: 1073741824
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics/prometheus
+      map:
+        'llamacpp:prompt_tokens_total': prompt_tokens_total
+        'llamacpp:prompt_tokens_cached_total': prompt_tokens_cache_hit_total
+        'llamacpp:tokens_predicted_total': generation_tokens_total
+        'llamacpp:requests_processing': requests_running
+        'llamacpp:requests_deferred': requests_waiting
+        'maya:requests_total': requests_success_total
+        'maya:drafts_offered_total': spec_draft_tokens_total
+        'maya:drafts_accepted_total': spec_accepted_tokens_total
+    request_stats:
+      timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+      timings.predicted_ms: {to: decode_seconds, scale: 0.001}
   scenario: latency
   args:
   - --engine

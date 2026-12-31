@@ -1,5 +1,7 @@
 package dto
 
+import "time"
+
 // DeploymentPD is the PD section of a deployment (ADR 0028).
 type DeploymentPD struct {
 	Mode          string `json:"mode"`
@@ -25,6 +27,13 @@ type DeploymentPDRole struct {
 	// why Ready can be short of Desired with nothing down. It is the
 	// deployment's asleep_replicas split by role.
 	Asleep int `json:"asleep,omitempty"`
+	// Draining counts non-headless instances of this role currently draining
+	// or stopping their containers (draining, removing, pending-removal).
+	// Convergence is ready == desired && draining == 0 (ADR 0159).
+	Draining int `json:"draining"`
+	// NearestDrainDeadline is the earliest drain deadline among draining
+	// instances of this role, omitted when none carries a deadline (ADR 0159).
+	NearestDrainDeadline *time.Time `json:"nearest_drain_deadline,omitempty"`
 	// MayBeEmpty says the mode runs with no instance of the role: it may be
 	// scaled to zero and sleep on its own.
 	MayBeEmpty bool               `json:"may_be_empty"`

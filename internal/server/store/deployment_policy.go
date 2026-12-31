@@ -44,6 +44,11 @@ type DeploymentPolicy struct {
 	// shipped values (DeploymentPolicyFromSetting overlays the defaults).
 	ForeignHeadroomPct      int   `json:"foreign_headroom_pct"`
 	ForeignHeadroomMinBytes int64 `json:"foreign_headroom_min_bytes"`
+	// PDReservationReleaseOnRetryExhausted controls whether full-card PD swap
+	// GPU reservations are released immediately when the target unit exhausts
+	// startup retries (true when nil/unset) rather than held until the 10m
+	// post-release expiry (ADR 0159).
+	PDReservationReleaseOnRetryExhausted *bool `json:"pd_reservation_release_on_retry_exhausted,omitempty"`
 }
 
 // Bounds. A zero or negative value is never accepted: the timeout decides when
@@ -114,6 +119,16 @@ func ValidateDeploymentPolicy(p DeploymentPolicy) error {
 		}
 	}
 	return nil
+}
+
+// ReleasePDReservationOnRetryExhausted reports whether PD GPU reservations
+// should be released immediately once a waiting unit exhausts startup retries.
+// Defaults to true when unset (ADR 0159).
+func (p DeploymentPolicy) ReleasePDReservationOnRetryExhausted() bool {
+	if p.PDReservationReleaseOnRetryExhausted == nil {
+		return true
+	}
+	return *p.PDReservationReleaseOnRetryExhausted
 }
 
 // PendingTimeout is the configured timeout as a duration.

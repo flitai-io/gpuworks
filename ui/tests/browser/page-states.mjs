@@ -7,14 +7,15 @@ import { watchSharedWorkerScripts } from "./shared-worker-idle.mjs";
 // whole timeout. Count the requests a page still waits for here instead, and
 // leave out the ones that do not come back.
 const tracked = new WeakMap();
-const quietFor = 500, domQuietFor = 300, settleWithin = 8000;
+const quietFor = 500, domQuietFor = 300;
+export const settleWithin = 8000;
 
 // track starts counting a page's requests. Call it before the first
 // navigation; settle calls it too, for a page that was not registered.
 export function track(page) {
   let net = tracked.get(page);
   if (net) return net;
-  net = { open: new Set(), changed: Date.now() };
+  net = { open: new Set(), changed: Date.now(), waits: [] };
   const touch = () => { net.changed = Date.now(); };
   page.on("request", (request) => {
     if (["eventsource", "websocket"].includes(request.resourceType())) return;
@@ -42,34 +43,60 @@ function hasPendingRequests(net) {
   return net.open.size > 0;
 }
 
+// What the page still did when the wait ran out. Paths only: a query can hold a token.
+function stillBusy(net, now) {
+  if (hasPendingRequests(net)) {
+    const requests = [...net.open].map((request) => {
+      let path = request.url();
+      try { path = new URL(path).pathname; } catch { path = path.split(/[?#]/)[0]; }
+      return `${request.method()} ${path}`;
+    });
+    return { reason: "requests", requests: [...new Set(requests)].slice(0, 5) };
+  }
+  return { reason: now - net.changed < quietFor ? "new-requests" : "page-changing", requests: [] };
+}
+
+// takeWaits hands over the page's waits since the last call: how long each took
+// and, for one that ran out before the page came to rest, what it was busy with.
+export function takeWaits(page) {
+  return track(page).waits.splice(0);
+}
+
 // domQuiet resolves in the page once nothing in the document has changed for
-// quietMs, or after capMs. A response is followed by a render, and a render can
-// mount a part that asks for more, so the network alone does not say the page
-// has stopped.
+// quietMs (true), or after capMs (false). A response is followed by a render,
+// and a render can mount a part that asks for more, so the network alone does
+// not say the page has stopped.
 const domQuiet = ([quietMs, capMs]) => new Promise((resolve) => {
   let timer;
-  const done = () => { observer.disconnect(); clearTimeout(cap); resolve(); };
-  const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(done, quietMs); });
+  const done = (quiet) => { observer.disconnect(); clearTimeout(timer); clearTimeout(cap); resolve(quiet); };
+  const observer = new MutationObserver(() => { clearTimeout(timer); timer = setTimeout(done, quietMs, true); });
   observer.observe(document.documentElement, { subtree: true, childList: true, attributes: true, characterData: true });
-  timer = setTimeout(done, quietMs);
-  const cap = setTimeout(done, capMs);
+  timer = setTimeout(done, quietMs, true);
+  const cap = setTimeout(done, capMs, false);
 });
 
 // settle returns once the page waits for no request, has asked for nothing
 // new for quietFor (counted from the call, so that a click's own requests are
-// seen) and has then stopped changing, or after settleWithin at the latest.
+// seen) and has then stopped changing, or after settleWithin at the latest. A
+// wait that ran out is not a fault by itself, but the state looked at next may
+// be half loaded, so it is kept for takeWaits.
 export async function settle(page) {
   const net = track(page);
   const start = Date.now();
   const left = () => settleWithin - (Date.now() - start);
+  let rested = false;
   while (left() > 0) {
     const now = Date.now();
     if (hasPendingRequests(net) || now - Math.max(net.changed, start) < quietFor) { await page.waitForTimeout(50); continue; }
     const seen = net.changed;
-    // A navigation under way replaces the document the observer runs in.
-    await page.evaluate(domQuiet, [domQuietFor, Math.max(left(), 0)]).catch(() => {});
-    if (net.changed === seen && !hasPendingRequests(net)) break;
+    // A navigation under way replaces the document the observer runs in: that
+    // says nothing about the new document, so look again.
+    const quiet = await page.evaluate(domQuiet, [domQuietFor, Math.max(left(), 0)]).catch(() => null);
+    if (quiet === null) { await page.waitForTimeout(50); continue; }
+    if (quiet === true && net.changed === seen && !hasPendingRequests(net)) { rested = true; break; }
   }
+  const now = Date.now();
+  net.waits.push({ ms: now - start, ...(rested ? {} : stillBusy(net, now)) });
   await page.waitForTimeout(500);
 }
 

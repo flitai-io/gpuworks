@@ -562,9 +562,13 @@
       "INSTANCE_STATUS_UPDATED": "State reported as {{state}}",
       "INSTANCE_SLEEP_RESULT": "Sleep transition {{result}} (L{{level}})",
       "INSTANCE_EARLIER_ATTEMPT_ENDED": "An earlier container ({{container}}) ended as {{state}}; this instance runs a newer one",
+      "INSTANCE_DRAIN_COMPLETED": "Drain finished ({{duration}})",
+      "INSTANCE_DRAIN_TIMED_OUT": "Drain timed out after {{duration}} ({{in_flight}} in flight)",
       "PD_HANDOFF_VERIFIED": "KV handoff verified: {{bytes}} over {{transport}}",
       "PD_HANDOFF_NOT_RDMA": "KV handoff did not use RDMA: {{bytes}} moved, only {{rdmaBytes}} counted on the RDMA ports",
       "PD_HANDOFF_FAILED": "KV handoff failed ({{reason}})",
+      "PD_GPU_RESERVATION_CREATED": "Reserved {{count}} GPU(s) for {{role}} role swap",
+      "PD_GPU_RESERVATION_RELEASED": "Released {{count}} reserved GPU(s) for {{role}} ({{reason}})",
       "PD_GROUP_RESTARTED": "Group restart requested for {{instances}} instances",
       "DEPLOYMENT_RESTARTED": "Restart requested for {{instances}} instances",
       "DEPLOYMENT_ROLLING_RESTARTED": "Rolling restart requested for {{replicas}} replicas",
@@ -617,6 +621,13 @@
       "tcp": "TCP",
       "local": "the local host",
       "unmeasured": "an unmeasured transport"
+    },
+    "reservationReleaseReason": {
+      "expired": "expired",
+      "unit_removed": "unit removed",
+      "retry_exhausted": "retry budget exhausted",
+      "deployment_stopped": "deployment stopped",
+      "deployment_deleted": "deployment deleted"
     },
     "progressAria": "Stage in progress",
     "bytesUnknown": "The runtime did not report total bytes; progress follows stage logs.",

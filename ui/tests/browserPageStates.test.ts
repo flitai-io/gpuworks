@@ -11,7 +11,7 @@ test("browser walker yields a full-page detail before returning to the parent", 
   const page = {
     goto: async (next: string) => { url = next; visits.push(next); },
     url: () => url,
-    on: () => {}, evaluate: async () => {},
+    on: () => {}, evaluate: async () => true,
     waitForTimeout: async (ms: number) => { t.mock.timers.tick(ms); },
     locator: (selector: string) => selector.startsWith("tbody") ? { first: () => firstLink } : { count: async () => 0, locator: () => ({ count: async () => 0 }) },
   };
@@ -29,7 +29,7 @@ test("browser walker opens a page's first two expandable rows one at a time and 
   const button = (i: number) => ({ click: async () => { open[i] = !open[i]; }, getAttribute: async () => String(open[i]) });
   let asked = "";
   const page = {
-    goto: async () => {}, url: () => "http://example.test/providers", on: () => {}, evaluate: async () => {},
+    goto: async () => {}, url: () => "http://example.test/providers", on: () => {}, evaluate: async () => true,
     waitForTimeout: async (ms: number) => { t.mock.timers.tick(ms); },
     locator: (selector: string) => selector === "main"
       ? { locator: (rows: string) => { asked = rows; return { count: async () => open.length, nth: (i: number) => ({ elementHandle: async () => button(i) }) }; } }

@@ -18,6 +18,8 @@ export const instanceEventCodes = [
   "INSTANCE_SLEEP_RESULT",
   "INSTANCE_REMOVED",
   "INSTANCE_EARLIER_ATTEMPT_ENDED",
+  "INSTANCE_DRAIN_COMPLETED",
+  "INSTANCE_DRAIN_TIMED_OUT",
 ] as const;
 
 const knownInstanceEventCodes = new Set<string>(instanceEventCodes);
@@ -40,6 +42,8 @@ export const lifecycleEventCodes = [
   "PD_HANDOFF_VERIFIED",
   "PD_HANDOFF_NOT_RDMA",
   "PD_HANDOFF_FAILED",
+  "PD_GPU_RESERVATION_CREATED",
+  "PD_GPU_RESERVATION_RELEASED",
   "PD_GROUP_RESTARTED",
   "DEPLOYMENT_RESTARTED",
   "DEPLOYMENT_ROLLING_RESTARTED",
@@ -67,9 +71,14 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
   const fromBytes = numberParam(event, "from_bytes");
   const toBytes = numberParam(event, "to_bytes");
   const transport = paramText(event, "transport");
+  const rawReason = paramText(event, "reason");
   // A rebuild or give-up entry's reason: its failed attempt's coded reason
   // when the entry carries one, else the English message it recorded.
-  const reason = attemptFailureText(tCommon, event.params?.failure, paramText(event, "reason"));
+  const reason =
+    code === "PD_GPU_RESERVATION_RELEASED" && rawReason
+      ? t(`instance.reservationReleaseReason.${rawReason}`, { defaultValue: rawReason })
+      : attemptFailureText(tCommon, event.params?.failure, rawReason);
+  const rawRole = paramText(event, "role");
   const text = t(`instance.event.${code}`, {
     required_gib: paramText(event, "required_gib"),
     available_gib: paramText(event, "available_gib"),
@@ -85,6 +94,7 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
     pending: numberParam(event, "pending") ?? "",
     replicas: numberParam(event, "replicas") ?? "",
     replica: replicaLabel(t, event),
+    role: rawRole ? t(`detail.pd.role.${rawRole}`, { defaultValue: rawRole }) : "",
     instance: paramText(event, "instance").slice(0, 8),
     attempts: numberParam(event, "attempts") ?? "",
     attempt: numberParam(event, "attempt") ?? "",
@@ -140,14 +150,17 @@ function numberParam(event: InstanceEvent, name: string): number | undefined {
   return typeof value === "number" && Number.isFinite(value) ? value : undefined;
 }
 
-export function phaseDurationText(event: InstanceEvent, t: TFunction): string {
-  const ms = numberParam(event, "prev_duration_ms");
+function formatDurationMS(ms: number | undefined, t: TFunction): string {
   if (ms == null) return "";
   if (ms < 1000) return t("instance.duration.ms", { value: Math.max(0, Math.round(ms)) });
   const seconds = ms / 1000;
   if (seconds < 90) return t("instance.duration.seconds", { value: seconds < 10 ? seconds.toFixed(1) : Math.round(seconds) });
   const minutes = Math.floor(seconds / 60);
   return t("instance.duration.minutes", { minutes, seconds: Math.round(seconds - minutes * 60) });
+}
+
+export function phaseDurationText(event: InstanceEvent, t: TFunction): string {
+  return formatDurationMS(numberParam(event, "prev_duration_ms"), t);
 }
 
 export function phaseTransferSize(event: InstanceEvent): string {
@@ -249,7 +262,9 @@ function eventBodyText(
   const result = paramText(event, "result");
   // A container is named by the short form of its ID, as docker ps shows it.
   const container = paramText(event, "container_id").slice(0, 12);
-  let text = t(key, { state, result, level: level ?? "", container, defaultValue: "" });
+  const duration = formatDurationMS(numberParam(event, "duration_ms"), t as unknown as TFunction);
+  const inFlight = event.params?.in_flight_unknown === true ? "?" : (numberParam(event, "in_flight") ?? "?");
+  let text = t(key, { state, result, level: level ?? "", container, duration, in_flight: inFlight, defaultValue: "" });
   if (!text || text === key) text = event.message?.trim() || code;
 
   if (code === "INSTANCE_STATUS_UPDATED") {

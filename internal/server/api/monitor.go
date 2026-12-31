@@ -176,6 +176,21 @@ func (a *apiHandlers) monitorOverview(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, out)
 }
 
+// monitorPDWindows is the fixed set of PD role observation windows accepted
+// by GET /api/v1/monitor/deployments/{id}?window=... (ADR 0159).
+var monitorPDWindows = map[string]time.Duration{
+	"60s": 60 * time.Second,
+	"5m":  5 * time.Minute,
+}
+
+func parseMonitorPDWindow(raw string) (time.Duration, bool) {
+	if raw == "" {
+		return 0, true
+	}
+	d, ok := monitorPDWindows[raw]
+	return d, ok
+}
+
 // monitorDeployment serves GET /api/v1/monitor/deployments/{id}.
 func (a *apiHandlers) monitorDeployment(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
@@ -187,11 +202,30 @@ func (a *apiHandlers) monitorDeployment(w http.ResponseWriter, r *http.Request) 
 	if !ok {
 		return
 	}
+	pdWindow, ok := parseMonitorPDWindow(r.URL.Query().Get("window"))
+	if !ok {
+		writeProductError(w, http.StatusBadRequest, ErrorMonitorRangeInvalid, "window must be 60s or 5m", map[string]any{"field": "window", "detail": "window must be 60s or 5m"})
+		return
+	}
 	if svc == nil {
 		writeErr(w, http.StatusNotFound, ErrMonitorDeploymentNotFound)
 		return
 	}
-	out, err := svc.Deployment(r.Context(), id, rng)
+	var (
+		out dto.MonitorDeployment
+		err error
+	)
+	if pdWindow > 0 {
+		if wsvc, ok := svc.(interface {
+			DeploymentWithWindow(context.Context, uint, time.Duration, time.Duration) (dto.MonitorDeployment, error)
+		}); ok {
+			out, err = wsvc.DeploymentWithWindow(r.Context(), id, rng, pdWindow)
+		} else {
+			out, err = svc.Deployment(r.Context(), id, rng)
+		}
+	} else {
+		out, err = svc.Deployment(r.Context(), id, rng)
+	}
 	if err != nil {
 		if errors.Is(err, ErrMonitorDeploymentNotFound) {
 			a.writeMonitorDeploymentGone(w, id, err)

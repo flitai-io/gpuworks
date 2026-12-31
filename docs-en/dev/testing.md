@@ -354,7 +354,8 @@ GitLab's nightly) on master, for comparison with GitLab's result for the same co
 self-hosted runner. Three more workflows cover GitLab's other non-L4 jobs: `docs.yml` (the docs site build,
 triggered by pull requests that touch the docs; it fetches the OINK theme from the public `gpuworks_website` repository),
 `ui-check.yml` (the UI walk, triggered by pull requests that touch the UI and nightly, with the report
-uploaded as an artifact) and `release.yml` (release packages, see the
+uploaded as an artifact; when a nightly run fails, times out or is cancelled, a separate job opens a GitHub issue,
+or comments on the one still open) and `release.yml` (release packages, see the
 [release guide](release.md#github-actions-发布)). L4 still runs only in GitLab.
 `ha-guards.yml` has no GitLab counterpart: it runs the high-availability guards (`make test-ha-guards`, see above) in the merge queue only, with a repository secret and self-hosted runners labelled `ha-helper`.
 `ci.yml` runs in the merge queue too (`merge_group`), with the same gates on the commit about to merge: a check the queue requires that no workflow runs on `merge_group` never reports, and the queue waits on it until it times out. `ci.yml` gives the change scope a base on pull requests only, not in the queue, so every suite runs there and the docs-only relaxation does not apply. `check_ci_yaml.sh` guards the trigger and rejects a job or step skipped by event, or a base for the change scope in the queue.
@@ -602,7 +603,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: 4f52855892d1c9ab21e78026c739be0449ccbc6dd3254f908bddf39e79c29622 ## GitLab MR Pipeline Splitting -->
 
-<!-- translation-source-sha256: a1e885b2f33b2f1d33de71e7930c0d2b39fe23850f0d26cbce26be33f892c48d ## GitHub Actions Mirror Gates -->
+<!-- translation-source-sha256: 00b9748b8ab2d71803e804790f8ebc6373a8735c6fb0da1271a24d7c0d40b03e ## GitHub Actions Mirror Gates -->
 
 <!-- translation-source-sha256: e12c420580a026eab4fafeb319daa9209ab7ed163022dba94ccd960f2780d879 ### Suites a docs-only PR skips (a gate relaxation) -->
 

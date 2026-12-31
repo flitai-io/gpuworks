@@ -223,15 +223,26 @@ func staleAtServe(asOfMS int64, now time.Time) bool {
 	return monitor.StaleAt(asOf, now)
 }
 
-// Deployment serves the /monitor/deployments/{id} snapshot. See Overview's
-// doc comment for why compute runs under a detached, timeout-bounded
-// context.
+// Deployment serves the /monitor/deployments/{id} snapshot using the default
+// 5-minute PD role observation window. See Overview's doc comment for why
+// compute runs under a detached, timeout-bounded context.
 func (s *Service) Deployment(ctx context.Context, id uint, rng time.Duration) (dto.MonitorDeployment, error) {
-	out, err := s.deployment.Get(ctx, "service", strconv.FormatUint(uint64(id), 10), rng.String(), func(computeCtx context.Context) (dto.MonitorDeployment, error) {
+	return s.DeploymentWithWindow(ctx, id, rng, monitor.DiagnosisWindow)
+}
+
+// DeploymentWithWindow serves /monitor/deployments/{id} with an explicit PD
+// role observation window (60s or 5m, ADR 0159), keyed separately in the SWR
+// cache so 60s and 5m callers never alias.
+func (s *Service) DeploymentWithWindow(ctx context.Context, id uint, rng, window time.Duration) (dto.MonitorDeployment, error) {
+	if window <= 0 {
+		window = monitor.DiagnosisWindow
+	}
+	cacheKey := rng.String() + "|" + window.String()
+	out, err := s.deployment.Get(ctx, "service", strconv.FormatUint(uint64(id), 10), cacheKey, func(computeCtx context.Context) (dto.MonitorDeployment, error) {
 		detached, cancel := detachedContext(computeCtx)
 		defer cancel()
 		read, cover := s.readMetrics(detached)
-		out, err := read.buildDeployment(detached, id, rng)
+		out, err := read.buildDeployment(detached, id, rng, window)
 		out.Coverage = out.Coverage.Join(cover())
 		return out, err
 	})

@@ -298,6 +298,7 @@ var routeEffects = map[string]aihelper.Effect{
 	"PUT /api/v1/deployments/{id}/health-check":                  effectRecoverable,
 	"PUT /api/v1/deployments/{id}/node-replacement":              effectRecoverable,
 	"PUT /api/v1/deployments/{id}/pd":                            effectRecoverable,
+	"PUT /api/v1/deployments/{id}/pd/scale":                      effectRecoverable,
 	"PUT /api/v1/deployments/{id}/placement-mode":                effectRecoverable,
 	"PUT /api/v1/deployments/{id}/replicas":                      effectRecoverable,
 	"PUT /api/v1/deployments/{id}/requirements":                  effectRecoverable,

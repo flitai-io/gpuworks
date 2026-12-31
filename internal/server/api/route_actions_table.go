@@ -329,6 +329,7 @@ var coreRouteActions = map[string]auth.Action{
 	"POST /api/v1/deployments/{id}/stop":             auth.ActionDeploymentsOperate,
 	"POST /api/v1/deployments/{id}/start":            auth.ActionDeploymentsOperate,
 	"PUT /api/v1/deployments/{id}/pd":                auth.ActionDeploymentsUpdate,
+	"PUT /api/v1/deployments/{id}/pd/scale":          auth.ActionDeploymentsOperate,
 	"PUT /api/v1/deployments/{id}/replicas":          auth.ActionDeploymentsOperate,
 	"POST /api/v1/deployments/{id}/restart":          auth.ActionDeploymentsOperate,
 	"POST /api/v1/deployments/{id}/units/retry":      auth.ActionDeploymentsOperate,

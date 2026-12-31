@@ -562,9 +562,13 @@
       "INSTANCE_STATUS_UPDATED": "状态上报为{{state}}",
       "INSTANCE_SLEEP_RESULT": "休眠转换{{result}}（L{{level}}）",
       "INSTANCE_EARLIER_ATTEMPT_ENDED": "更早的容器（{{container}}）已结束，状态为{{state}}；本实例运行的是更新的容器",
+      "INSTANCE_DRAIN_COMPLETED": "排水完成（{{duration}}）",
+      "INSTANCE_DRAIN_TIMED_OUT": "排水超时，耗时 {{duration}}（仍有 {{in_flight}} 个在途）",
       "PD_HANDOFF_VERIFIED": "KV 交接已验证：经 {{transport}} 传输 {{bytes}}",
       "PD_HANDOFF_NOT_RDMA": "KV 交接没有走 RDMA：传输了 {{bytes}}，RDMA 端口只统计到 {{rdmaBytes}}",
       "PD_HANDOFF_FAILED": "KV 交接失败（{{reason}}）",
+      "PD_GPU_RESERVATION_CREATED": "已为 {{role}} 角色切换保留 {{count}} 张卡",
+      "PD_GPU_RESERVATION_RELEASED": "已释放 {{role}} 角色的 {{count}} 张保留卡（{{reason}}）",
       "PD_GROUP_RESTARTED": "已请求整组重启，共 {{instances}} 个实例",
       "DEPLOYMENT_RESTARTED": "已请求重启，共 {{instances}} 个实例",
       "DEPLOYMENT_ROLLING_RESTARTED": "已请求滚动重启，共 {{replicas}} 个副本",
@@ -617,6 +621,13 @@
       "tcp": "TCP",
       "local": "本机",
       "unmeasured": "未计量的传输"
+    },
+    "reservationReleaseReason": {
+      "expired": "已过期",
+      "unit_removed": "副本已移除",
+      "retry_exhausted": "重试次数耗尽",
+      "deployment_stopped": "部署已停止",
+      "deployment_deleted": "部署已删除"
     },
     "progressAria": "阶段进行中",
     "bytesUnknown": "运行时未提供字节总量，按阶段日志推进",

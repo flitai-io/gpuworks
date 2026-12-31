@@ -258,7 +258,7 @@ func (t *timedTx) Rollback() error { return t.committer.Rollback() }
 
 // batchDeleteStatements is how many statements DeleteModels runs for a batch
 // of models that each have file rows and a stopped deployment.
-const batchDeleteStatements = 18
+const batchDeleteStatements = 19
 
 // The write lock's hold time is what the scale test measures, and a loaded
 // machine stretches it; what makes it short is that the batch runs the same

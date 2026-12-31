@@ -193,6 +193,14 @@ item. A popup outside the viewport, text extending beyond a row or overlapping
 other text in the same or a different row, clipped lines and a hidden label or badge fail the check.
 Search results that need a query are covered by the component gallery.
 
+Each step waits up to 8 seconds for the page to come to rest: no open request,
+nothing new asked for, no change in the document. A page still busy by then is
+looked at anyway, and may be half loaded. The log says so in an `! unsettled`
+line with the build (`head` or `base`), the state and the open requests, and the
+report lists these states. `settle.json` also has the number of waits and the
+slowest one that did come to rest. This does not fail the check; read the
+findings of such a state with it in mind.
+
 It also fails on a button no scrolling brings into the window, one cut off or
 covered, a centred dialog over 80% of the window or whose footer buttons are out
 of view (checked again in a 560px high window), and a console error or failed
@@ -577,7 +585,7 @@ Resource names that open a drawer use the native link button variant (`variant="
 
 <!-- translation-source-sha256: 177ef0339a5a852439b51cc953b30ef9f70fea297eab06ddbba3e2a54a3de391 ## Light and dark theme -->
 
-<!-- translation-source-sha256: 4e248adbeb9761547c0cef29281742aa943c230d79ac6250d5cac5c472819f5c ## Verification -->
+<!-- translation-source-sha256: 64ca25f799813f6c25fd8ae0e3f674ef621e353948c8ea153ae3333ff79935aa ## Verification -->
 
 <!-- translation-source-sha256: 6ba1bee84dfcfa70c1c456318219a6e4ad6b1a61755327af8b5f06446c756fce ## Migration close-out checklist -->
 

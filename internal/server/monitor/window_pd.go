@@ -92,6 +92,10 @@ type PDWindow struct {
 	TransferBytesPerSec float64
 	TransferFailed      float64
 	TransferExpired     float64
+
+	// Roles holds per-role facts (prefill, decode) over the requested
+	// observation window (60s or 5m) for external controllers (ADR 0159).
+	Roles []PDRoleWindow
 }
 
 // PDSeries is what a PD deployment's window reads beyond WindowSeries.

@@ -127,8 +127,12 @@ func (s *Store) EditDeployment(a Audit, read *Deployment, readReqs nodelabel.Req
 		if edit.LaunchConfigChanged {
 			updates["launch_config_changed_at"] = now
 		}
-		if err := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error; err != nil {
-			return err
+		res := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND placement = ?", id, read.Placement).Updates(updates)
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return ErrStateChanged
 		}
 		if edit.Requirements != nil {
 			if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Delete(&DeploymentNodeRequirement{}).Error; err != nil {

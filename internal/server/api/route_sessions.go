@@ -518,6 +518,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"PUT /api/v1/deployments/{id}/health-check":                  routeSessionDisplay,
 	"PUT /api/v1/deployments/{id}/node-replacement":              routeControlPlane,
 	"PUT /api/v1/deployments/{id}/pd":                            routeSessionDisplay,
+	"PUT /api/v1/deployments/{id}/pd/scale":                      routeSessionDisplay,
 	"PUT /api/v1/deployments/{id}/placement-mode":                routeSessionDisplay,
 	"PUT /api/v1/deployments/{id}/replicas":                      routeSession,
 	"PUT /api/v1/deployments/{id}/requirements":                  routeSession,

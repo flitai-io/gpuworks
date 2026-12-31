@@ -325,6 +325,7 @@ test-runner-image-scripts:
 test-inference-template-assets:
 	python3 -B build/inference-templates/test_layout.py
 	python3 -B build/test_inference_template_assets.py
+	python3 -B build/inference-templates/voxtral-realtime/build.py --check
 	python3 -B build/inference-templates/mineru2.5-pro/build.py --check
 	python3 -B build/inference-templates/deepseek-v41-ppu-810e/build.py --check
 	python3 -B build/inference-templates/deepseek-v41-ascend-910b/build.py --check

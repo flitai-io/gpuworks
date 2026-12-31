@@ -925,7 +925,8 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `instance_transitions.go` `StartDeployment`（c）：按 id 启动部署。
 - `instance_transitions.go` `requestRollingRestartTx`（c）：按 id 开始滚动重启。
 - `instance_transitions.go` `restartDeploymentNowTx`（c）：按 id 立即重启部署。
-- `instance_transitions.go` `transitionInstances`（c）：按部署改实例状态。
+- `instance_transitions.go` `transitionInstancesWithDrain`（c）：按部署改实例状态并记录排水起止时间。
+- `instance_transitions.go` `RetireDrainedInstance`（b）：控制器按实例 UUID 将处于 draining 的实例原子转入 removing 并记录排水结果事件（ADR 0159）。
 - `kept_instances.go` `SharingInstancesKept`（c）：驻留仲裁每轮读共卡部署的实例，只重读版本变了的行；卡由所有租户共用，部署来自 `SharingDeployments`。
 - `kube_cluster_instance_ops.go` `KubeClusterInstancePorts`（c）：Kubernetes 集群的端口转发读它的节点上的实例。
 - `kube_cluster_instance_ops.go` `stopInstancesOnNodesTx`（c）：Kubernetes 节点离开时停掉它上面所有租户的实例。
@@ -1042,6 +1043,15 @@ ADR 0099 第 3 步的基准测试一组（评测运行与它的负载点，2026-
 - `card_claims.go` `heldClaims`（c）：卡账本：部署放置、舰队视图与认领读所有租户整卡持有的卡，卡是平台共用的。
 - `card_claims.go` `crashedLately`（c）：刚失败的实例的卡先留给它的部署，卡由所有租户共用，要看各租户的部署是否仍要运行。
 - `card_claims.go` `takenCards`（c）：认领时读节点上所有租户实例占着的卡。
+- `gpu_reservations.go` `activePDGPUReservations`（c）：卡账本：调度、部署放置与算力容器认领读所有租户的 PD 满卡切换保留，卡是平台共用的（ADR 0159）。
+- `gpu_reservations.go` `PDGPUReservationsForDeployment`（b）：控制器按部署对账读取其 PD 保留行。
+- `gpu_reservations.go` `ArmPDGPUReservationsFreed`（b）：控制器在旧实例全部停止后原子收紧该部署该节点角色的保留到期时间。
+- `gpu_reservations.go` `ReleasePDGPUReservations`（b）：控制器按部署、角色与节点释放不再需要的保留行。
+- `gpu_reservations.go` `SweepExpiredPDGPUReservations`（c）：过期保留清扫删除已到期的所有租户保留行并记录事件。
+- `gpu_reservations.go` `claimReservedCards`（c）：实例创建事务内跨租户校验卡保留并核销本部署本角色的保留行。
+- `gpu_reservations.go` `writePDGPUReservationsTx`（c）：写入新保留前清理目标卡上已过期的保留行。
+- `pd_scale.go` `ScalePDDeployment`（c）：按 id 原子校验 placement 与 desired_state 并更新 PD 放置、排水与卡保留（ADR 0159）。
+- `node_delete_set.go` `deleteNodeRows`（b）：节点删除清理其上的 `pd_gpu_reservations`。
 - `card_claims_realign.go` `realignComputeContainerCards`（c）：节点探测到卡换了序号时，改写该节点上所有租户计算容器的卡号。
 - `cross_tenant_compute_containers.go` `ApplyComputeContainerReportAcrossTenants`（a）：节点上报按 id 找到计算容器的租户，之后经该租户的句柄写。
 - `cross_tenant_compute_containers.go` `GetComputeContainerAcrossTenants`（a）：管理员与平台流程按 id 读任一租户的计算容器。

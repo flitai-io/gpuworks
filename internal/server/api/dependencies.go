@@ -134,6 +134,9 @@ type NodeDoctor interface {
 type GatewayState struct {
 	WakeHeld         func() map[uint]int
 	PlaygroundFilter func() func(*store.Deployment, []store.Instance) []store.Instance
+	// InFlight reports active requests plus pending PD KV handoffs held by
+	// instanceUUID at the gateway (Proxy.InFlight, ADR 0159).
+	InFlight func(instanceUUID string) int
 }
 
 type Deps struct {

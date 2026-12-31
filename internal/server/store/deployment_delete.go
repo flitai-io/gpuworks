@@ -68,6 +68,9 @@ func deleteDeploymentsTx(tx *gorm.DB, ids []uint) (map[uint]deletedDeployment, e
 	if err := acrossTenants(tx).db.Where("deployment_id IN ?", ids).Delete(&LifecycleSchedule{}).Error; err != nil {
 		return nil, err
 	}
+	if err := acrossTenants(tx).db.Where("deployment_id IN ?", ids).Delete(&PDGPUReservation{}).Error; err != nil {
+		return nil, err
+	}
 	keys, err := dropDeploymentGrants(tx, ids)
 	if err != nil {
 		return nil, err

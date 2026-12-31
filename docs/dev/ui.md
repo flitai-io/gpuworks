@@ -193,6 +193,14 @@ item. A popup outside the viewport, text extending beyond a row or overlapping
 other text in the same or a different row, clipped lines and a hidden label or badge fail the check.
 Search results that need a query are covered by the component gallery.
 
+Each step waits up to 8 seconds for the page to come to rest: no open request,
+nothing new asked for, no change in the document. A page still busy by then is
+looked at anyway, and may be half loaded. The log says so in an `! unsettled`
+line with the build (`head` or `base`), the state and the open requests, and the
+report lists these states. `settle.json` also has the number of waits and the
+slowest one that did come to rest. This does not fail the check; read the
+findings of such a state with it in mind.
+
 It also fails on a button no scrolling brings into the window, one cut off or
 covered, a centred dialog over 80% of the window or whose footer buttons are out
 of view (checked again in a 560px high window), and a console error or failed

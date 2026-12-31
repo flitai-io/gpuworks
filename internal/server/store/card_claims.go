@@ -100,7 +100,12 @@ func takenCards(db *gorm.DB, scope func(*gorm.DB) *gorm.DB, self string) (map[ca
 	if err := heldClaims(db).Scopes(scope).Find(&held).Error; err != nil {
 		return nil, err
 	}
-	crashed, err := crashedLately(db, insts, time.Now().UTC())
+	now := time.Now().UTC()
+	reserved, err := activeReservedCardsTx(db, scope, now)
+	if err != nil {
+		return nil, err
+	}
+	crashed, err := crashedLately(db, insts, now)
 	if err != nil {
 		return nil, err
 	}
@@ -116,6 +121,9 @@ func takenCards(db *gorm.DB, scope func(*gorm.DB) *gorm.DB, self string) (map[ca
 		if c.ComputeContainerID != self {
 			out[cardAt{c.NodeID, c.GPUIndex}] = true
 		}
+	}
+	for _, r := range reserved {
+		out[cardAt{r.NodeID, r.GPUIndex}] = true
 	}
 	return out, nil
 }

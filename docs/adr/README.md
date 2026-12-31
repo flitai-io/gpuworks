@@ -1186,6 +1186,14 @@ callable 模板可在 `api.routes` 声明自带接口（`name`/`path`/`upstream`
 
 **状态** 已接受
 
+## ADR 0159
+
+PD 角色按数量扩缩（`PUT /api/v1/deployments/{id}/pd/scale`，带 `from`/`to` 乐观锁与幂等重试），实例排水开始与截止时间落库（默认 300s、上限 3600s），监控 `GET /monitor/deployments/{id}` 增加 `window=60s|5m` 与按角色的 `pd.roles[]` 事实指标（含 `ttft_p95_ms`/`prefill_p95_ms`），满卡切换时经 `pd_gpu_reservations` 按卡保留释放出来的整卡并与统一账本（含算力容器 `card_claims`）互斥
+
+[决策原文](0159-pd-role-scaling-by-count.md) · 2026-12-24
+
+**状态** 已接受，实施中
+
 ## ADR 0173
 
 算力容器是平台原生功能；SSH 经统一网关；容器端口从网络命名空间内连接

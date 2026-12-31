@@ -311,6 +311,15 @@ func (s Scaling) ApplyPDUpdate(dep *store.Deployment, current *PDPlacement, upda
 // group they are in. A named node is the new unit's first placement and is
 // checked with the rest by ValidatePDNodes.
 func (s Scaling) AutoPDRoles(dep *store.Deployment, current *PDPlacement, roles map[string]PDRole) error {
+	return s.AutoPDRolesExcluding(dep, current, roles, nil)
+}
+
+// AutoPDRolesExcluding places open PD units like AutoPDRoles, excluding
+// excludeUUIDs (victims being drained by the same scale request) from the
+// live-instance count that offsets listed units' Claimed GPUs. Without this,
+// a draining victim on node N would cancel an unfilled kept unit's Claimed
+// count on N and make AutoPDRoles think N still has a free card.
+func (s Scaling) AutoPDRolesExcluding(dep *store.Deployment, current *PDPlacement, roles map[string]PDRole, excludeUUIDs []string) error {
 	mode, ok := pdmode.Lookup(current.Mode)
 	if !ok {
 		return nil
@@ -348,11 +357,34 @@ func (s Scaling) AutoPDRoles(dep *store.Deployment, current *PDPlacement, roles 
 	if err != nil {
 		return err
 	}
-	facts, err := LoadUnitSuggestFacts(s.Store, s.Resolve, dep, reqs, ListedPDRanks(current, fixed), s.Online, s.UCXNetlinkHang, 1, 1)
+	listed := ListedPDRanks(current, fixed)
+	facts, err := LoadUnitSuggestFacts(s.Store, s.Resolve, dep, reqs, listed, s.Online, s.UCXNetlinkHang, 1, 1)
 	if err != nil {
 		return err
 	}
-	chosen, counts, ok := ChoosePDUnits(facts, needs, fixed, dep.PlacementStrategy, func(map[string][]PDUnit) string { return "" })
+	if len(excludeUUIDs) > 0 {
+		insts, err := s.Store.InstancesForDeployment(dep.ID)
+		if err != nil {
+			return err
+		}
+		excl := make(map[string]bool, len(excludeUUIDs))
+		for _, u := range excludeUUIDs {
+			excl[u] = true
+		}
+		nodeByID := make(map[uint]*store.Node, len(facts.Nodes))
+		for i := range facts.Nodes {
+			nodeByID[facts.Nodes[i].ID] = &facts.Nodes[i]
+		}
+		facts.Leaders, facts.Claimed = computeClaimedAndLeaders(nodeByID, insts, listed, excl)
+	}
+	strategy := dep.PlacementStrategy
+	if mode.SameNode {
+		strategy = store.PlacementBinpack
+	}
+	facts.PeerMemory = mode.PeerMemory
+	facts.RuntimeFeature = mode.RuntimeFeature
+	facts.UCXNetlinkAffects = mode.UCXNetlinkAffects()
+	chosen, counts, ok := ChoosePDUnits(facts, needs, fixed, strategy, func(map[string][]PDUnit) string { return "" })
 	if !ok {
 		return scaleErr(ScaleConflict, UnitPlacementNone(counts))
 	}

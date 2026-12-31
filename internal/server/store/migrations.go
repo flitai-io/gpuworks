@@ -1497,7 +1497,9 @@ var migrations = []migration{
 	{Version: 353, Name: "compute_container_sets", Apply: addComputeContainerSets},
 	{Version: 354, Name: "api_key_lifecycle", Apply: addAPIKeyLifecycle},
 	{Version: 355, Name: "api_key_secret_version", Apply: addAPIKeySecretVersion},
-	{Version: 356, Name: "local_rank_links", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&LocalRankLink{}) }},
+	{Version: 356, Name: "instance_drain_deadlines", Apply: addInstanceDrainDeadlines},
+	{Version: 357, Name: "pd_gpu_reservations", Apply: addPDGPUReservations},
+	{Version: 358, Name: "local_rank_links", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&LocalRankLink{}) }},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

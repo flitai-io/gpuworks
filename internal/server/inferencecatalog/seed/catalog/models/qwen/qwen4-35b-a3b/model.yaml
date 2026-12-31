@@ -3097,7 +3097,7 @@ specs:
   # Qwen4MoeForConditionalGeneration and rejects an explicit template in that
   # mode. The older Qwen4ExpForConditionalGeneration checkpoint needs Jinja.
   # GPUWorks may reuse either revision, so read the mounted checkpoint.
-  entrypoint: &qwen4_910b_chat_entrypoint
+  entrypoint:
   - python3
   - -c
   - |
@@ -3225,7 +3225,32 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":false}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":true}'
-  entrypoint: *qwen4_910b_chat_entrypoint
+  entrypoint:
+  - python3
+  - -c
+  - |
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    model_path, *engine_args = sys.argv[1:]
+    # An engine Cmd override can supply only flags. The mounted model path
+    # is still available even when the engine-generated argv was replaced.
+    if engine_args and not engine_args[0].startswith("-"):
+        model_path, *engine_args = engine_args
+
+    with (Path(model_path) / "config.json").open(encoding="utf-8") as config:
+        architectures = json.load(config).get("architectures") or []
+
+    if architectures[:1] == ["Qwen4ExpForConditionalGeneration"] and not any(
+        arg.partition("=")[0].replace("_", "-") == "--chat-template"
+        for arg in engine_args
+    ):
+        engine_args.extend(("--chat-template", "/opt/gpuworks/qwen4-35b-a3b/chat_template.txt"))
+
+    os.execvp("vllm", ["vllm", "serve", model_path, *engine_args])
+  - ${GPUWORKS_MODEL_PATH}
   # Ship the chat template, four overlay files and installer in one directory.
   # A single-file mount per overlay file would not survive udocker nodes, where
   # only directory mounts are reliable. The installer checks every
@@ -3350,7 +3375,32 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":false}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":true}'
-  entrypoint: *qwen4_910b_chat_entrypoint
+  entrypoint:
+  - python3
+  - -c
+  - |
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    model_path, *engine_args = sys.argv[1:]
+    # An engine Cmd override can supply only flags. The mounted model path
+    # is still available even when the engine-generated argv was replaced.
+    if engine_args and not engine_args[0].startswith("-"):
+        model_path, *engine_args = engine_args
+
+    with (Path(model_path) / "config.json").open(encoding="utf-8") as config:
+        architectures = json.load(config).get("architectures") or []
+
+    if architectures[:1] == ["Qwen4ExpForConditionalGeneration"] and not any(
+        arg.partition("=")[0].replace("_", "-") == "--chat-template"
+        for arg in engine_args
+    ):
+        engine_args.extend(("--chat-template", "/opt/gpuworks/qwen4-35b-a3b/chat_template.txt"))
+
+    os.execvp("vllm", ["vllm", "serve", model_path, *engine_args])
+  - ${GPUWORKS_MODEL_PATH}
   pre_start_argv:
   - /bin/bash
   - /opt/gpuworks/qwen4-35b-a3b/install.sh
@@ -3472,7 +3522,32 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":false}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":false,"enable_shared_expert_dp":false,"scheduler_config":{"short_request_first_config":{"enabled":true,"threshold":512,"long_max_wait_ms":2000.0}}}'
-  entrypoint: *qwen4_910b_chat_entrypoint
+  entrypoint:
+  - python3
+  - -c
+  - |
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    model_path, *engine_args = sys.argv[1:]
+    # An engine Cmd override can supply only flags. The mounted model path
+    # is still available even when the engine-generated argv was replaced.
+    if engine_args and not engine_args[0].startswith("-"):
+        model_path, *engine_args = engine_args
+
+    with (Path(model_path) / "config.json").open(encoding="utf-8") as config:
+        architectures = json.load(config).get("architectures") or []
+
+    if architectures[:1] == ["Qwen4ExpForConditionalGeneration"] and not any(
+        arg.partition("=")[0].replace("_", "-") == "--chat-template"
+        for arg in engine_args
+    ):
+        engine_args.extend(("--chat-template", "/opt/gpuworks/qwen4-35b-a3b/chat_template.txt"))
+
+    os.execvp("vllm", ["vllm", "serve", model_path, *engine_args])
+  - ${GPUWORKS_MODEL_PATH}
   pre_start_argv:
   - /bin/bash
   - /opt/gpuworks/qwen4-35b-a3b/install.sh
@@ -3729,7 +3804,32 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":false}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":false,"scheduler_config":{"short_request_first_config":{"enabled":true,"threshold":512,"long_max_wait_ms":2000.0}}}'
-  entrypoint: *qwen4_910b_chat_entrypoint
+  entrypoint:
+  - python3
+  - -c
+  - |
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    model_path, *engine_args = sys.argv[1:]
+    # An engine Cmd override can supply only flags. The mounted model path
+    # is still available even when the engine-generated argv was replaced.
+    if engine_args and not engine_args[0].startswith("-"):
+        model_path, *engine_args = engine_args
+
+    with (Path(model_path) / "config.json").open(encoding="utf-8") as config:
+        architectures = json.load(config).get("architectures") or []
+
+    if architectures[:1] == ["Qwen4ExpForConditionalGeneration"] and not any(
+        arg.partition("=")[0].replace("_", "-") == "--chat-template"
+        for arg in engine_args
+    ):
+        engine_args.extend(("--chat-template", "/opt/gpuworks/qwen4-35b-a3b/chat_template.txt"))
+
+    os.execvp("vllm", ["vllm", "serve", model_path, *engine_args])
+  - ${GPUWORKS_MODEL_PATH}
   pre_start_argv:
   - /bin/bash
   - /opt/gpuworks/qwen4-35b-a3b/install.sh
@@ -3854,7 +3954,32 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":false}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":false,"scheduler_config":{"short_request_first_config":{"enabled":true,"threshold":512,"long_max_wait_ms":2000.0}}}'
-  entrypoint: *qwen4_910b_chat_entrypoint
+  entrypoint:
+  - python3
+  - -c
+  - |
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    model_path, *engine_args = sys.argv[1:]
+    # An engine Cmd override can supply only flags. The mounted model path
+    # is still available even when the engine-generated argv was replaced.
+    if engine_args and not engine_args[0].startswith("-"):
+        model_path, *engine_args = engine_args
+
+    with (Path(model_path) / "config.json").open(encoding="utf-8") as config:
+        architectures = json.load(config).get("architectures") or []
+
+    if architectures[:1] == ["Qwen4ExpForConditionalGeneration"] and not any(
+        arg.partition("=")[0].replace("_", "-") == "--chat-template"
+        for arg in engine_args
+    ):
+        engine_args.extend(("--chat-template", "/opt/gpuworks/qwen4-35b-a3b/chat_template.txt"))
+
+    os.execvp("vllm", ["vllm", "serve", model_path, *engine_args])
+  - ${GPUWORKS_MODEL_PATH}
   pre_start_argv:
   - /bin/bash
   - /opt/gpuworks/qwen4-35b-a3b/install.sh
@@ -3980,7 +4105,32 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":true}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":false,"enable_shared_expert_dp":false,"scheduler_config":{"short_request_first_config":{"enabled":true,"threshold":512,"long_max_wait_ms":2000.0}}}'
-  entrypoint: *qwen4_910b_chat_entrypoint
+  entrypoint:
+  - python3
+  - -c
+  - |
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    model_path, *engine_args = sys.argv[1:]
+    # An engine Cmd override can supply only flags. The mounted model path
+    # is still available even when the engine-generated argv was replaced.
+    if engine_args and not engine_args[0].startswith("-"):
+        model_path, *engine_args = engine_args
+
+    with (Path(model_path) / "config.json").open(encoding="utf-8") as config:
+        architectures = json.load(config).get("architectures") or []
+
+    if architectures[:1] == ["Qwen4ExpForConditionalGeneration"] and not any(
+        arg.partition("=")[0].replace("_", "-") == "--chat-template"
+        for arg in engine_args
+    ):
+        engine_args.extend(("--chat-template", "/opt/gpuworks/qwen4-35b-a3b/chat_template.txt"))
+
+    os.execvp("vllm", ["vllm", "serve", model_path, *engine_args])
+  - ${GPUWORKS_MODEL_PATH}
   pre_start_argv:
   - /bin/bash
   - /opt/gpuworks/qwen4-35b-a3b/install.sh
@@ -4105,7 +4255,32 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":false}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":true,"enable_shared_expert_dp":false,"scheduler_config":{"short_request_first_config":{"enabled":true,"threshold":512,"long_max_wait_ms":2000.0}}}'
-  entrypoint: *qwen4_910b_chat_entrypoint
+  entrypoint:
+  - python3
+  - -c
+  - |
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    model_path, *engine_args = sys.argv[1:]
+    # An engine Cmd override can supply only flags. The mounted model path
+    # is still available even when the engine-generated argv was replaced.
+    if engine_args and not engine_args[0].startswith("-"):
+        model_path, *engine_args = engine_args
+
+    with (Path(model_path) / "config.json").open(encoding="utf-8") as config:
+        architectures = json.load(config).get("architectures") or []
+
+    if architectures[:1] == ["Qwen4ExpForConditionalGeneration"] and not any(
+        arg.partition("=")[0].replace("_", "-") == "--chat-template"
+        for arg in engine_args
+    ):
+        engine_args.extend(("--chat-template", "/opt/gpuworks/qwen4-35b-a3b/chat_template.txt"))
+
+    os.execvp("vllm", ["vllm", "serve", model_path, *engine_args])
+  - ${GPUWORKS_MODEL_PATH}
   pre_start_argv:
   - /bin/bash
   - /opt/gpuworks/qwen4-35b-a3b/install.sh
@@ -4227,7 +4402,32 @@ specs:
   - '{"cpu_offload":true,"dp_shared_memory":false}'
   - --additional-config
   - '{"enable_cpu_binding":true,"multistream_overlap_shared_expert":false,"enable_shared_expert_dp":true}'
-  entrypoint: *qwen4_910b_chat_entrypoint
+  entrypoint:
+  - python3
+  - -c
+  - |
+    import json
+    import os
+    import sys
+    from pathlib import Path
+
+    model_path, *engine_args = sys.argv[1:]
+    # An engine Cmd override can supply only flags. The mounted model path
+    # is still available even when the engine-generated argv was replaced.
+    if engine_args and not engine_args[0].startswith("-"):
+        model_path, *engine_args = engine_args
+
+    with (Path(model_path) / "config.json").open(encoding="utf-8") as config:
+        architectures = json.load(config).get("architectures") or []
+
+    if architectures[:1] == ["Qwen4ExpForConditionalGeneration"] and not any(
+        arg.partition("=")[0].replace("_", "-") == "--chat-template"
+        for arg in engine_args
+    ):
+        engine_args.extend(("--chat-template", "/opt/gpuworks/qwen4-35b-a3b/chat_template.txt"))
+
+    os.execvp("vllm", ["vllm", "serve", model_path, *engine_args])
+  - ${GPUWORKS_MODEL_PATH}
   assets:
   - file: assets/qwen4-35b-a3b-chat-template.tar.gz
     sha256: c6bfd00dfe01b8456401a0fe7c7615504059b1660c8bb104d3673875e8f0706d
