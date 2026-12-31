@@ -17,6 +17,27 @@ DEFAULT_TARGETS = [
 ]
 
 
+MTP32_FILES = (
+    "apply_vision.py",
+    "apply_stripe.py",
+    "glm54_hsw_kv.py",
+    "glm54_hsw_layout.py",
+    "glm54_hsw_stripes.py",
+    "glm54_keep_edges.py",
+)
+
+
+def _mtp32_files(folder: Path) -> dict[str, bytes]:
+    """Include only the reviewed runtime sources, never local experiments."""
+    files = {}
+    for name in MTP32_FILES:
+        source = folder / name
+        if source.is_symlink() or not source.is_file():
+            raise ValueError(f"Expected regular MTP32 source: {name}")
+        files[name] = source.read_bytes()
+    return files
+
+
 def _collect_files() -> dict[str, bytes]:
     files = {
         "apply_patch.py": (HERE / "apply_patch.py").read_bytes(),
@@ -30,13 +51,18 @@ def _collect_files() -> dict[str, bytes]:
     return files
 
 
-def build_bytes() -> bytes:
+def build_bytes(*, mtp32: bool = False) -> bytes:
     """Return a deterministic gzip-compressed USTAR archive."""
-    files = _collect_files()
+    if mtp32:
+        files = _mtp32_files(HERE / "mtp32")
+    else:
+        files = _collect_files()
     buf = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=0) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar:
             for name, content in sorted(files.items()):
+                # A Windows checkout must produce the same package as CI.
+                content = content.replace(b"\r\n", b"\n")
                 info = tarfile.TarInfo(name)
                 info.size = len(content)
                 info.mode = 0o755 if name == "apply_patch.py" else 0o644
@@ -62,9 +88,14 @@ def main(argv=None) -> int:
         action="append",
         help="Target archive path(s); defaults to the built-in catalog asset path.",
     )
+    parser.add_argument(
+        "--mtp32", action="store_true", help="Build the separate MTP32 add-on for the base GLM-5.4 patch."
+    )
     args = parser.parse_args(argv)
-    targets = args.output if args.output else DEFAULT_TARGETS
-    data = build_bytes()
+    targets = args.output or (
+        [DEFAULT_TARGETS[0].with_name("glm54-bw1000-mtp32.tar.gz")] if args.mtp32 else DEFAULT_TARGETS
+    )
+    data = build_bytes(mtp32=args.mtp32)
     digest = hashlib.sha256(data).hexdigest()
 
     if args.check:

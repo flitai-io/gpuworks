@@ -2095,6 +2095,157 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Single-host HSW. Only the GLM-5.4 agent profile uses the second asset.
+# The token pool is shared across requests. HiCache stages inactive prefixes in host RAM.
+- name: w4a8-sglang-hygon-bw-tp8-mtp-c32
+  display_name_zh_cn: 海光 BW1000 · W4A8 · 8 卡 · MTP 智能体 · 200K · HiCache
+  display_name_en: Hygon BW1000 · W4A8 · 8 cards · MTP Agents · 200K · HiCache
+  scenario: throughput
+  engine: sglang
+  image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+  - quay.io/gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2
+  weights:
+    quantization: w4a8
+    sources:
+    - modelscope:
+        repo_id: gpuworks/GLM-5.4-Channel-INT4-w4a8
+        revision: 5cb45bac31a558bd0824dc0756f199b0c543e9bf
+  weight_bytes: 391322652556
+  gpus:
+    vendor: hygon
+    name: (^|[^A-Za-z0-9])BW[_ -]?1000([^A-Za-z0-9_-]|$)
+  assets:
+  - file: assets/glm54-bw1000.tar.gz
+    sha256: 8866040676e7bc2122b7989e53f2bf43775a0bc3eab9624357b9736dbd15d939
+    size_bytes: 32388
+    unpack_to: /opt/gpuworks/glm54-bw1000
+  - file: assets/glm54-bw1000-mtp32.tar.gz
+    sha256: a789360eb7ed45517883cd00409d2b0c6b172c39a99f126fc8a8f3e02da9dc46
+    size_bytes: 10400
+    unpack_to: /opt/gpuworks/glm54-bw1000-mtp32
+  args:
+  - --trust-remote-code
+  - --tp-size
+  - '${TP_SIZE}'
+  - --ep-size
+  - '${TP_SIZE}'
+  - --page-size
+  - '64'
+  - --attention-backend
+  - dsa
+  - --dsa-prefill-backend
+  - flashmla_sparse
+  - --dsa-decode-backend
+  - flashmla_sparse
+  - --custom-all-reduce-backend
+  - native
+  - --moe-runner-backend
+  - deep_gemm
+  - --mem-fraction-static
+  - '0.90'
+  - --max-total-tokens
+  - '203776'
+  - --context-length
+  - '200000'
+  - --max-running-requests
+  - '32'
+  - --chunked-prefill-size
+  - '8192'
+  - --cuda-graph-backend-prefill
+  - disabled
+  - --cuda-graph-max-bs-decode
+  - '32'
+  - --reasoning-parser
+  - auto
+  - --tool-call-parser
+  - auto
+  - --speculative-algorithm
+  - NEXTN
+  - --speculative-num-steps
+  - '3'
+  - --speculative-eagle-topk
+  - '1'
+  - --speculative-num-draft-tokens
+  - '4'
+  - --dist-timeout
+  - '1800'
+  - --enable-metrics
+  - --enable-cache-report
+  - --hicache-ratio
+  - '4.0'
+  - --hicache-write-policy
+  - write_through
+  - --max-queued-requests
+  - '64'
+  - --limit-mm-data-per-request
+  - '{"image":4}'
+  - --mm-process-config
+  - '{"image":{"size":{"shortest_edge":12544,"longest_edge":1605632}}}'
+  - --image-processor-backend
+  - pil
+  - --prefill-decode-interval
+  - '64'
+  - --prefill-decode-interval-min-bs
+  - '16'
+  - --enable-hierarchical-cache
+  - --cuda-graph-bs-decode
+  - '1'
+  - '2'
+  - '4'
+  - '6'
+  - '8'
+  - '12'
+  - '16'
+  - '20'
+  - '24'
+  - '28'
+  - '32'
+  env:
+    NCCL_IB_DISABLE: '1'
+    PYTORCH_CUDA_ALLOC_CONF: 'expandable_segments:True'
+    SGLANG_USE_AITER: '0'
+    SGLANG_USE_AITER_AG: '0'
+    SGLANG_ROCM_USE_AITER_MOE: '0'
+    SGLANG_USE_LIGHTOP: '1'
+    SGLANG_USE_FUSED_SILU_MUL_QUANT: '1'
+    SGLANG_USE_LIGHTOP_MOE_SUM_MUL_ADD: '1'
+    SGLANG_USE_FUSED_RMS_QUANT: '1'
+    SGLANG_USE_W4A8_MASKED_HIPC: '1'
+    SGLANG_USE_W4A8_CONTIGUOUS_HIPC: '1'
+    SGLANG_OPT_FLASHMLA_SPARSE_PREFILL: '1'
+    LIGHTOP_PREFILL_SPARSE_PREP_FUSION: '3'
+    SGLANG_ROCM_USE_MULTI_STREAM: '0'
+    SGLANG_UNIFIED_RADIX_TREE_CORE_BACKEND: 'python'
+    SGLANG_KVALLOC_KERNEL: '0'
+    HSA_USERPTR_FOR_PAGED_MEM: '0'
+    SGLANG_DSA_FUSE_TOPK: '1'
+    GPUWORKS_HSW_HOT_ROWS: '8192'
+    SGLANG_NSA_MQA_LOGITS_MEMORY_BUDGET_GB: '0.375'
+  pre_start_script: |
+    set -e
+    . /opt/hyhal/env.sh
+    python3 /opt/gpuworks/glm54-bw1000/apply_patch.py
+    python3 /opt/gpuworks/glm54-bw1000-mtp32/apply_vision.py
+    python3 /opt/gpuworks/glm54-bw1000-mtp32/apply_stripe.py
+  start_timeout_sec: 3600
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 8 or gpu.nnodes != 1:
+              return reject("this recipe runs on exactly 8 cards of one node")
+          if gpu.min_memory_gib < 63:
+              return reject("needs eight cards with at least 64 GB each")
+          return accept(gpu_memory_mib_per_device=58880, variables={"TP_SIZE": 8, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+
 # Single-node 8 x Ascend 910B (Atlas A2, 64 GiB HBM2e, HCCS) with MSE-W4A8
 # quantized GLM-5.4 weights (400.5 GB, 48.35 GiB/card at TP8+EP8) and a
 # 8 x Ascend 910B (64 GiB) W4A8 recommended profile with TP8-sharded 5-layer

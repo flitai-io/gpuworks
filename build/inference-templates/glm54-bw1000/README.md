@@ -1,9 +1,10 @@
 # GLM-5.4 海光 BW1000 运行时补丁与内核资产
 
-此配方生成内置模板资产 `internal/server/inferencecatalog/seed/catalog/models/zai-org/glm-5.4/assets/glm54-bw1000.tar.gz`，供 `zai-org/glm-5.4` 的两个海光 BW1000 规格使用：
+此配方生成内置模板资产 `internal/server/inferencecatalog/seed/catalog/models/zai-org/glm-5.4/assets/glm54-bw1000.tar.gz`，供 `zai-org/glm-5.4` 的三个海光 BW1000 规格使用。
 
 - `w4a8-sglang-hygon-bw-tp8-dflash2`（8 卡 W4A8 + DFlash2 双向块扩散投机解码，低延迟极速）
 - `w4a8-sglang-hygon-bw-tp8-mtp`（8 卡 W4A8 + 原生 MTP `NEXTN` 投机解码，高并发大吞吐）
+- `w4a8-sglang-hygon-bw-tp8-mtp-c32`（8 卡 W4A8、原生 MTP、分级缓存、32 路智能体对话）
 
 ## 构建与检查
 
@@ -12,6 +13,8 @@
 ```sh
 python3 -B build/inference-templates/glm54-bw1000/build.py
 python3 -B build/inference-templates/glm54-bw1000/build.py --check
+python3 -B build/inference-templates/glm54-bw1000/build.py --mtp32
+python3 -B build/inference-templates/glm54-bw1000/build.py --check --mtp32
 python3 -B -m unittest discover -s build/inference-templates/glm54-bw1000 -p 'test_*.py'
 ```
 
@@ -29,6 +32,21 @@ python3 -B -m unittest discover -s build/inference-templates/glm54-bw1000 -p 'te
   - `hcu_fast_int8_linear.py`：零额外显存、bit-exact 小 M (`M <= 16`) INT8 融合反量化 GEMM；
   - `hcu_fast_standard_w4a8_moe.py` + `standard.py` + `compressed_tensors_w4a8_int8_moe.py`：解锁 BW1000 (`gfx936`, 80 CU) 预调优 HIPC W4A8 Masked 内核，替换局部专家 7 碎片映射为单 Triton 内核，向量化/分块路由计数，仅对活跃 token 量化与执行带 2 MiB guard 的融合 `silu_mul_quant`，并在 Prefill 路径及时释放 `masked_x` 且对热点单专家 `expected_m > 1024` 按 token 切分回跑（将 `chunk=4096` 下的 MoE 峰值临时显存压至 ~0.7 GiB 内，保障 `0.90` 50K+ KV 池零 OOM）。
 
+## 200K 智能体档的附加包
+
+`w4a8-sglang-hygon-bw-tp8-mtp-c32` 先应用原包，再应用同目录的
+`assets/glm54-bw1000-mtp32.tar.gz`。单独执行 `build.py --mtp32` 可重建附加包。
+原 DFlash2 和 MTP 规格继续只使用基础包。
+
+- 当 r5 将此权重的视觉处理器解析成纯文本 tokenizer 时，按检查点元数据恢复图片预处理，核对图像分块尺寸、合并倍率和图像占位符。使用 `--image-processor-backend pil` 在 CPU 上缩放、归一化图片，保留加速卡上的视觉编码器。单请求最多 4 张图片。
+- 使用单机 TP8 的 HIP IPC 共享 BF16 MLA 行。每 64 个槽位为一页，按页内偏移轮换存储卡。恢复到任意对齐页后，行归属仍然有效。保留两块读缓冲区，给循环层的历史与当前窗口使用。各卡只镜像自己负责的层到主存。
+- 当一行查询可见的历史超过 2,048 个 token 时，优先保留开头 256 个与最近 128 个位置，给系统指令和当前问题留出空间。其余 1,664 个候选仍由索引器打分选择。总数保持 2,048。该策略会改变稀疏注意力的选点。它按各自的因果边界处理打包请求，保留显式设置的原生索引策略。
+- 实例共享 203,776 个显存槽位。单请求的 200,000 token 上限要给消息模板、图片、生成和草稿留出空间。调度器最多同时运行 32 条，另可排队 64 条。四倍 HiCache 用主存保存可回读的非活跃前缀。长请求会按可用显存分批运行。
+- 连续解码窗口按预填充结束时的活跃请求数决定是否开启。达到 16 条后最多连续解码 64 轮，期间部分请求完成不会让新一批长输入打断其余请求。整批完成会立即放行，轮数耗尽也会恢复预填充。Attention DP 沿用 r5 原有判断。
+- 附加包针对固定的 r5 接口。升级运行时后先核对源码定位点、循环层数、页大小、索引数据类型与全卡互访，再验证图像、工具调用、前缀回读和长文检索。不要将它套用到多机、不同卡数或其他模型。
+
 ## 验证环境
 
 2026-12-24，单机 8 × 海光 BW1000（`gfx936`，每卡 64 GiB HBM2e，全互联 HSW，503 GiB 宿主机内存），驱动 `6.3.31-V1.5.3.beta`，基础镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5`（DTK 26.04.1、PyTorch 2.11+dtk2604、SGLang 0.5.23），真实权重 `gpuworks/GLM-5.4-Channel-INT4-w4a8`。
+
+2026-12-31，附加包在 8 × 海光 BW1000（gfx936，每卡 64 GiB，全互联 HSW）上通过 GPUWorks 部署验证。主机内存 1,507 GiB，驱动 `6.3.31-V1.5.8`，基础镜像 `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5`。
