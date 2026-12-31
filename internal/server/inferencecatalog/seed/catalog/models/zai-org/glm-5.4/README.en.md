@@ -161,9 +161,9 @@ The two Hygon BW1000 recipes target a single **8 × Hygon BW1000 (`gfx936`, 64 G
 - **Optional Host DRAM L2 KV cache (250K+ tiered pool)**: the bundled patch includes the sparse `DSAIndexerPoolHost` layer mapping fix. On a 512 GiB host (251.8 GiB DRM GTT cap), adding `--enable-hierarchical-cache --hicache-ratio 4.0 --hicache-write-policy write_through` attaches a **200,512-token** Host DRAM L2 pool on top of the **50,112-token** HBM L1 pool (**250,624 tokens total**); re-querying three distinct 24K–25K documents after full HBM eviction cuts TTFT from **10.96–12.76 s** to **0.62–0.95 s (13.4×–18.4× speedup, 99.8% hit, 3/3 recall)** at ~2 min extra startup GTT pinning and ~3.5% decode overhead (`write_through` outperforms `write_back` on eviction latency).
 - **Lossless accuracy and multimodal vision verification**: 20/20 (100%) on GSM8K + competition math, 6/6 cold NIAH 4K/8K/16K/32K/44K/48K recall (0 OOM on both 50.1K DFlash2 and 52.3K MTP pools), 3/3 parallel tool calling and synthesis (`glm47`), 3/3 executable Python coding assertions (`MergeIntervals`, `Dijkstra`, `LRUCache`), and **4/4 multimodal image understanding** (digits, colored shapes, bar chart, and solid color, with native custom all-reduce enabled).
 
-## Hygon BW1000 Enhanced Long-Context Multi-Turn MTP with 200K context and 4× HiCache (2026-12-31)
+## Hygon BW1000 Enhanced Multi-Turn MTP with 200K context and 4× HiCache (2026-12-31)
 
-**Hygon BW1000 · W4A8 · 8 cards · Enhanced Long-Context Multi-Turn MTP · 200K · HiCache** (`w4a8-sglang-hygon-bw-tp8-mtp-c32`) is a separate recipe alongside throughput MTP and low-latency DFlash2. Choose it for concurrent follow-ups on independent records, document images and tool calls. It uses the W4A8 weights and r5 image above with the built-in NEXTN draft (3 steps, 4 positions). No external draft model is needed. **Prefer the original MTP throughput recipe for short, independent requests.**
+**Hygon BW1000 · W4A8 · 8 cards · Enhanced Multi-Turn MTP · 200K · HiCache** (`w4a8-sglang-hygon-bw-tp8-mtp-c32`) is a separate recipe alongside throughput MTP and low-latency DFlash2. Choose it for concurrent follow-ups on independent records, document images and tool calls. It uses the W4A8 weights and r5 image above with the built-in NEXTN draft (3 steps, 4 positions). No external draft model is needed. **Prefer the original MTP throughput recipe for short, independent requests.**
 
 Use a dedicated single node with eight fully interconnected BW1000 devices (gfx936, 64 GiB each, full HSW mesh). Budget at least 200 GiB of additional free host RAM and check GTT capacity for pinned memory. The tested host had 1,507 GiB of RAM, driver `6.3.31-V1.5.8`, DTK 26.04 and SGLang `0.5.23+hcu.dtk26041`. All three recipes share the image and tool-call fixes. Only the multi-turn recipe adds distributed cache and scheduling changes.
 
@@ -176,9 +176,9 @@ The throughput MTP recipe `w4a8-sglang-hygon-bw-tp8-mtp` before the image and to
 | First input (tokens) | Recipe | Passed / sessions | Output tokens/turn | Output TPS | Completed/min | First TTFT (s) | First TPOT (ms) | Follow-up TTFT (s), turns 2 / 3 |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
 | 2,990.5 | Before · throughput MTP | 84/96 | 38.19 | 36.91 | 16.91 | 23.97 | 89.93 | 16.92 / 20.04 |
-| 2,990.5 | After · Enhanced Long-Context Multi-Turn MTP | 96/96 | 35.44 | **84.18** | 47.51 | 22.99 | 36.95 | 1.71 / 1.78 |
+| 2,990.5 | After · Enhanced Multi-Turn MTP | 96/96 | 35.44 | **84.18** | 47.51 | 22.99 | 36.95 | 1.71 / 1.78 |
 | 5,256.7 | Before · throughput MTP | 79/96 | 38.27 | 19.22 | 8.26 | 35.55 | 161.36 | 36.93 / 34.72 |
-| 5,256.7 | After · Enhanced Long-Context Multi-Turn MTP | 96/96 | 35.26 | **50.92** | 28.88 | 41.76 | 37.18 | 2.05 / 2.23 |
+| 5,256.7 | After · Enhanced Multi-Turn MTP | 96/96 | 35.26 | **50.92** | 28.88 | 41.76 | 37.18 | 2.05 / 2.23 |
 
 First turns had zero cache hits. Output throughput across three turns reached **2.28×** and **2.65×** the original at the two lengths. Most of the gain came from reusing each client's own history. At 5.3K, first-turn TTFT increased from 35.55 to 41.76 seconds. On a separate short code workload (32 clients, 52 input and 256 output tokens, one warm-up and two measured batches), the original averaged **738.48** output tok/s and the multi-turn recipe averaged **667.07**.
 
@@ -187,9 +187,9 @@ First turns had zero cache hits. Output throughput across three turns reached **
 | First input (tokens) | Recipe | Passed / sessions | Mean output/request | Output tok/s | Completed/min | First TTFT (s) | First TPOT (ms) |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | 3,002.3 | Before · throughput MTP | 89/96 | 34.36 | 31.79 | 13.43 | 18.85 | 216.05 |
-| 3,002.3 | After · Enhanced Long-Context Multi-Turn MTP | 96/96 | 27.45 | 83.81 | 45.79 | 18.67 | 133.86 |
+| 3,002.3 | After · Enhanced Multi-Turn MTP | 96/96 | 27.45 | 83.81 | 45.79 | 18.67 | 133.86 |
 | 5,385.7 | Before · throughput MTP | 47/96 | 78.50 | 32.00 | 4.21 | 40.79 | 168.01 |
-| 5,385.7 | After · Enhanced Long-Context Multi-Turn MTP | 96/96 | 27.45 | 47.24 | 25.82 | 35.47 | 312.11 |
+| 5,385.7 | After · Enhanced Multi-Turn MTP | 96/96 | 27.45 | 47.24 | 25.82 | 35.47 | 312.11 |
 
 At 5.4K, first-call TPOT increased. Tool errors end a session early, and incorrect text still counts toward output tokens. Compare completed workflows as well as raw throughput. At this length the new recipe completed 6.13× as many workflows per minute with 1.48× the output throughput.
 
