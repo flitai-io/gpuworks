@@ -21,7 +21,7 @@ const (
 	envID         = "GPUWORKS_COMPUTE_CONTAINER_ID"
 	envName       = "GPUWORKS_COMPUTE_CONTAINER_NAME"
 	envGPUIndexes = "GPUWORKS_GPU_INDEXES"
-	envVolumeDir  = "GPUWORKS_VOLUME_DIR"
+	envVolumeDir  = ccguest.VolumeDirEnv
 )
 
 // checkLimits refuses a body that lacks one of the limits every compute
@@ -72,8 +72,21 @@ func (w *worker) workload(ctx context.Context, spec proto.ComputeContainer, imag
 		Entrypoint: entrypoint,
 		Cmd:        cmd,
 	}
+	if spec.Privileged {
+		cc.DockerArgs = append(cc.DockerArgs, "--privileged")
+		cc.Env[ccguest.DNSEnv] = w.m.nameservers(ctx)
+	}
 	granted, err = w.grant(&cc, spec, staleGrant)
 	return cc, granted, err
+}
+
+// nameservers are the node's DNS servers, separated by commas.
+func (m *Manager) nameservers(ctx context.Context) string {
+	var list []string
+	for _, addr := range ccnet.Resolvers(ctx, m.command(nil)) {
+		list = append(list, addr.String())
+	}
+	return strings.Join(list, ",")
 }
 
 // environment is the node's proxy and time zone, the body's variables over

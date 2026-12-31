@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, useWatch } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useTranslation } from "react-i18next";
 import { APIError, apiErrorText } from "../../apiError";
@@ -17,6 +17,8 @@ import ExtraFields from "./ExtraFields";
 import GpuFields from "./GpuFields";
 import ImageFields from "./ImageFields";
 import LaunchFields from "./LaunchFields";
+import MachineFields from "./MachineFields";
+import PrivilegedField from "./PrivilegedField";
 import { SSHKeySelect } from "./SSHKeySelect";
 import StartOptionButtons from "./StartOptionButtons";
 import { applyStartOption, startOptionsOf } from "./startOptions";
@@ -94,13 +96,16 @@ function CreateForm({ image, onClose, onCreated }: Props) {
 
 function Fields({ form, options, onKeyAdded }: { form: ReturnType<typeof useForm<CreateValues>>; options: CreateOptions; onKeyAdded: (key: SSHKey) => void }) {
   const { t } = useTranslation("computeContainers");
+  const { privileged } = options.offers;
+  const machine = useWatch({ control: form.control, name: "privileged" });
   return (
     <>
       <FormField control={form.control} name="name" label={t("create.name")} description={t("create.nameRule")} required>
         {(binding) => <Input {...binding} autoFocus />}
       </FormField>
       <ImageFields form={form} official={options.offers.images} catalog={options.images} publicPorts={options.offers.public_ports} />
-      <GpuFields form={form} site={options.offers} />
+      {privileged && <PrivilegedField form={form} offers={privileged} />}
+      {privileged && machine ? <MachineFields form={form} items={privileged.items} usable={privileged.usable_nodes} /> : <GpuFields form={form} site={options.offers} />}
       <VolumeFields form={form} site={options.offers} storages={options.storages} volumes={options.volumes} />
       <FormField control={form.control} name="sshKeyIds" label={t("keys.own")} description={t(options.sshKeys.length ? "create.keysHelp" : "create.keysEmpty")} required={options.sshKeys.length > 0}>
         {(binding) => <SSHKeySelect {...binding} keys={options.sshKeys} onAdded={onKeyAdded} />}

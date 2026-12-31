@@ -515,6 +515,30 @@ def _patch_npu_communicator_pcie_ar(mod):
         )
 
 
+def _patch_native_kv_offload(mod):
+    try:
+        import gpuworks_vllm_ascend_hybrid_native_kv_offload as helper
+    except ImportError:
+        import importlib.util
+        from pathlib import Path
+
+        helper_path = Path(__file__).resolve().with_name("hybrid_native_kv_offload.py")
+        if not helper_path.is_file():
+            return
+        mod_name = "gpuworks_vllm_ascend_hybrid_native_kv_offload"
+        spec = importlib.util.spec_from_file_location(mod_name, str(helper_path))
+        if spec is None or spec.loader is None:
+            return
+        helper = importlib.util.module_from_spec(spec)
+        sys.modules[mod_name] = helper
+        try:
+            spec.loader.exec_module(helper)
+        except Exception:
+            sys.modules.pop(mod_name, None)
+            raise
+    helper.patch_native_kv_offload(mod, is_rank0_fn=_is_rank0)
+
+
 _TARGETS = {
     "vllm_ascend.ascend_forward_context": _patch_forward_context_selector,
     "vllm_ascend.ops.fused_moe.prepare_finalize": _patch_prepare_finalize_general,
@@ -523,6 +547,7 @@ _TARGETS = {
     "vllm_ascend.worker.v2.spec_decode.dspark.speculator": _patch_dspark_skip,
     "vllm_ascend.ops.triton.quantize_indexer_query": _patch_quant_q,
     "vllm_ascend.distributed.device_communicators.npu_communicator": _patch_npu_communicator_pcie_ar,
+    "vllm_ascend.distributed.kv_transfer.kv_pool.kv_offload.native.offloading_connector": _patch_native_kv_offload,
 }
 
 

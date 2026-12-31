@@ -79,6 +79,7 @@ Anyone who can create a deployment can therefore run the inference container pri
 4. **Allowing them is one switch in the platform security settings, off by default (amended 2026-12-28: bounded by a `server.yaml` machine-level ceiling).**
    - The security settings (`store.SecurityPolicy`, `GET`/`PATCH /api/v1/security/settings`, writing needs `settings.manage`, a platform administrator) gain a boolean field `container_host_access`, default `false`.
    - Amended 2026-12-28: also bounded by `allow_container_host_access` in `server.yaml` (default `false`). While `allow_container_host_access` is `false`, `container_host_access` cannot be turned on from the console (`403 CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`) and a previously stored `true` has no effect; host access is allowed only when a server operator sets `allow_container_host_access: true` in `server.yaml`, restarts the server, and a platform administrator turns the switch on under Settings → Security.
+   - Amended 2026-12-30: the same switch governs privileged compute containers, whose other conditions are in decision 21 of [ADR 0173](0173-native-compute-containers.md).
    - When it is off (including when the machine-level ceiling is `false`), the items of decisions 2 and 3 are refused on create, edit and clone, and evaluation reports them as field errors. When it is on, all of them are accepted with a warning for each.
    - The switch governs every deployment and every caller, including an administrator creating one. There is no exemption by role: otherwise whether a deployment complies would depend on who edited it last, and a member editing a deployment an administrator created would fail or succeed for no visible reason.
    - There is one switch, not one per category. Each category alone is enough to take the host, so separate switches are no safer; they only suggest to an administrator that opening one category is less risky than opening all.
@@ -161,7 +162,7 @@ Anyone who can create a deployment can therefore run the inference container pri
 
 <!-- translation-source-sha256: 3bf7fe8ad1edbe78a4b7ebeb9f0cd47ecb628d76d55edfff403431d821185272 ## Background -->
 
-<!-- translation-source-sha256: a66bb0053159bf865f090876c9d1f4e06e6b656474694abffa1b94faacd71f66 ## Decision -->
+<!-- translation-source-sha256: c2981fa10a92f3147e3c116cecc1ed32410e1e7ebeb1c83523ac624e18ccf28c ## Decision -->
 
 <!-- translation-source-sha256: f8171b0fa23c6487cf1b6f308c9425275fac0b79958da4f0f46456d5e8aa3a71 ## Trade-offs -->
 

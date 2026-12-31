@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -25,12 +26,54 @@ func (p Policy) Reach() Reach {
 	return Reach{Mode: p.NetworkMode, Allow: p.AllowNetworks, Deny: p.DenyNetworks}
 }
 
+// NodeChoice picks nodes: none, those with a label or a list.
+type NodeChoice struct {
+	Open  string   `json:"open"`  // OpenNone, OpenLabel or OpenList
+	Label string   `json:"label"` // "key=value" or "key"
+	Nodes []string `json:"nodes"` // node UUIDs
+}
+
+func (c NodeChoice) check() error {
+	switch c.Open {
+	case OpenNone:
+	case OpenLabel:
+		if !labelRE.MatchString(c.Label) {
+			return errors.New("label must be a key or key=value")
+		}
+	case OpenList:
+		if len(c.Nodes) > 5000 {
+			return errors.New("nodes holds more than 5000 nodes")
+		}
+	default:
+		return fmt.Errorf("open must be %s, %s or %s", OpenNone, OpenLabel, OpenList)
+	}
+	return nil
+}
+
+// Has reports whether the node with these labels is among them.
+func (c NodeChoice) Has(uuid string, labels map[string]string) bool {
+	switch c.Open {
+	case OpenLabel:
+		key, want, valued := strings.Cut(c.Label, "=")
+		got, ok := labels[key]
+		return ok && (!valued || got == want)
+	case OpenList:
+		return slices.Contains(c.Nodes, uuid)
+	}
+	return false
+}
+
 // Policy is what administrators decide about compute containers: the value of the
 // setting "compute containers", read and written whole.
 type Policy struct {
 	Open  string   `json:"open"`
 	Label string   `json:"label"` // "key=value" or "key"
 	Nodes []string `json:"nodes"` // node UUIDs
+
+	// Privileged are the nodes a privileged compute container may have, each
+	// whole, whether the site opens them to others or not. There is no "all":
+	// who gets one is root on the node.
+	Privileged NodeChoice `json:"privileged"`
 
 	// MaxCards and MaxComputeContainers are one person's quota unless the account
 	// has its own; 0 is no limit.
@@ -105,7 +148,7 @@ const gib = int64(1) << 30
 // DefaultPolicy is the policy of a site that decided nothing: no node is open.
 func DefaultPolicy() Policy {
 	return Policy{
-		Open: OpenNone, Nodes: []string{}, AllowNetworks: []string{}, DenyNetworks: []string{}, Env: map[string]string{},
+		Open: OpenNone, Nodes: []string{}, Privileged: NodeChoice{Open: OpenNone, Nodes: []string{}}, AllowNetworks: []string{}, DenyNetworks: []string{}, Env: map[string]string{},
 		Entry:    serverconfig.ComputeContainers{SSHListen: []string{}},
 		MaxCards: 4, MaxComputeContainers: 5,
 		IdleHours: 8, IdleNoticeMinutes: 30, MaxKeepHours: 72, WaitHours: 24,
@@ -128,18 +171,13 @@ var labelRE = regexp.MustCompile(`^[^=\s]{1,128}(=[^=\s]{0,128})?$`)
 
 // Check refuses a policy with a value out of its bounds.
 func (p Policy) Check() error {
-	switch p.Open {
-	case OpenNone, OpenAll:
-	case OpenLabel:
-		if !labelRE.MatchString(p.Label) {
-			return errors.New("label must be a key or key=value")
+	if p.Open != OpenAll {
+		if err := p.open().check(); err != nil {
+			return err
 		}
-	case OpenList:
-		if len(p.Nodes) > 5000 {
-			return errors.New("nodes holds more than 5000 nodes")
-		}
-	default:
-		return fmt.Errorf("open must be %s, %s, %s or %s", OpenNone, OpenAll, OpenLabel, OpenList)
+	}
+	if err := p.Privileged.check(); err != nil {
+		return fmt.Errorf("privileged: %w", err)
 	}
 	for _, c := range []struct {
 		name      string
@@ -194,6 +232,9 @@ func DecodePolicy(raw string) (Policy, error) {
 	if out.Nodes == nil {
 		out.Nodes = []string{}
 	}
+	if out.Privileged.Nodes == nil {
+		out.Privileged.Nodes = []string{}
+	}
 	if out.AllowNetworks == nil {
 		out.AllowNetworks = []string{}
 	}
@@ -214,22 +255,10 @@ func DecodePolicy(raw string) (Policy, error) {
 
 // Opens reports whether the policy opens a node with these labels.
 func (p Policy) Opens(uuid string, labels map[string]string) bool {
-	switch p.Open {
-	case OpenAll:
-		return true
-	case OpenLabel:
-		key, want, valued := strings.Cut(p.Label, "=")
-		got, ok := labels[key]
-		return ok && (!valued || got == want)
-	case OpenList:
-		for _, n := range p.Nodes {
-			if n == uuid {
-				return true
-			}
-		}
-	}
-	return false
+	return p.Open == OpenAll || p.open().Has(uuid, labels)
 }
+
+func (p Policy) open() NodeChoice { return NodeChoice{Open: p.Open, Label: p.Label, Nodes: p.Nodes} }
 
 // Idle is the time without use that stops a compute container, 0 for never.
 func (p Policy) Idle() time.Duration { return time.Duration(p.IdleHours) * time.Hour }

@@ -37,6 +37,12 @@ const (
 	ErrorComputeContainerStorageFull = "COMPUTE_CONTAINER_STORAGE_FULL"
 	// ErrorComputeContainerPublicPortsOff: the site allows no public ports.
 	ErrorComputeContainerPublicPortsOff = "COMPUTE_CONTAINER_PUBLIC_PORTS_OFF"
+	// ErrorComputeContainerPrivilegedOff: the platform's security settings keep
+	// containers from the host, so no privileged one starts.
+	ErrorComputeContainerPrivilegedOff = "COMPUTE_CONTAINER_PRIVILEGED_OFF"
+	// ErrorComputeContainerPrivilegedAdminOnly: only platform administrators
+	// create privileged ones.
+	ErrorComputeContainerPrivilegedAdminOnly = "COMPUTE_CONTAINER_PRIVILEGED_ADMIN_ONLY"
 	// ErrorComputeContainerEntryOff: the site offers no way to reach a container's
 	// ports from outside.
 	ErrorComputeContainerEntryOff = "COMPUTE_CONTAINER_ENTRY_OFF"

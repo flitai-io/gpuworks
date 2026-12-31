@@ -5,8 +5,8 @@ import { DataZoomComponent, GridComponent, LegendComponent, MarkAreaComponent, T
 import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsOption } from "echarts";
 import { useTranslation } from "react-i18next";
-import { chartOption } from "../../theme/chartTheme";
-import { useColorMode } from "../../theme/colorMode";
+import { chartOption } from "../theme/chartTheme";
+import { useColorMode } from "../theme/colorMode";
 
 echarts.use([BarChart, LineChart, HeatmapChart, GridComponent, LegendComponent, TooltipComponent, MarkAreaComponent, VisualMapComponent, DataZoomComponent, CanvasRenderer]);
 

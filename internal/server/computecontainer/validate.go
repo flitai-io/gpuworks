@@ -16,8 +16,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
-// Checking a request. A request has no field for privilege, the host's
-// namespaces, devices or a host path; what a node is told comes from the
+// Checking a request. But for "privileged" (mayPrivilege), a request has no field
+// for the host's namespaces, devices or a host path; what a node is told comes from the
 // values these checks return.
 
 // Bounds of a request.
@@ -211,6 +211,18 @@ func want(g dto.ComputeContainerGPURequest) (ccrow.Want, error) {
 		// Cards of different models are not interchangeable: a count
 		// without a model would mix them.
 		return out, invalid("gpu.model", ReasonFormat)
+	}
+	return out, nil
+}
+
+// wantMachine is want for a whole machine, whose cards are not counted or picked.
+func wantMachine(g dto.ComputeContainerGPURequest) (ccrow.Want, error) {
+	out := ccrow.Want{Vendor: strings.TrimSpace(g.Vendor), Model: strings.TrimSpace(g.Model)}
+	switch {
+	case g.Count != 0:
+		return out, invalid("gpu.count", ReasonConflict)
+	case len(g.GPUIndexes) > 0:
+		return out, invalid("gpu.gpu_indexes", ReasonConflict)
 	}
 	return out, nil
 }

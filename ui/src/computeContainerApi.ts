@@ -107,6 +107,8 @@ export interface ComputeContainer {
   node: string;
   image: string;
   template: string;
+  /** Whoever logs in to it is root on its node, which it has to itself. */
+  privileged: boolean;
   gpu: { vendor: string; model: string; count: number; indexes: number[] };
   cpu_millis: number;
   memory_bytes: number;
@@ -166,7 +168,8 @@ export interface ComputeContainerSize {
 export interface GPURequest {
   vendor?: string;
   model?: string;
-  count: number;
+  /** Left out for a privileged container, which has the whole node. */
+  count?: number;
   node_uuid?: string;
   gpu_indexes?: number[];
 }
@@ -184,6 +187,8 @@ export interface ComputeContainerCreateRequest {
   name: string;
   image: string;
   template?: string;
+  /** Root on the node, which it gets whole; for platform administrators. */
+  privileged?: boolean;
   gpu: GPURequest;
   size?: Partial<ComputeContainerSize>;
   /** An existing volume by id, or a new one by name and storage. */
@@ -244,6 +249,8 @@ export interface ComputeContainerOffers {
   items: ComputeContainerOffer[];
   /** How many nodes could take a container now, with cards or without. */
   usable_nodes: number;
+  /** The nodes a privileged container can have; null for who may not create one. Without host_access the platform's security settings forbid it. */
+  privileged: { host_access: boolean; items: ComputeContainerOffer[]; usable_nodes: number } | null;
   /** The size of a container without cards. */
   cpu_only: ComputeContainerSize;
   max_cpu_only: ComputeContainerSize;
@@ -272,6 +279,8 @@ export interface ComputeContainerPolicy {
   open: "none" | "all" | "label" | "list";
   label: string;
   nodes: string[];
+  /** The nodes a privileged container may have. */
+  privileged: { open: "none" | "label" | "list"; label: string; nodes: string[] };
   max_gpus: number;
   max_compute_containers: number;
   idle_hours: number;

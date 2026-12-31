@@ -12,3 +12,5 @@ import (
 func Sync(string) error { return errors.ErrUnsupported }
 
 func mkfifoIn(*os.File, string) error { return errors.ErrUnsupported }
+
+func whiteoutIn(*os.File, string) error { return errors.ErrUnsupported }

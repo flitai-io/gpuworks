@@ -789,3 +789,93 @@ test("a port gets a password when it is made, when its access changes, and anew"
   await answer("another one");
   await waitFor(() => assert.deepEqual(sent.at(-1), ["change", shown.id, 8888, { visibility: "password", password: "another one" }]));
 });
+
+const whole = (uuid: string, name: string, cards: number) => ({ uuid, name, gpus_by_memory: cards, gpus: Array.from({ length: cards }, (_, index) => ({ index, free: true })) });
+
+test("a privileged container asks for a node, never for cards or a size", async () => {
+  serve([]);
+  const machines = [offer({ model: "H20", total: 10, free: 10, nodes: [whole("node-8", "big", 8), whole("node-2", "small", 2)] })];
+  computeContainerApi.offers = async () => offers({ privileged: { host_access: true, items: machines, usable_nodes: 2 } });
+  let sent: Parameters<typeof computeContainerApi.create>[0] | undefined;
+  computeContainerApi.create = async (request) => { sent = request; return container({ privileged: true }); };
+  const user = mount();
+  await screen.findByText(t.list.empty);
+  await user.click(screen.getAllByRole("button", { name: t.action.create })[0]);
+  const dialog = await screen.findByRole("dialog");
+  await user.type(await within(dialog).findByRole("textbox", { name: new RegExp(`^${t.create.name}`) }), "build");
+  await user.type(within(dialog).getByRole("combobox", { name: new RegExp(`^${t.create.image}`) }), "docker:27");
+  assert.equal(within(dialog).queryByText(t.privileged.warning), null);
+  await user.click(within(dialog).getByRole("switch", { name: t.privileged.name }));
+  assert.ok(within(dialog).getByText(t.privileged.warning));
+  assert.ok(within(dialog).getByText(t.privileged.whole));
+  assert.equal(within(dialog).queryByRole("spinbutton", { name: new RegExp(`^${t.create.cpu}`) }), null);
+  const count = within(dialog).getByLabelText(t.create.count) as HTMLInputElement;
+  assert.ok(count.disabled);
+  assert.equal(count.value, "", "two nodes of different sizes, no number yet");
+  await user.click(within(dialog).getByRole("combobox", { name: new RegExp(`^${t.create.node}`) }));
+  await user.click(await screen.findByRole("option", { name: fill(t.create.nodeOption, { name: "big", free: 8 }) }));
+  await waitFor(() => assert.equal(count.value, "8"));
+  await user.click(within(dialog).getByRole("button", { name: t.create.submit }));
+  await waitFor(() => assert.ok(sent));
+  assert.equal(sent!.privileged, true);
+  assert.deepEqual(sent!.gpu, { vendor: "nvidia", model: "H20", node_uuid: "node-8" });
+  assert.equal(sent!.size, undefined);
+});
+
+test("the privileged switch is an administrator's, and says when the security settings block it", async () => {
+  serve([]);
+  const openDialog = async () => {
+    const user = mount();
+    await screen.findByText(t.list.empty);
+    await user.click(screen.getAllByRole("button", { name: t.action.create })[0]);
+    const dialog = within(await screen.findByRole("dialog"));
+    await dialog.findByRole("textbox", { name: new RegExp(`^${t.create.name}`) });
+    return { user, dialog };
+  };
+  assert.equal((await openDialog()).dialog.queryByRole("switch", { name: t.privileged.name }), null);
+  cleanup();
+  computeContainerApi.offers = async () => offers({ privileged: { host_access: false, items: [], usable_nodes: 0 } });
+  const blocked = (await openDialog()).dialog;
+  assert.ok(blocked.getByRole("switch", { name: t.privileged.name }).matches("[disabled], [aria-disabled=true], [data-disabled]"));
+  assert.equal(blocked.getByRole("link", { name: t.privileged.openSecurity }).getAttribute("href"), "/settings#security");
+  cleanup();
+  computeContainerApi.offers = async () => offers({ privileged: { host_access: true, items: [], usable_nodes: 0 } });
+  const { user, dialog } = await openDialog();
+  await user.click(dialog.getByRole("switch", { name: t.privileged.name }));
+  assert.ok(dialog.getByText(t.privileged.noNodes));
+  assert.equal(dialog.getByRole("link", { name: t.privileged.allowNodes }).getAttribute("href"), "/settings#compute-container-privileged");
+});
+
+test("a privileged container is marked, and starts again only with its whole node", async () => {
+  serve([container({ privileged: true, state: "stopped", actions: ["start", "delete"] }), container({ id: "cc-b", name: "plain" })]);
+  const user = mount();
+  const link = await screen.findByRole("button", { name: fill(t.list.open, { name: "train-a" }) });
+  assert.equal(screen.getAllByText(t.privileged.badge).length, 1);
+  await user.click(link);
+  const drawer = within(await screen.findByRole("dialog"));
+  await drawer.findByRole("button", { name: t.action.start });
+  assert.ok(drawer.getByText(t.privileged.badge));
+  assert.equal(drawer.queryByRole("button", { name: t.action.startWith }), null);
+});
+
+test("running containers use the power-off icon to stop while queued ones use the cancel icon to leave the queue", async () => {
+  const { ConsoleIcon } = await import("../src/ui-kit/consoleIcons.ts");
+  const shapes = (el: Element | null) => [...(el?.querySelectorAll("path, circle, rect, line, polyline, polygon") ?? [])]
+    .map((node) => `${node.tagName}:${node.getAttribute("d") ?? ""}:${node.getAttribute("cx") ?? ""}:${node.getAttribute("cy") ?? ""}:${node.getAttribute("r") ?? ""}`).join("|");
+  const { container: expected } = render(<><ConsoleIcon.stop size={16} /><ConsoleIcon.cancel size={16} /></>);
+  const [stopGlyph, cancelGlyph] = [...expected.querySelectorAll("svg")].map(shapes);
+  cleanup();
+  serve([
+    container({ id: "cc-run", name: "run-box", state: "running", actions: ["stop", "delete"] }),
+    container({ id: "cc-wait", name: "wait-box", state: "waiting", actions: ["stop", "delete"] }),
+  ]);
+  const user = mount();
+  const runRow = (await screen.findByRole("button", { name: fill(t.list.open, { name: "run-box" }) })).closest("tr")!;
+  const waitRow = screen.getByRole("button", { name: fill(t.list.open, { name: "wait-box" }) }).closest("tr")!;
+  assert.equal(shapes(within(runRow).getByRole("button", { name: t.action.stop }).querySelector("svg")), stopGlyph);
+  assert.equal(shapes(within(waitRow).getByRole("button", { name: t.action.leaveQueue }).querySelector("svg")), cancelGlyph);
+  await user.click(within(waitRow).getByRole("button", { name: fill(t.list.open, { name: "wait-box" }) }));
+  const drawer = within(await screen.findByRole("dialog"));
+  const leaveBtn = await drawer.findByRole("button", { name: t.action.leaveQueue });
+  assert.equal(shapes(leaveBtn.querySelector("svg")), cancelGlyph);
+});

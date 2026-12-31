@@ -6,6 +6,7 @@
     "gpu_count": "GPU 张数",
     "gpu_model": "GPU 型号",
     "gpu_gpu_indexes": "GPU 编号",
+    "size": "CPU 与内存",
     "size_cpu_millis": "CPU",
     "size_memory_bytes": "内存",
     "hours": "时长",
@@ -39,6 +40,19 @@
     "compute_containers": "容器数",
     "volumes": "数据卷",
     "saved_images": "保存的镜像"
+  },
+  "privileged": {
+    "name": "特权容器",
+    "badge": "特权",
+    "help": "可以在容器里运行 Docker、挂载文件系统。独占整台机器，新建后不能更改",
+    "blocked": "平台安全设置禁止容器访问宿主机。",
+    "openSecurity": "查看安全设置",
+    "warning": "能登录这个容器的人，等于拿到这台机器的 root 权限",
+    "warningDetail": "可以读写机器上的所有文件，网络限制和数据卷容量限制都可能被绕过。",
+    "whole": "整台机器",
+    "noNodes": "没有允许特权容器使用的节点",
+    "allowNodes": "在设置中选择允许的节点",
+    "noGpus": "允许的节点没有 GPU，将自动选择一台并独占。"
   },
   "nodeReason": {
     "closed": "管理员没有向算力容器开放合适的节点",

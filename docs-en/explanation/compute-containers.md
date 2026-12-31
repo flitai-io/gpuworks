@@ -138,6 +138,18 @@ A node with compute containers or local data volumes on it cannot be deleted; de
 - A saved image holds all of its user's files. Only that user and the administrators above can see it and create containers from it, and it cannot be deployed. The copy pushed to a registry is protected by that registry's own permissions.
 - Every change is recorded as an audit event, including what an administrator does to somebody else's container.
 
+## Privileged Containers
+
+A privileged container can run Docker and mount file systems. Whoever signs in to it is root on the node: they can read and write every file on it, and may get around the network isolation below and the size limit of a data volume. So none can be created by default. All of these have to hold:
+
+- `server.yaml` has `allow_container_host_access: true`, and **Allow containers to access the host** is on in the security settings.
+- The node is among the **Allowed nodes** under **Settings → Compute containers → Privileged containers**. That list and the nodes open to ordinary containers do not affect each other.
+- Whoever creates it is a platform administrator. Ordinary accounts and tenant administrators cannot.
+
+Each privileged container has a machine to itself: it takes every GPU and all the memory the node gives out, and no other compute container or inference instance may be on it. All the GPUs of the machine count toward the owner's **limit of GPUs per person** (4 by default): without that much left, it can neither be created nor started. For a machine with 8 GPUs, raise the limit to at least 8 first; the **Accounts** page raises it for one person only. When the node is chosen automatically, machines within the limit come first. A stopped one no longer counts. Whether a container is privileged is settled when it is created and cannot be changed.
+
+When the security setting is turned off, running privileged containers go on, but a stopped one does not start again, and none can be restarted or moved. An owner who is no longer a platform administrator can only stop and delete it.
+
 ## Isolation
 
 Containers are on a bridge of their own. They cannot reach each other, the node itself or the cloud metadata address. When the server runs on the same machine, its own ports are the exception. An administrator chooses what else they reach:
@@ -152,7 +164,7 @@ A platform administrator can give one container a setting of its own in its deta
 
 The platform names the subnet of the bridge and does not leave it to Docker, which takes one of 172.16.0.0/12 and can cut a node off from a site that uses those addresses: a node takes the first `/22` of `container_network` (`100.96.0.0/16` by default) that overlaps none of its routes, and refuses to start the container, saying why, when there is none. When the rules cannot be put in place, the container is marked as not isolated.
 
-Containers share the node's kernel. This isolation suits people of one organization who trust each other; it is not a security boundary against strangers.
+Containers share the node's kernel, and a privileged container has none of this isolation. This isolation suits people of one organization who trust each other; it is not a security boundary against strangers.
 
 <!-- translation-source-sha256: 4fa4971bcd8cbe4ea9fc76a3dfcefdfb1f679ae40be9fed5d6f97433142f0e50 # Compute Containers -->
 
@@ -180,4 +192,6 @@ Containers share the node's kernel. This isolation suits people of one organizat
 
 <!-- translation-source-sha256: 13f820c44c261ec734707e27b15c4194adace5d1f2066c0dd2ed863a2644b442 ## Permissions -->
 
-<!-- translation-source-sha256: 8a37bed8749d559a5e4c37b8f0d7c83ffd656fe372c508934bb3268acfd13973 ## Isolation -->
+<!-- translation-source-sha256: ed30eb950f7d3db6657985aa83116220936708923e992dbdf5c3494b1f224590 ## Privileged Containers -->
+
+<!-- translation-source-sha256: 48143eae016aafc83a71dd4eaf75ad2803ded872946f34fb8447e1f643fc9bf1 ## Isolation -->

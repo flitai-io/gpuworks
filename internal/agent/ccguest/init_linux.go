@@ -41,6 +41,9 @@ func runInit(log *slog.Logger, program []string) int {
 		return 1
 	}
 	setName("gpuworks-init")
+	if err := prepareDocker(os.Getenv(VolumeDirEnv), os.Getenv(DNSEnv)); err != nil {
+		log.Warn("Docker may not run in this container", "err", err)
+	}
 	i := &initProcess{log: log, spawn: spawn, signal: syscall.Kill, name: setName}
 	return i.run(program)
 }

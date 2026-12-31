@@ -11,6 +11,7 @@ import ImageRepositoryCard from "./ImageRepositoryCard";
 import KeepingCard from "./KeepingCard";
 import NetworkCard from "./NetworkCard";
 import OpenNodesCard from "./OpenNodesCard";
+import PrivilegedCard from "./PrivilegedCard";
 import SharedDirsCard from "./SharedDirsCard";
 import SizeCard from "./SizeCard";
 
@@ -35,6 +36,7 @@ export default function ComputeContainerSettings() {
   return (
     <>
       <div id="compute-container-nodes"><OpenNodesCard {...props} /></div>
+      <div id="compute-container-privileged"><PrivilegedCard {...props} /></div>
       <div id="compute-container-entry"><EntryCard {...props} refresh={refresh} /></div>
       <div id="compute-container-size"><SizeCard {...props} /></div>
       <div id="compute-container-network"><NetworkCard {...props} /></div>

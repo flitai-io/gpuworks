@@ -2,6 +2,7 @@ package computecontainer
 
 import (
 	"cmp"
+	"slices"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
@@ -113,6 +114,11 @@ func Actions(c Caller, cc ccrow.ComputeContainer) []Action {
 		return nil
 	}
 	out := allowed(cc)
+	if cc.Privileged && !c.PlatformAdmin {
+		// Its owner is no administrator any more, or the tenant's: neither is to
+		// be root on the node.
+		return slices.DeleteFunc(out, func(a Action) bool { return a != ActionStop && a != ActionDelete })
+	}
 	if c.PlatformAdmin && len(out) > 0 {
 		out = append(out, ActionNetwork)
 	}

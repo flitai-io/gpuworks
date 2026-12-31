@@ -29,10 +29,22 @@ type Summary struct {
 	Bytes   int64 `json:"bytes"` // of regular files
 }
 
+// dockerDisk is a block device Docker keeps below its data directory, which a
+// privileged container has on its volume.
+const dockerDisk = "backingFsBlockDev"
+
+// isWhiteout tells the mark of the overlay file system for a file that a layer
+// deletes from any device: it opens none, and an image is wrong without it.
+func isWhiteout(info fs.FileInfo) bool {
+	st, ok := info.Sys().(*syscall.Stat_t)
+	return ok && info.Mode()&fs.ModeCharDevice != 0 && st.Rdev == 0
+}
+
 type inode struct{ dev, ino uint64 }
 
-// Write archives dir, itself as "./", leaving out the top-level names in skip. Sockets are left out: they mean nothing without the process
-// that listens.
+// Write archives dir, itself as "./", leaving out the top-level names in skip.
+// Sockets are left out, which mean nothing without the process that listens, and
+// Docker's note of the disk it is on, which it makes anew where it starts.
 func Write(ctx context.Context, w io.Writer, dir string, skip ...string) (Summary, error) {
 	var sum Summary
 	left := map[string]bool{}
@@ -62,7 +74,10 @@ func Write(ctx context.Context, w io.Writer, dir string, skip ...string) (Summar
 		if err != nil || info.Mode()&fs.ModeSocket != 0 {
 			return err
 		}
-		if info.Mode()&fs.ModeDevice != 0 {
+		if d.Name() == dockerDisk && info.Mode().Type() == fs.ModeDevice {
+			return nil
+		}
+		if info.Mode()&fs.ModeDevice != 0 && !isWhiteout(info) {
 			return fmt.Errorf("%s is a device, which a volume does not carry to another node", rel)
 		}
 		n, err := writeEntry(ctx, tw, path, rel, info, first)
@@ -152,7 +167,11 @@ func xattrs(path string) (map[string]string, error) {
 // carried tells what belongs to the file from what the node put on it, such
 // as an SELinux label.
 func carried(name string) bool {
-	return strings.HasPrefix(name, "user.") || name == "security.capability" || strings.HasPrefix(name, "system.posix_acl_")
+	switch name {
+	case "security.capability", "trusted.overlay.opaque", "trusted.overlay.redirect": // the last two belong to an image's layers
+		return true
+	}
+	return strings.HasPrefix(name, "user.") || strings.HasPrefix(name, "system.posix_acl_")
 }
 
 func readXattr(read func([]byte) (int, error)) ([]byte, error) {

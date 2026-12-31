@@ -1493,7 +1493,8 @@ var migrations = []migration{
 	{Version: 349, Name: "compute_container_port_password", Apply: addComputeContainerPortPassword},
 	{Version: 350, Name: "compute_container_image_push", Apply: addComputeContainerImagePush},
 	{Version: 351, Name: "compute_container_networks", Apply: addComputeContainerNetworks},
-	{Version: 352, Name: "local_rank_links", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&LocalRankLink{}) }},
+	{Version: 352, Name: "compute_container_privileged", Apply: addComputeContainerPrivileged},
+	{Version: 353, Name: "local_rank_links", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&LocalRankLink{}) }},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

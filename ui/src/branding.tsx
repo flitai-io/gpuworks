@@ -2,7 +2,7 @@ import { useEffect, useSyncExternalStore } from "react";
 import { useTranslation } from "react-i18next";
 import { api, type Branding } from "./api";
 import { setPlatformMode, useColorMode } from "./theme/colorMode";
-import { applyThemeColor, previewThemeColor } from "./theme/themeColor";
+import { applyThemeColor } from "./theme/themeColor";
 
 /** DEFAULT_PRODUCT_NAME is the product name when none is configured. */
 export const DEFAULT_PRODUCT_NAME = "GPUWorks";
@@ -70,11 +70,6 @@ export function setBranding(next: Branding, clearPersonalMode = false) {
   emit();
 }
 
-/** A save can have replaced the original colour by the time a preview ends. */
-export function restoreBrandColor() {
-  previewThemeColor(current.theme_color);
-}
-
 /**
  * loadBranding shares the first successful read. A failure keeps the
  * last known appearance, since branding must never stand between a user and the console.
@@ -92,7 +87,10 @@ const FIRST_RENDER_WAIT = 1000;
  * or slow read does not hold the console back.
  */
 export function brandingReady(): Promise<void> {
-  return Promise.race([loadBranding(), new Promise<void>((done) => { setTimeout(done, FIRST_RENDER_WAIT); })]);
+  return new Promise((done) => {
+    const wait = setTimeout(done, FIRST_RENDER_WAIT);
+    void loadBranding().finally(() => { clearTimeout(wait); done(); });
+  });
 }
 
 function readBranding(canRetry: boolean): Promise<void> {

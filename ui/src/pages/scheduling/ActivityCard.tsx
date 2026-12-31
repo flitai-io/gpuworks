@@ -5,7 +5,7 @@ import { schedulingApi, type ActivityCard as TopCard, type SchedulingActivity } 
 import EmptyState from "../../components/EmptyState";
 import TimeRangePicker from "../../components/TimeRangePicker";
 import { SCHEDULING_QUICK_RANGES, resolveRange, type TimeRangeSelection } from "../../timeRange";
-import EChart from "../analytics/EChart";
+import EChart from "../../components/EChart";
 import { activityOption, isEmpty } from "./activityChart";
 import { NodeLink } from "./NodeLink";
 import { Button } from "../../components/ui/button";

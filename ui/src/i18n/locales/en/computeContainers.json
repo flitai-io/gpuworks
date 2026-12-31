@@ -6,6 +6,7 @@
     "gpu_count": "GPU count",
     "gpu_model": "GPU model",
     "gpu_gpu_indexes": "GPU numbers",
+    "size": "CPU and memory",
     "size_cpu_millis": "CPU",
     "size_memory_bytes": "memory",
     "hours": "duration",
@@ -39,6 +40,19 @@
     "compute_containers": "containers",
     "volumes": "data volumes",
     "saved_images": "saved images"
+  },
+  "privileged": {
+    "name": "Privileged container",
+    "badge": "Privileged",
+    "help": "Run Docker and mount file systems inside. It has a whole node to itself and cannot be changed later.",
+    "blocked": "The platform's security settings keep containers from the host.",
+    "openSecurity": "Open the security settings",
+    "warning": "Whoever signs in to this container is root on the node",
+    "warningDetail": "They can read and write every file on it, and may get around the network rules and volume limits.",
+    "whole": "The whole node",
+    "noNodes": "No node is allowed for privileged containers",
+    "allowNodes": "Choose the allowed nodes in the settings",
+    "noGpus": "The allowed nodes have no GPU. One is chosen automatically and used whole."
   },
   "nodeReason": {
     "closed": "the administrator has not opened a suitable node to compute containers",

@@ -23,7 +23,7 @@ export const containerKey = (overrides: Partial<ComputeContainerSSHKey> = {}): C
 export function container(overrides: Partial<ComputeContainer> = {}): ComputeContainer {
   return {
     id: "cc-0123456789ab", name: "train-a", owner_id: 3, owner: "alice", state: "running", node_uuid: "node-1", node: "gpu-01",
-    image: "gpuworks/gpuworks-runner:cuda13.0-vllm0.31.0-r1", template: "",
+    image: "gpuworks/gpuworks-runner:cuda13.0-vllm0.31.0-r1", template: "", privileged: false,
     gpu: { vendor: "nvidia", model: "RTX 4090", count: 2, indexes: [0, 1] },
     cpu_millis: 16000, memory_bytes: 64 * 1024 ** 3, volume: volume({ compute_container_id: "cc-0123456789ab", actions: ["resize"] }),
     mounts: [], ports: [{ port: 8888, name: "jupyter", protocol: "http", visibility: "private", url: "https://8888-cc-0123456789ab.apps.example.test/", address: "" }],
@@ -43,7 +43,7 @@ export function offer(overrides: Partial<ComputeContainerOffer> = {}): ComputeCo
 }
 
 export const offers = (overrides: Partial<ComputeContainerOffers> = {}): ComputeContainerOffers => ({
-  items: [offer()], usable_nodes: 1, cpu_only: { cpu_millis: 2000, memory_bytes: 8 * 1024 ** 3 }, max_cpu_only: { cpu_millis: 4000, memory_bytes: 16 * 1024 ** 3 }, public_ports: true, max_keep_hours: 24, volume_limit_bytes: 200 * 1024 ** 3, volume_hard_limit: true,
+  items: [offer()], usable_nodes: 1, privileged: null, cpu_only: { cpu_millis: 2000, memory_bytes: 8 * 1024 ** 3 }, max_cpu_only: { cpu_millis: 4000, memory_bytes: 16 * 1024 ** 3 }, public_ports: true, max_keep_hours: 24, volume_limit_bytes: 200 * 1024 ** 3, volume_hard_limit: true,
   images: [{ id: "torch", image: "gpuworks/cc:torch", web_port: 8888, run_program: true, vendor: "nvidia" }, { id: "code", image: "gpuworks/cc:code", web_port: 8080, run_program: true }, { id: "ssh", image: "gpuworks/cc:ssh" }], ...overrides,
 });
 
@@ -52,7 +52,7 @@ export const sshKey = (overrides: Partial<SSHKey> = {}): SSHKey => ({
 });
 
 export const policy = (overrides: Partial<ComputeContainerPolicy> = {}): ComputeContainerPolicy => ({
-  open: "none", label: "", nodes: [], max_gpus: 4, max_compute_containers: 5, idle_hours: 8, idle_notice_minutes: 30, max_keep_hours: 72, wait_hours: 24,
+  open: "none", label: "", nodes: [], privileged: { open: "none", label: "", nodes: [] }, max_gpus: 4, max_compute_containers: 5, idle_hours: 8, idle_notice_minutes: 30, max_keep_hours: 72, wait_hours: 24,
   reserve_percent: 10, cpu_millis_per_gpu: 8000, memory_percent_of_gpu: 100, min_memory_bytes_per_gpu: 32 * 1024 ** 3, max_size_percent: 200, cpu_only_millis: 2000, cpu_only_memory_bytes: 8 * 1024 ** 3,
   max_volumes: 10, max_saved_images: 10, image_repository: "", volume_limit_bytes: 200 * 1024 ** 3, volume_hard_limit: true, image_limit_bytes: 50 * 1024 ** 3, volume_trash_hours: 72, public_ports: true, network_mode: "open", allow_networks: [], deny_networks: [], container_network: "100.96.0.0/16", env: {},
   entry: { ssh_listen: [], ssh_address: "", http_listen: "", http_address: "", tcp_listen: "", tcp_address: "" },

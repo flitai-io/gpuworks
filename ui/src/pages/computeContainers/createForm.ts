@@ -15,6 +15,7 @@ export type CreateValues = {
   /** What the image runs by itself, which `command` starts out as; empty while unknown. */
   imageCommand: string;
   sshKeyIds: string[];
+  privileged: boolean;
   /** offerKey of the chosen GPU model. */
   model: string;
   count: number | null;
@@ -42,7 +43,7 @@ export const offerKey = (offer: Pick<ComputeContainerOffer, "vendor" | "model">)
 export const officialImage = (images: OfficialImage[], image: string) => images.find((item) => item.image === image.trim());
 
 export const createDefaults = (image = ""): CreateValues => ({
-  name: "", image, webPassword: "", launch: "none", command: "", imageCommand: "", sshKeyIds: [], model: "", count: 1, node: "", gpuIndexes: [], cpuCores: null, memoryGiB: null,
+  name: "", image, webPassword: "", launch: "none", command: "", imageCommand: "", sshKeyIds: [], privileged: false, model: "", count: 1, node: "", gpuIndexes: [], cpuCores: null, memoryGiB: null,
   volumeMode: "new", volumeName: "", storageId: "", limitGiB: null, hardLimit: null, volumeId: "",
   mounts: [], ports: [], env: [], sshUser: "",
 });
@@ -51,7 +52,7 @@ export const createDefaults = (image = ""): CreateValues => ({
 export function startDefaults(container: ComputeContainer, offers: ComputeContainerOffer[]): CreateValues {
   const { gpu } = container;
   const offered = offers.some((offer) => offerKey(offer) === offerKey(gpu));
-  return { ...createDefaults(container.image), name: container.name, model: offered ? offerKey(gpu) : "", count: gpu.count, volumeMode: "none" };
+  return { ...createDefaults(container.image), name: container.name, model: offered ? offerKey(gpu) : "", privileged: container.privileged, count: gpu.count, volumeMode: "none" };
 }
 
 type Need = (path: keyof CreateValues, message: string) => void;
@@ -60,7 +61,7 @@ const schemaOf = (check: (values: CreateValues, need: Need) => void) =>
   z.custom<CreateValues>().superRefine((values, ctx) => check(values, (path, message) => ctx.addIssue({ code: "custom", path: [path], message })));
 
 const needModel = (t: TFunction<"computeContainers">, values: CreateValues, need: Need) => {
-  if (values.count !== 0 && !values.model) need("model", t("create.modelRequired"));
+  if (!values.privileged && values.count !== 0 && !values.model) need("model", t("create.modelRequired"));
 };
 
 export const moveSchema = (t: TFunction<"computeContainers">) => schemaOf((values, need) => needModel(t, values, need));
@@ -81,8 +82,9 @@ export function createSchema(t: TFunction<"computeContainers">, hasKeys: boolean
 }
 
 function gpuRequest(values: CreateValues, offers: ComputeContainerOffer[]): ComputeContainerCreateRequest["gpu"] {
-  if (values.count === 0) return { count: 0 };
   const offer = offers.find((item) => offerKey(item) === values.model);
+  if (values.privileged) return { vendor: offer?.vendor, model: offer?.model, ...(values.node ? { node_uuid: values.node } : {}) };
+  if (values.count === 0) return { count: 0 };
   const indexes = values.node ? values.gpuIndexes.map(Number) : [];
   return {
     vendor: offer?.vendor,
@@ -101,7 +103,8 @@ function launchRequest({ launch, command, imageCommand }: CreateValues): Pick<Co
   return line === "" || line === imageCommand ? { run_program: true } : { entrypoint: ["/bin/sh", "-c", line] };
 }
 
-function sizeRequest({ cpuCores, memoryGiB }: CreateValues): ComputeContainerCreateRequest["size"] {
+function sizeRequest({ privileged, cpuCores, memoryGiB }: CreateValues): ComputeContainerCreateRequest["size"] {
+  if (privileged) return undefined;
   if (cpuCores === null && memoryGiB === null) return undefined;
   return {
     ...(cpuCores === null ? {} : { cpu_millis: Math.round(cpuCores * 1000) }),
@@ -111,17 +114,17 @@ function sizeRequest({ cpuCores, memoryGiB }: CreateValues): ComputeContainerCre
 
 /** Names the size also when it is left empty: that is the site's own, not the one the container had. */
 export const startRequest = (values: CreateValues, offers: ComputeContainerOffer[]): ComputeContainerStartRequest =>
-  ({ gpu: gpuRequest(values, offers), size: sizeRequest(values) ?? {} });
+  ({ gpu: gpuRequest(values, offers), ...(values.privileged ? {} : { size: sizeRequest(values) ?? {} }) });
 
-/** What a move may choose from: the site without the node the container is on. */
-export const elsewhere = (site: ComputeContainerOffers, node: string): ComputeContainerOffers =>
-  ({ ...site, items: site.items.map((offer) => ({ ...offer, nodes: offer.nodes.filter((item) => item.uuid !== node) })) });
+/** What a move may choose from: the offers without the node the container is on. */
+export const elsewhere = (items: ComputeContainerOffer[], node: string): ComputeContainerOffer[] =>
+  items.map((offer) => ({ ...offer, nodes: offer.nodes.filter((item) => item.uuid !== node) }));
 
 /** An empty name lets the server number the old one. */
 export const moveRequest = (values: CreateValues, offers: ComputeContainerOffer[]): ComputeContainerMoveRequest =>
   ({ ...startRequest(values, offers), ...(values.name.trim() ? { name: values.name.trim() } : {}) });
 
-export function createRequest(values: CreateValues, site: Pick<ComputeContainerOffers, "items" | "images">): ComputeContainerCreateRequest {
+export function createRequest(values: CreateValues, site: Pick<ComputeContainerOffers, "items" | "images" | "privileged">): ComputeContainerCreateRequest {
   const volume: ComputeContainerCreateRequest["volume"] = values.volumeMode === "existing"
     ? { id: values.volumeId }
     : values.volumeMode === "new"
@@ -140,7 +143,8 @@ export function createRequest(values: CreateValues, site: Pick<ComputeContainerO
     image: values.image.trim(),
     ...launchRequest(values),
     ...(values.webPassword && officialImage(site.images, values.image)?.web_port ? { web_password: values.webPassword } : {}),
-    gpu: gpuRequest(values, site.items),
+    ...(values.privileged ? { privileged: true } : {}),
+    gpu: gpuRequest(values, values.privileged ? site.privileged?.items ?? [] : site.items),
     ...(size ? { size } : {}),
     ...(volume ? { volume } : {}),
     ...(mounts.length ? { mounts } : {}),

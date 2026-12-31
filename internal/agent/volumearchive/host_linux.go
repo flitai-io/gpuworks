@@ -19,3 +19,7 @@ func Sync(dir string) error {
 func mkfifoIn(dir *os.File, name string) error {
 	return unix.Mkfifoat(int(dir.Fd()), name, 0o600)
 }
+
+func whiteoutIn(dir *os.File, name string) error {
+	return unix.Mknodat(int(dir.Fd()), name, unix.S_IFCHR, 0)
+}

@@ -138,6 +138,7 @@ download_sizes:
   cann9.2-a3-vllm0.30.0-r1: {linux/amd64: 9210786089, linux/arm64: 8957558920}
   cann9.2-a3-vllm0.30.0rc2-r1: {linux/amd64: 9404443297, linux/arm64: 9086206042}
   cann9.2-a3-vllm0.32.0rc1-r1: {linux/amd64: 9945283436, linux/arm64: 9687743124}
+  cann9.3-910b-vllm0.34.0rc1-r3: {linux/amd64: 8669254498, linux/arm64: 8439455555}
   cann9.3-a3-sglang1.0.2.dev1122-r2: {linux/arm64: 11226147955}
   cann9.3-a3-vllm0.34.0rc1-r4: {linux/arm64: 8438725479}
   cuda12.8-sglang0.5.9-r1: {linux/amd64: 16982404208, linux/arm64: 10600956192}
@@ -1485,6 +1486,44 @@ items:
       与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）；r1 基线于 2026-12-15 在
       8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257）验证 DeepSeek-V4.1-Flash-1214 W4A8
       （DP8+EP8+DSpark K=5+1M 上下文）：64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。
+
+  - id: cann9.3-910b-vllm0.34.0rc1
+    revision: r3
+    capabilities:
+      kv_offload:
+        memory_tier: supported
+    backend: cann
+    builder: prebuilt
+    engine: vllm
+    manual_only: true
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r3]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:b54bc4e702b7a14085d94e2f3481f71121b5700923d5ae1d96c65077e8aa4334
+    args: {ENGINE_VERSION: "0.34.0rc1"}
+    note: >-
+      基于 cann9.3-910b-vllm0.34.0rc1-r2 多架构（linux/arm64 与 linux/amd64）追加 10.2 KiB 纯 Python 单层
+      （sha256:2a271aae8198...，总下载大小 arm64 8.44 GB / amd64 8.67 GB）：
+      内置混合原生 Host DRAM KV 卸载修复模块并经 sitecustomize V5 启动钩子自动注册，
+      修复上游 AscendOffloadingConnector 在混合 QSA/GDN 模型上开启原生 Host DRAM KV 卸载时的三个阻塞缺陷
+      （交错 K/V 分区合并与边界守卫、QSA_COMPRESSED 单张量 factor=5 步幅计算、多张量 CPU 池精确计容并在
+      connector/scheduler/worker 恢复未变更的 kv_cache_config），无需模板侧额外热补丁；
+      已以相同多架构摘要同步至华为 SWR 与 quay.io 公网仓库（双源匿名拉取 HTTP 200）；
+      标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档，由 qwen/qwen4-35b-a3b 昇腾 910B4 v0.34
+      模板固定引用。
+      真机证据：2026-12-30 在 Ascend 910B4（32 GiB，aarch64，主机驱动 26.1.1，内核
+      4.19.90-52.39.v2207.ky10.aarch64，CANN 9.3.0，vLLM 0.34.0rc1）直接拉取已发布 SWR r3 摘要验证：
+      (1) 单卡 Qwen4-35B-A3B W4A8 + DFlash2-TP1（72,557 HBM L1 tokens）启用原生 Host DRAM KV 卸载
+      （--kv-offloading-size 64，不带模板卸载补丁）：51 张 Host DRAM L2 张量分配成功，连续灌入 4 份独立
+      ~29.1K 文档全量驱逐 HBM 后重载 10 次，三针召回 10/10 且 100% 贪心逐 token 严格一致，重载 TTFT 由
+      4.094 s 均值冷预填降至 0.325 s（12.58× 稳态加速），解码 120.0 tok/s，思考、
+      工具调用与数学全通；
+      (2) 2 卡 TP2+EP2（PHB）完成多轮无损 RSI 调优（BF16 单次 Cast EP 掩码 -40 Cast/step 贪心逐位一致、
+      batched-tokens 6144、DFlash2 K=7 + BF16 GDN + block-size 768）：全能档 C=1 代码 119.0 tok/s / 12K
+      预填充 8,605 tok/s / C=64 1,654.5 out/s，极速档 C=1 代码 141.4 tok/s / 思考 212.5 tok/s（896K KV，
+      64 并发），并验证 2 卡原生 64 GiB Host DRAM KV 卸载；
+      (3) 4 卡 910B4 完成拓扑与 RSI 验证：DP4×TP1+EP4 吞吐档 C=128 持续输出 3,391.9 out/s（2.01× 双卡扩展）、
+      无缓存 ~4.5K/256 随机提示词 C=128 13,658 tot/s（2.12M 总 KV）；TP4+EP4 原生 1M 上下文档（1,614,497 统一 KV
+      tokens，1.54× 1M）真实文本 C=1 132.1 tok/s（TPOT 7.57 ms）、思考 178.0 tok/s、12K 预填充 9,021 tok/s 并通过
+      163,836 token（160K）三针召回（冷预填 8,284 tok/s，热命中 22.5× 逐位一致）。
 
   - id: cann9.3-a3-vllm0.34.0rc1
     revision: r4

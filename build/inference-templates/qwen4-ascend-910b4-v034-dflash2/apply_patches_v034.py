@@ -304,7 +304,7 @@ patch_file(
             "                    mask = (topk_ids >= first_expert_idx) & (topk_ids < last_expert_idx)\n"
             "            else:\n"
             "                mask = expert_map[topk_ids] != -1\n"
-            "            topk_weights = topk_weights * mask",
+            "            topk_weights = topk_weights.to(hidden_states.dtype).masked_fill(~mask, 0)",
         ),
     ],
     marker="QWEN4_EP_LINEAR_MASK_PATCH",

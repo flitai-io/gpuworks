@@ -79,6 +79,7 @@
 4. **放行是平台安全设置里的一个开关，默认关闭（2026-12-28 修订：受 `server.yaml` 机器级上限约束）。**
    - 安全设置（`store.SecurityPolicy`，`GET`/`PATCH /api/v1/security/settings`，写要 `settings.manage`，即平台管理员）加一个布尔字段 `container_host_access`，默认 `false`。
    - 2026-12-28 修订：同时受 `server.yaml` 机器级上限 `allow_container_host_access`（默认 `false`）约束。`allow_container_host_access: false` 时，不能经控制台开启 `container_host_access`（回 403 `CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`），且数据库里原先保存为 `true` 的值也不生效；只有服务器运维在 `server.yaml` 中将其设为 `true` 并重启 server，且平台管理员在安全设置里打开开关后，才真正放行。
+   - 2026-12-30 修订：同一个开关也管算力容器的特权容器，那里的其他条件见 [ADR 0173](0173-native-compute-containers.md) 决策 21。
    - 关闭时（包括机器上限为 `false` 时），决策 2、3 里的项在创建、编辑、克隆时拒绝，评估作为字段错误报告。打开时全部接受，对每一项给出警告。
    - 开关管所有部署和所有调用方，管理员自己创建也一样。没有按角色豁免：否则同一个部署合不合规，就取决于最后是谁编辑的，成员编辑管理员建的部署会莫名其妙地失败或成功。
    - 只有一个开关，不按类别分。表里每一类单独就足以拿到宿主机，分开开关并不更安全，只会让管理员以为开一类比开全部风险小。

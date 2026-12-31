@@ -33,9 +33,14 @@ class TestQwen4Ascend910B4V034DFlash2Asset(unittest.TestCase):
         src = (HERE / "apply_patches_v034.py").read_text(encoding="utf-8")
         self.assertNotIn("\nimport re\n", src)
         self.assertIn('.reshape_as(token_indices)', src)
+        self.assertIn('topk_weights.to(hidden_states.dtype).masked_fill(~mask, 0)', src)
         anchor_pos = src.index('assert "qsa_indexer" in _qsa_txt')
         copy_pos = src.index('HERE / "qsa_metadata_ascend.py"')
         self.assertLess(anchor_pos, copy_pos)
+
+    def test_no_template_native_kv_offload_patcher_remains(self):
+        self.assertFalse((HERE / "native_kv_offload_patch.py").exists())
+        self.assertNotIn("native_kv_offload_patch", (HERE / "install.sh").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

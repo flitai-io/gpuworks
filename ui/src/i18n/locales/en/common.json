@@ -71,6 +71,8 @@
     "COMPUTE_CONTAINER_QUEUE_FULL": "Too many containers wait for GPUs already. Try again later.",
     "COMPUTE_CONTAINER_STORAGE_FULL": "Storage “{{storage}}” has less free space than its reserve, so data volumes cannot be created or grown for now. Delete data volumes you do not need, or ask an administrator to free space.",
     "COMPUTE_CONTAINER_VOLUME_IN_USE": "The data volume “{{name}}” is in use by another container.",
+    "COMPUTE_CONTAINER_PRIVILEGED_OFF": "The platform's security settings keep containers from the host, so privileged containers cannot be created or started. Allow it under Settings → Security.",
+    "COMPUTE_CONTAINER_PRIVILEGED_ADMIN_ONLY": "Only platform administrators create privileged containers.",
     "COMPUTE_CONTAINER_PUBLIC_PORTS_OFF": "The administrator does not allow ports that open without signing in. Make an HTTP port private; reach a TCP port through SSH forwarding.",
     "COMPUTE_CONTAINER_ENTRY_OFF": "This site offers no access to container ports from outside yet.",
     "COMPUTE_CONTAINER_ENTRY_WAITING": "This port waits for a free address. If it stays so, all addresses of the site are in use; ask the administrator for more.",

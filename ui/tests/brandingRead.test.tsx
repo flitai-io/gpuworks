@@ -126,3 +126,14 @@ test("the first render waits for the branding, but not for a slow or failed read
   await settle();
   assert.equal(ready, true, "a failed read");
 });
+
+test("the first render's time limit ends with the read", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const cleared = t.mock.method(globalThis, "clearTimeout");
+  const started = t.mock.method(globalThis, "setTimeout");
+  api.branding = async () => EMPTY;
+  await branding.brandingReady();
+  const limit = started.mock.calls.find((call) => call.arguments[1] === 1000);
+  assert.ok(limit);
+  assert.equal(cleared.mock.calls.some((call) => call.arguments[0] === limit.result), true);
+});

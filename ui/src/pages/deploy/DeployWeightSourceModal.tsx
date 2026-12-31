@@ -85,11 +85,12 @@ export default function DeployWeightSourceModal({
         style={{ width: "min(520px, calc(100vw - 2rem))", maxWidth: "calc(100vw - 2rem)" }}
       >
         <DialogHeader><DialogTitle>{hasMatches ? t("weightSourceModal.confirmTitle") : t("action.selectWeightSource")}</DialogTitle></DialogHeader>
-        <div className="relative grid min-h-0 gap-4 overflow-y-auto">
+        <div className="relative grid min-h-0 grid-cols-1 gap-4 overflow-y-auto">
       {hasMatches ? (
         <>
           <p>{t(localOnly ? "weightSourceModal.localDescription" : "weightSourceModal.confirmDescription")}</p>
           <RadioGroup
+            className="grid-cols-1"
             value={useModel == null ? "" : String(useModel)}
             style={{ width: "100%" }}
             onValueChange={(event) => onUseModel?.(event === "template" ? event : Number(event))}
@@ -97,7 +98,7 @@ export default function DeployWeightSourceModal({
             <div style={{ width: "100%" }} className="inline-flex flex-col gap-2">
               {matches.map((model) => (
                 <label key={model.id} className="inline-flex items-center gap-2"><RadioGroupItem value={String(model.id)} />
-                  <span className="inline-flex items-center flex-wrap gap-[8px]">
+                  <span className="inline-flex min-w-0 flex-wrap items-center gap-2 wrap-anywhere">
                     <strong>{model.name || model.source_id}</strong>
                     <ModelSourceTag source={model.source} />
                     <span className="text-fg-muted">{model.source_id}</span>

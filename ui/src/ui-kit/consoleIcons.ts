@@ -36,8 +36,10 @@ import Refresh01 from "@hugeicons/core-free-icons/Refresh01Icon";
 import Search01 from "@hugeicons/core-free-icons/Search01Icon";
 import ArrowDown01 from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowUp01 from "@hugeicons/core-free-icons/ArrowUp01Icon";
+import CancelCircle from "@hugeicons/core-free-icons/CancelCircleIcon";
+import Pause from "@hugeicons/core-free-icons/PauseIcon";
 import Play from "@hugeicons/core-free-icons/PlayIcon";
-import Stop from "@hugeicons/core-free-icons/StopIcon";
+import ShutDown from "@hugeicons/core-free-icons/ShutDownIcon";
 import ArrowRight01 from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import User from "@hugeicons/core-free-icons/UserIcon";
 import Building03 from "@hugeicons/core-free-icons/Building03Icon";
@@ -107,7 +109,9 @@ export const ConsoleIcon = {
   search: createHugeIcon(Search01),
   up: createHugeIcon(ArrowUp01),
   start: createHugeIcon(Play),
-  stop: createHugeIcon(Stop),
+  pause: createHugeIcon(Pause),
+  cancel: createHugeIcon(CancelCircle),
+  stop: createHugeIcon(ShutDown),
   chevronDown: createHugeIcon(ArrowDown01),
   chevronRight: createHugeIcon(ArrowRight01),
   account: createHugeIcon(User),

@@ -148,7 +148,7 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 	out := dto.ComputeContainer{
 		ID: cc.ID, Name: cc.Name, OwnerID: cc.UserID, Owner: n.users[cc.UserID],
 		State: cc.State, Code: cc.Code, Message: cc.Message, NodeUUID: node.UUID, Node: node.Name,
-		Image: cc.Image, Template: cc.Template,
+		Image: cc.Image, Template: cc.Template, Privileged: cc.Privileged,
 		GPU:       dto.ComputeContainerGPU{Vendor: cc.Want.Vendor, Model: cc.Want.Model, Count: cc.Want.Count, Indexes: []int{}},
 		CPUMillis: cc.CPUMillis, MemoryBytes: cc.MemoryBytes,
 		Mounts: []dto.ComputeContainerMount{}, Ports: []dto.ComputeContainerPort{}, SSHKeys: []dto.ComputeContainerSSHKey{}, Actions: []string{},

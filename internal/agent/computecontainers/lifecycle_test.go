@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/ccguest"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/agent/storagefiles"
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -59,6 +60,27 @@ func TestCreatedOnceWithItsNetworkLimitsAccessAndCards(t *testing.T) {
 	eventually(t, "resent status", func() bool { return len(h.rec.list()) > 2 })
 	if n := h.runCount(); n != 1 {
 		t.Fatalf("runs after re-apply = %d", n)
+	}
+}
+
+func TestOnlyAPrivilegedContainerIsRunWithTheHostsPowers(t *testing.T) {
+	for _, privileged := range []bool{false, true} {
+		h := newHarness(t)
+		h.host.resolv = "nameserver 127.0.0.53\nnameserver 10.0.0.2\nnameserver 10.0.0.3\n"
+		spec := h.spec()
+		spec.Privileged = privileged
+		h.apply(spec)
+		h.rec.wait(t, "running", running)
+		if got := slices.Contains(h.lastRun().DockerArgs, "--privileged"); got != privileged {
+			t.Errorf("run with --privileged: %v, want %v", got, privileged)
+		}
+		want := ""
+		if privileged {
+			want = "10.0.0.2,10.0.0.3"
+		}
+		if got := h.lastRun().Env[ccguest.DNSEnv]; got != want {
+			t.Errorf("privileged %v: told of the DNS servers %q, want %q", privileged, got, want)
+		}
 	}
 }
 

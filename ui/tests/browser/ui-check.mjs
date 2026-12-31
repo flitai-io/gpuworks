@@ -34,7 +34,7 @@ import { compareControls, controlFindings, SELECTORS, showsNotFound } from "./co
 import { formFindings } from "./form-rules.mjs";
 import { checkRules } from "./rule-fixtures.mjs";
 import { compareStyles, explainedBoxes, groupChanges, groupsHtml, readStyles } from "./style-diff.mjs";
-import { login, states, observePageNetwork } from "./page-states.mjs";
+import { login, states, observePageNetwork, inspectPopups, missedPopups } from "./page-states.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, index, all) => {
   if (arg.startsWith("--")) pairs.push([arg.slice(2), all[index + 1]?.startsWith("--") || all[index + 1] == null ? "1" : all[index + 1]]);
@@ -201,7 +201,7 @@ async function run() {
   mkdirSync(join(out, "shots"), { recursive: true });
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: process.env.CI ? undefined : "chrome" });
   console.log(`${await checkRules(browser)} rule samples behave`);
-  const results = [], checked = { controls: 0, pressed: 0, centred: 0, footers: 0 };
+  const results = [], checked = { controls: 0, pressed: 0, centred: 0, footers: 0, triggers: 0, popups: 0, rows: 0 };
   for (const theme of themes) for (const locale of locales) for (const width of widths) {
     const make = async (origin, baseline = false) => {
       const context = await browser.newContext({ colorScheme: theme, viewport: { width, height: width >= 1280 ? 900 : 768 }, locale: locale === "en" ? "en-US" : "zh-CN" });
@@ -215,6 +215,7 @@ async function run() {
       return { context, page, errors };
     };
     const head = await make(base);
+    let includeShell = true;
     const ref = compare ? await make(compare, true) : null;
     for (const route of routes) {
       // Both builds walk to their next state at the same time; each waits out
@@ -255,7 +256,7 @@ async function run() {
         // After the screenshot: these scroll, resize the window and move the focus.
         const reach = await head.page.evaluate(controlFindings, SELECTORS);
         check.findings.push(...reach.findings);
-        for (const name of Object.keys(checked)) checked[name] += reach.checked[name];
+        for (const name of Object.keys(reach.checked)) checked[name] += reach.checked[name];
         if (reach.checked.centred || reach.checked.footers) {
           const size = head.page.viewportSize();
           await head.page.setViewportSize({ width: size.width, height: 560 });
@@ -266,7 +267,19 @@ async function run() {
           await head.page.waitForTimeout(150);
         }
         check.findings.push(...await head.page.evaluate(formFindings, SELECTORS));
-        const entry = { ...state, theme, locale, width, file, contrastChecked: contrast?.checked, imageBackgrounds: contrast?.images, findings: check.findings, sizes: check.sizes, errors: [...errors, ...head.errors.splice(0)] };
+        const started = performance.now();
+        const popups = await inspectPopups(head.page, async index => {
+          const shot = `${file}.popup-${index}.png`;
+          await themeScreenshot(head.page, theme, join(out, "shots", shot));
+          return shot;
+        }, includeShell, route);
+        if (route === "/deploy" && state.kind === "page" && missedPopups({ ...popups.checked, rows: popups.mainRows }, route))
+          popups.findings.push({ rule: "popup-missing", element: route, detail: "no deployment popup rows checked" });
+        includeShell = false;
+        const popupMs = Math.round(performance.now() - started);
+        for (const name of Object.keys(popups.checked)) checked[name] += popups.checked[name];
+        check.findings.push(...popups.findings);
+        const entry = { ...state, theme, locale, width, file, popupMs, checked: popups.checked, contrastChecked: contrast?.checked, imageBackgrounds: contrast?.images, findings: check.findings, sizes: check.sizes, errors: [...errors, ...head.errors.splice(0)] };
         for (const error of entry.errors) entry.findings.push({ rule: "console-error", element: "", detail: error });
         if (refStates) {
           // Walk the base build to the same state; one missing there must not
@@ -329,7 +342,10 @@ async function run() {
     await page.close();
   }
   await browser.close();
-  report(results);
+  const inspected = results.filter(e => e.checked);
+  const average = Math.round(inspected.reduce((sum, e) => sum + e.popupMs, 0) / (inspected.length || 1));
+  report(results, checked, average);
+  console.log(`checked ${checked.popups} popups, ${checked.rows} rows, ${average} ms/state`);
   console.log(`looked at ${checked.controls} controls, pressed ${checked.pressed}, ${checked.centred} centred dialogs, ${checked.footers} with a row of buttons`);
   if (compare) {
     const alone = results.filter((e) => e.file && !e.base);
@@ -337,12 +353,13 @@ async function run() {
   }
   // A rule that no longer finds what it is about has not passed.
   if (!checked.pressed || (checked.centred >= 5 && !checked.footers)) throw new Error("the control rules matched nothing; their selectors no longer fit the page");
+  if (missedPopups(checked)) throw new Error("the popup rules matched nothing; their selectors no longer fit the page");
   const failing = results.filter((e) => e.findings.length);
   console.log(`\n${results.length} states, ${failing.length} with findings, report: ${join(out, "index.html")}`);
   process.exit(failing.length ? 1 : 0);
 }
 
-function report(results) {
+function report(results, checked, average) {
   const compared = results.filter((e) => e.styles);
   const groups = groupChanges(compared.map((e) => ({ place: `${e.theme} ${e.locale} ${e.width} ${e.id}`, changes: e.styles.changes })));
   if (compared.length) writeFileSync(join(out, "groups.json"), JSON.stringify(groups, null, 1));
@@ -352,12 +369,16 @@ function report(results) {
   writeFileSync(join(out, "results.json"), JSON.stringify(results, null, 1));
   const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;" }[c]));
   const changed = results.filter((e) => e.diff != null && e.diff > 0.01).sort((a, b) => b.diff - a.diff);
+  const popupShots = e => [...new Map(e.findings.filter(f => f.shot).map(f => [f.shot, f.trigger]))]
+    .map(([shot, trigger]) => `<figure><img loading="lazy" src="shots/${esc(shot)}"><figcaption>弹出内容 · ${esc(trigger)}</figcaption></figure>`).join("");
   const row = (e) => `<section><h3>${e.findings.length ? "✗" : "✓"} ${esc(e.theme)} · ${esc(e.locale)} · ${e.width} · ${esc(e.id)}${e.diff != null ? ` · 与目标分支差异 ${(e.diff * 100).toFixed(1)}%` : ""}</h3>
     ${e.findings.length ? `<ul>${e.findings.map((f) => `<li><b>${esc(f.rule)}</b> ${esc(f.element)} — ${esc(f.detail)}${f.id ? `（有意改动时登记：<code>${esc(f.id)}</code>）` : ""}</li>`).join("")}</ul>` : ""}
+    ${popupShots(e)}
     <div class="shots">${e.base ? `<figure><img loading="lazy" src="shots/${esc(e.base)}"><figcaption>目标分支</figcaption></figure>` : ""}${e.file ? `<figure><img loading="lazy" src="shots/${esc(e.file)}.png"><figcaption>本分支</figcaption></figure>` : ""}</div></section>`;
   writeFileSync(join(out, "index.html"), `<!doctype html><meta charset="utf-8"><title>UI check</title>
 <style>body{font:14px -apple-system,"PingFang SC",sans-serif;margin:24px;color:#00030a}h2{margin-top:32px}section{border-top:1px solid #e5e7eb;padding:12px 0}h3{font-size:14px;margin:0 0 6px}ul{margin:4px 0 8px;color:#a74a00}.shots{display:flex;gap:12px}figure{margin:0;flex:1}img{width:100%;border:1px solid #e5e7eb}figcaption{font-size:12px;color:#555}table{border-collapse:collapse;width:100%}th,td{border:1px solid #e5e7eb;padding:6px 8px;text-align:left}td i{display:inline-block;width:12px;height:12px;border:1px solid #ccc;margin-right:6px;vertical-align:-2px}</style>
 <h1>UI check</h1><p>${results.length} 个状态；${results.filter((e) => e.findings.length).length} 个有问题；${changed.length} 个与目标分支有明显差异（需人工确认）。</p>
+<p>检查了 ${checked.popups} 个弹出层，共 ${checked.rows} 行，平均每个状态增加 ${average} 毫秒。</p>
 <h2>有问题的状态</h2>${results.filter((e) => e.findings.length).map(row).join("") || "<p>无</p>"}
 ${compared.length ? `<h2>按组件合并的变化</h2>${groupsHtml(groups, accepted)}<h2>有差异不在上面的变化里，需要看图</h2>${results.filter((e) => e.unexplained).sort((a, b) => b.beyond - a.beyond).map(row).join("") || "<p>无</p>"}` : ""}
 <h2>与目标分支有差异的状态</h2>${changed.map(row).join("") || "<p>无</p>"}

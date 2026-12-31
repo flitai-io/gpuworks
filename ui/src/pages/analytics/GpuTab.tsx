@@ -5,7 +5,7 @@ import { analyticsApi, type GpuGroupBy, type GpuMetric, type GPUAnalytics } from
 import { formatBytes } from "../../format";
 import { heatHeight, heatmapOption } from "./chartOptions";
 import type { CsvModel } from "./csv";
-import EChart from "./EChart";
+import EChart from "../../components/EChart";
 import { useExportModel } from "./exportContext";
 import { fmtFixed, fmtInt, fmtPct, fmtWatts } from "./format";
 import { systemLabelName } from "../../components/SystemLabelTags";

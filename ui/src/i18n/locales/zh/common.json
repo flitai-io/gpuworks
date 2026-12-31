@@ -71,6 +71,8 @@
     "COMPUTE_CONTAINER_QUEUE_FULL": "等待 GPU 的容器已经太多，请稍后再试。",
     "COMPUTE_CONTAINER_STORAGE_FULL": "存储“{{storage}}”的剩余空间低于保留值，暂时不能新建或扩容数据卷。请删除不用的数据卷，或联系管理员清理。",
     "COMPUTE_CONTAINER_VOLUME_IN_USE": "数据卷“{{name}}”正被另一个容器使用。",
+    "COMPUTE_CONTAINER_PRIVILEGED_OFF": "平台安全设置禁止容器访问宿主机，不能新建或启动特权容器。请在设置 → 安全中放行。",
+    "COMPUTE_CONTAINER_PRIVILEGED_ADMIN_ONLY": "只有平台管理员能新建特权容器。",
     "COMPUTE_CONTAINER_PUBLIC_PORTS_OFF": "管理员不允许不登录就能访问的端口。HTTP 端口请设为仅自己，TCP 端口请通过 SSH 转发访问。",
     "COMPUTE_CONTAINER_ENTRY_OFF": "本站点还没有提供从外部访问容器端口的入口。",
     "COMPUTE_CONTAINER_ENTRY_WAITING": "这个端口在等待空闲的访问地址。长时间没有分到时，说明站点的地址已用完，请联系管理员增加。",

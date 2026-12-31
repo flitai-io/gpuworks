@@ -124,6 +124,21 @@ After a move these are different:
 | The program's exit code is 137 | It was killed, most likely for going over the container's memory limit; stop the container and start it with more memory |
 | A page does not open | Whether the service has started, and listens on the port you added |
 
+## Use Docker in a Container (Administrators)
+
+This takes a privileged container. Read about the risk under [Privileged Containers](../explanation/compute-containers.md#特权容器), then:
+
+1. Set `allow_container_host_access: true` in `server.yaml` and restart the server.
+2. Turn on **Allow containers to access the host** under **Settings → Network & Security → Security**.
+3. Choose the allowed nodes under **Settings → Compute containers → Privileged containers**.
+4. Create a container with **Privileged container** on, the image `docker:27-dind`, **Run a command** under **Run at start**, and a new data volume on local storage.
+
+Another image works too: install Docker in it and run `dockerd`.
+
+When the container first starts, the platform writes the `/etc/docker/daemon.json` in it: addresses from `100.127.0.0/16`, outside 172.16.0.0/12; the node's DNS servers; and images and containers in the `.docker-data` directory of the data volume. A file the image already has stays as it is, and the addresses are then yours to set. Without a data volume, or with one that is a directory on NFS, Docker's data stays on the system disk, where it can be slow or fail to run.
+
+The images, the named volumes and the containers with `--restart always` inside are still there after a stop and start, and after a move.
+
 ## Keep Docker off Your Network's Addresses
 
 By default Docker gives new networks addresses from `172.17.0.0` to `172.31.255.255`. If your site uses these addresses too, a new Docker network can cut a node off. The platform chooses the network of compute containers itself, so they are not affected; other Docker networks on the node, such as those `docker compose` creates, still carry this risk.
@@ -171,6 +186,8 @@ With Docker on the systemd cgroup driver, `systemctl daemon-reload` can take the
 <!-- translation-source-sha256: 4fb20c8a6eb8c4619cf43b890ec6377e0bc712172d7e9a810aedb8071e2e750c ## Move to Another Machine -->
 
 <!-- translation-source-sha256: 6769f061fa6d2d511866ad2beeca06c59bab2862cef073b5f30dfc1319cc8b39 ## When You Cannot Connect -->
+
+<!-- translation-source-sha256: 23c8b2e9b4a94932d85563d42f0e069eedcf6d358899f030684bb2e8a91a4643 ## Use Docker in a Container (Administrators) -->
 
 <!-- translation-source-sha256: b26a0a2f762b259221956fe2f248f0370174fc4072c7b688c3a9ccfc95ee815b ## Keep Docker off Your Network's Addresses -->
 

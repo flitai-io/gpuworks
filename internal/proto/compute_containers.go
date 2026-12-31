@@ -19,6 +19,10 @@ import (
 // places compute containers only on such nodes.
 const CapComputeContainers = "compute_containers"
 
+// CapPrivilegedComputeContainers: the agent also runs those with
+// ComputeContainer.Privileged; an older one would run them without.
+const CapPrivilegedComputeContainers = "compute_containers.privileged"
+
 // TStatusComputeContainer carries one ComputeContainerStatus (agent -> server).
 const TStatusComputeContainer = "status.compute_container"
 
@@ -131,6 +135,9 @@ type ComputeContainer struct {
 	// images start a service by themselves, which would take the cards the
 	// user came for.
 	RunProgram bool `json:"run_program,omitempty"`
+	// Privileged: the container runs with every capability and device of the
+	// node. The server sends it to agents with CapPrivilegedComputeContainers.
+	Privileged bool `json:"privileged,omitempty"`
 	// Entrypoint and Command override the image's; empty keeps them.
 	Entrypoint []string          `json:"entrypoint,omitempty"`
 	Command    []string          `json:"command,omitempty"`

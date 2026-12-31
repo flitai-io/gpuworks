@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next";
 import { analyticsApi, type GPUTimeAnalytics, type GPUTimeRow, type GPUTimeSeries } from "../../analyticsApi";
 import { SERIES_COLORS, stackedBarOption } from "./chartOptions";
 import type { CsvModel } from "./csv";
-import EChart from "./EChart";
+import EChart from "../../components/EChart";
 import { useExportModel } from "./exportContext";
 import { DASH, fmtCompact, fmtFixed, fmtInt, fmtPct, ratio } from "./format";
 import GpuTimeAccounts from "./GpuTimeAccounts";

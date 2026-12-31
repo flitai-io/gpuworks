@@ -5,7 +5,7 @@ import { Segmented } from "../../ui-kit/Segmented";
 import BackfillNote, { leadingBackfilled } from "./backfill";
 import { SERIES_COLORS, lineOption, stackedBarOption } from "./chartOptions";
 import type { CsvModel } from "./csv";
-import EChart from "./EChart";
+import EChart from "../../components/EChart";
 import { useExportModel } from "./exportContext";
 import { DASH, fmtFixed, fmtInt, fmtPct, fmtSeconds, ratio } from "./format";
 import { DeploymentCell } from "./names";

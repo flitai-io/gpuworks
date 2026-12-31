@@ -28,6 +28,7 @@ func (a *App) newComputeContainers(st *store.Store, master string, transfers com
 			return st.RecordSSHSession(ctx, store.SSHLogin{Account: login, Fingerprint: sess.Fingerprint, ClientAddr: sess.RemoteAddr}, sess.Container)
 		}})
 	service := computecontainer.New(computecontainer.Config{Store: st, InTenant: computecontainer.InTenant(st.InTenant), Nodes: a.hub, Transfers: transfers, Metrics: a.obs.fan, Entry: doors, Log: a.log,
+		HostAccess:  func() bool { return a.cfg.AllowContainerHostAccess && st.SecurityPolicy().ContainerHostAccess },
 		ServerPorts: serverPorts, HostKey: func(container string) (string, error) { return ccentry.ContainerHostKey(master, container) }})
 	doors.Open(service)
 	a.hub.SetComputeContainers(service)

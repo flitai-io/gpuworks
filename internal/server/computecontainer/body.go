@@ -44,7 +44,7 @@ func nodeBody(cc ccrow.ComputeContainer, in surroundings) proto.ComputeContainer
 		ID: cc.ID, Name: cc.Name, Desired: cc.Desired,
 		Generation: cc.Generation, Binding: cc.Binding, Created: cc.Created, Start: cc.Start,
 		Image: cc.Image, ImagePullCandidates: in.Pull,
-		RunProgram: cc.RunProgram, Entrypoint: cc.Entrypoint, Command: cc.Command, Env: containerEnv(in.Policy, cc),
+		RunProgram: cc.RunProgram, Privileged: cc.Privileged, Entrypoint: cc.Entrypoint, Command: cc.Command, Env: containerEnv(in.Policy, cc),
 		CPUMillis: cc.CPUMillis, MemoryBytes: cc.MemoryBytes, ShmBytes: cc.ShmBytes, PidsLimit: pidsLimit,
 		Access: proto.ComputeContainerAccess{AuthorizedKeys: authorizedKeys(cc), SSHHostKey: in.HostKey, WebPasswordHash: cc.WebPasswordHash},
 	}

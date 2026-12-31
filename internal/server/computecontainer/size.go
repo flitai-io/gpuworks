@@ -58,6 +58,9 @@ func size(p ccrow.Policy, node Node, want ccrow.Want) (ccrow.Size, string) {
 	if room.CPUMillis <= 0 || room.MemoryBytes <= 0 {
 		return ccrow.Size{}, NodeUnmeasured
 	}
+	if want.Machine {
+		return room, "" // no other compute container has room beside it, with cards or without
+	}
 	var cardMemory int64
 	for _, c := range node.Cards {
 		if want.Count > 0 && want.Matches(c.Vendor, c.Model) {

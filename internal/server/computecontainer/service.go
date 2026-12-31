@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"slices"
 	"time"
 
@@ -23,6 +24,9 @@ type Config struct {
 	// ServerPorts are the server's own TCP ports. Compute containers may reach them
 	// on any node: the server may run on it, and elsewhere nothing answers.
 	ServerPorts func() []int
+	// HostAccess reports whether the site's security settings let containers
+	// reach the host now (ADR 0129); nil is never.
+	HostAccess func() bool
 	// HostKey is the SSH host key of a container (ccentry.ContainerHostKey).
 	HostKey func(container string) (string, error)
 	Log     *slog.Logger
@@ -56,6 +60,9 @@ func New(c Config) *Service {
 	}
 	if c.Entry == nil {
 		c.Entry = noEntry{}
+	}
+	if c.HostAccess == nil {
+		c.HostAccess = func() bool { return false }
 	}
 	if c.Now == nil {
 		c.Now = time.Now
@@ -146,6 +153,16 @@ func (s *Service) quota(tenantID, userID uint, p ccrow.Policy) (ccrow.Quota, err
 	}
 	q.MaxVolumes, q.MaxSavedImages = site.MaxVolumes, site.MaxSavedImages
 	return q, nil
+}
+
+// cardsLeft is how many more cards an account may take.
+func (s *Service) cardsLeft(tenantID, userID uint, p ccrow.Policy) (int, error) {
+	q, err := s.quota(tenantID, userID, p)
+	if err != nil || q.MaxCards == 0 {
+		return math.MaxInt, err
+	}
+	used, _, err := s.InTenant(tenantID).ComputeContainerUsage(userID)
+	return q.MaxCards - used, err
 }
 
 // warn logs a background failure; the pass that met it is repeated.

@@ -32,7 +32,7 @@ function GpuRowTimeline({ gpu, lanes, span, ticks }: {
         !gpu.truncated && t("timeline.summary.awake", { duration: durationText(t, served / 1000, "elapsed") }),
       ].filter(Boolean).join(" · ");
       const name = lane.deleted ? t("history.deleted", { name: lane.deployment }) : lane.deployment;
-      const badge = <Badge size="sm" color={{ base: deploymentColor(lane.deploymentID), onStrong: "var(--fg-on-brand)" }}>{name}</Badge>;
+      const badge = <Badge size="sm" color={{ base: deploymentColor(lane.deploymentID), onStrong: "var(--fg-on-deployment)" }}>{name}</Badge>;
       const label = lane.deleted ? <span tabIndex={detail ? 0 : undefined}>{badge}</span> : <Link to={`/deployments?deployment=${lane.deploymentID}`}>{badge}</Link>;
       return detail ? <Tooltip key={lane.deploymentID} content={detail}>{label}</Tooltip> : <span key={lane.deploymentID}>{label}</span>;
     })}</div>

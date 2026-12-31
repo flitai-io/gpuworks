@@ -154,6 +154,9 @@ func (s *Service) claimWaiting(ctx context.Context, all bool) {
 // waitingClaim is what cc would claim now; ok is false when there is nothing
 // to ask and it waits until its deadline.
 func (s *Service) waitingClaim(ctx context.Context, policy ccrow.Policy, cc ccrow.ComputeContainer, all bool) (claim ccrow.Claim, ok bool, err error) {
+	if s.hostOpen(cc.Privileged) != nil {
+		return claim, false, nil //nolint:nilerr // It waits for as long as the security settings forbid it.
+	}
 	volume, err := s.volumeOf(cc)
 	if err != nil {
 		return claim, false, err

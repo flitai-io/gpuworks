@@ -32,6 +32,7 @@ The users are mainly inside one organization. Rental platforms rely on price to 
 18. **A move to another machine makes a container and copies to it; it does not change the node.** A container is created once (decision 2), so with another node it would have to be created again there, and a failure midway would leave the only copy of the files in doubt. The target node therefore gets a new container in the state `moving`, which adds one fact, its source `moves_from`. The system disk goes as a saved image over the existing image transfer, a local data volume is copied as a whole into a new one, and a shared data volume goes over in the last transaction. GPUs are claimed only when the files are there, so a copy holds none. The old container can be neither started nor deleted while it is copied; its owner deletes it afterwards. After a restart, the server works out the step left to do from what the nodes have.
 19. **A saved image can be pushed to one repository of the site, each by its user's decision.** It stays on the node that saved it otherwise, for it holds all of the user's files. The administrator enters a repository only; the login is the one kept for pulls, not a second copy. The address must have a host, or it would be Docker Hub's. The node that holds the image pushes it and the others pull it as they do any image; the platform's own name for it stays the same, so nothing that refers to it changes. The platform removes nothing from the registry: every registry has another interface for that, and a mistake there cannot be undone.
 20. **A container sees its own CPU and memory through the lxcfs a node already runs; it is optional.** The `/proc` that `free` and `top` read shows the machine's figures, as it does on AutoDL, RunPod and Vast. Where lxcfs runs on the node, the agent mounts its files into the running container from outside. The platform neither installs nor configures lxcfs, and without it nothing changes. The files are not bound when the container is created: the container would not start on the day lxcfs does not run, and could not read them after lxcfs was restarted. The agent compares them each time it looks at the container, replaces them when they changed and takes them off when lxcfs is gone. `nproc` still gives the machine's figure: it reads the CPU affinity, not a file.
+21. **A privileged container is for platform administrators only and has a machine to itself (2026-12-30, decided by the product owner).** Some do have to run Docker or mount file systems in a container, which amounts to root on the node. So four conditions hold together: `allow_container_host_access` in `server.yaml`; the security setting `container_host_access`, one switch for this and the host access of deployments ([ADR 0129](0129-container-host-access-refused-by-default.md)); the node is among the "allowed nodes", a choice of its own that starts empty and has no "all"; and whoever creates it is a platform administrator of the default tenant. It claims every card and all the memory the node gives out, so no other compute container or inference instance is on that machine. Every card of the machine counts toward the owner's GPUs per person (amended 2026-12-30, decided by the product owner). A create or start settles on one machine first, which settles the number of cards, and the claim's transaction then checks the quota; when the machine is chosen automatically, those within the quota come first. Whether a container is privileged is settled when it is created. Turning the switch off stops none that runs, but a stopped one does not start again, and restarting and moving are refused. An owner who is no longer a platform administrator can only stop and delete it. The container's first process prepares it for a Docker inside: it hands the cgroup v2 controllers on, clears what the last run left in `/run`, and, where there is no `daemon.json`, writes one with addresses outside 172.16.0.0/12, the node's DNS servers and the data on the data volume. The node's own Docker is not touched.
 
 ## Rejected approaches
 
@@ -46,7 +47,7 @@ The users are mainly inside one organization. Rental platforms rely on price to 
 
 ## Limits
 
-Isolation is designed for one organization whose members trust each other but make mistakes. Ordinary containers share the kernel with the host, and no promise is made to stop a malicious user from escaping. To rent capacity to outsiders, use virtual machines as nodes.
+Isolation is designed for one organization whose members trust each other but make mistakes. Ordinary containers share the kernel with the host, and no promise is made to stop a malicious user from escaping; a privileged one (decision 21) has no isolation to speak of. To rent capacity to outsiders, use virtual machines as nodes.
 
 ## Extension level
 
@@ -56,10 +57,10 @@ L1 configuration under [ADR 0084](0084-extension-levels-and-table-kind-registry.
 
 <!-- translation-source-sha256: 1ae482c0c2854f2b939b253de4484abf8b00fc32c97d441e05c15b59e41b343f ## Background -->
 
-<!-- translation-source-sha256: 8bba98ed1db2f102bb458e3d0ab61e0747828db89cca6464de371b453be374a9 ## Decision -->
+<!-- translation-source-sha256: 3811f82b6ef19538e2cb2b960d24da1e3cf72c21610f10c712f86282158e8bce ## Decision -->
 
 <!-- translation-source-sha256: fde72ae70205425460fd2ce3a19de35667a4086bb566d2b8b894fb5893173682 ## Rejected approaches -->
 
-<!-- translation-source-sha256: 4e9f0ec82a19a4e5b6782e2ac6fdb03d7d3fc7f870442614988b2d25554abefb ## Limits -->
+<!-- translation-source-sha256: c810f223625eb7e3cb10c4e3a4503cd1f4071def59bde2f2fd04e0f913d22095 ## Limits -->
 
 <!-- translation-source-sha256: cee6d2625b05d9627311ed43711dda9c694f5f7c3c175c723635fb7cd5dc99d5 ## Extension level -->

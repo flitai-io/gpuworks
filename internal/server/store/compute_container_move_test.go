@@ -13,7 +13,7 @@ import (
 // a data volume of storage.
 func (f ccFixture) stoppedWithVolume(t *testing.T, storage uint) ccrow.ComputeContainer {
 	t.Helper()
-	w, err := f.tenant(DefaultTenantID).CreateComputeContainer(ccrow.ComputeContainer{UserID: f.alice, Name: "train", Image: "example.com/base:1", SSHUser: "dev", RunProgram: true,
+	w, err := f.tenant(DefaultTenantID).CreateComputeContainer(ccrow.ComputeContainer{UserID: f.alice, Name: "train", Image: "example.com/base:1", SSHUser: "dev", RunProgram: true, Privileged: true,
 		Env: []ccrow.Env{{Name: "A", Value: "b"}}, Ports: []ccrow.Port{{Port: 8888, Protocol: ccrow.PortHTTP, Visibility: ccrow.VisibilityPublic}}},
 		&ccrow.Volume{UserID: f.alice, Name: "data", StorageID: storage, Format: proto.ComputeContainerVolumeDisk, LimitBytes: 1 << 30}, f.claim(1, f.nodes[0]))
 	if err != nil {
@@ -71,7 +71,7 @@ func TestAMovedComputeContainerHasItsOwnFiles(t *testing.T) {
 		t.Errorf("it opens to %+v, not to the keys of its owner and the administrator", to.Keys)
 	}
 	if to.Name != "train-2" || to.State != proto.ComputeContainerMoving || to.MovesFrom != from.ID || to.NodeID != f.nodes[1].ID || to.Created ||
-		to.Image != proto.ComputeContainerSnapshotRef(from.ID, 1) || to.SSHUser != "dev" || !to.RunProgram || len(to.Env) != 1 || to.Env[0].Value != "b" || len(to.Ports) != 1 || to.Ports[0].Port != 8888 {
+		to.Image != proto.ComputeContainerSnapshotRef(from.ID, 1) || to.SSHUser != "dev" || !to.RunProgram || !to.Privileged || len(to.Env) != 1 || to.Env[0].Value != "b" || len(to.Ports) != 1 || to.Ports[0].Port != 8888 {
 		t.Errorf("the new one is %+v", to)
 	}
 	volume, err := f.s.GetComputeContainerVolumeAcrossTenants(to.VolumeID)

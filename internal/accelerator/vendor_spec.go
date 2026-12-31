@@ -215,6 +215,7 @@ var vendorSpecs = []vendorSpec{
 	ascendVendor,
 	ppuVendor,
 	hygonVendor,
+	marsVendor,
 	metaxVendor,
 	appleVendor,
 	kunlunVendor,

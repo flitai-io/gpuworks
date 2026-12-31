@@ -6,13 +6,14 @@ import (
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 )
 
 // Offers are the kinds of card a caller can ask for now, with the nodes that
 // have them for whoever wants to pick cards by hand. Only nodes that could
 // take a compute container count, by the rule a start uses.
-func (s *Service) Offers(ctx context.Context) (dto.ComputeContainerOffers, error) {
+func (s *Service) Offers(ctx context.Context, c Caller) (dto.ComputeContainerOffers, error) {
 	nodes, err := s.fleet.read(ctx)
 	if err != nil {
 		return dto.ComputeContainerOffers{}, err
@@ -22,20 +23,27 @@ func (s *Service) Offers(ctx context.Context) (dto.ComputeContainerOffers, error
 		return dto.ComputeContainerOffers{}, err
 	}
 	p := s.Store.ComputeContainerPolicy()
-	items, usable := offers(p, nodes, waiting)
-	return dto.ComputeContainerOffers{Items: items, UsableNodes: usable, PublicPorts: p.PublicPorts, MaxKeepHours: p.MaxKeepHours,
+	var privileged *dto.ComputeContainerPrivilegedOffers
+	if c.PlatformAdmin && c.TenantID == auth.DefaultTenantID {
+		privileged = &dto.ComputeContainerPrivilegedOffers{HostAccess: s.HostAccess(), Items: []dto.ComputeContainerOffer{}}
+		if privileged.HostAccess {
+			privileged.Items, privileged.UsableNodes = offers(p, nodes, waiting, true)
+		}
+	}
+	items, usable := offers(p, nodes, waiting, false)
+	return dto.ComputeContainerOffers{Privileged: privileged, Items: items, UsableNodes: usable, PublicPorts: p.PublicPorts, MaxKeepHours: p.MaxKeepHours,
 		VolumeHardLimit: p.VolumeHardLimit, VolumeLimitBytes: p.VolumeLimitBytes, Images: officialImages,
 		CPUOnly: showSize(defaultSize(p, 0, 0)), MaxCPUOnly: showSize(maxSize(p, defaultSize(p, 0, 0)))}, nil
 }
 
 // offers also counts the nodes that could take a compute container, with cards
-// or without.
-func offers(p ccrow.Policy, nodes []Node, waiting []ccrow.ComputeContainer) (items []dto.ComputeContainerOffer, usableNodes int) {
+// or without; machine is for a privileged one, which has the node whole.
+func offers(p ccrow.Policy, nodes []Node, waiting []ccrow.ComputeContainer, machine bool) (items []dto.ComputeContainerOffer, usableNodes int) {
 	type kind struct{ vendor, model string }
 	byKind := map[kind]*dto.ComputeContainerOffer{}
 	for _, n := range nodes {
 		onNode := map[kind]*dto.ComputeContainerOfferNode{}
-		if refuse(p, n, ccrow.Want{}, Files{}) != "" {
+		if refuse(p, n, ccrow.Want{Machine: machine}, Files{}) != "" {
 			continue
 		}
 		usableNodes++

@@ -18,6 +18,7 @@ const { computeContainerApi } = await import("../src/computeContainerApi.ts");
 const { default: Settings } = await import("../src/pages/settings/computeContainers/ComputeContainerSettings.tsx");
 const original = { ...computeContainerApi };
 const originalStorages = api.storages;
+const originalSecurity = api.securitySettings;
 
 let stored: ComputeContainerPolicy;
 let changes: ComputeContainerPolicyChange[];
@@ -34,8 +35,9 @@ beforeEach(() => {
   };
   computeContainerApi.offers = async () => offers();
   computeContainerApi.sharedDirs = async () => ({ items: [] });
+  api.securitySettings = async () => ({ container_host_access: true }) as never;
 });
-afterEach(() => { cleanup(); Object.assign(computeContainerApi, original); api.storages = originalStorages; });
+afterEach(() => { cleanup(); Object.assign(computeContainerApi, original); api.storages = originalStorages; api.securitySettings = originalSecurity; });
 
 const show = async () => {
   render(<MemoryRouter><I18nextProvider i18n={i18n}><Settings /></I18nextProvider></MemoryRouter>);
@@ -188,4 +190,22 @@ test("the registry for saved images is a setting of its own", async () => {
   await user.type(registry.getByRole("textbox", { name: /^Repository/ }), " r.example.com/team/saved ");
   await user.click(registry.getByRole("button", { name: "Save" }));
   await waitFor(() => assert.deepEqual(changes, [{ image_repository: "r.example.com/team/saved" }]));
+});
+
+test("the nodes of privileged containers are never all of them, and are locked while the security settings block it", async () => {
+  const user = await show();
+  const privileged = card("Privileged containers");
+  await user.click(privileged.getByRole("combobox", { name: "Allowed nodes" }));
+  assert.deepEqual((await screen.findAllByRole("option")).map((option) => option.textContent), ["None", "Nodes with a label", "Selected nodes"]);
+  await user.click(screen.getByRole("option", { name: "Nodes with a label" }));
+  await user.type(privileged.getByRole("textbox", { name: /^Label/ }), "pool=build");
+  await user.click(privileged.getByRole("button", { name: "Save" }));
+  await waitFor(() => assert.deepEqual(changes, [{ privileged: { open: "label", label: "pool=build", nodes: [] } }]));
+  cleanup();
+  api.securitySettings = async () => ({ container_host_access: false }) as never;
+  await show();
+  const locked = card("Privileged containers");
+  await locked.findByText("The platform's security settings keep containers from the host");
+  assert.equal(locked.getByRole("link").getAttribute("href"), "/settings#security");
+  assert.ok(locked.getByRole("combobox", { name: "Allowed nodes" }).matches("[disabled], [aria-disabled=true], [data-disabled]"));
 });

@@ -277,7 +277,7 @@ func TestLocalRankLinksMigrationKeepsExistingArtifactsVisible(t *testing.T) {
 	if err := db.Create(&m).Error; err != nil {
 		t.Fatal(err)
 	}
-	v := migrationByVersion(t, 352)
+	v := migrationByName(t, "local_rank_links")
 	failure := errors.New("fail after creating link table")
 	err = applyMigration(db, migration{Version: v.Version, Name: v.Name, Apply: func(tx *gorm.DB) error {
 		if err := v.Apply(tx); err != nil {

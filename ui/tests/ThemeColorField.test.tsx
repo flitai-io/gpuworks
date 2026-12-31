@@ -62,3 +62,16 @@ test("read-only appearance keeps every colour named and prevents edits to either
   assert.ok(color.getByRole("radio", { name: "Sky blue", checked: true }));
   assert.equal(screen.queryByText("Previewing. Save to apply."), null);
 });
+
+test("the miniature shows one appearance, or both when it follows the system", () => {
+  const miniatures = (mode: string) => {
+    const { container, unmount } = render(<I18nextProvider i18n={i18n}>
+      <ThemeColorField mode={mode as Branding["theme_mode"]} modes={["light", "dark", "system"]} onModeChange={() => {}}
+        value="" colors={["sky"]} onChange={() => {}} previewing={false} disabled={false} />
+    </I18nextProvider>);
+    const count = container.querySelectorAll('svg[viewBox="0 0 228 128"]').length;
+    unmount();
+    return count;
+  };
+  assert.deepEqual(["", "light", "dark", "system"].map(miniatures), [1, 1, 1, 2]);
+});

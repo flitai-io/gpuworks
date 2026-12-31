@@ -47,6 +47,13 @@ func Command(program []string) []string {
 	return slices.Concat([]string{Path, Subcommand, partInit}, program)
 }
 
+// VolumeDirEnv names, in the container, where its data volume is.
+const VolumeDirEnv = "GPUWORKS_VOLUME_DIR"
+
+// DNSEnv names, in a privileged container, the node's DNS servers, separated by
+// commas. Docker in it cannot use the container's own, which answers only there.
+const DNSEnv = "GPUWORKS_DNS"
+
 // OOMScoreAdj is what the container is started with. When it is out of memory
 // the kernel then kills something of the user's and not this program, which
 // would end the container. What the user runs is set back to 0 (expendable).

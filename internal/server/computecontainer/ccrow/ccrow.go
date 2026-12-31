@@ -94,6 +94,9 @@ type Want struct {
 	Indexes []int
 	// Size is the CPU and memory asked for; a zero field is the site's own.
 	Size Size
+	// Machine asks for the whole of a node a privileged container may have.
+	// The service then sets the rest; the store does not read it.
+	Machine bool
 }
 
 // Size is a compute container's CPU and memory.
@@ -130,6 +133,9 @@ type ComputeContainer struct {
 	Image string
 	// RunProgram as proto.ComputeContainer.
 	RunProgram bool
+	// Privileged: its container is root on the node, and has the node to
+	// itself. It never changes.
+	Privileged bool
 	Entrypoint []string
 	Command    []string
 	Env        []Env

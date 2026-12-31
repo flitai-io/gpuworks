@@ -201,3 +201,22 @@ for (const code of [undefined, "MODEL_DOWNLOAD_FUTURE_CODE"] as const) {
     for (const name of ["gpu3", "archive"]) assert.ok(expandFile(name).getByText(detail));
   });
 }
+
+test("download cancellation uses the pause glyph while node sync cancellation uses the cancel glyph", async () => {
+  const { ConsoleIcon } = await import("../src/ui-kit/consoleIcons.ts");
+  const shapes = (el: Element | null) => [...(el?.querySelectorAll("path, circle, rect, line, polyline, polygon") ?? [])]
+    .map((node) => node.outerHTML).join("");
+  const { container: expected } = render(<><ConsoleIcon.pause size={16} /><ConsoleIcon.cancel size={16} /></>);
+  const [pauseGlyph, cancelGlyph] = [...expected.querySelectorAll("svg")].map(shapes);
+  cleanup();
+  renderSection(modelWith({
+    nodes: [
+      row({ node_uuid: "n1", node_name: "gpu-dl", state: "downloading", acquisition: "download" }),
+      row({ node_uuid: "n2", node_name: "gpu-sync", state: "syncing", acquisition: "peer" }),
+    ],
+  }));
+  const downloadBtn = screen.getByRole("button", { name: models.presenceAction.cancelDownload });
+  const syncBtn = screen.getByRole("button", { name: models.presenceAction.cancelSync });
+  assert.equal(shapes(downloadBtn.querySelector("svg")), pauseGlyph);
+  assert.equal(shapes(syncBtn.querySelector("svg")), cancelGlyph);
+});

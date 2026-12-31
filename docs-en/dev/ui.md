@@ -104,6 +104,11 @@ precedence over the preview and leaves the draft intact. Saving a changed
 default clears the administrator's personal choice in this browser. Saving
 only a colour leaves that choice intact.
 
+A saved default appearance or theme colour reaches the other tabs of the same
+browser through the `storage` event; a preview stays in its own tab. A tab
+that is previewing keeps its preview and shows the saved value when it ends.
+Other browsers follow on their next load.
+
 - Write a colour once, as a Zeron variable: `var(--fg-default)` in CSS, a
   Tailwind class, or `colors` from `src/theme/tokens.ts` in an inline style or
   SVG. It follows a switch without a render. Do not branch on the theme in a
@@ -179,6 +184,15 @@ only, and photographs the target branch's UI for the states that look different;
 report (`ui-check-report/index.html`, a job artifact) is for a reviewer to
 confirm intended changes.
 
+The walk opens dropdowns and menus in the page or the topmost dialog, and
+checks the header and sidebar once per theme, language and width. It checks
+one reachable sort menu per table and skips triggers already checked on that
+page. On `/deploy` the walk must find a popup with at least one row. It scrolls
+the list to check the rows, then closes it with Escape without choosing an
+item. A popup outside the viewport, text extending beyond a row or overlapping
+other text in the same or a different row, clipped lines and a hidden label or badge fail the check.
+Search results that need a query are covered by the component gallery.
+
 It also fails on a button no scrolling brings into the window, one cut off or
 covered, a centred dialog over 80% of the window or whose footer buttons are out
 of view (checked again in a 560px high window), and a console error or failed
@@ -229,10 +243,22 @@ translated name only: a flow never names a class, a slot or a component library,
 so replacing a component leaves it alone. Deploying needs a GPU host and is not
 part of it. Add a flow when a page gains a main operation.
 
-**Component gallery** (`ui/tests/browser/component-gallery.mjs`). Draws every
-shared component in its states from two source trees and reports what changed.
-Add a sample to `gallery/` when pages start to use a new state; a component of
-`components/ui/` or `ui-kit/` without one fails `tests/componentGallery.test.ts`.
+**Component gallery**. Run `node scripts/ui_component_usage.mjs --component SelectItem`
+from the repository root to find each use, its props and content shape.
+Use `--changed <files...>` to include callers of changed shared components,
+and `--json` for machine-readable output.
+
+Add a sample in `ui/tests/browser/gallery/` for every new component or state
+(`tests/componentGallery.test.ts`). For `rich` or `unknown` options, render the
+real control with long data in an `open` sample in `gallery/options.tsx`.
+Register one sample id per file and component in `gallery/optionSamples.mjs`.
+A single element around one text node counts as text. Wrappers that only
+forward children or labels need no entry.
+
+Run `node ui/tests/browser/component-gallery.mjs` to check open listboxes and
+menus in both languages at widths of 1280 and 390 pixels. CI checks these
+before building the server, including on changes to the check script itself. With `--base-src`, both builds include only the shared
+component gallery so older branches can lack the business controls.
 
 To review a Zeron upgrade, look at the gallery first, then the merged changes,
 then the operation walk; open single pages only for what those leave open:
@@ -549,9 +575,9 @@ Resource names that open a drawer use the native link button variant (`variant="
 
 <!-- translation-source-sha256: c09c9a51811d90bd7eaf7c3356f7d5cabe5c3be13bb9bada385ddf5588e6ef83 ## Pinned source and synchronization -->
 
-<!-- translation-source-sha256: 7baf3752a945edfb1e5bfba0d9448f21cbf077034a6ee4de01c5d8f7f85798b8 ## Light and dark theme -->
+<!-- translation-source-sha256: 177ef0339a5a852439b51cc953b30ef9f70fea297eab06ddbba3e2a54a3de391 ## Light and dark theme -->
 
-<!-- translation-source-sha256: 197eb60124cfd82a80918ca6eab5905143a750efe743f3aa086e7892e061a555 ## Verification -->
+<!-- translation-source-sha256: f6e4d99773c7509d88950ad68e6d8533de7f19e480c221e5292c5fb4e556e366 ## Verification -->
 
 <!-- translation-source-sha256: 6ba1bee84dfcfa70c1c456318219a6e4ad6b1a61755327af8b5f06446c756fce ## Migration close-out checklist -->
 

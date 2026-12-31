@@ -20,6 +20,11 @@ export function StateBadge({ state }: { state: ComputeContainerState }) {
   return <Badge status={STATE_STATUS[state] ?? "neutral"}>{t(`state.${state}`, { defaultValue: state })}</Badge>;
 }
 
+export function PrivilegedBadge() {
+  const { t } = useTranslation("computeContainers");
+  return <Badge status="warning">{t("privileged.badge")}</Badge>;
+}
+
 export function cardsText(t: TFunction<"computeContainers">, gpu: ComputeContainer["gpu"]): string {
   return gpu.count === 0 ? t("cards.cpuOnly") : t("cards.model", { count: gpu.count, model: gpu.model });
 }

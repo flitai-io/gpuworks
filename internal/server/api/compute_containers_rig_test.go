@@ -50,7 +50,7 @@ func computeContainersOn(st *store.Store) *computecontainer.Service {
 	none := func() []int { return nil }
 	doors := ccentry.NewDoors(ccentry.Config{File: serverconfig.ComputeContainers{HTTPAddress: "https://*.apps.example.com"}, Master: "m", ServerPorts: none, Log: slog.New(slog.DiscardHandler)})
 	service := computecontainer.New(computecontainer.Config{Entry: doors, Store: st, InTenant: computecontainer.InTenant(st.InTenant), Nodes: computeContainerNodes{},
-		Metrics: noGPUMetrics{}, ServerPorts: none, HostKey: func(id string) (string, error) { return ccentry.ContainerHostKey("m", id) }})
+		Metrics: noGPUMetrics{}, ServerPorts: none, HostAccess: func() bool { return st.SecurityPolicy().ContainerHostAccess }, HostKey: func(id string) (string, error) { return ccentry.ContainerHostKey("m", id) }})
 	doors.Open(service)
 	return service
 }

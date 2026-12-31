@@ -24,6 +24,9 @@ import (
 // copied to it.
 func (s *Service) Move(ctx context.Context, c Caller, id string, req dto.ComputeContainerMoveRequest) (ccrow.ComputeContainer, error) {
 	cc, err := s.Allow(c, id, ActionMove)
+	if err == nil {
+		err = s.hostOpen(cc.Privileged)
+	}
 	if err != nil {
 		return cc, err
 	}
@@ -335,6 +338,9 @@ func (s *Service) arrive(ctx context.Context, cc ccrow.ComputeContainer) error {
 }
 
 func (s *Service) arrival(ctx context.Context, cc ccrow.ComputeContainer) (ccrow.Claim, error) {
+	if err := s.hostOpen(cc.Privileged); err != nil {
+		return ccrow.Claim{}, err
+	}
 	volume, err := s.volumeOf(cc)
 	if err != nil {
 		return ccrow.Claim{}, err

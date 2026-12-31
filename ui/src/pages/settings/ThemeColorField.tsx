@@ -56,7 +56,7 @@ export default function ThemeColorField({ value, colors, onChange, mode, modes, 
       <div className="flex w-fit max-w-full flex-wrap items-center gap-x-6 gap-y-3 rounded-xl border border-border p-3">
         <div aria-hidden="true" className="grid w-[228px] max-w-full [&>svg+svg]:[clip-path:polygon(58%_0,100%_0,100%_100%,42%_100%)]">
           {mode !== "dark" && <MiniConsole mode="light" palette={selected.palette} />}
-          {mode && <MiniConsole mode="dark" palette={selected.palette} />}
+          {(mode === "dark" || mode === "system") && <MiniConsole mode="dark" palette={selected.palette} />}
         </div>
         <div className="flex w-[290px] max-w-full min-w-0 flex-col gap-2.5">
           {modes?.length > 0 && <div className="flex flex-col gap-2">

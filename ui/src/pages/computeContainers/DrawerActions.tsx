@@ -9,7 +9,7 @@ import type { ContainerActions } from "./useContainerActions";
 export default function DrawerActions({ container, actions, onStartWith, onKeep, onSave, onMove, onDeleted }: {
   container: ComputeContainer;
   actions: ContainerActions;
-  /** This and onMove are undefined until it is known what the site offers. */
+  /** This and onMove are undefined until it is known what the site offers; a privileged container always starts with its whole node. */
   onStartWith?: () => void;
   onKeep: () => void;
   onSave: () => void;
@@ -25,7 +25,7 @@ export default function DrawerActions({ container, actions, onStartWith, onKeep,
       {can("start") && <Button variant="primary" leadingIcon={ConsoleIcon.start} loading={busy} onClick={() => void actions.start(container)}>{t("action.start")}</Button>}
       {can("start") && onStartWith && <Button variant="secondary" disabled={busy} onClick={onStartWith}>{t("action.startWith")}</Button>}
       {can("stop") && (
-        <ConfirmPopover title={t("stop.title", { name: container.name })} onConfirm={() => actions.stop(container.id)} trigger={<Button variant="secondary" leadingIcon={ConsoleIcon.stop} disabled={busy}>{stopLabel}</Button>}>
+        <ConfirmPopover title={t("stop.title", { name: container.name })} onConfirm={() => actions.stop(container.id)} trigger={<Button variant="secondary" leadingIcon={container.state === "waiting" ? ConsoleIcon.cancel : ConsoleIcon.stop} disabled={busy}>{stopLabel}</Button>}>
           <p>{t("stop.body")}</p>
         </ConfirmPopover>
       )}

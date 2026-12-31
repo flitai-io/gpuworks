@@ -222,7 +222,7 @@ func TestComputeContainerWire(t *testing.T) {
 	got := strings.ReplaceAll(strings.TrimSpace(rec.Body.String()), cc.ID, "ID")
 	got = regexp.MustCompile(`"\d{4}-\d\d-\d\dT[^"]*"`).ReplaceAllString(got, `"TIME"`)
 	got = regexp.MustCompile(`"owner_id":\d+`).ReplaceAllString(got, `"owner_id":N`)
-	const want = `{"id":"ID","name":"train","owner_id":N,"owner":"ann","state":"pending","node_uuid":"cc-node","node":"cc-node","image":"ubuntu:24.04","template":"","gpu":{"vendor":"nvidia","model":"H100","count":1,"indexes":[0]},"cpu_millis":8000,"memory_bytes":85899345920,"volume":null,"mounts":[],"ports":[{"port":8888,"name":"jupyter","protocol":"http","visibility":"public","url":"","address":""}],"snapshot":null,"move":null,"ssh_keys":[],"network":{"mode":"site","allow_networks":[],"deny_networks":[]},"ssh_command":"","ssh_config":"","system_disk_bytes":null,"unisolated":false,"program_exit_code":null,"limits_hidden":"","queue_ahead":null,"wait_deadline":null,"idle_since":null,"idle_stop_at":null,"idle_stop_soon":false,"actions":["delete","edit_ports","edit_ssh_keys","stop"],"created_at":"TIME","started_at":null,"stopped_at":null}`
+	const want = `{"id":"ID","name":"train","owner_id":N,"owner":"ann","state":"pending","node_uuid":"cc-node","node":"cc-node","image":"ubuntu:24.04","template":"","privileged":false,"gpu":{"vendor":"nvidia","model":"H100","count":1,"indexes":[0]},"cpu_millis":8000,"memory_bytes":85899345920,"volume":null,"mounts":[],"ports":[{"port":8888,"name":"jupyter","protocol":"http","visibility":"public","url":"","address":""}],"snapshot":null,"move":null,"ssh_keys":[],"network":{"mode":"site","allow_networks":[],"deny_networks":[]},"ssh_command":"","ssh_config":"","system_disk_bytes":null,"unisolated":false,"program_exit_code":null,"limits_hidden":"","queue_ahead":null,"wait_deadline":null,"idle_since":null,"idle_stop_at":null,"idle_stop_soon":false,"actions":["delete","edit_ports","edit_ssh_keys","stop"],"created_at":"TIME","started_at":null,"stopped_at":null}`
 	if got != want {
 		t.Fatalf("wire =\n%s\nwant\n%s", got, want)
 	}
@@ -327,7 +327,7 @@ func TestOffersSayWhatTheSiteAllows(t *testing.T) {
 	})
 	ann := site.signIn(store.DefaultTenantID, "ann", "user")
 	rec := site.do(ann, "GET", "/api/v1/compute-containers/offers", "")
-	const want = `"usable_nodes":1,"cpu_only":{"cpu_millis":4000,"memory_bytes":17179869184},"max_cpu_only":{"cpu_millis":8000,"memory_bytes":34359738368},"public_ports":false,"max_keep_hours":12,"volume_limit_bytes":214748364800,"volume_hard_limit":true,"images":[{"id":"torch","image":"gpuworks/gpuworks-compute-container:torch2.13.0-cuda12.9-r1","web_port":8888,"run_program":true,"vendor":"nvidia"},`
+	const want = `"usable_nodes":1,"privileged":null,"cpu_only":{"cpu_millis":4000,"memory_bytes":17179869184},"max_cpu_only":{"cpu_millis":8000,"memory_bytes":34359738368},"public_ports":false,"max_keep_hours":12,"volume_limit_bytes":214748364800,"volume_hard_limit":true,"images":[{"id":"torch","image":"gpuworks/gpuworks-compute-container:torch2.13.0-cuda12.9-r1","web_port":8888,"run_program":true,"vendor":"nvidia"},`
 	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.HasPrefix(body, `{"items":[{"vendor":"nvidia","model":"H100"`) || !strings.Contains(body, want) {
 		t.Fatalf("offers = %d %s", rec.Code, body)
 	}

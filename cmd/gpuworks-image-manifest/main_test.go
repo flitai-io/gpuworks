@@ -84,8 +84,8 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 78 {
-		t.Fatalf("versions = %d, want 78", len(versions))
+	if len(versions) != 79 {
+		t.Fatalf("versions = %d, want 79", len(versions))
 	}
 	if v, ok := versions["rocm10.0-vllm0.33.0-r2"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:6445d0621ea84a3a3c205b2ded4cecf83f3cb68f320af35716326f16c03cdc11" {
 		t.Fatalf("rocm10.0-vllm0.33.0-r2 = %+v (ok=%v), want the pinned manual catalog entry", v, ok)
@@ -95,6 +95,9 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	}
 	if v, ok := versions["cann9.3-910b-vllm0.34.0rc1-r2"]; !ok || v.AutoSelect != "manual" {
 		t.Fatalf("cann9.3-910b-vllm0.34.0rc1-r2 = %+v (ok=%v), want manual catalog entry", v, ok)
+	}
+	if v, ok := versions["cann9.3-910b-vllm0.34.0rc1-r3"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:b54bc4e702b7a14085d94e2f3481f71121b5700923d5ae1d96c65077e8aa4334" {
+		t.Fatalf("cann9.3-910b-vllm0.34.0rc1-r3 = %+v (ok=%v), want pinned manual catalog entry", v, ok)
 	}
 	if v, ok := versions["cann9.3-910b-vllm0.35.0.dev1-r1"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:f1fb0bd533108eff2ad282735fd8c7a63173b2c4bcc93a4206a5dce79d03678f" {
 		t.Fatalf("cann9.3-910b-vllm0.35.0.dev1-r1 = %+v (ok=%v), want pinned manual catalog entry", v, ok)

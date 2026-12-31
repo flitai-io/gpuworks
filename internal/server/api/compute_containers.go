@@ -25,7 +25,7 @@ import (
 // (computecontainer.Service) as the handlers use it.
 type ComputeContainers interface {
 	List(c computecontainer.Caller, q computecontainer.ListQuery) ([]dto.ComputeContainer, int64, error)
-	Offers(ctx context.Context) (dto.ComputeContainerOffers, error)
+	Offers(ctx context.Context, c computecontainer.Caller) (dto.ComputeContainerOffers, error)
 	Find(c computecontainer.Caller, id string) (computecontainer.Row, error)
 	Allow(c computecontainer.Caller, id string, a computecontainer.Action) (computecontainer.Row, error)
 	Show(c computecontainer.Caller, list ...computecontainer.Row) ([]dto.ComputeContainer, error)
@@ -142,6 +142,7 @@ var computeContainerStatuses = map[string]int{
 	messages.ErrorSSHKeyInvalid:                  http.StatusBadRequest,
 	messages.ErrorComputeContainerNotFound:       http.StatusNotFound,
 	messages.ErrorComputeContainerPublicPortsOff: http.StatusForbidden,
+	messages.ErrorComputeContainerPrivilegedOff:  http.StatusForbidden, messages.ErrorComputeContainerPrivilegedAdminOnly: http.StatusForbidden,
 }
 
 // writeComputeContainerError answers a refusal; those without a status of their own
@@ -189,7 +190,7 @@ func (a *apiHandlers) listComputeContainers(w http.ResponseWriter, r *http.Reque
 }
 
 func (a *apiHandlers) computeContainerOffers(w http.ResponseWriter, r *http.Request) {
-	offers, err := a.d.ComputeContainers.Offers(r.Context())
+	offers, err := a.d.ComputeContainers.Offers(r.Context(), a.computeContainerCaller(r))
 	if err != nil {
 		writeComputeContainerError(w, r, err)
 		return

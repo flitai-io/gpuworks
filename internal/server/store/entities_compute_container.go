@@ -32,6 +32,8 @@ type ComputeContainer struct {
 	// RunProgram: the container runs a program, the image's or the one of its
 	// arguments, and does not only stay up.
 	RunProgram bool `gorm:"not null"`
+	// Privileged: the container is root on its node (ccrow.ComputeContainer).
+	Privileged bool `gorm:"not null;default:false"`
 	// VolumeID is the data volume it mounts, "" for none.
 	VolumeID        string `gorm:"size:16;not null"`
 	SSHUser         string `gorm:"column:ssh_user;size:32;not null"`

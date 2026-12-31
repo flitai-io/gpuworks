@@ -16,7 +16,10 @@ func (s *Service) Stop(c Caller, id string) (ccrow.ComputeContainer, error) {
 
 // Restart starts the container again with the cards it holds.
 func (s *Service) Restart(c Caller, id string) (ccrow.ComputeContainer, error) {
-	return s.change(c, id, ActionRestart, func(t TenantWrites, _ ccrow.ComputeContainer) (ccrow.ComputeContainer, error) {
+	return s.change(c, id, ActionRestart, func(t TenantWrites, cc ccrow.ComputeContainer) (ccrow.ComputeContainer, error) {
+		if err := s.hostOpen(cc.Privileged); err != nil {
+			return cc, err
+		}
 		return t.RestartComputeContainer(id)
 	})
 }

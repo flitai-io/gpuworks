@@ -54,6 +54,11 @@ type ComputeContainerCreateRequest struct {
 	Name     string `json:"name"`
 	Image    string `json:"image"`
 	Template string `json:"template,omitempty"`
+	// Privileged makes the container root on its node, which it has to itself:
+	// all cards, CPU and memory. gpu names the node or the kind of its cards and
+	// no count, and there is no size. For platform administrators, on the nodes
+	// the policy allows. It cannot be changed later.
+	Privileged bool `json:"privileged,omitempty"`
 	// RunProgram runs the image's own program. When false the container only
 	// stays up, for its user to log in to; when absent the image decides
 	// (ComputeContainerOfferImage.RunProgram). Entrypoint and Command name
@@ -194,6 +199,8 @@ type ComputeContainer struct {
 	Node     string `json:"node"`
 	Image    string `json:"image"`
 	Template string `json:"template"`
+	// Privileged: whoever logs in to it is root on its node.
+	Privileged bool `json:"privileged"`
 
 	GPU         ComputeContainerGPU `json:"gpu"`
 	CPUMillis   int64               `json:"cpu_millis"`
@@ -361,6 +368,9 @@ type ComputeContainerOffers struct {
 	// UsableNodes is how many nodes could take a compute container now, with
 	// cards or without.
 	UsableNodes int `json:"usable_nodes"`
+	// Privileged is what a privileged one can ask for; null for whoever may not
+	// create one.
+	Privileged *ComputeContainerPrivilegedOffers `json:"privileged"`
 	// CPUOnly is the size of a compute container without cards.
 	CPUOnly ComputeContainerSize `json:"cpu_only"`
 	// MaxCPUOnly is the most a request without cards may ask for.
@@ -376,6 +386,16 @@ type ComputeContainerOffers struct {
 	VolumeHardLimit  bool  `json:"volume_hard_limit"`
 	// Images are the ones GPUWorks builds for compute containers.
 	Images []ComputeContainerOfferImage `json:"images"`
+}
+
+// ComputeContainerPrivilegedOffers are the nodes a privileged compute container
+// can have, each whole.
+type ComputeContainerPrivilegedOffers struct {
+	// HostAccess: the platform's security settings let containers reach the
+	// host. Without it nothing is offered.
+	HostAccess  bool                    `json:"host_access"`
+	Items       []ComputeContainerOffer `json:"items"`
+	UsableNodes int                     `json:"usable_nodes"`
 }
 
 // ComputeContainerOfferImage is an image GPUWorks builds for compute

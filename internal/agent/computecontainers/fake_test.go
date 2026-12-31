@@ -366,6 +366,7 @@ func (d *fakeDriver) ExecPTY(_ context.Context, id string, cmd []string) ([]stri
 // created, the chains once restored.
 type fakeHost struct {
 	mu        sync.Mutex
+	resolv    string // the node's resolv.conf
 	network   bool
 	rules     map[string][]string // parent chain -> rules
 	restores  []string
@@ -380,6 +381,8 @@ func (h *fakeHost) run(_ context.Context, stdin, name string, args ...string) (s
 	defer h.mu.Unlock()
 	line := name + " " + strings.Join(args, " ")
 	switch {
+	case name == "sh" && strings.Contains(line, "/etc/resolv.conf"):
+		return h.resolv, nil
 	case name == "ip":
 		return "default via 10.0.0.1 dev eth0\n", nil
 	case strings.HasPrefix(line, "docker inspect"):

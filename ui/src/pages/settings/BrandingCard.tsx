@@ -10,7 +10,7 @@ import { useTranslation } from "react-i18next";
 import { api, type Branding, type BrandingOptions } from "../../api";
 import { APIError, apiErrorText } from "../../apiError";
 import { useIsAdmin } from "../../components/useIsAdmin";
-import { previewLogos, DEFAULT_PRODUCT_NAME, restoreBrandColor, setBranding } from "../../branding";
+import { previewLogos, DEFAULT_PRODUCT_NAME, setBranding } from "../../branding";
 import { previewColorMode, useIsPreviewingColorMode } from "../../theme/colorMode";
 import { previewThemeColor } from "../../theme/themeColor";
 import BrandingLogoField from "./BrandingLogoField";
@@ -62,7 +62,7 @@ export default function BrandingCard() {
   useLayoutEffect(() => {
     if (!colorChanged) return;
     previewThemeColor(draft?.theme_color ?? "");
-    return restoreBrandColor;
+    return () => previewThemeColor();
   }, [colorChanged, draft?.theme_color]);
 
   useLayoutEffect(() => {

@@ -64,7 +64,7 @@ if (typeof window !== "undefined") {
   window.addEventListener("storage", (event) => {
     if (event.key === STORAGE_KEY || event.key === null) {
       personal = read(STORAGE_KEY);
-      preview = undefined;
+      if (personal !== undefined) preview = undefined;
     } else if (event.key !== DEFAULT_KEY) return;
     if (event.key !== STORAGE_KEY) platform = read(DEFAULT_KEY) ?? "light";
     apply();

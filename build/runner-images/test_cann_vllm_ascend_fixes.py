@@ -37,6 +37,7 @@ class TestCannVllmAscendFixes(unittest.TestCase):
         expected = [
             FIX_DIR / "README.md",
             FIX_DIR / "sitecustomize_general_v4.py",
+            FIX_DIR / "hybrid_native_kv_offload.py",
             FIX_DIR / "install_vllm_ascend_fixes.py",
             QLI_DIR / "ascendc_qli_v8_v032.patch",
             QLI_DIR / "ascendc_qli_v8_v034.patch",
@@ -121,6 +122,7 @@ class TestCannVllmAscendFixes(unittest.TestCase):
     def test_python_scripts_compile_cleanly(self):
         py_files = [
             FIX_DIR / "sitecustomize_general_v4.py",
+            FIX_DIR / "hybrid_native_kv_offload.py",
             FIX_DIR / "install_vllm_ascend_fixes.py",
             TESTS_DIR / "test_ascendc_kernels_correctness.py",
         ]
@@ -432,6 +434,14 @@ class TestCannVllmAscendFixes(unittest.TestCase):
             rc1 = mod.main(["--python-only", "--site-packages", str(sp), "--manifest", str(manifest)])
             self.assertEqual(rc1, 0)
             self.assertTrue((sp / "gpuworks_vllm_ascend_general_v4.py").is_file())
+            self.assertTrue((sp / "gpuworks_vllm_ascend_hybrid_native_kv_offload.py").is_file())
+            import json as _json
+            mdata = _json.loads(manifest.read_text(encoding="utf-8"))
+            self.assertEqual(
+                mdata["python_v4"]["helper_module"],
+                str(sp / "gpuworks_vllm_ascend_hybrid_native_kv_offload.py"),
+            )
+            self.assertTrue(mdata["python_v4"]["helper_module_sha256"])
             pth = sp / mod.PTH_FILENAME
             self.assertTrue(pth.is_file())
             self.assertEqual(pth.read_text(encoding="utf-8"), mod.PTH_LINE)
@@ -591,6 +601,42 @@ class TestCannVllmAscendFixes(unittest.TestCase):
                     os.environ.pop(k, None)
                 else:
                     os.environ[k] = old
+
+    def test_general_v5_patch_native_kv_offload_loads_sibling_and_registers_sys_modules(self):
+        old_en = os.environ.get("ENABLE_GENERAL_PATCHES")
+        os.environ["ENABLE_GENERAL_PATCHES"] = "0"
+        saved_helper = sys.modules.pop("gpuworks_vllm_ascend_hybrid_native_kv_offload", None)
+        try:
+            v5 = _load_module(FIX_DIR / "sitecustomize_general_v4.py", "gw_v5_kv_offload_test")
+
+            class _Worker:
+                def register_kv_caches(self, kv_caches):
+                    return kv_caches
+
+            class _Connector:
+                def __init__(self, vllm_config, role, kv_cache_config):
+                    self._kv_cache_config = kv_cache_config
+
+            fake_mod = types.SimpleNamespace(
+                torch=types.SimpleNamespace(Tensor=object),
+                AttentionSpec=object,
+                UniformTypeKVCacheSpecs=object,
+                _canonicalize_split_cache=lambda parts, n, sz: (),
+                AscendOffloadingConnectorWorker=_Worker,
+                AscendOffloadingConnector=_Connector,
+            )
+            v5._patch_native_kv_offload(fake_mod)
+            self.assertTrue(getattr(fake_mod, "_gw_hybrid_native_kv_offload_patched", False))
+            self.assertIn("gpuworks_vllm_ascend_hybrid_native_kv_offload", sys.modules)
+        finally:
+            if saved_helper is None:
+                sys.modules.pop("gpuworks_vllm_ascend_hybrid_native_kv_offload", None)
+            else:
+                sys.modules["gpuworks_vllm_ascend_hybrid_native_kv_offload"] = saved_helper
+            if old_en is None:
+                os.environ.pop("ENABLE_GENERAL_PATCHES", None)
+            else:
+                os.environ["ENABLE_GENERAL_PATCHES"] = old_en
 
     def test_dockerfile_wires_opt_in_arg_and_cann_setenv(self):
         df = (CANN_DIR / "Dockerfile.vllm").read_text(encoding="utf-8")

@@ -80,8 +80,15 @@ func lay(root *os.Root, r io.Reader, h *tar.Header, name string) error {
 		}
 		err = writeSparse(f, r, h.Size)
 		return errors.Join(err, settle(f, h), f.Close(), root.Chtimes(name, h.ModTime, h.ModTime))
-	case tar.TypeFifo:
-		if err := mkfifo(root, name); err != nil {
+	case tar.TypeFifo, tar.TypeChar:
+		special := mkfifoIn
+		if h.Typeflag == tar.TypeChar {
+			if h.Devmajor != 0 || h.Devminor != 0 {
+				return fmt.Errorf("device %d:%d", h.Devmajor, h.Devminor)
+			}
+			special = whiteoutIn
+		}
+		if err := makeSpecial(root, name, special); err != nil {
 			return err
 		}
 		return errors.Join(root.Lchown(name, h.Uid, h.Gid), root.Chmod(name, permissions(h)), root.Chtimes(name, h.ModTime, h.ModTime))
@@ -123,13 +130,13 @@ func permissions(h *tar.Header) fs.FileMode {
 	return h.FileInfo().Mode() & (fs.ModePerm | fs.ModeSetuid | fs.ModeSetgid | fs.ModeSticky)
 }
 
-func mkfifo(root *os.Root, name string) error {
+func makeSpecial(root *os.Root, name string, special func(*os.File, string) error) error {
 	parent, err := root.Open(path.Dir(name))
 	if err != nil {
 		return err
 	}
 	defer parent.Close()
-	return mkfifoIn(parent, path.Base(name))
+	return special(parent, path.Base(name))
 }
 
 // hole is the smallest run of zeros left unwritten.

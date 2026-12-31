@@ -28,6 +28,6 @@ func BenchmarkCandidatesLargestFleet(b *testing.B) {
 func BenchmarkOffersLargestFleet(b *testing.B) {
 	nodes, p := largestFleet(), open()
 	for b.Loop() {
-		offers(p, nodes, nil)
+		offers(p, nodes, nil, false)
 	}
 }

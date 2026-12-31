@@ -12,11 +12,13 @@ type Node struct {
 	ccrow.Node
 	// Capable: connected, with an agent that runs compute containers.
 	Capable bool
+	// Privileged: its agent also runs privileged ones.
+	Privileged bool
 }
 
 // Why a node cannot take a compute container.
 const (
-	NodeClosed      = "closed"      // the site did not open it
+	NodeClosed      = "closed"      // the site did not open it, to privileged ones if it is one
 	NodeSame        = "same"        // it is there already
 	NodeOffline     = "offline"     // not connected
 	NodeAgent       = "agent"       // its agent or runtime runs no compute containers
@@ -51,11 +53,11 @@ func refuse(p ccrow.Policy, node Node, want ccrow.Want, files Files) string {
 	switch {
 	case want.NodeID != 0 && want.NodeID != node.ID:
 		return NodeNotSelected
-	case !p.Opens(node.UUID, node.Labels):
+	case want.Machine && !p.Privileged.Has(node.UUID, node.Labels), !want.Machine && !p.Opens(node.UUID, node.Labels):
 		return NodeClosed
 	case !node.Online:
 		return NodeOffline
-	case !node.Capable:
+	case !node.Capable, want.Machine && !node.Privileged:
 		return NodeAgent
 	case node.Batch:
 		return NodeBatch

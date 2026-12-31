@@ -49,6 +49,7 @@ export const SuggestInput = forwardRef<HTMLInputElement, {
   const shown = options
     .map((entry) => isGroup(entry) ? { ...entry, options: entry.options.filter(offer) } : offer(entry) ? entry : null)
     .filter((entry) => entry !== null && (!isGroup(entry) || entry.options.length > 0)) as (Suggestion | SuggestionGroup)[];
+  const listed = open && (shown.length > 0 || empty != null);
   const row = (option: Suggestion) => <ComboboxItem key={option.value} value={option.value} title={option.title ?? option.value}>{option.label ?? option.value}</ComboboxItem>;
 
   return (
@@ -58,7 +59,7 @@ export const SuggestInput = forwardRef<HTMLInputElement, {
       openOnInputClick
       value={text}
       disabled={disabled}
-      open={open && (shown.length > 0 || empty != null)}
+      open={listed}
       // Opened by anything but typing, it offers all of them again.
       onOpenChange={(next, details) => { setOpen(next && !disabled); if (!next || details.reason !== "input-change") setTyped(false); }}
       onValueChange={(next, details) => { setTyped(details.reason === "input-change"); onChange?.(next); }}
@@ -70,7 +71,7 @@ export const SuggestInput = forwardRef<HTMLInputElement, {
           if (anchor.current?.contains(event.relatedTarget) || popup.current?.contains(event.relatedTarget)) return;
           setOpen(false); setTyped(false); onBlur?.();
         }}>
-      <ComboboxInput ref={ref} {...input} className="w-full min-w-0" placeholder={placeholder} disabled={disabled}
+      <ComboboxInput ref={ref} {...input} data-no-suggestions={open && !listed || undefined} className="w-full min-w-0" placeholder={placeholder} disabled={disabled}
         // An input method's Enter and Escape end its word; they pick and close nothing.
         onKeyDown={(event) => {
           if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventBaseUIHandler();

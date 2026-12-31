@@ -52,7 +52,8 @@ func (c Config) nodes(ctx context.Context) ([]Node, error) {
 	}
 	out := make([]Node, 0, len(rows))
 	for _, n := range rows {
-		out = append(out, Node{Node: n, Capable: c.Nodes.HasCap(n.UUID, proto.CapComputeContainers)})
+		out = append(out, Node{Node: n, Capable: c.Nodes.HasCap(n.UUID, proto.CapComputeContainers),
+			Privileged: c.Nodes.HasCap(n.UUID, proto.CapPrivilegedComputeContainers)})
 	}
 	return out, nil
 }

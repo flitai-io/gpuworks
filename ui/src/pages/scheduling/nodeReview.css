@@ -26,7 +26,7 @@
 .node-review .residency-deployments a:hover {text-decoration:underline}
 .node-review .timeline-axis-ticks {font-size:11px;color:var(--fg-muted)}
 .node-review .timeline-track {display:block}
-.node-review .track-caption {position:absolute;inset-block:0;container-type:inline-size;text-align:center;pointer-events:none;overflow:hidden;color:var(--fg-on-brand)}
+.node-review .track-caption {position:absolute;inset-block:0;container-type:inline-size;text-align:center;pointer-events:none;overflow:hidden;color:var(--fg-on-deployment)}
 .node-review .track-caption span {display:none}
 @container (min-width:52px){.node-review .track-caption span {display:block;padding-inline:3px;font-size:11px;line-height:18px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}}
 @media(max-width:600px){.node-review .gpu-ident-col{width:125px}.node-review .detail-body{padding:8px}.node-review .history-gpu-col{width:85px}}

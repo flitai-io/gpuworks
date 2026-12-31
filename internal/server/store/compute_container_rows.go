@@ -134,7 +134,7 @@ func (r ComputeContainer) ccrow() ccrow.ComputeContainer {
 		ID: r.ID, TenantID: uint(r.TenantID), UserID: r.UserID, Name: r.Name, NodeID: r.NodeID, Template: r.Template,
 		Desired: r.Desired, State: r.State, Code: r.Code, Message: r.Message,
 		Generation: r.Generation, Binding: r.Binding, Start: r.StartSeq, Created: r.Created,
-		Image: r.Image, RunProgram: r.RunProgram, VolumeID: r.VolumeID, SSHUser: r.SSHUser, WebPasswordHash: r.WebPasswordHash,
+		Image: r.Image, RunProgram: r.RunProgram, Privileged: r.Privileged, VolumeID: r.VolumeID, SSHUser: r.SSHUser, WebPasswordHash: r.WebPasswordHash,
 		CPUMillis: r.CPUMillis, MemoryBytes: r.MemoryBytes, ShmBytes: r.ShmBytes,
 		Want: ccrow.Want{Vendor: r.WantVendor, Model: r.WantModel, Count: r.WantCount, NodeID: r.WantNodeID,
 			Size: ccrow.Size{CPUMillis: r.WantCPUMillis, MemoryBytes: r.WantMemoryBytes}},

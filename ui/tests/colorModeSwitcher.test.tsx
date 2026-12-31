@@ -16,7 +16,7 @@ Object.defineProperty(globalThis, "localStorage", { value: dom.window.localStora
 const { act, cleanup, render, screen } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { default: ColorModeSwitcher } = await import("../src/components/ColorModeSwitcher.tsx");
-const { setColorPreference, setPlatformMode, useColorMode, withLightMode } = await import("../src/theme/colorMode.ts");
+const { setColorPreference, setPlatformMode, useColorMode, withLightMode, previewColorMode, useIsPreviewingColorMode } = await import("../src/theme/colorMode.ts");
 const { BrandMark, DEFAULT_LOGO, DEFAULT_LOGO_DARK } = await import("../src/branding.tsx");
 
 const root = document.documentElement;
@@ -125,4 +125,38 @@ test("the wordmark and paired logos follow the mode while single artwork stays u
   assert.equal(custom.getAttribute("src"), "data:image/png;base64,AA==");
   assert.equal(custom.classList.contains("is-custom"), true);
   assert.equal(custom.closest(".app-wordmark"), null);
+});
+
+for (const clearAll of [false, true]) {
+  test(`clearing another tab's personal choice keeps the preview (clearAll=${clearAll})`, () => {
+    const Preview = () => <output>{String(useIsPreviewingColorMode())}</output>;
+    render(<Preview />);
+    act(() => { setPlatformMode("light"); setColorPreference("light"); previewColorMode("dark"); });
+    act(() => {
+      if (clearAll) localStorage.clear();
+      else localStorage.removeItem("gpuworks.theme");
+      window.dispatchEvent(new dom.window.StorageEvent("storage", { key: clearAll ? null : "gpuworks.theme" }));
+    });
+    assert.deepEqual(shown(), DARK);
+    assert.equal(screen.getByRole("status").textContent, "true");
+    act(() => {
+      localStorage.setItem("gpuworks.theme-default", "dark");
+      window.dispatchEvent(new dom.window.StorageEvent("storage", { key: "gpuworks.theme-default", newValue: "dark" }));
+      previewColorMode();
+    });
+    assert.deepEqual(shown(), DARK, "ending the preview uses the newly saved default");
+    act(() => setPlatformMode("light"));
+  });
+}
+
+test("a new personal choice from another tab ends the preview", () => {
+  const Preview = () => <output>{String(useIsPreviewingColorMode())}</output>;
+  render(<Preview />);
+  act(() => previewColorMode("dark"));
+  act(() => {
+    localStorage.setItem("gpuworks.theme", "light");
+    window.dispatchEvent(new dom.window.StorageEvent("storage", { key: "gpuworks.theme", newValue: "light" }));
+  });
+  assert.deepEqual(shown(), LIGHT);
+  assert.equal(screen.getByRole("status").textContent, "false");
 });

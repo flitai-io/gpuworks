@@ -310,6 +310,7 @@ test-runner-image-scripts:
 	python3 -B build/runner-images/test_ascend_reload_patch.py
 	python3 -B build/runner-images/test_cann_vllm_ascend_fixes.py
 	python3 -B build/runner-images/test_cann_ascendc_perf_patches.py
+	python3 -B build/runner-images/test_hybrid_native_kv_offload.py
 	python3 -B build/runner-images/test_hggc_sglang_fixes.py
 	python3 -B build/runner-images/test_maca_vllm032_fixes.py
 	python3 -B build/runner-images/test_xre_kunlun_perf_fixes.py

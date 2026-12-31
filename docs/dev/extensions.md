@@ -392,6 +392,10 @@ if err != nil {
 
 从一组值里选一个（例如 server 下发的几百个选项）时，用 SDK 再导出的控制台自己的可搜索下拉框：`Combobox` 及其部件 `ComboboxInput`、`ComboboxTrigger`、`ComboboxContent`、`ComboboxList`、`ComboboxItem`、`ComboboxEmpty`，不在界面模块里另写一个。选项只有几个、不需要搜索时（例如列表的筛选），用不可输入的 `Select` 及其部件 `SelectTrigger`、`SelectContent`、`SelectItem`。不是表格的列表要分页时，用 SDK 再导出的 `Pager`（共几项、第几页、首页 / 上一页 / 下一页 / 末页），与表格的翻页一致。
 
+图表用 SDK 的 `EChart`（`option`、`height`、`label`）：传入 ECharts 的 `option`，切换深浅色时它自己重绘，保留图例选择和缩放。颜色写成控制台的 CSS 变量，例如 `var(--chart-1)` 到 `var(--chart-7)`、`var(--success-strong)`，不写死色值。自己画画布的页面用 `useColorMode()` 读当前显示的是 `light` 还是 `dark`，把它放进绘制 effect 的依赖；`chartOption(option, mode)` 把 `option` 里的这些变量换成该模式下的实际颜色。这些导出只读，扩展不能替用户切换深浅色。只用样式变量和 SDK 组件的页面会自动跟随，不需要它们。图表颜色不随管理员选的主题色变化。
+
+控制台已注册柱状图、折线图、热力图，以及网格、图例、提示框、标记区域、视觉映射和数据缩放组件，使用 canvas 渲染。扩展不能自行 import echarts；需要其他图表类型或组件时，先在控制台中注册。图表库在第一次显示图表时才加载。
+
 SDK 带主版本号 `SDK_MAJOR`（当前为 1），只在删掉或改变某个导出的含义时加一；新增导出不改版本，`ui/tests/consoleExtensionsSdk.test.ts` 固定导出清单。文件收发用 SDK 的 `downloadFile`、`saveBlob` 与 `sendForm`：
 
 - `downloadFile` 带会话请求，文件名取响应的 `Content-Disposition`，没有时用调用方给的名字。错误响应按码解成本地化的 `APIError`，不会把错误正文存成文件。

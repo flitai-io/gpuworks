@@ -7,7 +7,7 @@ import { Button } from "../../components/ui/button";
 import { Notice } from "../../ui-kit/Notice";
 import { Spinner } from "../../ui-kit/Spinner";
 import ContainerAccess from "./ContainerAccess";
-import { StateBadge } from "./containerDisplay";
+import { PrivilegedBadge, StateBadge } from "./containerDisplay";
 import ContainerFacts from "./ContainerFacts";
 import ContainerLogs from "./ContainerLogs";
 import ContainerNetwork from "./ContainerNetwork";
@@ -53,7 +53,7 @@ export default function ContainerDrawer({ id, actions, pollMs, onOpen, onClose, 
   const overview = container && (
     <div className="flex min-w-0 flex-col gap-5">
       <ContainerNotices container={container} onKeep={() => setDialog("keep")} />
-      <DrawerActions container={container} actions={actions} onStartWith={site ? () => setDialog("start") : undefined} onKeep={() => setDialog("keep")} onSave={() => setDialog("save")} onMove={site ? () => setDialog("move") : undefined} onDeleted={onClose} />
+      <DrawerActions container={container} actions={actions} onStartWith={site && !container.privileged ? () => setDialog("start") : undefined} onKeep={() => setDialog("keep")} onSave={() => setDialog("save")} onMove={site ? () => setDialog("move") : undefined} onDeleted={onClose} />
       <ContainerAccess container={container} onChanged={changed} />
       {site && <ContainerPorts container={container} publicPorts={site.public_ports} onChanged={changed} />}
       <ContainerNetwork container={container} onChanged={changed} />
@@ -67,7 +67,7 @@ export default function ContainerDrawer({ id, actions, pollMs, onOpen, onClose, 
       open={!!id}
       onClose={onClose}
       title={container ? t("drawer.title", { name: container.name }) : t("tabs.containers")}
-      subtitle={container ? <StateBadge state={container.state} /> : undefined}
+      subtitle={container ? <span className="inline-flex items-center gap-2"><StateBadge state={container.state} />{container.privileged && <PrivilegedBadge />}</span> : undefined}
       tabs={container ? [
         { key: "overview", label: t("drawer.overview"), children: overview },
         ...(container.actions.includes("logs") ? [{ key: "logs", label: t("drawer.logs"), children: <ContainerLogs id={container.id} /> }] : []),

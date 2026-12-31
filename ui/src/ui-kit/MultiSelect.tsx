@@ -99,7 +99,12 @@ export const MultiSelect = forwardRef<HTMLInputElement, Props>(function MultiSel
   };
   const row = (option: MultiSelectOption) => (
     <ComboboxItem key={option.value} value={option.value} disabled={option.disabled} title={option.label}>
-      {option.label}{option.detail != null && <>{" "}<span className="ml-1 text-fg-subtle">{option.detail}</span></>}
+      {option.detail == null ? option.label : (
+        <span className="flex flex-wrap items-baseline gap-x-2">
+          <span className="max-w-full truncate">{option.label}</span>{" "}
+          <span className="max-w-full whitespace-normal wrap-anywhere text-fg-subtle">{option.detail}</span>
+        </span>
+      )}
     </ComboboxItem>
   );
 
@@ -138,6 +143,7 @@ export const MultiSelect = forwardRef<HTMLInputElement, Props>(function MultiSel
         <ComboboxChipsInput
           ref={ref}
           {...input}
+          data-no-suggestions={open && !listed || undefined}
           placeholder={value.length ? undefined : placeholder}
           onKeyDown={(event) => {
             if (event.key === "Tab") {

@@ -3,7 +3,7 @@ import { useMemo, useState } from "react";
 import { Button } from "../../components/ui/button";
 import { useNetworkTargetSearch } from "./useNetworkTargetSearch";
 import { Switch } from "../../ui-kit/Switch";
-import { Combobox, ComboboxInput, ComboboxContent, ComboboxList, ComboboxItem } from "../../components/ui/combobox";
+import { Combobox, ComboboxInput, ComboboxContent, ComboboxEmpty, ComboboxList, ComboboxItem } from "../../components/ui/combobox";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
 import { Tooltip } from "../../components/ui/tooltip";
@@ -129,7 +129,10 @@ export default function ManagementNodesTable({ nodes, stale, onChanged }: { node
         <div className="min-w-0 w-60">
           <Combobox multiple items={labelOptions.map(option => option.value)} value={labelFilter} onValueChange={setLabelFilter}>
             <ComboboxInput onKeyDown={keepChoiceOnEscape} showClear clearAriaLabel={tCommon("resourceTable.clearFilters")} triggerAriaLabel={t("management.labelFilter")} placeholder={t("management.labelFilter")} aria-label={t("management.labelFilter")} />
-            <ComboboxContent><ComboboxList>{(pair: string) => <ComboboxItem key={pair} value={pair}>{pair}</ComboboxItem>}</ComboboxList></ComboboxContent>
+            <ComboboxContent>
+              <ComboboxEmpty>{tCommon("dataTable.empty")}</ComboboxEmpty>
+              <ComboboxList>{(pair: string) => <ComboboxItem key={pair} value={pair}>{pair}</ComboboxItem>}</ComboboxList>
+            </ComboboxContent>
           </Combobox>
         </div>
         <span className="text-label text-fg-muted">{t("management.shown", { shown: visible.length, total: nodes.length })}</span>

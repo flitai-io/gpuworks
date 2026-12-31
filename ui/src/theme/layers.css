@@ -107,12 +107,15 @@
   ol:not([data-slot]) { list-style: decimal; }
 }
 
-/* Keep deployment labels readable even at the brightest (yellow) and darkest (blue) hues. */
+/* Keep deployment labels readable even at the brightest (yellow) and darkest (blue) hues,
+   with text that does not follow the theme colour, as the hues do not. */
 :root {
   --deployment-lightness: 29%;
+  --fg-on-deployment: var(--fg-on-inverse);
 }
 .dark {
   --deployment-lightness: 64%;
+  --fg-on-deployment: var(--fg-on-inverse);
 }
 
 /* While the theme changes (theme/colorMode.ts), and while a report is captured in it. */
@@ -206,6 +209,21 @@ pre,
   background-color: color-mix(in srgb, var(--fg-default) 7%, var(--surface-floating));
   color: var(--fg-subtle);
   opacity: 1;
+}
+
+/* Keep narrower caller caps and let Base UI position the list within the viewport. */
+@layer components {
+  [role="listbox"]:has([role="option"][data-proximity-index]) {
+    max-width: var(--available-width);
+  }
+}
+/* Only Zeron's default width: a caller's own min-w-* stays in charge. */
+[role="listbox"].min-w-\[var\(--anchor-width\)\]:has([role="option"][data-proximity-index]) {
+  min-width: min(var(--anchor-width), var(--available-width));
+}
+[role="option"][data-proximity-index] > .truncate:has(> *) {
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 /* Zeron measures the row for highlights. Let wrapped content grow that row,

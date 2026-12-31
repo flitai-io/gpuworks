@@ -60,7 +60,7 @@ type AuditedTenantComputeContainers struct {
 // CreateComputeContainer stores a compute container of account w.UserID with
 // its rows and, when newVolume is given, its data volume (else it mounts
 // w.VolumeID), and claims its cards, or queues it, in one transaction. It reads
-// what the request says from w: name, template, image, entrypoint, command,
+// what the request says from w: name, template, image, privilege, entrypoint, command,
 // env, mounts, ports, keys (by their ID), SSH user, web password hash, and the ID when the caller
 // chose one.
 //

@@ -79,6 +79,7 @@ func tree(t *testing.T) string {
 	must(t, os.Chmod(at("secret"), 0o400))
 	must(t, os.WriteFile(at(strings.Repeat("n", 200)), []byte("long name"), 0o640))
 	must(t, unix.Mkfifo(at("pipe"), 0o622))
+	must(t, unix.Mknod(at("env/gone"), unix.S_IFCHR, 0))
 	if err := unix.Setxattr(at("env"), "user.note", []byte("a\x00b"), 0); err != nil {
 		t.Logf("no extended attributes here: %v", err)
 	}
@@ -103,6 +104,8 @@ func TestACopyIsTheSame(t *testing.T) {
 		must(t, os.Lchown(filepath.Join(from, "env/link"), 1111, 2222))
 		must(t, os.Chmod(filepath.Join(from, "env/bin/tool"), 0o755|fs.ModeSetuid))
 		must(t, os.Chown(filepath.Join(from, "closed"), 1003, 1004))
+		must(t, unix.Setxattr(filepath.Join(from, "env"), "trusted.overlay.opaque", []byte("y"), 0))
+		must(t, unix.Mknod(filepath.Join(from, dockerDisk), unix.S_IFBLK|0o600, int(unix.Mkdev(8, 0))))
 		capability := []byte{1, 0, 0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0} // cap_net_bind_service=ep
 		must(t, unix.Setxattr(filepath.Join(from, "secret"), "security.capability", capability, 0))
 	}
@@ -124,6 +127,7 @@ func TestACopyIsTheSame(t *testing.T) {
 		t.Errorf("wrote %+v, laid out %+v", wrote, laid)
 	}
 	want, got := facts(t, from), facts(t, to)
+	delete(want, dockerDisk)
 	for name, fact := range want {
 		if got[name] != fact {
 			t.Errorf("%q\n is %s\nwas %s", name, got[name], fact)
@@ -214,6 +218,7 @@ func TestNothingIsLaidOutsideTheVolume(t *testing.T) {
 		"fifo":              {link, {Typeflag: tar.TypeFifo, Name: "out/made", Mode: 0o644}},
 		"hard link":         {link, {Typeflag: tar.TypeLink, Name: "mine", Linkname: "out/victim"}},
 		"over what it made": {link, {Typeflag: tar.TypeReg, Name: "out", Mode: 0o644}},
+		"whiteout":          {link, {Typeflag: tar.TypeChar, Name: "out/made"}},
 		"device":            {{Typeflag: tar.TypeChar, Name: "null", Devmajor: 1, Devminor: 3, Mode: 0o666}},
 	} {
 		t.Run(name, func(t *testing.T) {

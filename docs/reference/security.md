@@ -59,7 +59,7 @@ AI 服务/云厂商凭证（AI/provider）使用 server 的 AES-GCM secretbox �
 
 能创建部署的人（成员级别即可）写的 docker 参数与挂载，默认不能让容器取得节点本身的访问权限：`--privileged`、宿主命名空间、docker 默认之外的能力、放宽的安全配置、宿主设备，以及挂载 `/etc`、`/var/run`、`/var/lib` 这类宿主系统目录，都会被拒绝。完整的清单见[取得宿主访问的项](deployment-launch-sources.md#取得宿主访问的项)，依据见 [ADR 0129](../adr/0129-container-host-access-refused-by-default.md)。
 
-- `server.yaml` 的 `allow_container_host_access`（默认 `false`）是机器级上限：关闭时不能经控制台开启 `container_host_access`（返回 `403 CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`），且用户自定义模板（`user`）和手工上传的未签名官方目录新增的宿主访问项同样被拒绝；只有服务器运维把 `allow_container_host_access` 设为 `true` 并重启 server 后，平台管理员才能在「设置 → 安全」中放行。升级提示：升级前已打开 `container_host_access` 的站点以及使用含宿主访问项的自定义模板的站点，存量部署照常运行、内置模板不受影响，但如需继续新建或克隆含宿主访问项的部署，须在 `server.yaml` 显式配置 `allow_container_host_access: true` 并重启，并确认安全开关已打开（另见[升级与版本兼容](../how-to/upgrade-and-compatibility.md)）。
+- `server.yaml` 的 `allow_container_host_access`（默认 `false`）是机器级上限：关闭时不能经控制台开启 `container_host_access`（返回 `403 CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`），且用户自定义模板（`user`）和手工上传的未签名官方目录新增的宿主访问项同样被拒绝；只有服务器运维把 `allow_container_host_access` 设为 `true` 并重启 server 后，平台管理员才能在「设置 → 安全」中放行。升级提示：升级前已打开 `container_host_access` 的站点以及使用含宿主访问项的自定义模板的站点，存量部署照常运行、内置模板不受影响，但如需继续新建或克隆含宿主访问项的部署，须在 `server.yaml` 显式配置 `allow_container_host_access: true` 并重启，并确认安全开关已打开（另见[升级与版本兼容](../how-to/upgrade-and-compatibility.md)）。同一组开关也决定平台管理员能否新建和启动[特权算力容器](../explanation/compute-containers.md#特权容器)。
 - 默认租户之外的部署不受这个开关放行：任何宿主路径、命名卷和宿主访问项都拒绝，编辑时也不沿用已有的。这些租户的账号也只能从服务端发起评测，不能从节点发起（403 `BENCHMARK_NODE_ORIGIN_NOT_ALLOWED`）。
 - 内置可信模板（`upstream`）自带的这些参数照常生效，只在评估时警告。
 - 已经带着这些项的部署不受开关影响，照常运行；成员可以编辑时保留它们，但不能新加，克隆也会被拒绝。

@@ -5,6 +5,7 @@
 # ui/tests/browser/ui-check.mjs. A successful walk is followed by the resource
 # detail and network table geometry checks in tests/browser/detail-spacing.mjs,
 # and by the main operations (create, edit, delete) in test/e2e/ui_flows.py.
+# Every UI change checks popup geometry in the current gallery.
 # With a comparison, a change to the shared components also gets a report per
 # component from tests/browser/component-gallery.mjs.
 # On a merge request only the pages the change
@@ -88,13 +89,33 @@ TemplateCatalogLayout.test_vendor_marks_follow_the_theme \
 TemplateCatalogLayout.test_detail_profile_list_uses_theme_surface_and_dividers \
 TemplateCatalogLayout.test_detail_spec_selection_and_wide_markdown_table"
 
+changed() {
+  ! git -C "$repo" diff --quiet "$UI_CHECK_BASE_REF" -- "$@" ||
+    [ -n "$(git -C "$repo" ls-files --others --exclude-standard -- "$@")" ]
+}
+
+check_gallery() {
+  if [ -n "${UI_CHECK_BASE_REF:-}" ] && ! changed ui/ scripts/ui_check_ci.sh scripts/ui_antd_inventory.mjs .github/workflows/ui-check.yml .gitlab-ci.yml; then
+    return
+  fi
+  echo "ui-check: checking component gallery popup geometry"
+  (cd ui && node tests/browser/component-gallery.mjs --out "$out/gallery")
+}
+
+check_gallery
 routes_arg=()
 if [ -n "${UI_CHECK_BASE_REF:-}" ]; then
   # It resolves the changed files against the current directory.
   (cd "$repo" && node scripts/ui_antd_inventory.mjs --base "$UI_CHECK_BASE_REF" --affected) > "$work/affected.json"
+  # Harness-only changes have no page owner. Exercise the fixtures and a real picker.
+  if [ "$(cat "$work/affected.json")" = "[]" ] &&
+     changed scripts/ui_check_ci.sh scripts/ui_antd_inventory.mjs .github/workflows/ui-check.yml .gitlab-ci.yml \
+       test/e2e/model_picker_height ui/tests/browser/{ui-check,page-states,popup-rules,rule-fixtures}.mjs; then
+    echo '["/deploy"]' > "$work/affected.json"
+  fi
   echo "ui-check: pages to walk: $(cat "$work/affected.json")"
   if [ "$(cat "$work/affected.json")" = "[]" ]; then
-    echo "ui-check: no affected pages; running the detail-spacing checks only"
+    echo "ui-check: no affected pages; running the detail-spacing checks"
     (cd ui && node tests/browser/detail-spacing.mjs "$out/detail-spacing") || exit $?
     test -s "$out/detail-spacing/measurements.json" || { echo "ui-check: the detail-spacing checker produced no measurements; failing" >&2; exit 2; }
     exit 0
@@ -115,6 +136,40 @@ if [[ ! -f "$agent_dir/pack/$host_agent.zst" && ! -f "$agent_dir/$host_agent.zst
 fi
 echo "ui-check: building the server"
 CGO_ENABLED=0 go build -buildvcs=false -o "$work/gpuworks" ./cmd/gpuworks
+
+if [ -z "${UI_CHECK_BASE_REF:-}" ] || changed scripts/ui_check_ci.sh test/e2e/model_picker_height \
+    ui/src/pages/DeployPage.tsx ui/src/pages/deploy \
+    ui/src/components ui/src/ui-kit ui/src/theme ui/src/{styles,app}.css 'ui/src/i18n/locales/*/deploy.json'; then
+  echo "ui-check: checking model picker height"
+  (
+    # The case records Git revisions, so use the checkout even on local runs.
+    cd "$repo"
+    python=${UI_BROWSER_PYTHON:-python3}
+    channel=chrome
+    if [ -n "${CHROME_PATH:-}" ]; then
+      # The case accepts a channel only. Point its private Chromium path at CI's browser.
+      export PLAYWRIGHT_BROWSERS_PATH="$work/browsers"
+      browser=$("$python" -B -c 'from playwright.sync_api import sync_playwright
+with sync_playwright() as p: print(p.chromium.executable_path)')
+      mkdir -p "$(dirname "$browser")"
+      ln -s "$CHROME_PATH" "$browser"
+      channel=chromium
+    fi
+    for locale in en zh; do
+      result=0
+      PYTHONPATH=test/e2e "$python" -B -m model_picker_height.case --server-bin "$work/gpuworks" \
+        --locale "$locale" --target-ref "${UI_CHECK_BASE_REF:-HEAD}" --browser-channel "$channel" \
+        --artifact-dir "$work/model-picker-$locale" || result=$?
+      # Only the scanned report belongs in the job artifacts, never the SQLite directory.
+      report="$work/model-picker-$locale/report.json"
+      if [ -f "$report" ] && grep -q '^  "artifact_scan": "PASS"' "$report"; then
+        cp "$report" "$out/model-picker-$locale.json"
+      fi
+      if [ "$result" -ne 0 ]; then exit "$result"; fi
+    done
+  )
+fi
+
 head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n' > "$work/pw"
 "$work/gpuworks" experience --data "$work/data" --password-file "$work/pw" --addr "127.0.0.1:$port" > "$work/server.log" 2>&1 &
 pids+=($!)

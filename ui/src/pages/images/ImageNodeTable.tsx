@@ -359,7 +359,7 @@ export default function ImageNodeTable({
         if (row.state === "present") return null;
         if (row.state === "pulling" || row.state === "syncing") {
           return (
-            <TableAction icon="stop" label={t("nodeTable.cancel")} onClick={(event) => {
+            <TableAction icon="cancel" label={t("nodeTable.cancel")} onClick={(event) => {
                 event.stopPropagation();
                 cancelTransfer(selectedVersion, row.node_uuid);
               }} />
