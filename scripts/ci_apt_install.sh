@@ -2,6 +2,10 @@
 # Install Debian packages in CI with IPv4-only, non-pipelined HTTP, bounded
 # timeouts, optional archive caching, and automatic mirror fallback.
 #
+# Downloads run under a bounded timeout inside the mirror-fallback loop using
+# --download-only; local dpkg unpack/configure runs once outside the timeout
+# loop (--no-download) so a download timeout never leaves dpkg interrupted.
+#
 # Usage:
 #   sh scripts/ci_apt_install.sh [--cache-dir DIR] [--download-only] \
 #     [--timeout SEC] [--update-timeout SEC] [--install-timeout SEC] \
@@ -83,35 +87,20 @@ run_bounded() {
   limit=$1
   shift
   if command -v timeout >/dev/null 2>&1; then
-    timeout "$limit" "$@"
+    timeout -k 10 "$limit" "$@"
   else
     "$@"
   fi
 }
 
-run_install() {
-  if [ -n "$cache_dir" ] && [ "$download_only" -eq 1 ]; then
+run_download() {
+  if [ -n "$cache_dir" ]; then
     run_bounded "$install_timeout" "$apt_bin" -qq \
       -o Acquire::ForceIPv4=true \
       -o Acquire::http::Pipeline-Depth=0 \
       -o "Acquire::http::Timeout=$req_timeout" \
       -o Acquire::Retries=1 \
       -o "Dir::Cache::Archives=$cache_dir" \
-      install -y --download-only --no-install-recommends "$@"
-  elif [ -n "$cache_dir" ]; then
-    run_bounded "$install_timeout" "$apt_bin" -qq \
-      -o Acquire::ForceIPv4=true \
-      -o Acquire::http::Pipeline-Depth=0 \
-      -o "Acquire::http::Timeout=$req_timeout" \
-      -o Acquire::Retries=1 \
-      -o "Dir::Cache::Archives=$cache_dir" \
-      install -y --no-install-recommends "$@"
-  elif [ "$download_only" -eq 1 ]; then
-    run_bounded "$install_timeout" "$apt_bin" -qq \
-      -o Acquire::ForceIPv4=true \
-      -o Acquire::http::Pipeline-Depth=0 \
-      -o "Acquire::http::Timeout=$req_timeout" \
-      -o Acquire::Retries=1 \
       install -y --download-only --no-install-recommends "$@"
   else
     run_bounded "$install_timeout" "$apt_bin" -qq \
@@ -119,20 +108,40 @@ run_install() {
       -o Acquire::http::Pipeline-Depth=0 \
       -o "Acquire::http::Timeout=$req_timeout" \
       -o Acquire::Retries=1 \
-      install -y --no-install-recommends "$@"
+      install -y --download-only --no-install-recommends "$@"
+  fi
+}
+
+run_local_install() {
+  if [ -n "$cache_dir" ]; then
+    "$apt_bin" -qq \
+      -o "Dir::Cache::Archives=$cache_dir" \
+      install -y --no-download --no-install-recommends "$@"
+  else
+    "$apt_bin" -qq \
+      install -y --no-download --no-install-recommends "$@"
   fi
 }
 
 tried=""
-for mirror in $mirrors; do
+downloaded=0
+for raw_mirror in $mirrors; do
+  mirror=${raw_mirror#http://}
+  mirror=${mirror#https://}
+  mirror=${mirror%/}
+  if [ -z "$mirror" ]; then
+    continue
+  fi
   case " $tried " in
     *" $mirror "*) continue ;;
   esac
   tried="$tried $mirror"
 
   if [ -n "$orig_sources" ]; then
-    sed -e "s|https\?://deb\.debian\.org|http://$mirror|g" \
-        -e "s|https\?://security\.debian\.org|http://$mirror|g" \
+    sed -e "s|https://deb\.debian\.org|http://$mirror|g" \
+        -e "s|http://deb\.debian\.org|http://$mirror|g" \
+        -e "s|https://security\.debian\.org|http://$mirror|g" \
+        -e "s|http://security\.debian\.org|http://$mirror|g" \
         "$orig_sources" > "$sources_file"
   fi
 
@@ -148,12 +157,21 @@ for mirror in $mirrors; do
     continue
   fi
 
-  if run_install "$@"; then
-    exit 0
+  if run_download "$@"; then
+    downloaded=1
+    break
   fi
 
-  echo "ci_apt_install: apt-get install failed on $mirror; trying next mirror" >&2
+  echo "ci_apt_install: apt-get download failed on $mirror; trying next mirror" >&2
 done
 
-echo "ci_apt_install: all mirrors failed ($tried)" >&2
-exit 1
+if [ "$downloaded" -ne 1 ]; then
+  echo "ci_apt_install: all mirrors failed ($tried)" >&2
+  exit 1
+fi
+
+if [ "$download_only" -eq 1 ]; then
+  exit 0
+fi
+
+run_local_install "$@"
