@@ -189,6 +189,7 @@ var deleters = []deleter{
 			{"compute_containers", "", rowsDeleted, "the root"},
 			{"compute_container_args", "compute_container_id", rowsDeleted, "its entrypoint and command"},
 			{"compute_container_envs", "compute_container_id", rowsDeleted, "its environment"},
+			{"compute_container_set_envs", "compute_container_id", rowsDeleted, "what its set adds to its environment"},
 			{"compute_container_mounts", "compute_container_id", rowsDeleted, "what it mounts"},
 			{"compute_container_ports", "compute_container_id", rowsDeleted, "its declared ports"},
 			{"compute_container_ssh_keys", "compute_container_id", rowsDeleted, "the keys that log in to it"},

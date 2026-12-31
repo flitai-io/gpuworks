@@ -3,6 +3,7 @@
 package ccguest
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"io/fs"
@@ -15,6 +16,8 @@ import (
 	"syscall"
 
 	"golang.org/x/sys/unix"
+
+	"gpuworks.ai/gpuworks/internal/agent/ccnet"
 )
 
 // A privileged container can run Docker. What Docker assumes of a machine a
@@ -33,18 +36,12 @@ const (
 	dockerData = ".docker-data"
 )
 
-// innerNetworks are what Docker in a container may take its networks from, the
-// first that the container is not on itself. Docker's own choice, 172.17 and on,
-// would cut the container off a site on those addresses. These are the end of
-// the range for carriers (RFC 6598), whose middle the compute containers' network
-// is taken from by default.
-var innerNetworks = []netip.Prefix{netip.MustParsePrefix("100.127.0.0/16"), netip.MustParsePrefix("100.126.0.0/16")}
-
-func prepareDocker(volume, dns string) error {
+// onHost says that the container is on its node's network.
+func prepareDocker(volume, dns string, onHost bool) error {
 	if !hasCapability(capSysAdmin) {
 		return nil
 	}
-	return errors.Join(forgetRunning("/"), nestCgroups(cgroupRoot, "/proc/self/cgroup"), configureDocker(dockerConfig, volume, dns, ownPrefixes()))
+	return errors.Join(forgetRunning("/"), nestCgroups(cgroupRoot, "/proc/self/cgroup"), configureDocker(dockerConfig, volume, dns, ownPrefixes(), onHost))
 }
 
 // forgetRunning removes what Docker noted about running containers when this one
@@ -112,10 +109,13 @@ func nestCgroups(root, self string) error {
 	return failed
 }
 
-// configureDocker writes a configuration for Docker unless there is one: that is
-// the user's.
-func configureDocker(file, volume, dns string, own []netip.Prefix) error {
-	if _, err := os.Lstat(file); !errors.Is(err, fs.ErrNotExist) {
+// configureDocker writes a configuration for Docker unless there is one of the
+// user's. Its own, which an image saved from a container has too, it writes again:
+// this container may be on another network. On the node's network Docker must leave alone what the node's own
+// runtime made there, the bridge docker0 and the packet filter: it has a bridge of
+// its own, without a way out, and its containers run with --network host.
+func configureDocker(file, volume, dns string, own []netip.Prefix, onHost bool) error {
+	if ours, err := wroteDockerConfig(file); err != nil || !ours {
 		return err
 	}
 	type pool struct {
@@ -127,8 +127,21 @@ func configureDocker(file, volume, dns string, own []netip.Prefix) error {
 		Pools    []pool   `json:"default-address-pools,omitempty"`
 		DNS      []string `json:"dns,omitempty"`
 		DataRoot string   `json:"data-root,omitempty"`
+		Bridge   string   `json:"bridge,omitempty"`
+		Filter   *bool    `json:"iptables,omitempty"`
+		Filter6  *bool    `json:"ip6tables,omitempty"`
+		Forward  *bool    `json:"ip-forward,omitempty"`
+		Restore  bool     `json:"live-restore,omitempty"`
 	}{}
-	if inner, ok := innerNetwork(own); ok {
+	if onHost {
+		config.Bridge, config.Filter, config.Filter6, config.Forward = ccnet.InnerBridge, new(bool), new(bool), new(bool)
+		// Without it, Docker with address pools removes docker0 every time it
+		// starts but the first, whoever made it.
+		config.Restore = true
+		for _, p := range ccnet.InnerNetworks { // Docker passes over those the node is on
+			config.Pools = append(config.Pools, pool{Base: p.String(), Size: 24})
+		}
+	} else if inner, ok := innerNetwork(own); ok {
 		bridge := netip.PrefixFrom(inner.Addr().Next(), 24)
 		config.BIP, config.Pools = bridge.String(), []pool{{Base: inner.String(), Size: 24}}
 	}
@@ -145,11 +158,35 @@ func configureDocker(file, volume, dns string, own []netip.Prefix) error {
 	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
 		return err
 	}
-	return os.WriteFile(file, append(text, '\n'), 0o644)
+	text = append(text, '\n')
+	return errors.Join(os.WriteFile(file, text, 0o644), os.WriteFile(file+writtenSuffix, text, 0o644))
 }
 
+// writtenSuffix names the copy of what configureDocker wrote, by which it tells its
+// configuration from one the user made or changed.
+const writtenSuffix = ".gpuworks"
+
+// wroteDockerConfig says whether file is configureDocker's to write: it is not
+// there, or is as configureDocker left it.
+func wroteDockerConfig(file string) (bool, error) {
+	if _, err := os.Lstat(file); errors.Is(err, fs.ErrNotExist) {
+		return true, nil
+	}
+	written, err := os.ReadFile(file + writtenSuffix)
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	now, err := os.ReadFile(file)
+	return err == nil && bytes.Equal(now, written), err
+}
+
+// innerNetwork is the first of ccnet.InnerNetworks that the container is not on
+// itself.
 func innerNetwork(own []netip.Prefix) (netip.Prefix, bool) {
-	for _, inner := range innerNetworks {
+	for _, inner := range ccnet.InnerNetworks {
 		taken := false
 		for _, p := range own {
 			taken = taken || p.Overlaps(inner)

@@ -30,6 +30,16 @@ func (s *Service) hostOpen(privileged bool) error {
 		"the platform's security settings keep containers from the host, so privileged containers do not start", nil)
 }
 
+// everyCard is want for all cards of n, of the model it names or else the node's
+// first one.
+func everyCard(want ccrow.Want, n Node) ccrow.Want {
+	want.Count = len(n.Cards)
+	if want.Model == "" && want.Count > 0 {
+		want.Vendor, want.Model = n.Cards[0].Vendor, n.Cards[0].Model
+	}
+	return want
+}
+
 // wholeMachine makes want everything of one node: the one it names, else the first
 // that has all its cards free, else the first that can be waited for. A node with
 // more cards than left, what the owner's quota still allows, comes after all
@@ -38,11 +48,7 @@ func (s *Service) hostOpen(privileged bool) error {
 func wholeMachine(p ccrow.Policy, nodes []Node, want ccrow.Want, files Files, left int) ccrow.Want {
 	var out, over *ccrow.Want
 	for _, n := range nodes {
-		all := want
-		all.Count = len(n.Cards)
-		if all.Model == "" && all.Count > 0 {
-			all.Vendor, all.Model = n.Cards[0].Vendor, n.Cards[0].Model
-		}
+		all := everyCard(want, n)
 		if refuse(p, n, all, files) != "" {
 			continue
 		}

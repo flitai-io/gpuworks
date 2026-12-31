@@ -3,6 +3,7 @@ package computecontainers
 import (
 	"bytes"
 	"errors"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -18,6 +19,11 @@ import (
 // in there is the owner or was let in by them. On the host the parent
 // (compute containers/) is closed to everybody but the agent.
 const fileWebPassword = "web_password_hash"
+
+type accessFile struct {
+	content string
+	mode    os.FileMode
+}
 
 // ensureAccess brings the access directory of spec up to date and returns it.
 // The caller holds m.access.
@@ -39,15 +45,19 @@ func (m *Manager) ensureAccess(spec proto.ComputeContainer) (string, error) {
 	if keys != "" {
 		keys += "\n"
 	}
+	files := map[string]accessFile{
+		ccguest.FileAuthorizedKeys: {keys, 0o644}, ccguest.FileHostKey: {spec.Access.SSHHostKey, 0o644}, fileWebPassword: {spec.Access.WebPasswordHash, 0o644},
+	}
+	if spec.HostNetwork != nil {
+		maps.Copy(files, peerFiles(*spec.HostNetwork))
+	}
 	var errs []error
-	for name, content := range map[string]string{
-		ccguest.FileAuthorizedKeys: keys, ccguest.FileHostKey: spec.Access.SSHHostKey, fileWebPassword: spec.Access.WebPasswordHash,
-	} {
+	for name, file := range files {
 		path := filepath.Join(dir, name)
-		if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, []byte(content)) {
+		if old, err := os.ReadFile(path); err == nil && bytes.Equal(old, []byte(file.content)) {
 			continue
 		}
-		errs = append(errs, replaceFile(path, []byte(content), 0o644))
+		errs = append(errs, replaceFile(path, []byte(file.content), file.mode))
 	}
 	return dir, errors.Join(errs...)
 }

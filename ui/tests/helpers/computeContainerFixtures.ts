@@ -3,7 +3,7 @@ import type { ComputeContainer, ComputeContainerOffer, ComputeContainerOffers, C
 /** Wire shapes of internal/server/api/dto/compute_containers.go. */
 export function volume(overrides: Partial<ComputeContainerVolume> = {}): ComputeContainerVolume {
   return {
-    id: "vol-0123456789ab", name: "workspace", owner_id: 3, owner: "alice", storage_id: 2, storage: "nas", shared: true,
+    id: "vol-0123456789ab", name: "workspace", owner_id: 3, owner: "alice", storage_id: 2, storage: "nas", shared: true, together: true,
     node_uuid: "", node: "", limit_bytes: 100 * 1024 ** 3, used_bytes: 10 * 1024 ** 3, measured_at: "2026-12-20T08:00:00Z",
     enforced: true, min_limit_bytes: 0, compute_container_id: "", state: "active", purge_at: null, actions: ["resize", "delete"],
     created_at: "2026-12-01T08:00:00Z", ...overrides,

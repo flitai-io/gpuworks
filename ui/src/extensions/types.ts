@@ -119,6 +119,24 @@ export interface ExtensionSettingsCard extends FeatureKeyed {
   component: ComponentType<SlotProps>;
 }
 
+/** TabbedPage is a page extensions may add tabs to, by its path. */
+export type TabbedPage = "/compute-containers";
+
+/**
+ * ExtensionPageTab is a tab of a built-in page. key is its ?tab= value, one the
+ * page does not use itself; after names the tab it follows, a built-in one or
+ * another extension's, else it goes to the end. The tab puts its page-wide
+ * actions into the page's header with PageActions.
+ */
+export interface ExtensionPageTab extends FeatureKeyed {
+  page: TabbedPage;
+  key: string;
+  labelKey: string;
+  after?: string;
+  component: ComponentType<SlotProps>;
+  locked?: ComponentType<LockedSlotProps>;
+}
+
 /** ExtensionHeaderItem is a control in the top bar, before the assistant button. */
 export interface ExtensionHeaderItem extends FeatureKeyed {
   key: string;
@@ -139,6 +157,7 @@ export interface ConsoleExtension {
   navItems?: ExtensionNavItem[];
   settingsTabs?: ExtensionSettingsTab[];
   settingsCards?: ExtensionSettingsCard[];
+  pageTabs?: ExtensionPageTab[];
   headerItems?: ExtensionHeaderItem[];
   locales?: ExtensionLocales;
 }

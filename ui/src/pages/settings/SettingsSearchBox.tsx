@@ -37,9 +37,12 @@ export default function SettingsSearch({ items, onPick }: { items: readonly Sear
               <ComboboxItem key={hit.item.anchor} value={hit} className="h-auto py-1.5">
                 <span className="flex min-w-0 flex-col">
                   <span className="truncate text-fg-default">{hit.item.title}</span>
-                  <span className="truncate text-label text-fg-subtle">
-                    {hit.item.path.join(" › ")}
-                    {hit.term && ` · ${t("page.search.has", { term: hit.term })}`}
+                  <span className="flex flex-wrap gap-x-1 text-label text-fg-subtle">
+                    <span className="flex max-w-full gap-x-1">
+                      <span className="truncate">{hit.item.path.join(" › ")}</span>
+                      {hit.term && <span aria-hidden>·</span>}
+                    </span>
+                    {hit.term && <span className="whitespace-normal wrap-anywhere">{t("page.search.has", { term: hit.term })}</span>}
                   </span>
                 </span>
               </ComboboxItem>

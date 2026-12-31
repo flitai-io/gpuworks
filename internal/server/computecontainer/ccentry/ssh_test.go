@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -337,5 +339,35 @@ func TestAContainerKeepsItsHostKey(t *testing.T) {
 	key := of("a", "cc-1")
 	if key != of("a", "cc-1") || key == of("a", "cc-2") || key == of("b", "cc-1") {
 		t.Fatal("the host key is not a function of the master secret and the container")
+	}
+}
+
+// The members of a set log in to each other with OpenSSH's client, which reads
+// fewer formats than the library does.
+func TestOpenSSHReadsAContainersKey(t *testing.T) {
+	keygen, err := exec.LookPath("ssh-keygen")
+	if err != nil {
+		if os.Getenv("GPUWORKS_TEST_STRICT") == "1" {
+			t.Fatal(err)
+		}
+		t.Skip("needs ssh-keygen")
+	}
+	for _, id := range []string{"cc-1", "set cg-0f3a9c21d7be"} {
+		key, err := ContainerHostKey("master", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signer, err := ssh.ParsePrivateKey([]byte(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "key")
+		if err := os.WriteFile(file, []byte(key), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(keygen, "-y", "-P", "", "-f", file).CombinedOutput()
+		if want := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))); err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("ssh-keygen: %s (%v), want %s", out, err, want)
+		}
 	}
 }

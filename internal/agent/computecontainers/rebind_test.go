@@ -162,3 +162,21 @@ func TestAnAgentRestartDuringACommitRedoesTheRebind(t *testing.T) {
 		t.Fatal("files lost")
 	}
 }
+
+func TestARebindOnTheNodesNetworkNeedsNoOther(t *testing.T) {
+	h := newHarness(t, cgroupV2(t))
+	spec := onHost(h.spec())
+	h.apply(spec)
+	h.rec.state(t, proto.ComputeContainerRunning, "")
+	spec.Desired = proto.ComputeContainerDesiredStopped
+	h.apply(spec)
+	h.rec.state(t, proto.ComputeContainerStopped, "")
+	h.host.mu.Lock()
+	h.host.netErr = errors.New("no bridge can be made")
+	h.host.mu.Unlock()
+	h.apply(rebound(spec, 2, 0))
+	h.rec.wait(t, "rebound", onBinding(2))
+	if cc := h.lastRun(); !cc.HostNetwork || cc.Network != "" {
+		t.Errorf("host network %v, network %q", cc.HostNetwork, cc.Network)
+	}
+}

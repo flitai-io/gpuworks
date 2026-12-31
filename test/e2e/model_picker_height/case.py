@@ -40,7 +40,7 @@ MIN_ROW_INSET = 2
 def prepare(server, token, run_id, report, holder, agent_bin, artifacts):
     prefix = 'e2e-' + run_id.lower()
     report['owned_model_repo'] = repo = prefix + '/model'
-    expected = {'name': prefix + '-long-model-name', 'source': 'huggingface',
+    expected = {'name': prefix + '-long-model-name-ending-in-its-quantization-FP8', 'source': 'huggingface',
                 'source_id': repo, 'revision': SHA}
     body = {**expected, 'browser_metadata': True, 'config_raw': CONFIG,
             'weight_bytes': WEIGHT_BYTES}
@@ -75,7 +75,7 @@ def option_geometry(options):
       for (let node = walker.nextNode(); node; node = walker.nextNode()) {
         if (!node.textContent.trim()) continue;
         range.selectNodeContents(node);
-        // Ranges include text beyond the name and revision ellipses.
+        // Ranges include text beyond the revision's ellipsis.
         const parent = node.parentElement;
         const style = getComputedStyle(parent);
         const ellipsis = style.textOverflow === 'ellipsis' && style.overflowX === 'hidden';
@@ -196,6 +196,10 @@ def test_model_picker_height(page, context, server, artifacts, report, locale, d
         expect(option.get_by_text(data['name'], exact=True)).to_be_visible()
         expect(option.get_by_text(revision, exact=True)).to_be_visible()
         expect(option.get_by_text(no_files, exact=True)).to_be_visible()
+        # Two models can differ only in the end of their names (-FP8, -AWQ).
+        name = option.get_by_text(data['name'], exact=True).evaluate(
+            'el => ({shown: el.clientWidth || el.getBoundingClientRect().width, full: el.scrollWidth})')
+        checked(name['full'] <= name['shown'] + PIXEL_TOLERANCE, f'option name loses its end: {name}')
         rows = option_geometry(options)
         layout = {'viewport': [width, height], 'empty_height': empty_height, 'options': rows}
         report['layouts'].append(layout)

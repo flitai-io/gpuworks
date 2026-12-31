@@ -21,6 +21,15 @@ func (s *Store) AuditedComputeContainers(a Audit) *AuditedComputeContainers {
 	return &AuditedComputeContainers{s: s, by: a}
 }
 
+// ModuleComputeContainers are the writes a compiled module makes for a request, as
+// an action of its own. Error: messages.AuditActionNotOwned.
+func (s *Store) ModuleComputeContainers(m ModuleAudit) (*AuditedComputeContainers, error) {
+	if err := checkModuleAction(m.module, m.audit.Action); err != nil {
+		return nil, err
+	}
+	return s.AuditedComputeContainers(m.audit), nil
+}
+
 // InTenant are the request's writes of the rows of tenant id.
 func (a *AuditedComputeContainers) InTenant(id TenantID) *AuditedTenantComputeContainers {
 	return &AuditedTenantComputeContainers{t: a.s.InTenant(id), by: a.by}
@@ -218,4 +227,29 @@ func (a *AuditedTenantComputeContainers) AddSSHKey(k sshkeys.Key) (sshkeys.Key, 
 // RemoveSSHKey removes key id of account userID (sshkeys.ErrMissing).
 func (a *AuditedTenantComputeContainers) RemoveSSHKey(userID, id uint) error {
 	return a.t.removeSSHKey(&a.by, userID, id)
+}
+
+// CreateComputeContainerSet stores the members of a new set, each with the volume
+// at its position in volumes unless that is nil, and claims their nodes or
+// queues them, in one transaction. Errors as CreateComputeContainer.
+func (a *AuditedTenantComputeContainers) CreateComputeContainerSet(members []ccrow.ComputeContainer, volumes []*ccrow.Volume, maxVolumes int, claim ccrow.SetClaim) error {
+	return a.t.createComputeContainerSet(&a.by, members, volumes, maxVolumes, claim)
+}
+
+// StartComputeContainerSet has the members of claim, which are stopped or failed,
+// run again. Errors as StartComputeContainer.
+func (a *AuditedTenantComputeContainers) StartComputeContainerSet(set string, claim ccrow.SetClaim) error {
+	return a.t.startComputeContainerSet(&a.by, set, claim)
+}
+
+// ChangeComputeContainerSet makes one change to every member of a set. Errors:
+// ccrow.ErrNotFound when it has none, ccrow.ErrState.
+func (a *AuditedTenantComputeContainers) ChangeComputeContainerSet(set string, order ccrow.SetOrder) error {
+	return a.t.changeComputeContainerSet(&a.by, set, order)
+}
+
+// ReplaceComputeContainerSetMember gives one member of a set another node.
+// Errors: ccrow.ErrNotFound, ErrState, *QuotaError, *BusyError.
+func (a *AuditedTenantComputeContainers) ReplaceComputeContainerSetMember(set string, r ccrow.Replacement) error {
+	return a.t.replaceComputeContainerSetMember(&a.by, set, r)
 }

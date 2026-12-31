@@ -51,7 +51,7 @@ export default function DeployImageRow({
     value: option.image,
     label: (
       <span className="deploy-image-option">
-        <span>{option.image}</span>
+        <span className="whitespace-normal wrap-anywhere">{option.image}</span>
         {option.engine && (
           <span className="deploy-image-option-engine">
             {[engineDisplayName(option.engine), option.engine_version]

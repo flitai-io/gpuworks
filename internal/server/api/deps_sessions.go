@@ -235,6 +235,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Monitor.Requests":                         memberRead,
 	"Monitor.Series":                           memberRead,
 	"Monitor.Signals":                          memberRead,
+	"Networks.Addresses":                       memberNone,
 	"Networks.Attach":                          memberNone,
 	"Networks.AttachAudited":                   memberNone,
 	"Networks.AttachNodes":                     memberNone,

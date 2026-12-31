@@ -233,7 +233,14 @@ func requireHAProxy(t *testing.T) string {
 	if cached {
 		return image
 	}
-	if out, err := exec.Command("docker", "pull", image).CombinedOutput(); err != nil {
+	out, err := exec.Command("docker", "pull", image).CombinedOutput()
+	// The mirror's CDN drops long downloads; a second pull keeps the layers
+	// the first one finished.
+	for attempt := 2; err != nil && attempt <= 3; attempt++ {
+		t.Logf("pull %s: %v: %s; attempt %d", image, err, out, attempt)
+		out, err = exec.Command("docker", "pull", image).CombinedOutput()
+	}
+	if err != nil {
 		if os.Getenv("GPUWORKS_TEST_STRICT") == "1" {
 			t.Fatalf("pull %s: %v: %s", image, err, out)
 		}

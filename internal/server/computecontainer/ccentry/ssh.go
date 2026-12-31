@@ -6,7 +6,6 @@ import (
 	"crypto/ed25519"
 	"crypto/hkdf"
 	"crypto/sha256"
-	"crypto/x509"
 	"encoding/pem"
 	"errors"
 	"net"
@@ -125,7 +124,8 @@ func HostKey(master string) (ssh.Signer, error) {
 }
 
 // ContainerHostKey is the private host key of a container's own SSH server, in
-// PEM. Derived like the gateway's, it needs no storing, and stays the same
+// the format of OpenSSH: the members of a set log in to each other with one, and
+// ssh reads an Ed25519 key in no other. Derived like the gateway's, it needs no storing, and stays the same
 // when the container gets other cards or is made anew, so that a client never
 // takes the container for another machine.
 func ContainerHostKey(master, container string) (string, error) {
@@ -133,11 +133,33 @@ func ContainerHostKey(master, container string) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	der, err := x509.MarshalPKCS8PrivateKey(key)
-	if err != nil {
-		return "", err
+	return openSSHKey(key), nil
+}
+
+// openSSHKey is key as ssh-keygen writes it, without a passphrase. Unlike
+// ssh.MarshalPrivateKey it always writes the same key the same way, so that what a
+// node is told does not change by itself.
+func openSSHKey(key ed25519.PrivateKey) string {
+	public := key.Public().(ed25519.PublicKey)
+	secret := ssh.Marshal(struct {
+		// Two equal numbers, which tell a wrong passphrase from the right one.
+		Check1, Check2  uint32
+		Type            string
+		Public, Private []byte
+		Comment         string
+	}{Type: ssh.KeyAlgoED25519, Public: public, Private: key})
+	for i := byte(1); len(secret)%8 != 0; i++ { // padded to the block of no cipher
+		secret = append(secret, i)
 	}
-	return string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), nil
+	file := ssh.Marshal(struct {
+		Cipher, KDF, KDFOptions string
+		Keys                    uint32
+		Public, Secret          []byte
+	}{Cipher: "none", KDF: "none", Keys: 1, Public: ssh.Marshal(struct {
+		Type string
+		Key  []byte
+	}{ssh.KeyAlgoED25519, public}), Secret: secret})
+	return string(pem.EncodeToMemory(&pem.Block{Type: "OPENSSH PRIVATE KEY", Bytes: append([]byte("openssh-key-v1\x00"), file...)}))
 }
 
 func derivedKey(master, purpose string) (ed25519.PrivateKey, error) {

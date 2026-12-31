@@ -857,3 +857,25 @@ test("a privileged container is marked, and starts again only with its whole nod
   assert.ok(drawer.getByText(t.privileged.badge));
   assert.equal(drawer.queryByRole("button", { name: t.action.startWith }), null);
 });
+
+test("running containers use the power-off icon to stop while queued ones use the cancel icon to leave the queue", async () => {
+  const { ConsoleIcon } = await import("../src/ui-kit/consoleIcons.ts");
+  const shapes = (el: Element | null) => [...(el?.querySelectorAll("path, circle, rect, line, polyline, polygon") ?? [])]
+    .map((node) => `${node.tagName}:${node.getAttribute("d") ?? ""}:${node.getAttribute("cx") ?? ""}:${node.getAttribute("cy") ?? ""}:${node.getAttribute("r") ?? ""}`).join("|");
+  const { container: expected } = render(<><ConsoleIcon.stop size={16} /><ConsoleIcon.cancel size={16} /></>);
+  const [stopGlyph, cancelGlyph] = [...expected.querySelectorAll("svg")].map(shapes);
+  cleanup();
+  serve([
+    container({ id: "cc-run", name: "run-box", state: "running", actions: ["stop", "delete"] }),
+    container({ id: "cc-wait", name: "wait-box", state: "waiting", actions: ["stop", "delete"] }),
+  ]);
+  const user = mount();
+  const runRow = (await screen.findByRole("button", { name: fill(t.list.open, { name: "run-box" }) })).closest("tr")!;
+  const waitRow = screen.getByRole("button", { name: fill(t.list.open, { name: "wait-box" }) }).closest("tr")!;
+  assert.equal(shapes(within(runRow).getByRole("button", { name: t.action.stop }).querySelector("svg")), stopGlyph);
+  assert.equal(shapes(within(waitRow).getByRole("button", { name: t.action.leaveQueue }).querySelector("svg")), cancelGlyph);
+  await user.click(within(waitRow).getByRole("button", { name: fill(t.list.open, { name: "wait-box" }) }));
+  const drawer = within(await screen.findByRole("dialog"));
+  const leaveBtn = await drawer.findByRole("button", { name: t.action.leaveQueue });
+  assert.equal(shapes(leaveBtn.querySelector("svg")), cancelGlyph);
+});

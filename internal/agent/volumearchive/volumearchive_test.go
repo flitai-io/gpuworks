@@ -4,6 +4,7 @@ import (
 	"archive/tar"
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -23,6 +24,19 @@ func must(t *testing.T, err error) {
 	if err != nil {
 		t.Fatal(err)
 	}
+}
+
+// makeIfAllowed takes the result of making something that the kernel, or the
+// container the test runs in, may refuse to make: overlayfs makes no whiteout,
+// and root in an unprivileged container sets no trusted attribute. The copy is
+// then checked without it.
+func makeIfAllowed(t *testing.T, what string, err error) {
+	t.Helper()
+	if errors.Is(err, unix.EPERM) {
+		t.Logf("not checked here, making it is not permitted: %s", what)
+		return
+	}
+	must(t, err)
 }
 
 // facts is all a copy keeps of a tree, by name.
@@ -79,7 +93,7 @@ func tree(t *testing.T) string {
 	must(t, os.Chmod(at("secret"), 0o400))
 	must(t, os.WriteFile(at(strings.Repeat("n", 200)), []byte("long name"), 0o640))
 	must(t, unix.Mkfifo(at("pipe"), 0o622))
-	must(t, unix.Mknod(at("env/gone"), unix.S_IFCHR, 0))
+	makeIfAllowed(t, "a whiteout", unix.Mknod(at("env/gone"), unix.S_IFCHR, 0))
 	if err := unix.Setxattr(at("env"), "user.note", []byte("a\x00b"), 0); err != nil {
 		t.Logf("no extended attributes here: %v", err)
 	}
@@ -104,10 +118,10 @@ func TestACopyIsTheSame(t *testing.T) {
 		must(t, os.Lchown(filepath.Join(from, "env/link"), 1111, 2222))
 		must(t, os.Chmod(filepath.Join(from, "env/bin/tool"), 0o755|fs.ModeSetuid))
 		must(t, os.Chown(filepath.Join(from, "closed"), 1003, 1004))
-		must(t, unix.Setxattr(filepath.Join(from, "env"), "trusted.overlay.opaque", []byte("y"), 0))
-		must(t, unix.Mknod(filepath.Join(from, dockerDisk), unix.S_IFBLK|0o600, int(unix.Mkdev(8, 0))))
+		makeIfAllowed(t, "an opaque directory", unix.Setxattr(filepath.Join(from, "env"), "trusted.overlay.opaque", []byte("y"), 0))
+		makeIfAllowed(t, "a disk's device", unix.Mknod(filepath.Join(from, dockerDisk), unix.S_IFBLK|0o600, int(unix.Mkdev(8, 0))))
 		capability := []byte{1, 0, 0, 2, 0, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0} // cap_net_bind_service=ep
-		must(t, unix.Setxattr(filepath.Join(from, "secret"), "security.capability", capability, 0))
+		makeIfAllowed(t, "a file's capabilities", unix.Setxattr(filepath.Join(from, "secret"), "security.capability", capability, 0))
 	}
 	t.Cleanup(func() { _ = os.Chmod(filepath.Join(to, "closed"), 0o755) })
 	var archive bytes.Buffer

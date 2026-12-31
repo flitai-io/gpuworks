@@ -99,6 +99,9 @@ A module that implements `AuditStoreUser` makes the whole build keep audit event
 | `CardFleet(ctx)` | Every card's hold facts (`store.CardHoldFacts`), ordered by node ID and then card identity, in one query on the read pool |
 | `NodeIdentity(ctx, ids, salt)` | The salted hardware identity of the named nodes (`store.NodeIdentity`); raw serials never leave the core. See [Node identity and node inventory](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | A page of the node inventory in enrollment order (`store.NodeInventoryPage`): names, enrollment times, each node's own cards (index, model, whether it has a serial) |
+| `ComputeContainerSets()` | This module's sets of compute containers (`*computecontainer.Sets`), each member on a machine of its own; see [Sets of compute containers](#一组算力容器) |
+| `ComputeContainerCaller(ctx, action)` | The caller of this request (`computecontainer.Caller`), for `ComputeContainerSets`; every container it changes has an audit event with the action `<module>.<verb>`. Without a caller it answers `HOST_READ_CALLER_REQUIRED` |
+| `NodeGroups()` | Which nodes can talk to each other, and with what (`planning.NodeGroups`): `Among(ids)` splits nodes by the network they share, and nodes of one part can be chosen together; `Of(ids)` also checks that each has what the network needs, and gives the network a group shares, the address of each node on it, whether it needs the RDMA devices, and the environment for the communication library. The rules are those of a multi-node deployment |
 | `MarkAuditUnchanged(ctx)` | The handler says that this write request changed nothing, so the core adds no audit event for it; does nothing when audit is not enabled |
 | `ModuleAudit(ctx, action)` | Builds the `store.ModuleAudit` of `action` (`<module>.<verb>`) with the core-derived actor for `Tables().WriteAudited`; see [Writing audit events](#审计事件的写入) |
 | `AppendAudit(ctx, event)` | Appends one `store.ModuleEvent` of this module outside a main-database transaction (one attempt, at most 2 seconds); see [Writing audit events](#审计事件的写入) |
@@ -234,6 +237,21 @@ A module that needs to recognize "the same machine, the same cards" (an inventor
 - `NodeNamesByID(ctx, ids)` returns the display name (the name an operator gave the node, otherwise its hostname) of each named node that still exists, keyed by ID; a node that does not exist (never did, or was deleted) is absent, and a repeated ID counts once. Use it to label a few nodes instead of paging `NodeInventory`. No IDs returns an empty map without a query; more than 500 distinct IDs returns `store.ErrNodeReadBatch`, never cut short. It is one primary-key query on the read pool.
 - Scale: `NodeIdentity` and `NodeInventory` are pinned reads, two indexed queries each on the read pool (nodes by primary-key lookup or range, cards through the `gpus` `(node_id, ident)` index), at most 500 nodes per call. Call `NodeIdentity` for the nodes a page shows, not for the whole fleet on every event. Identity changes (a new host UUID, a swapped card) are not published on `store.NodeFleetTopic`; a module that must follow them reads again when it reads the page.
 - Plugins: an installed plugin reads the same two through the host API (`POST /host/v1/node-identity`, `GET /host/v1/nodes`; wire formats in the [plugin protocol](../reference/plugin-protocol.md#节点读取)), with the permissions `read:node_identity` / `read:node_inventory` and the capabilities `host.node_identity@1` / `host.nodes@1`. `pluginhost.IdentityKey` binds a plugin's salt to its package id (the HMAC key is `"pkg\0"+id+"\0"+salt`, with a salt of at most 219 bytes), so two packages with the same salt get different `H`, and one package gets the same `H` on different servers; the unsalted `Tail` is the same for every caller and still allows weak correlation across packages. `app.PluginReads` turns the store's results into wire objects, cutting names and models longer than 255 bytes at a character boundary.
+
+### Sets of compute containers
+
+The design is in [ADR 0174](../adr/0174-sets-of-compute-containers.md). A module calls `Host.ComputeContainerSets()` in `Init` and keeps what it gets. From then on the core's own list leaves this module's members out, and actions that make sense only for all of them go through the module. The core takes the machines, starts, stops and isolates; the module decides what the set is, who may have one and which machines it takes.
+
+One creation, in order:
+
+1. `ComputeContainerCaller(ctx, "acme.create")` gives the caller.
+2. `Machines(ctx, caller, req)` lists every node: its cards, the CPU and memory that come with the whole machine, whether it is free now (`Free`), which set waits for it (`KeptFor`), whether it has the image, and why it cannot be used (`Refused`, a `Node*` constant). Which nodes are open for this use is for the module to decide.
+3. `NodeGroups().Among(ids)` says which of the candidates can talk to each other. With the nodes chosen, `NodeGroups().Of(ids)` gives each one's address and environment; the first is number 0.
+4. `Create(ctx, caller, NewSet{ID, Request, Orders, SetLimits})`: the module makes the `ID`, unique across all modules; `Orders` has each member's node, address, RDMA and environment; with `Wait` the set queues when machines are missing. The error for missing machines wraps `*ccrow.BusyError`.
+
+While a set is queued, the module calls `Claim` on the leader again and again (`Waiting()` lists the sets, the longest wait first), with other nodes if it likes; the core only ends the wait at the deadline. `Start`, `Stop`, `Restart`, `Delete`, `Keep` and `Replace` act on the whole set or one of its members. `Members(caller, ids...)` reads several sets at once and returns only members the caller may see; `IDs()` lists the sets that still have members, for the module to clean up its own rows; `GPUPercent` gives the mean GPU utilization of members. Handlers answer errors with `api.WriteComputeContainerError`, whose statuses are those of the core's compute container API.
+
+`Machines` reads every node, and the core shares one read for 2 seconds. Call it for an open page or when choosing machines, not for each event.
 
 ### The management server's host identity
 
@@ -377,9 +395,11 @@ A separately built server's UI modules are copied to `ui/src/extensions/<id>/` (
 
 The entries a UI module can add:
 
-- Pages (`routes`), side menu entries (`navItems`, which need an icon), settings categories or tabs (`settingsTabs`), cards in built-in settings categories or tabs (`settingsCards`) and top bar controls (`headerItems`).
+- Pages (`routes`), side menu entries (`navItems`, which need an icon), settings categories or tabs (`settingsTabs`), cards in built-in settings categories or tabs (`settingsCards`), tabs of a built-in page (`pageTabs`) and top bar controls (`headerItems`).
 - Placement on the settings page: `group` names the settings group (`common`, the first group, which has no name; `sources`, image and model sources; `system`; absent or any other value means the last group); `before` or `after` names a category in that group to precede or follow, and without either the entry goes to the end of the group; `parent` names a built-in category with tabs (such as `pull`), and the entry becomes its last tab, in which case `group`, `before` and `after` are not used. `searchKeys` and `keywords` let the settings search find it. A category page puts its page-wide actions (import, save) in the category's title row with the SDK's `SettingsActions`; lists use the `ResourceTable` the SDK exports.
 - Settings cards: each `settingsCards` entry names where it goes in `tab`: a built-in category without tabs (`general`, `access`, `inference`, `integrations`, `sync`, `updates`, `data`, `diagnostics`) or a built-in tab (`pull-rules`, `pull-proxies` or `pull-credentials` under `pull`). It follows the cards already there; several cards are ordered by extension id, then by their own order. `key` is the card's fragment: `/settings#<key>` opens its category or tab and scrolls to it (the console wraps the card in an element with that id); optional `labelKey` (falling back to `key`), `searchKeys` and `keywords` make placed cards findable in the settings search. There is no room for a locked card, so a locked one is left out like a hidden one; a read-only one gets `readOnly`. These are overlay build mistakes and fail loudly: one fragment used by two extensions (or by a card and an extension tab or its anchors) fails when the console starts; a `tab` that is none of these places (such as `pull` itself, which has tabs), or a `key` that a built-in category, tab or one of their anchors already uses, fails when the settings page opens. An extension's own category or tab lays out its own component.
+- Page tabs: an entry of `pageTabs` names its page in `page`, today only `/compute-containers`. `key` is its `?tab=` value in the address and must differ from the built-in tabs; `after` names the tab it follows, and without it the tab goes last. The tab puts its page-wide actions, such as creating, into `PageActions`; they show to the right of the page title.
+- Parts of the compute containers page: `ComputeContainerForm` is the form for a new container. Given `machines`, it shows those instead of the GPU and size fields, and its data volume is one for all or one on each machine; where the request goes is up to the UI module. `ComputeContainerAccess`, `ComputeContainerPorts`, `ComputeContainerLogs` and `ComputeContainerSaveImageDialog` show and act on one container. Each is loaded when it is first shown.
 - A settings tab that stands in for a built-in page: an entry of `settingsTabs` may name what it serves in `serves`, and the built-in page sends the user there. The one value today is `cluster-upgrade`: on a member of a control-plane cluster (the server reports `self_upgrade_blocker` `cluster_member`), Settings → Version & updates no longer just says this server cannot upgrade itself; it says to upload the package on that tab, with a link. Without an extension that names it, the earlier text stays.
 - Account menu entries: a `navItems` entry whose `group` is the reserved `account` goes to the account menu at the top right, after the built-in entries and before signing out, ordered by extension id, as text only. The account menu has no room for a locked entry, so a locked one is left out like a hidden one. `account` cannot be the id of a new menu group.
 - Admin-only: each kind of entry above can be marked `admin: true` and then follows the role of the user the session check read. A user who is not an administrator sees no menu entry, tab, card or control, and the page answers as not found; a session whose user could not be read is treated the same way. This shapes only what is shown: the server's route access levels still guard the API.
@@ -752,7 +772,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: b76a8e8851205efc202b60cc91feba41f2719c3a1457927d50ea88ed10913890 ## How a build composes -->
 
-<!-- translation-source-sha256: 42133465d0001779be6e18387a3da292c158ec2d490853a7424e6c5071231785 ## Modules and the Host -->
+<!-- translation-source-sha256: 814543b381c4be0f89ae1c964706d48756565b2c737cd7a98dcf4fed8877b432 ## Modules and the Host -->
 
 <!-- translation-source-sha256: 598d355ba73821c3b48200914588ce531a0a25ae88ec9e137f0d6290f900901a ## Identity connectors -->
 
@@ -763,6 +783,8 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 <!-- translation-source-sha256: 28879aed1bac68496782cba7a73dee9d661201454a447d0bdba11a2df065b8f0 ## Card holders -->
 
 <!-- translation-source-sha256: 2943f81690cda9ea5bf5f35a0039d7d1e8340998af623c72f252ab2b4f93de83 ## Node identity and node inventory -->
+
+<!-- translation-source-sha256: e6a6b816bad554b95b328184da6490eb4a177c2c838b2e3bc94604ea9b93df14 ### Sets of compute containers -->
 
 <!-- translation-source-sha256: 967c9d2742004fac83ef10a9a94fa17d65f43847c01859a6016f938b7937ba01 ### The management server's host identity -->
 
@@ -782,7 +804,7 @@ The core's part of the first five pushed tables (`availability`, `fleet_capacity
 
 <!-- translation-source-sha256: c92d60175dcd46679ffcf9a3bcce6809a79c2a3e452109c9059aeaedff0e4a3b ### Availability of the whole server -->
 
-<!-- translation-source-sha256: 323bd740760f0a783e7a7499d3245f3848d198b4608604d9966e3f72d69f2365 ## Console overlay -->
+<!-- translation-source-sha256: bdfe0e6076c1a4959a2d297e6d5a17b77c5050e86f9fe619422a1511e87d69ec ## Console overlay -->
 
 <!-- translation-source-sha256: e9fcf7fac20aca4c21f4dfcc449146cf5207289490a5ff3489950b61e20a7fac ## Codes and texts -->
 

@@ -218,7 +218,7 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 		params.PriorityScheduling = false
 	}
 	built := input.Engine.Build(params)
-	for _, extra := range []map[string]string{computeNetworkEnv(params), runveilEnv(input.Engine.Name(), params), peersEnv(params)} {
+	for _, extra := range []map[string]string{ComputeNetworkEnv(params), runveilEnv(input.Engine.Name(), params), peersEnv(params)} {
 		if len(extra) == 0 {
 			continue
 		}

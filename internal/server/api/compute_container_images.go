@@ -45,7 +45,7 @@ func (a *apiHandlers) readsSeries(r *http.Request, series *store.ImageSeries) bo
 func (a *apiHandlers) listComputeContainerImages(w http.ResponseWriter, r *http.Request) {
 	list, err := a.d.ComputeContainers.Images(a.computeContainerCaller(r), r.URL.Query().Get("mine") == "true")
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]dto.ComputeContainerSavedImage{"items": list})
@@ -54,7 +54,7 @@ func (a *apiHandlers) listComputeContainerImages(w http.ResponseWriter, r *http.
 // deleteComputeContainerImage answers 202: the node removes the files.
 func (a *apiHandlers) deleteComputeContainerImage(w http.ResponseWriter, r *http.Request) {
 	if err := a.d.ComputeContainers.DeleteImage(a.computeContainerCaller(r), parseUint(chi.URLParam(r, "id"))); err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)
@@ -63,7 +63,7 @@ func (a *apiHandlers) deleteComputeContainerImage(w http.ResponseWriter, r *http
 // pushComputeContainerImage answers 202: a node that holds it pushes it.
 func (a *apiHandlers) pushComputeContainerImage(w http.ResponseWriter, r *http.Request) {
 	if err := a.d.ComputeContainers.PushImage(a.computeContainerCaller(r), parseUint(chi.URLParam(r, "id"))); err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusAccepted)

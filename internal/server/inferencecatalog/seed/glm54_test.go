@@ -141,3 +141,32 @@ func TestGLM54HopperKeepsTheMeasuredRecipes(t *testing.T) {
 		}
 	}
 }
+
+// The two BW recipes have different drafters but must feed the same target
+// vision tower. Neither a successful HTTP response nor a media placeholder
+// verifies that the runtime decoded the pixels.
+func TestGLM54BWVisionRecipes(t *testing.T) {
+	const model = "zai-org/glm-5.4"
+	const prefix = "w4a8-sglang-hygon-bw-tp8-"
+	_, mtp := catalogSpec(t, model, prefix+"mtp")
+	_, draft := catalogSpec(t, model, prefix+"dflash2")
+	if len(mtp.Assets) != 1 || !slices.Equal(mtp.Assets, draft.Assets) ||
+		mtp.Assets[0].File != "assets/glm54-bw1000.tar.gz" {
+		t.Fatal("the BW recipes must use the same GLM-5.4 vision fix")
+	}
+	for _, name := range []string{"mtp", "dflash2"} {
+		t.Run(name, func(t *testing.T) {
+			_, spec := catalogSpec(t, model, prefix+name)
+			if !containsArgumentPair(spec.Args, "--image-processor-backend", "pil") ||
+				slices.Contains(spec.Args, "--language-only") {
+				t.Error("expected multimodal processing with PIL")
+			}
+			if !strings.Contains(spec.PreStartScript, "/opt/gpuworks/glm54-bw1000/apply_patch.py") {
+				t.Error("missing BW loader patch")
+			}
+			if strings.Contains(spec.PreStartScript, "--prepare-dflash2") != (name == "dflash2") {
+				t.Error("unexpected draft preparation")
+			}
+		})
+	}
+}

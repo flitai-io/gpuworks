@@ -40,31 +40,8 @@ func (t *TenantStore) createComputeContainer(by *Audit, w ccrow.ComputeContainer
 		}
 	}
 	err := t.s.computeContainerWrite(by, t.db(), func(tx *gorm.DB, done *written) error {
-		if err := t.admitComputeContainer(tx, w, claim.Quota); err != nil {
-			return err
-		}
-		if err := ownSSHKeys(tx, w.UserID, sshKeyIDs(w.Keys)); err != nil {
-			return err
-		}
-		if err := t.requireSavedImage(tx, w.Image); err != nil {
-			return err
-		}
-		volumeID, err := t.attachVolume(tx, w, newVolume, claim.Quota.MaxVolumes)
+		row, err := t.insertComputeContainer(tx, w, newVolume, claim.Quota)
 		if err != nil {
-			return err
-		}
-		now := time.Now().UTC()
-		row := ComputeContainer{
-			ID: w.ID, TenantID: t.id, UserID: w.UserID, Name: w.Name, Template: w.Template,
-			Desired: proto.ComputeContainerDesiredRunning, State: proto.ComputeContainerPending,
-			Generation: 1, Binding: 1, StartSeq: 1,
-			Image: w.Image, RunProgram: w.RunProgram, Privileged: w.Privileged, VolumeID: volumeID, SSHUser: w.SSHUser, WebPasswordHash: w.WebPasswordHash,
-			CreatedAt: now, UpdatedAt: now,
-		}
-		if err := t.mark(tx).Create(&row).Error; err != nil {
-			return t.computeContainerCreateError(tx, row, err)
-		}
-		if err := t.createComputeContainerRows(tx, w); err != nil {
 			return err
 		}
 		done.changed(t.computeContainerObject(&row))
@@ -75,6 +52,39 @@ func (t *TenantStore) createComputeContainer(by *Audit, w ccrow.ComputeContainer
 		return ccrow.ComputeContainer{}, err
 	}
 	return t.ComputeContainer(w.ID)
+}
+
+// insertComputeContainer checks and writes the rows of w, which is to run and has
+// no cards yet.
+func (t *TenantStore) insertComputeContainer(tx *gorm.DB, w ccrow.ComputeContainer, newVolume *ccrow.Volume, quota ccrow.Quota) (ComputeContainer, error) {
+	if err := t.admitComputeContainer(tx, w, quota); err != nil {
+		return ComputeContainer{}, err
+	}
+	if err := ownSSHKeys(tx, w.UserID, sshKeyIDs(w.Keys)); err != nil {
+		return ComputeContainer{}, err
+	}
+	if err := t.requireSavedImage(tx, w.Image); err != nil {
+		return ComputeContainer{}, err
+	}
+	volumeID, err := t.attachVolume(tx, w, newVolume, quota.MaxVolumes)
+	if err != nil {
+		return ComputeContainer{}, err
+	}
+	now := time.Now().UTC()
+	row := ComputeContainer{
+		ID: w.ID, TenantID: t.id, UserID: w.UserID, Name: w.Name, Template: w.Template,
+		Desired: proto.ComputeContainerDesiredRunning, State: proto.ComputeContainerPending,
+		Generation: 1, Binding: 1, StartSeq: 1,
+		Image: w.Image, RunProgram: w.RunProgram, Privileged: w.Privileged, VolumeID: volumeID, SSHUser: w.SSHUser, WebPasswordHash: w.WebPasswordHash,
+		CreatedAt: now, UpdatedAt: now,
+	}
+	if set := w.Set; set != nil {
+		row.SetID, row.SetModule, row.SetPos = set.ID, set.Module, set.Pos
+	}
+	if err := t.mark(tx).Create(&row).Error; err != nil {
+		return row, t.computeContainerCreateError(tx, row, err)
+	}
+	return row, t.createComputeContainerRows(tx, w)
 }
 
 func (t *TenantStore) computeContainerCreateError(tx *gorm.DB, row ComputeContainer, err error) error {
@@ -127,8 +137,11 @@ func (t *TenantStore) admitComputeContainer(tx *gorm.DB, w ccrow.ComputeContaine
 	if slices.Contains(names, w.Name) {
 		return ccrow.ErrNameTaken
 	}
+	if w.Set != nil {
+		return nil // its module limits these
+	}
 	var kept int64
-	if err := t.computeContainers(t.mark(tx)).Where("user_id = ? AND desired <> ?", w.UserID, proto.ComputeContainerDesiredDeleted).Count(&kept).Error; err != nil {
+	if err := t.computeContainers(t.mark(tx)).Where("user_id = ? AND set_module = '' AND desired <> ?", w.UserID, proto.ComputeContainerDesiredDeleted).Count(&kept).Error; err != nil {
 		return err
 	}
 	return oneMore(ccrow.QuotaComputeContainers, int(kept), quota.MaxComputeContainers)

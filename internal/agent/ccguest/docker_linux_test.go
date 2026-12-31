@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -36,7 +37,7 @@ func TestDockerInAContainerStaysOffTheSitesAddresses(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			file := filepath.Join(t.TempDir(), "docker", "daemon.json")
-			if err := configureDocker(file, "", "10.0.0.2,10.0.0.3", []netip.Prefix{netip.MustParsePrefix(tc.own)}); err != nil {
+			if err := configureDocker(file, "", "10.0.0.2,10.0.0.3", []netip.Prefix{netip.MustParsePrefix(tc.own)}, false); err != nil {
 				t.Fatal(err)
 			}
 			var got struct {
@@ -64,11 +65,34 @@ func TestDockerInAContainerStaysOffTheSitesAddresses(t *testing.T) {
 
 func TestTheUsersDockerConfigurationStays(t *testing.T) {
 	file := write(t, filepath.Join(t.TempDir(), "daemon.json"), "{}")
-	if err := configureDocker(file, "", "", nil); err != nil {
+	if err := configureDocker(file, "", "", nil, false); err != nil {
 		t.Fatal(err)
 	}
 	if got := read(t, file); got != "{}" {
 		t.Errorf("configuration became %s", got)
+	}
+}
+
+// An image saved from a container has the configuration it was given there.
+func TestTheConfigurationFollowsTheNetworkOfTheContainer(t *testing.T) {
+	file := filepath.Join(t.TempDir(), "daemon.json")
+	configure := func(onHost bool) string {
+		t.Helper()
+		if err := configureDocker(file, "", "", nil, onHost); err != nil {
+			t.Fatal(err)
+		}
+		return read(t, file)
+	}
+	alone := configure(false)
+	if onHost := configure(true); onHost == alone || !strings.Contains(onHost, `"bridge": "gwcc-docker"`) || strings.Contains(onHost, "bip") {
+		t.Errorf("on the node's network: %s", onHost)
+	}
+	if again := configure(false); again != alone {
+		t.Errorf("on its own network again: %s", again)
+	}
+	write(t, file, `{"debug": true}`)
+	if got := configure(true); got != `{"debug": true}` {
+		t.Errorf("what the user changed became %s", got)
 	}
 }
 

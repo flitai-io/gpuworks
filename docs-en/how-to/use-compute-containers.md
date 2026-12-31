@@ -135,7 +135,7 @@ This takes a privileged container. Read about the risk under [Privileged Contain
 
 Another image works too: install Docker in it and run `dockerd`.
 
-When the container first starts, the platform writes the `/etc/docker/daemon.json` in it: addresses from `100.127.0.0/16`, outside 172.16.0.0/12; the node's DNS servers; and images and containers in the `.docker-data` directory of the data volume. A file the image already has stays as it is, and the addresses are then yours to set. Without a data volume, or with one that is a directory on NFS, Docker's data stays on the system disk, where it can be slow or fail to run.
+When the container first starts, the platform writes the `/etc/docker/daemon.json` in it: addresses from `100.127.0.0/16`, outside 172.16.0.0/12; the node's DNS servers; and images and containers in the `.docker-data` directory of the data volume. A file the image already has, or that you changed, stays as it is, and the addresses are then yours to set. Without a data volume, or with one that is a directory on NFS, Docker's data stays on the system disk, where it can be slow or fail to run.
 
 The images, the named volumes and the containers with `--restart always` inside are still there after a stop and start, and after a move.
 
@@ -187,7 +187,7 @@ With Docker on the systemd cgroup driver, `systemctl daemon-reload` can take the
 
 <!-- translation-source-sha256: 6769f061fa6d2d511866ad2beeca06c59bab2862cef073b5f30dfc1319cc8b39 ## When You Cannot Connect -->
 
-<!-- translation-source-sha256: 23c8b2e9b4a94932d85563d42f0e069eedcf6d358899f030684bb2e8a91a4643 ## Use Docker in a Container (Administrators) -->
+<!-- translation-source-sha256: 0b521129865829d02c1a9d09c08a0e9e8a4785f47cc55a10ca221147d140b1f8 ## Use Docker in a Container (Administrators) -->
 
 <!-- translation-source-sha256: b26a0a2f762b259221956fe2f248f0370174fc4072c7b688c3a9ccfc95ee815b ## Keep Docker off Your Network's Addresses -->
 

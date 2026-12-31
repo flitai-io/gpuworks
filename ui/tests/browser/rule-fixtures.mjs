@@ -2,6 +2,8 @@
 // ui-check runs them first, in the browser it is about to use: a rule whose
 // selector no longer matches would otherwise pass every page.
 import { controlFindings, SELECTORS, showsNotFound } from "./control-rules.mjs";
+import { inspectPopups } from "./page-states.mjs";
+import { popupFindings } from "./popup-rules.mjs";
 import { formFindings } from "./form-rules.mjs";
 
 const button = (style = "") => `<button style="width:80px;height:32px;${style}">Save</button>`;
@@ -68,6 +70,29 @@ const addresses = [
   ["a page with content", button(), false],
 ];
 
+const list = (body, style = "") => `<div role="listbox" style="width:160px;line-height:20px;${style}">${body}</div>`;
+const option = (body, style = "") => `<div role="option" style="${style}">${body}</div>`;
+const crowded = option("Name<br>Version<br>Ready", "height:36px");
+const scroll = "height:65px;overflow:auto";
+const popupCases = [
+  ["three lines in a fixed row", list(crowded + option("Next")), ["option-overflow", "option-overlap"], 2],
+  ["unclipped long text", list(option("Model".repeat(12))), ["option-overflow"], 1],
+  ["overlapping menu rows", '<div role="menu"><div role="menuitemradio">First</div><div role="menuitemcheckbox" style="margin-top:-10px">Second</div></div>', ["option-overlap"], 2],
+  ["menu within a pixel", '<div role="menu" style="position:fixed;right:-1px"><div role="menuitem">More</div></div>', [], 1],
+  ["menu past the window", '<div role="menu" style="position:fixed;right:-20px"><div role="menuitem">More</div></div>', ["popup-off-window"], 1],
+  ["ancestor clips overflow", list(`<div style="overflow:hidden;height:36px">${crowded}</div>` + option("Next")), ["option-clipped"], 2],
+  ["same row collision", list(option('<span>Model</span><span style="position:relative;left:-20px">Version</span>')), ["option-overlap"], 1],
+  ["ellipsis", list(option(`<div style="white-space:nowrap;text-overflow:ellipsis;overflow:hidden">${"Model".repeat(12)}</div>`)), [], 1],
+  ["two lines, badge and group heading", list(`<div role="group"><div>Group</div>${option("Name <span>Badge</span><br>Version")}</div>`), [], 1],
+  ["clipped by row", list(option("One<br>Two<br>Three", "height:36px;overflow:hidden") + option("Next")), ["option-clipped"], 2],
+  ["vertical cut inside option", list(option('<div style="height:26px;overflow:hidden">Name<br>Version</div>')), ["option-clipped"], 1],
+  ["badge pushed past ellipsis", list(option(`<div style="white-space:nowrap;text-overflow:ellipsis;overflow:hidden">${"Model".repeat(12)}<span style="display:inline-flex">Recommended</span></div>`)), ["option-clipped"], 1],
+  ["inline detail pushed out", list(option(`<div style="white-space:nowrap;text-overflow:ellipsis;overflow:hidden">${"Model".repeat(12)}<span>Detail</span></div>`)), ["option-clipped"], 1],
+  ["badge after truncated name", list(option(`<div style="display:flex"><span style="white-space:nowrap;text-overflow:ellipsis;overflow:hidden">${"Model".repeat(12)}</span><span>Badge</span></div>`)), [], 1],
+  ["scrolling list", list(option("Name").repeat(12), scroll), [], 12],
+  ["overflow near the end", list(option("Name").repeat(12) + crowded + option("Next"), scroll), ["option-overflow", "option-overlap"], 14],
+];
+
 export async function checkRules(browser) {
   const page = await browser.newPage({ viewport: { width: 1000, height: 600 } }), wrong = [];
   for (const [what, body, expected] of cases) {
@@ -80,7 +105,163 @@ export async function checkRules(browser) {
     await page.setContent(`<!doctype html><body>${body}`);
     if (await page.evaluate(showsNotFound) !== expected) wrong.push(`${what}: ${expected ? "not " : ""}taken for the not-found page`);
   }
+  for (const [what, body, expected, rows] of popupCases) {
+    await page.setContent(`<!doctype html><body>${body}`);
+    const popup = page.locator("[role=listbox], [role=menu]");
+    const before = await popup.evaluate(el => { el.scrollTop = 13; return el.scrollTop; });
+    const { findings, checked } = await page.evaluate(popupFindings);
+    const rules = [...new Set(findings.map(one => one.rule))];
+    if (rules.sort().join() !== expected.sort().join()) wrong.push(`${what}: expected ${expected.join() || "nothing"}, got ${rules.join() || "nothing"}`);
+    if (checked.popups !== 1 || checked.rows !== rows) wrong.push(`${what}: checked ${checked.popups} popups and ${checked.rows} of ${rows} rows`);
+    if (await popup.evaluate(el => el.scrollTop) !== before) wrong.push(`${what}: scroll position changed`);
+  }
+  const more = '<button aria-haspopup="menu">More</button>';
+  await page.setContent(`<!doctype html><main><input role="combobox"><button data-slot="select-trigger">Select</button>
+    <button disabled aria-haspopup="menu">Disabled</button><button>Save</button>
+    <div style="height:800px"></div><table><tr><td>${more}</td></tr><tr><td>${more}</td></tr></table></main>
+    <div role="listbox" hidden style="position:fixed;left:10px;top:100px;line-height:20px">${crowded}</div>
+    <div role="menu" hidden style="position:fixed;left:10px;top:100px"><div role="menuitem">Delete</div></div>`);
+  await page.evaluate(() => {
+    document.body.onclick = event => {
+      const el = event.target;
+      el.dataset.clicked = String(1 + Number(el.dataset.clicked || 0));
+      document.querySelector(el.matches("[aria-haspopup=menu]") ? "[role=menu]" : "[role=listbox]").hidden = false;
+    };
+    document.onkeydown = event => {
+      if (event.key === "Escape") document.querySelectorAll("[role=menu], [role=listbox]").forEach(el => { el.hidden = true; });
+    };
+  });
+  let shots = 0;
+  const walk = await inspectPopups(page, async () => {
+    if (await page.getByRole("listbox").isVisible()) shots++;
+  });
+  const clicked = await page.locator("input, button, [role=option], [role=menuitem]").evaluateAll(els => els.map(el => Number(el.dataset.clicked || 0)));
+  if (clicked.join() !== "1,1,0,0,1,0,0,0") wrong.push(`popup triggers: unexpected clicks ${clicked.join()}`);
+  if (walk.checked.popups !== 3 || walk.checked.rows !== 3 || shots !== 2 || walk.findings.map(f => f.rule).join() !== "option-overflow,option-overflow")
+    wrong.push(`popup walk: ${JSON.stringify(walk)}, ${shots} open shots`);
+  if (await page.evaluate(() => scrollY !== 0)) wrong.push("popup walk left the page scrolled");
+  if (await page.locator("[role=menu]:visible, [role=listbox]:visible").count()) wrong.push("popup walk left a popup open");
+  await page.setContent(`<!doctype html><header class="app-header">${more}</header><aside>${more}</aside>
+    <main>${more}<button id="stale" aria-haspopup="menu">Old row</button></main>${more}
+    <div role="menu" hidden><div role="menuitem">Choice</div></div>`);
+  await page.evaluate(() => {
+    const menu = document.querySelector("[role=menu]");
+    document.body.onclick = event => {
+      document.querySelector("#stale")?.remove();
+      menu.hidden = false;
+      event.target.dataset.opens = Number(event.target.dataset.opens || 0) + 1;
+    };
+    document.onkeydown = event => { if (event.key === "Escape") menu.hidden = true; };
+  });
+  const first = await inspectPopups(page, () => {}, true);
+  const next = await inspectPopups(page, () => {});
+  const opens = await page.locator("button").evaluateAll(els => els.map(el => Number(el.dataset.opens || 0)));
+  if (opens.join() !== "1,1,2,0" || first.checked.triggers !== 3 || next.checked.triggers !== 1 || first.findings.length || next.findings.length)
+    wrong.push(`shell and detached triggers: opens ${opens}, findings ${[...first.findings, ...next.findings].map(f => f.rule)}`);
+
+  await page.setContent(`<!doctype html><main><div role="dialog"><div><input role="combobox"></div></div></main>
+    <div role="listbox" hidden style="min-height:20px"></div>`);
+  await page.evaluate(html => {
+    const input = document.querySelector("input"), panel = document.querySelector("[role=listbox]");
+    input.onclick = () => {
+      input.setAttribute("aria-expanded", "true");
+      input.parentElement.setAttribute("aria-busy", "true");
+      panel.hidden = false;
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        input.setAttribute("aria-busy", "true");
+        input.parentElement.removeAttribute("aria-busy");
+        requestAnimationFrame(() => requestAnimationFrame(() => {
+          panel.innerHTML = html;
+          input.removeAttribute("aria-busy");
+        }));
+      }));
+    };
+    document.onkeydown = event => {
+      if (event.key !== "Escape") return;
+      if (panel.hidden) document.querySelector("[role=dialog]").hidden = true;
+      panel.hidden = true;
+      input.setAttribute("aria-expanded", "false");
+    };
+  }, crowded);
+  const loaded = await inspectPopups(page, () => {});
+  if (loaded.checked.rows !== 1 || loaded.findings[0]?.rule !== "option-overflow") wrong.push("did not wait for the busy field");
+  await page.evaluate(html => {
+    document.querySelector("input").onclick = event => {
+      event.target.setAttribute("aria-expanded", "true");
+      const panel = document.querySelector("[role=listbox]");
+      panel.innerHTML = html;
+      panel.hidden = false;
+    };
+  }, crowded);
+  await inspectPopups(page, () => page.evaluate(() => {
+    // The list closes itself before the trigger's ARIA state catches up.
+    document.querySelector("[role=listbox]").hidden = true;
+  }));
+  if (!await page.getByRole("dialog").isVisible()) wrong.push("Escape dismissed the outer dialog");
+  await page.evaluate(() => {
+    document.querySelector("input").setAttribute("aria-expanded", "false");
+    document.addEventListener("keydown", event => {
+      if (event.key === "Escape") document.querySelector("[role=dialog]").remove();
+    }, { once: true });
+  });
+  const dismissed = await inspectPopups(page, () => "close.png");
+  if (!dismissed.findings.some(f => f.rule === "popup-close" && f.shot === "close.png" && f.detail.includes("dialog")))
+    wrong.push("did not report Escape closing the enclosing dialog");
+  const header = `<th>${more}</th>`;
+  await page.setContent(`<!doctype html><main>
+    <table><thead><tr>${header.repeat(3)}</tr></thead></table>
+    <table><thead><tr>${header}</tr></thead></table>
+    <table><thead><tr><th style="position:relative">${more}<div style="position:absolute;inset:0"><div style="position:sticky;height:100%"></div></div></th></tr></thead></table>
+    ${more}</main><div role="menu" hidden><div role="menuitem">Sort</div></div>`);
+  await page.evaluate(() => {
+    const menu = document.querySelector("[role=menu]");
+    document.body.onclick = () => { menu.hidden = false; };
+    document.onkeydown = event => { if (event.key === "Escape") menu.hidden = true; };
+  });
+  const tables = await inspectPopups(page, () => {}, false, "/nodes");
+  await page.locator("main").evaluate((main, html) => main.insertAdjacentHTML("beforeend", html), more);
+  const expanded = await inspectPopups(page, () => {}, false, "/nodes");
+  if (tables.checked.rows !== 3 || expanded.checked.rows !== 1 || tables.findings.length || expanded.findings.length)
+    wrong.push(`expected one reachable sort menu per table and only the new trigger on revisit, got ${tables.checked.rows}, ${expanded.checked.rows} and ${tables.findings.length + expanded.findings.length} errors`);
+
+  for (const delayed of [true, false]) {
+    await page.setContent(`<!doctype html><main><input role="combobox" aria-expanded="false" aria-controls="own"></main>
+      <div role="listbox">${option("Other")}</div><div data-slot="combobox-content" hidden>
+      <span role="status"><i class="animate-spin"></i>Loading</span><div id="own" role="listbox"></div></div>`);
+    await page.evaluate(([delayed, html]) => {
+      const input = document.querySelector("input"), panel = document.querySelector("#own");
+      const later = fn => requestAnimationFrame(() => requestAnimationFrame(fn));
+      const open = () => {
+        input.setAttribute("aria-expanded", "true");
+        panel.parentElement.hidden = false;
+        later(() => later(() => {
+          panel.previousElementSibling.remove();
+          panel.innerHTML = html;
+        }));
+      };
+      input.onclick = () => delayed ? later(open) : open();
+      document.onkeydown = event => {
+        if (event.key === "Escape") {
+          input.setAttribute("aria-expanded", "false");
+          panel.parentElement.hidden = true;
+        }
+      };
+    }, [delayed, crowded]);
+    const result = await inspectPopups(page, () => {});
+    if (result.checked.rows !== 1 || result.checked.popups !== 1 || result.findings.map(f => f.rule).join() !== "option-overflow")
+      wrong.push(`${delayed ? "delayed input" : "spinner"}: expected only the loaded list, got ${JSON.stringify(result)}`);
+  }
+  await page.setContent(`<!doctype html><main>
+    <input role="combobox" aria-label="Model" aria-autocomplete="list" aria-expanded="false">
+    <input role="combobox" aria-label="Image" aria-autocomplete="none" aria-expanded="false">
+    <input role="combobox" aria-label="Tags" aria-autocomplete="list" aria-expanded="false"
+      onclick="this.dataset.noSuggestions = 'true'">
+  </main>`);
+  const closed = await inspectPopups(page, () => "closed.png");
+  const failures = closed.findings.filter(f => f.rule === "popup-open").map(f => f.trigger);
+  if (closed.checked.triggers !== 3 || closed.findings.length !== 2 || failures.join() !== "Model,Image")
+    wrong.push(`only free text without suggestions can stay closed: ${JSON.stringify(closed)}`);
   await page.close();
   if (wrong.length) throw new Error(`the rules do not work in this browser:\n  ${wrong.join("\n  ")}`);
-  return cases.length + addresses.length;
+  return cases.length + addresses.length + popupCases.length + 9;
 }

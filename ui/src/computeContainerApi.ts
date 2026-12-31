@@ -4,7 +4,7 @@
 import { getJSON, listQueryString, sendJSON, type List, type ListPage, type ListQuery } from "./api";
 
 export type ComputeContainerState =
-  | "moving" | "waiting" | "pending" | "pulling" | "starting" | "running"
+  | "moving" | "waiting" | "pending" | "pulling" | "prepared" | "starting" | "running"
   | "stopping" | "stopped" | "failed" | "snapshotting" | "deleting";
 
 export type ComputeContainerAction =
@@ -45,6 +45,8 @@ export interface ComputeContainerVolume {
   storage: string;
   /** Usable from every node of the storage; otherwise only on `node`. */
   shared: boolean;
+  /** Containers on several nodes can mount it at once. */
+  together: boolean;
   node_uuid: string;
   node: string;
   /** 0 is no limit. */

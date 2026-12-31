@@ -18,7 +18,6 @@ DEFAULT_TARGETS = [
 
 
 MTP32_FILES = (
-    "apply_vision.py",
     "apply_stripe.py",
     "glm54_hsw_kv.py",
     "glm54_hsw_layout.py",

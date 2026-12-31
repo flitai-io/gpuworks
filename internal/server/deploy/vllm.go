@@ -110,7 +110,7 @@ func BuildVLLM(p Params) ResolvedLaunch {
 		// over TCP); without this the engine subprocess can fail hostname
 		// resolution (gloo getaddrinfo -2), especially under a dGPU/host-network
 		// container. Targets with multi-device collectives override this default
-		// through computeNetworkEnv.
+		// through ComputeNetworkEnv.
 		"VLLM_HOST_IP":       "127.0.0.1",
 		"GLOO_SOCKET_IFNAME": "lo",
 		"NCCL_SOCKET_IFNAME": "lo",

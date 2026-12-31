@@ -481,7 +481,7 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 		Benchmarks:         api.BenchmarkHooks{ArtifactDir: artifactDir, Tokenizers: tokenizers, Executions: a.benchmarks, FetchDetail: benchmarkDetailFetcher(materials)},
 		Recovery:           recoveryProbe{recoverer},
 		Diagnostics:        diag,
-		ComputeContainers:  a.newComputeContainers(st, master, imgTransfer.Service()),
+		ComputeContainers:  a.newComputeContainers(st, master, imgTransfer.Service(), networks),
 	}
 	if err := startExtensions(cfg, a, master, &apiDeps); err != nil {
 		return nil, err

@@ -174,7 +174,7 @@ func (w *worker) start(ctx context.Context, driver runtime.Driver, name string, 
 		return &failure{proto.ErrorComputeContainerMount, "write the program that runs in the container: " + err.Error()}
 	}
 	w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerStarting}, gen, binding)
-	if err := w.m.ensureNetwork(ctx, driver); err != nil {
+	if err := w.m.ensureNetworkFor(ctx, driver, spec); err != nil {
 		return err
 	}
 	if err := driver.(runtime.ContainerStarter).StartContainer(ctx, name); err != nil {
@@ -271,6 +271,10 @@ func (w *worker) absent(ctx context.Context, driver runtime.Driver, spec proto.C
 	image, err := w.pull(ctx, driver, spec)
 	if err != nil {
 		return w.after(spec, err)
+	}
+	if spec.Prepare {
+		w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerPrepared}, 0, 0)
+		return -1
 	}
 	mk.GrantEnv = nil
 	return w.after(spec, w.create(ctx, driver, spec, mk, image))

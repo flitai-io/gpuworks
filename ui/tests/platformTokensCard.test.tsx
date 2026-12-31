@@ -257,7 +257,14 @@ test("each way of closing the one-time secret asks its owner to forget it", asyn
     () => user.click(screen.getByRole("button", { name: k.secret.saved })),
     () => user.click(screen.getAllByRole("button", { name: k.actions.close }).find((b) => b.textContent === k.actions.close && !b.querySelector("svg"))!),
     () => user.click(screen.getAllByRole("button", { name: k.actions.close }).find((b) => b.querySelector("svg"))!),
-    () => user.keyboard("{Escape}"),
+    async () => {
+      // The dialog opens with the focus on Copy, whose tooltip then shows and
+      // takes the first Escape for itself.
+      await screen.findByRole("tooltip");
+      await user.keyboard("{Escape}");
+      await waitFor(() => assert.equal(screen.queryByRole("tooltip"), null));
+      await user.keyboard("{Escape}");
+    },
   ]) {
     let closed = 0;
     render(<I18nextProvider i18n={i18n}><SecretModal secret="gwp_ONE_TIME" onClose={() => { closed++; }} /></I18nextProvider>);

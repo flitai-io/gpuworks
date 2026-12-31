@@ -11,13 +11,12 @@ import { Field, FieldDescription, FieldLabel } from "../../components/ui/field";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { Switch } from "../../ui-kit/Switch";
 import SettingsSection from "./SettingsSection";
+import { followCard } from "./followCard";
 
 
 /** SECURITY_ANCHOR is the fragment the playground links to (/settings#security). */
 export const SECURITY_ANCHOR = "security";
 
-/** How long a deep link keeps the card in view while the cards above it load. */
-const SETTLE_MS = 3000;
 
 export default function SecurityCard() {
   const { t } = useTranslation("settings");
@@ -52,27 +51,7 @@ export default function SecurityCard() {
   // their own data and grow afterwards. Follow the card while the page
   // settles, until the user scrolls on their own.
   useEffect(() => {
-    if (window.location.hash !== `#${SECURITY_ANCHOR}` || typeof ResizeObserver === "undefined") return;
-    const card = cardRef.current;
-    if (!card) return;
-    const jump = () => card.scrollIntoView?.({ block: "start" });
-    const observer = new ResizeObserver(jump);
-    const stop = () => {
-      observer.disconnect();
-      window.removeEventListener("wheel", stop);
-      window.removeEventListener("touchmove", stop);
-      window.removeEventListener("keydown", stop);
-    };
-    jump();
-    observer.observe(document.body);
-    window.addEventListener("wheel", stop, { passive: true });
-    window.addEventListener("touchmove", stop, { passive: true });
-    window.addEventListener("keydown", stop);
-    const timer = window.setTimeout(stop, SETTLE_MS);
-    return () => {
-      window.clearTimeout(timer);
-      stop();
-    };
+    if (window.location.hash === `#${SECURITY_ANCHOR}` && cardRef.current) return followCard(cardRef.current);
   }, []);
 
   // The backend patches only the fields it is given; send exactly the ones the

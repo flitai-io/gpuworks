@@ -30,6 +30,11 @@ type netKeeper struct {
 	networked  bool // the network was seen since the last failed create or start
 	tried      bool // the filter was applied or failed once
 	unisolated string
+	// hostUnisolated is why the rules for containers on the node's own network
+	// are not in force.
+	hostUnisolated string
+	// cgroupDriver is the runtime's, "" until asked for.
+	cgroupDriver string
 }
 
 func hostCommand(ctx context.Context, stdin, name string, args ...string) (string, error) {
@@ -100,7 +105,7 @@ func (m *Manager) applyFilterLocked(ctx context.Context) {
 	reach := func(r proto.ComputeContainerReach) ccnet.Reach {
 		return ccnet.Reach{Allow: prefixes(r.Allow), Deny: prefixes(r.Deny)}
 	}
-	p := ccnet.Policy{NodePorts: policy.NodePorts, Reach: reach(policy.ComputeContainerReach), Own: map[netip.Addr]ccnet.Reach{}}
+	p := ccnet.Policy{NodePorts: policy.NodePorts, Reach: reach(policy.ComputeContainerReach), Own: map[netip.Addr]ccnet.Reach{}, Machines: parsedAddresses(policy.Machines)}
 	own := m.ownReach()
 	addresses, err := m.addresses(ctx, slices.Sorted(maps.Keys(own)))
 	if err != nil {
@@ -120,16 +125,26 @@ func (m *Manager) applyFilterLocked(ctx context.Context) {
 	if err := ccnet.IsolatePorts("/"); err != nil {
 		problems = append(problems, err.Error())
 	}
-	reason := boundMessage(strings.Join(problems, "; "))
+	hostErr := m.filterHost(ctx, run, p, reach)
+	if ctx.Err() != nil {
+		return
+	}
+	reason, hostReason := boundMessage(strings.Join(problems, "; ")), ""
+	if hostErr != nil {
+		hostReason = boundMessage(hostErr.Error())
+	}
 	m.net.mu.Lock()
-	changed := m.net.unisolated != reason
-	m.net.unisolated, m.net.tried = reason, true
+	changed := m.net.unisolated != reason || m.net.hostUnisolated != hostReason
+	m.net.unisolated, m.net.hostUnisolated, m.net.tried = reason, hostReason, true
 	m.net.mu.Unlock()
 	if !changed {
 		return
 	}
 	if reason != "" {
 		m.log.Warn("compute containers are not isolated", "reason", reason)
+	}
+	if hostReason != "" {
+		m.log.Warn("compute containers on the node's network are not isolated", "reason", hostReason)
 	}
 	m.mu.Lock()
 	for _, w := range m.workers {
@@ -215,9 +230,9 @@ func (m *Manager) forgetNetwork() {
 	m.net.mu.Unlock()
 }
 
-// unisolated is why the rules are not in force, applying them first if they
-// never were: a status never claims isolation nobody tried.
-func (m *Manager) unisolated(ctx context.Context) string {
+// unisolated is why the rules for spec are not in force, applying them first if
+// they never were: a status never claims isolation nobody tried.
+func (m *Manager) unisolated(ctx context.Context, spec proto.ComputeContainer) string {
 	m.net.mu.Lock()
 	tried := m.net.tried
 	m.net.mu.Unlock()
@@ -228,6 +243,9 @@ func (m *Manager) unisolated(ctx context.Context) string {
 	}
 	m.net.mu.Lock()
 	defer m.net.mu.Unlock()
+	if spec.HostNetwork != nil {
+		return m.net.hostUnisolated
+	}
 	return m.net.unisolated
 }
 

@@ -1171,7 +1171,7 @@
     "title": "Edit deployment: {{name}}",
     "cloneTitle": "Clone deployment: {{name}}",
     "description": {
-      "edit": "The model, engine, template and names cannot be changed",
+      "edit": "Rename allowed; model, accelerator, engine, template and public name are locked.",
       "from": "A copy of this deployment's configuration; edit it and create a new deployment"
     },
     "back": "Back to deployment",

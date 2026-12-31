@@ -65,7 +65,7 @@ func (a *apiHandlers) storageDTO(row *store.Storage, nodes []store.Node, all boo
 		CachePath: row.CachePath, CacheMaxBytes: row.CacheMaxBytes,
 		TotalBytes: row.TotalBytes, AvailableBytes: row.AvailableBytes,
 		Targets: []dto.StorageTarget{}, Nodes: dto.StorageNodes{Problems: []dto.StorageNodeStatus{}},
-		DeploymentIDs: []uint{},
+		DeploymentIDs: []uint{}, Shared: proto.StorageShared(row.Type),
 	}
 	byID := map[uint]*store.Node{}
 	for i := range nodes {

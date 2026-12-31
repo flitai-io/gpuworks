@@ -10,7 +10,7 @@ Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { v
 Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["settings"]);
-const { FeedbackHost } = await import("../src/ui-kit/feedback");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const apiModule = await import("../src/api.ts");
@@ -64,6 +64,9 @@ async function saveAndExpectNewSavedToast(user: ReturnType<typeof userEvent.setu
 
 afterEach(() => {
   cleanup();
+  // Toasts outlive the page: one left from an earlier test would be counted
+  // by the next, then expire while that test waits for its own.
+  message.destroy();
   Object.assign(apiModule.api, original);
 });
 after(() => closeChannels());

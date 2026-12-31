@@ -11,7 +11,10 @@
     "size_memory_bytes": "memory",
     "hours": "duration",
     "limit_bytes": "size limit",
+    "volume_id": "volume",
     "volume_limit_bytes": "volume size limit",
+    "volume_hard_limit": "refuse writes past the limit",
+    "members": "machines",
     "mounts": "mounts",
     "path": "path",
     "ports": "ports",
@@ -39,7 +42,8 @@
     "gpus": "GPUs",
     "compute_containers": "containers",
     "volumes": "data volumes",
-    "saved_images": "saved images"
+    "saved_images": "saved images",
+    "machines": "machines"
   },
   "privileged": {
     "name": "Privileged container",
@@ -93,6 +97,7 @@
     "waiting": "Waiting",
     "pending": "Pending",
     "pulling": "Pulling image",
+    "prepared": "Ready",
     "starting": "Starting",
     "running": "Running",
     "stopping": "Stopping",
@@ -283,7 +288,15 @@
     "memory": "Memory",
     "cores": "cores",
     "sizeRule": "{{normal}} by default, {{most}} at most",
-    "shortOfMemory": "At the default memory, a node has room for {{count}} GPUs at most. Ask for fewer GPUs or less memory."
+    "shortOfMemory": "At the default memory, a node has room for {{count}} GPUs at most. Ask for fewer GPUs or less memory.",
+    "volumeNewShared": "New shared",
+    "volumeExistingShared": "Existing shared",
+    "volumeOwn": "Not shared",
+    "noShared": "No storage is shared by all machines. Choose a volume that is not shared.",
+    "noOwn": "No machine has storage of its own. Choose a shared volume.",
+    "volumeNameEach": "Empty takes the group's name; one on each machine, numbered",
+    "volumeNameGroup": "Empty takes the group's name",
+    "limitSoft": ". Use is only measured: more can still be written"
   },
   "port": {
     "number": "Port",

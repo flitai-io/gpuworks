@@ -370,8 +370,9 @@ type fakeHost struct {
 	network   bool
 	rules     map[string][]string // parent chain -> rules
 	restores  []string
-	rules6    string // the last IPv6 load
-	addresses string // what inspecting containers says
+	rules6    string   // the last IPv6 load
+	addresses string   // what inspecting containers says
+	links     []string // bridges, each with an address of Docker in a container
 	netErr    error
 	filterErr error
 }
@@ -383,8 +384,30 @@ func (h *fakeHost) run(_ context.Context, stdin, name string, args ...string) (s
 	switch {
 	case name == "sh" && strings.Contains(line, "/etc/resolv.conf"):
 		return h.resolv, nil
+	case strings.HasPrefix(line, "ip link show"), strings.HasPrefix(line, "ip link delete"):
+		device := args[len(args)-1]
+		if !slices.Contains(h.links, device) {
+			return "does not exist", errors.New("exit status 1")
+		}
+		if args[1] == "delete" {
+			h.links = slices.DeleteFunc(h.links, func(s string) bool { return s == device })
+		}
+		return "", nil
+	case strings.HasPrefix(line, "ip -o link show master"):
+		return "", nil
+	case strings.HasPrefix(line, "ip link add"):
+		h.links = append(h.links, args[2])
+		return "", nil
+	case line == "ip -o -4 address show type bridge":
+		var out strings.Builder
+		for i, link := range h.links {
+			fmt.Fprintf(&out, "%d: %s    inet 100.127.%d.1/24 scope global %s\n", i, link, i, link)
+		}
+		return out.String(), nil
 	case name == "ip":
 		return "default via 10.0.0.1 dev eth0\n", nil
+	case strings.HasPrefix(line, "docker info"):
+		return "cgroupfs\n", nil
 	case strings.HasPrefix(line, "docker inspect"):
 		if h.addresses == "" {
 			return "Error: No such object", errors.New("exit status 1")
@@ -425,6 +448,14 @@ func (h *fakeHost) run(_ context.Context, stdin, name string, args ...string) (s
 	case name == "iptables" && args[2] == "-I":
 		h.rules[args[3]] = append([]string{"-A " + args[3] + " " + strings.Join(args[5:], " ")}, h.rules[args[3]]...)
 		return "", nil
+	}
+	if name == "iptables" && args[2] == "-D" {
+		rule := "-A " + args[3] + " " + strings.Join(args[4:], " ")
+		at := slices.Index(h.rules[args[3]], rule)
+		if at < 0 {
+			return "iptables: Bad rule (does a matching rule exist in that chain?).", errors.New("exit status 1")
+		}
+		h.rules[args[3]] = slices.Delete(slices.Clone(h.rules[args[3]]), at, at+1)
 	}
 	return "", nil // the DOCKER-USER listing
 }
@@ -610,7 +641,7 @@ func newHarness(t *testing.T, tweak ...func(*Config)) *harness {
 		t.Fatal(err)
 	}
 	h.cfg = Config{
-		Executable: executable, ProcRoot: h.proc,
+		Executable: executable, ProcRoot: h.proc, HostRoot: t.TempDir(),
 		Driver: func() runtime.Driver { return h.d }, Report: h.rec.report, StateDir: t.TempDir(),
 		StorageRoot: func(id uint) (storagefiles.Root, error) {
 			if id != 2 {

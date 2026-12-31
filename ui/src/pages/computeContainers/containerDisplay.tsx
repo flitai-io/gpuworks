@@ -11,7 +11,7 @@ export const CONTAINER_STATES: ComputeContainerState[] = [
 ];
 
 const STATE_STATUS: Record<ComputeContainerState, "success" | "danger" | "info" | "neutral"> = {
-  moving: "info", waiting: "info", pending: "info", pulling: "info", starting: "info", running: "success",
+  moving: "info", waiting: "info", pending: "info", pulling: "info", prepared: "info", starting: "info", running: "success",
   stopping: "info", stopped: "neutral", failed: "danger", snapshotting: "info", deleting: "info",
 };
 

@@ -98,17 +98,25 @@ func TestMembersApplyBackgroundPolicyToTheirOwnAgents(t *testing.T) {
 
 func TestCorruptDebugPolicyDoesNotBlockServerStartup(t *testing.T) {
 	dir := t.TempDir()
-	dbPath := filepath.Join(dir, "gpuworks.db")
-	st := followMemberStore(t, dbPath)
-	if err := st.SetBusinessSetting(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.SettingBackgroundDebugPolicy, "{"); err != nil {
+	start := func() *App {
+		t.Helper()
+		a, err := New(Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: filepath.Join(dir, "gpuworks.db"), AdminUser: "admin", AdminPassword: "gpuworks-test-password-2026", DebugLog: debuglog.New(slog.DiscardHandler)}, slog.New(slog.DiscardHandler))
+		if err != nil {
+			t.Fatalf("the server did not start: %v", err)
+		}
+		t.Cleanup(func() { _ = a.Close() })
+		return a
+	}
+	// A server makes the database itself: a build with the cluster engine
+	// starts from no SQLite file that a test wrote.
+	first := start()
+	if err := first.Store().SetBusinessSetting(t.Context(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.SettingBackgroundDebugPolicy, "{"); err != nil {
 		t.Fatal(err)
 	}
-	a, err := New(Config{Addr: "127.0.0.1:0", DataDir: dir, DBPath: dbPath, AdminUser: "admin", AdminPassword: "gpuworks-test-password-2026", DebugLog: debuglog.New(slog.DiscardHandler)}, slog.New(slog.DiscardHandler))
-	if err != nil {
-		t.Fatalf("optional diagnostics policy prevented startup: %v", err)
+	if err := first.Close(); err != nil {
+		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = a.Close() })
-	if !slices.Contains(a.replicated.Keys(), string(store.SettingBackgroundDebugPolicy)) {
+	if !slices.Contains(start().replicated.Keys(), string(store.SettingBackgroundDebugPolicy)) {
 		t.Fatal("unreadable initial policy was not registered for recovery on this member")
 	}
 }

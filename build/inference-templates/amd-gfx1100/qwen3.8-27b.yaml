@@ -1,0 +1,126 @@
+# Candidate import templates for Qwen3.8-27B on AMD RDNA 3 (gfx1100) 48 GB
+# cards (Radeon PRO W7800 48 GB / W7900 / W7900D).
+#
+# Note: The baseline 1 x 48 GB INT4 profile (`int4-vllm-amd-gfx1100-w7900`) is
+# already in the built-in catalog and verified on W7900D. The two profiles here
+# are UNVERIFIED tuning / multi-card candidates kept out of the built-in catalog
+# until live hardware validation completes:
+# - int4-vllm-amd-gfx1100-mtp: 1 x 48 GB INT4 with bundled MTP speculative
+#   decoding (`model_mtp.safetensors`, k=3) and TRITON_ATTN.
+# - bf16-vllm-amd-gfx1100-tp2: 2 x 48 GB full-precision BF16 (TP=2, 64K ctx).
+models:
+- model_id: qwen/qwen3.8-27b
+  display_title: Qwen3.8-27B
+  specs:
+  - name: int4-vllm-amd-gfx1100-mtp
+    display_name_zh_cn: W7800 / W7900 · INT4 · MTP 投机解码（待验证）
+    display_name_en: W7800 / W7900 · INT4 · MTP Speculative (unverified)
+    scenario: latency
+    engine: vllm
+    image: quay.io/gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2
+    image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2
+    weights:
+      quantization: int4
+      sources:
+      - modelscope:
+          repo_id: RedHatAI/Qwen3.8-27B-INT4
+          revision: 0b8083a0cd2d2506af72929839908813157229dd
+      - huggingface:
+          repo_id: RedHatAI/Qwen3.8-27B-INT4
+          revision: 23af0959d2c3a48290e57392f450dfcdce98246f
+    weight_bytes: 19475895517
+    gpus:
+      vendor: amd
+      arch_id: gfx1100
+    args:
+    - --max-model-len
+    - '32768'
+    - --max-num-batched-tokens
+    - '8192'
+    - --max-num-seqs
+    - '32'
+    - --attention-backend
+    - TRITON_ATTN
+    - --speculative-config
+    - '{"method":"mtp","num_speculative_tokens":3}'
+    - --enable-auto-tool-choice
+    - --tool-call-parser
+    - qwen3_coder
+    - --reasoning-parser
+    - qwen3
+    placement:
+      max_nodes: 1
+      language: starlark
+      resolver: |
+        def resolve(gpu):
+            if gpu.nnodes != 1 or gpu.count != 1:
+                return reject("this profile requires one gfx1100 GPU on one node")
+            if gpu.min_memory_gib < 44:
+                return reject("the GPU requires at least 48 GB VRAM (44 GiB usable)")
+            return accept(gpu_memory_mib_per_device=32768)
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream
+  - name: bf16-vllm-amd-gfx1100-tp2
+    display_name_zh_cn: W7800 / W7900 × 2 · BF16 · TP2 · 64K（待验证）
+    display_name_en: W7800 / W7900 x 2 · BF16 · TP2 · 64K (unverified)
+    scenario: balanced
+    engine: vllm
+    image: quay.io/gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2
+    image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Qwen/Qwen3.8-27B
+          revision: 1d4bf0f2ff6012fd82039f2fa52739d0dd7c60c0
+      - modelscope:
+          repo_id: Qwen/Qwen3.8-27B
+          revision: e823e888ae179eb3be02c1a48899c4f828371376
+    weight_bytes: 55586114863
+    runtime_weight_bytes: 55563006776
+    gpus:
+      vendor: amd
+      arch_id: gfx1100
+    args:
+    - --dtype
+    - bfloat16
+    - --tensor-parallel-size
+    - '2'
+    - --max-model-len
+    - '65536'
+    - --gpu-memory-utilization
+    - '0.9'
+    - --max-num-batched-tokens
+    - '8192'
+    - --max-num-seqs
+    - '32'
+    - --enable-prefix-caching
+    - --mm-encoder-tp-mode
+    - data
+    - --enable-auto-tool-choice
+    - --tool-call-parser
+    - qwen3_coder
+    - --reasoning-parser
+    - qwen3
+    placement:
+      max_nodes: 1
+      language: starlark
+      resolver: |
+        def resolve(gpu):
+            if gpu.nnodes != 1 or gpu.count != 2:
+                return reject("this profile requires exactly 2 gfx1100 GPUs on one node")
+            if gpu.min_memory_gib < 44:
+                return reject("each GPU requires at least 48 GB VRAM (44 GiB usable)")
+            return accept(gpu_memory_mib_per_device=32768)
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream

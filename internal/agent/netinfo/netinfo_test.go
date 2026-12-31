@@ -55,7 +55,7 @@ func TestCollectMergesKernelInterfacesWithSysfs(t *testing.T) {
 			{Name: "lo", Loopback: true, Addrs: []string{"127.0.0.1/8"}},
 			{Name: "eth0", MAC: "52:54:00:aa:bb:cc", Addrs: []string{"192.168.8.15/24"}},
 			{Name: "ens3f0", MTU: 9000, Addrs: []string{"10.30.1.15/16", "fd00::15/64"}},
-			{Name: "veth12ab"}, {Name: "docker0"}, {Name: "br-1f2e"}, {Name: "cni0"},
+			{Name: "veth12ab"}, {Name: "docker0"}, {Name: "gwcc0"}, {Name: "gwcc-docker"}, {Name: "br-1f2e"}, {Name: "cni0"},
 			// Virtual devices stay only when they carry an address.
 			{Name: "vnic29.0"}, {Name: "ud_outer7"}, {Name: "br_ens3_36", Addrs: []string{"198.51.100.31/16"}},
 			// A physical NIC without an address is still a candidate.

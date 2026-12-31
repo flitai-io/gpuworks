@@ -22,11 +22,11 @@ func TestGLM54BWAgentRecipe(t *testing.T) {
 		agent.Assets[0] != throughput.Assets[0] || agent.Assets[1].File != "assets/glm54-bw1000-mtp32.tar.gz" {
 		t.Fatalf("unexpected patch layering: %v", agent.Assets)
 	}
-	if strings.Contains(agent.PreStartScript, "apply_coverage.py") || strings.Contains(agent.PreStartScript, "apply_precision.py") {
+	if strings.Contains(agent.PreStartScript, "apply_vision.py") || strings.Contains(agent.PreStartScript, "apply_coverage.py") || strings.Contains(agent.PreStartScript, "apply_precision.py") {
 		t.Fatal("diagnostics must stay out of the production recipe")
 	}
 	last := -1
-	for _, file := range []string{"apply_patch.py", "apply_vision.py", "apply_stripe.py"} {
+	for _, file := range []string{"apply_patch.py", "apply_stripe.py"} {
 		i := strings.Index(agent.PreStartScript, file)
 		if i <= last {
 			t.Fatalf("missing or out-of-order startup step %s", file)

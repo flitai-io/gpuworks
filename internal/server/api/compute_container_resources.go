@@ -16,12 +16,12 @@ import (
 func (a *apiHandlers) listComputeContainerVolumes(w http.ResponseWriter, r *http.Request) {
 	list, err := a.d.ComputeContainers.Volumes(a.computeContainerCaller(r), r.URL.Query().Get("mine") == "true")
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	shown, err := a.d.ComputeContainers.ShowVolumes(list...)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]dto.ComputeContainerVolume{"items": shown})
@@ -30,12 +30,12 @@ func (a *apiHandlers) listComputeContainerVolumes(w http.ResponseWriter, r *http
 // changedVolume answers a changed volume, or why it was not changed.
 func (a *apiHandlers) changedVolume(w http.ResponseWriter, r *http.Request, status int, v computecontainer.VolumeRow, err error) {
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	shown, err := a.d.ComputeContainers.ShowVolumes(v)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, status, shown[0])
@@ -79,7 +79,7 @@ func (a *apiHandlers) restoreComputeContainerVolume(w http.ResponseWriter, r *ht
 func (a *apiHandlers) listSSHKeys(w http.ResponseWriter, r *http.Request) {
 	keys, err := a.d.ComputeContainers.Keys(a.computeContainerCaller(r))
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]dto.SSHKey{"items": keys})
@@ -92,7 +92,7 @@ func (a *apiHandlers) addSSHKey(w http.ResponseWriter, r *http.Request) {
 	}
 	key, err := a.d.ComputeContainers.AddKey(a.computeContainerCaller(r), req)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, key)
@@ -101,7 +101,7 @@ func (a *apiHandlers) addSSHKey(w http.ResponseWriter, r *http.Request) {
 func (a *apiHandlers) removeSSHKey(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	if err := a.d.ComputeContainers.RemoveKey(a.computeContainerCaller(r), id); err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -132,7 +132,7 @@ func (a *apiHandlers) setComputeContainerPolicy(w http.ResponseWriter, r *http.R
 		p.Env = env
 	}
 	if err := a.d.ComputeContainers.SetPolicy(a.computeContainerCaller(r), p); err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	a.writeComputeContainerPolicy(w, r)
@@ -141,7 +141,7 @@ func (a *apiHandlers) setComputeContainerPolicy(w http.ResponseWriter, r *http.R
 func (a *apiHandlers) listComputeContainerSharedDirs(w http.ResponseWriter, r *http.Request) {
 	dirs, err := a.d.ComputeContainers.SharedDirs()
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]dto.ComputeContainerSharedDir{"items": dirs})
@@ -167,7 +167,7 @@ func (a *apiHandlers) saveComputeContainerSharedDir(w http.ResponseWriter, r *ht
 	}
 	dir, err := a.d.ComputeContainers.SaveSharedDir(a.computeContainerCaller(r), id, req)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, status, dir)
@@ -176,7 +176,7 @@ func (a *apiHandlers) saveComputeContainerSharedDir(w http.ResponseWriter, r *ht
 func (a *apiHandlers) deleteComputeContainerSharedDir(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	if err := a.d.ComputeContainers.DeleteSharedDir(a.computeContainerCaller(r), id); err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -217,7 +217,7 @@ func (a *apiHandlers) answerComputeContainerQuota(w http.ResponseWriter, r *http
 	}
 	quota, err := act(a.computeContainerCaller(r), uint(user.TenantID), user.ID)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, quota)

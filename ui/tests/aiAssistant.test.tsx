@@ -58,19 +58,24 @@ function sse(...frames: string[]): Response {
 }
 
 // liveStream is an answer the test feeds frame by frame; aborting the request
-// errors the body, as a real fetch does.
+// errors the body, as a real fetch does. It pings every 2 s, as the server
+// does: the page gives up on a stream that is silent for 5 s, which a loaded
+// machine takes between two frames.
 function liveStream() {
   let ctrl!: ReadableStreamDefaultController<Uint8Array>;
   const enc = new TextEncoder();
   const body = new ReadableStream<Uint8Array>({ start(c) { ctrl = c; } });
+  const ping = () => ctrl.enqueue(enc.encode(": ping\n\n"));
+  let pings: ReturnType<typeof setInterval> | undefined;
   return {
     respond: (_: unknown, init?: RequestInit) => {
-      init?.signal?.addEventListener("abort", () => { try { ctrl.error(new DOMException("aborted", "AbortError")); } catch { /* closed */ } });
+      pings = setInterval(ping, 2000);
+      init?.signal?.addEventListener("abort", () => { clearInterval(pings); try { ctrl.error(new DOMException("aborted", "AbortError")); } catch { /* closed */ } });
       return new Response(body, { status: 200, headers: { "Content-Type": "text/event-stream" } });
     },
     push: (event: string, data: unknown) => ctrl.enqueue(enc.encode(frame(event, data))),
-    ping: () => ctrl.enqueue(enc.encode(": ping\n\n")),
-    close: () => ctrl.close(),
+    ping,
+    close: () => { clearInterval(pings); ctrl.close(); },
   };
 }
 

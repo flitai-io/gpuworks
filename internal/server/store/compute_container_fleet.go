@@ -11,7 +11,7 @@ import (
 )
 
 // ComputeContainerNodes is the fleet as placement of a compute container sees it: the
-// nodes of FleetNodes, and two reads for the cards that are taken.
+// nodes of FleetNodes, and two reads for the cards that are taken, one for the memory given.
 func (s *Store) ComputeContainerNodes(ctx context.Context) ([]ccrow.Node, error) {
 	nodes, err := s.FleetNodes()
 	if err != nil {
@@ -23,9 +23,14 @@ func (s *Store) ComputeContainerNodes(ctx context.Context) ([]ccrow.Node, error)
 	if err != nil {
 		return nil, err
 	}
+	given, err := memoryGiven(s.reader().WithContext(ctx), placed, "")
+	if err != nil {
+		return nil, err
+	}
 	out := make([]ccrow.Node, len(nodes))
 	for i := range nodes {
 		out[i] = computeContainerNode(&nodes[i], taken)
+		out[i].MemoryGiven = given[nodes[i].ID]
 	}
 	return out, nil
 }

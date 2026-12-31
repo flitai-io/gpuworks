@@ -67,7 +67,7 @@ func init() {
 				id := fmt.Sprintf("cc-%012d", i)
 				seedComputeContainerRow(t, s, id, nil)
 				seedRows(t, s, &ComputeContainerArg{ComputeContainerID: id, List: computeContainerCommand, Value: "sleep"},
-					&ComputeContainerEnv{ComputeContainerID: id, Name: "A"}, &ComputeContainerMount{ComputeContainerID: id, Kind: ccrow.MountModel, RefID: 1, Target: "/m"},
+					&ComputeContainerEnv{ComputeContainerID: id, Name: "A"}, &ComputeContainerSetEnv{ComputeContainerID: id, Name: "B"}, &ComputeContainerMount{ComputeContainerID: id, Kind: ccrow.MountModel, RefID: 1, Target: "/m"},
 					&ComputeContainerPort{ComputeContainerID: id, Port: 80, Name: "web"}, &ComputeContainerBoundCard{ComputeContainerID: id, Ident: "GPU-0"},
 					&CardClaim{ComputeContainerID: id, GPUIndex: i, Held: true, NodeID: 1, Ident: "GPU-0"})
 				ids = append(ids, id)

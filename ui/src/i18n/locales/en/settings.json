@@ -923,8 +923,8 @@
     },
     "network": {
       "title": "Network",
-      "container": "Container network",
-      "containerHelp": "Nodes take a part of it for their containers. It must not overlap your internal network. Nodes that have their network already keep it",
+      "container": "Internal container network",
+      "containerHelp": "Used by containers inside each node only; users never connect to these addresses. We recommend a range that does not overlap your existing networks. Changes apply only to nodes that have no container network yet",
       "publicPorts": "Allow public HTTP ports",
       "publicPortsHelp": "Ports that are public or ask for a password open without signing in. When off, they need a sign-in too"
     },

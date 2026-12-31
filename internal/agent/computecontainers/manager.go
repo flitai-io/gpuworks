@@ -119,6 +119,8 @@ type Config struct {
 	Executable string
 	// ProcRoot is the host's /proc, the default when empty.
 	ProcRoot string
+	// HostRoot is the host's file system, "/" when empty.
+	HostRoot string
 	// Quota limits data volumes that are directories, Disks makes those that
 	// are disk images; nil are the host's own (xfsquota.Tool, volumedisk.Tool).
 	Quota Quota
@@ -215,6 +217,9 @@ func New(cfg Config) *Manager {
 	}
 	if cfg.Executable == "" {
 		cfg.Executable = "/proc/self/exe" // also after an upgrade replaced the file
+	}
+	if cfg.HostRoot == "" {
+		cfg.HostRoot = "/"
 	}
 	if cfg.ProcRoot == "" {
 		cfg.ProcRoot = "/proc"
@@ -333,7 +338,7 @@ func (m *Manager) upsertLocked(spec proto.ComputeContainer) {
 	}
 	snapshot := snapshotSeq(old.Snapshot) != snapshotSeq(spec.Snapshot)
 	w.spec, w.known = spec, true
-	if !reflect.DeepEqual(old.Reach, spec.Reach) {
+	if !reflect.DeepEqual(old.Reach, spec.Reach) || !reflect.DeepEqual(old.HostNetwork, spec.HostNetwork) {
 		m.net.changed()
 	}
 	if lifecycle {

@@ -14,7 +14,8 @@ func TestNoOldContainerBecomesPrivileged(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got, err := f.s.GetComputeContainerAcrossTenants(old.ID); err != nil || got.Privileged {
-		t.Errorf("privileged: %v (%v)", got.Privileged, err)
+	var privileged bool
+	if err := db.Raw("SELECT `privileged` FROM `compute_containers` WHERE `id` = ?", old.ID).Scan(&privileged).Error; err != nil || privileged {
+		t.Errorf("privileged: %v (%v)", privileged, err)
 	}
 }

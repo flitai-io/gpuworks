@@ -19,17 +19,25 @@ func (s *Service) NodeState(nodeID uint) ([]proto.ComputeContainer, *proto.Compu
 		return nil, nil, err
 	}
 	policy := s.Store.ComputeContainerPolicy()
-	bodies, err := s.bodies(set, policy)
-	return bodies, network(policy, s.ServerPorts()), err
+	machines, err := s.setMachines()
+	if err != nil {
+		return nil, nil, err
+	}
+	bodies, err := s.bodies(set, policy, map[string]*peers{})
+	return bodies, network(policy, s.ServerPorts(), machines), err
 }
 
 // bodies renders the compute containers of set, all on one node or each on its own.
-func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy) ([]proto.ComputeContainer, error) {
+// seen are the sets the caller has read already; bodies adds to them.
+func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy, seen map[string]*peers) ([]proto.ComputeContainer, error) {
 	if len(set.ComputeContainers) == 0 {
 		return nil, nil // most nodes, when a fleet reconnects at once
 	}
 	shared, err := s.sharedDirs()
 	if err != nil {
+		return nil, err
+	}
+	if err := s.peersOf(set.ComputeContainers, seen); err != nil {
 		return nil, err
 	}
 	models := map[uint]map[uint]string{} // by model, by node
@@ -39,11 +47,16 @@ func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy) ([]proto.Comput
 			continue
 		}
 		in := surroundings{Shared: shared, ModelPaths: map[uint]string{}, Policy: policy}
+		if cc.Set != nil {
+			in.Set = seen[cc.Set.ID]
+		}
 		if in.HostKey, err = s.HostKey(cc.ID); err != nil {
 			return nil, err
 		}
 		if v, ok := set.Volumes[cc.VolumeID]; ok {
 			in.Volume = &v
+		} else if in.Set != nil {
+			in.Volume = in.Set.volume
 		}
 		for _, m := range cc.Mounts {
 			if m.Kind != ccrow.MountModel {
@@ -69,8 +82,8 @@ func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy) ([]proto.Comput
 }
 
 // push sends compute container id to its node. A node that is away gets it with its
-// next full state.
-func (s *Service) push(id string) error {
+// next full state. seen is that of bodies.
+func (s *Service) push(id string, seen map[string]*peers) error {
 	cc, err := s.Store.GetComputeContainerAcrossTenants(id)
 	if errors.Is(err, ccrow.ErrNotFound) {
 		s.live.Forget(id)
@@ -95,7 +108,7 @@ func (s *Service) push(id string) error {
 	if err != nil {
 		return err
 	}
-	bodies, err := s.bodies(set, s.Store.ComputeContainerPolicy())
+	bodies, err := s.bodies(set, s.Store.ComputeContainerPolicy(), seen)
 	if err != nil {
 		return err
 	}
@@ -116,11 +129,16 @@ func (s *Service) setOf(cc ccrow.ComputeContainer) (ccrow.NodeSet, error) {
 }
 
 // networksChanged tells the connected nodes that run compute containers about their
-// network once the site's prefixes differ from told, those of the last look; nil
+// network once what they may reach differs from told, those of the last look; nil
 // is the first look, which sends nothing, as in keySync. A node that cannot be
 // told now reads them with its next full state.
 func (s *Service) networksChanged(ctx context.Context, told **proto.ComputeContainerNetwork) {
-	now := network(s.Store.ComputeContainerPolicy(), s.ServerPorts())
+	machines, err := s.setMachines()
+	if err != nil {
+		s.warn(ctx, "read the nodes with a container on their network", err)
+		return // looked at again with the next pass
+	}
+	now := network(s.Store.ComputeContainerPolicy(), s.ServerPorts(), machines)
 	if *told == nil || reflect.DeepEqual(*told, now) {
 		*told = now
 		return

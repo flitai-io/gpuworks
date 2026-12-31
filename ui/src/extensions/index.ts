@@ -1,6 +1,6 @@
 import type { NavGroup, NavItem } from "../navigation";
 import type { Availability } from "./featureAccess";
-import type { ConsoleExtension, ExtensionHeaderItem, ExtensionRoute, ExtensionSettingsCard, ExtensionSettingsTab } from "./types";
+import type { ConsoleExtension, ExtensionHeaderItem, ExtensionPageTab, ExtensionRoute, ExtensionSettingsCard, ExtensionSettingsTab, TabbedPage } from "./types";
 
 // Console overlays: a separately built console copies its modules into
 // ui/src/extensions/<id>/ (git-ignored here) and each index.ts default-exports
@@ -20,7 +20,7 @@ let registered: readonly ConsoleExtension[] = checkedExtensions(builtIn);
 /**
  * checkedExtensions orders extensions by id and refuses two contributions to
  * the same id, route, menu entry, settings fragment (a tab, one of its
- * anchors or a card) or top bar control: a clash is
+ * anchors or a card), page tab or top bar control: a clash is
  * an overlay build mistake, so it fails loudly instead of one entry
  * shadowing the other.
  */
@@ -44,6 +44,7 @@ function checkedExtensions(extensions: readonly ConsoleExtension[]): readonly Co
       for (const name of [tab.key, ...(tab.anchors ?? [])]) claim(`settings fragment ${name}`, extension.id);
     }
     for (const card of extension.settingsCards ?? []) claim(`settings fragment ${card.key}`, extension.id);
+    for (const tab of extension.pageTabs ?? []) claim(`tab ${tab.key} of ${tab.page}`, extension.id);
     for (const item of extension.headerItems ?? []) claim(`top bar control ${item.key}`, extension.id);
   }
   return [...extensions].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
@@ -66,7 +67,7 @@ export function setConsoleExtensionsForTest(extensions: readonly ConsoleExtensio
 export function needsManifest(extensions: readonly ConsoleExtension[] = registered): boolean {
   return extensions.some((extension) => [
     ...(extension.routes ?? []), ...(extension.navItems ?? []), ...(extension.settingsTabs ?? []), ...(extension.settingsCards ?? []),
-    ...(extension.headerItems ?? []),
+    ...(extension.pageTabs ?? []), ...(extension.headerItems ?? []),
   ].some((entry) => Boolean(entry.feature)));
 }
 
@@ -287,6 +288,41 @@ export function isExtensionTab<T extends object>(tab: T | ResolvedSettingsTab): 
 /** extensionRoutes lists every extension page, in extension order. */
 export function extensionRoutes(extensions: readonly ConsoleExtension[] = registered): readonly ExtensionRoute[] {
   return extensions.flatMap((extension) => extension.routes ?? []);
+}
+
+/** ResolvedPageTab is an extension's tab of a page with its availability. */
+export interface ResolvedPageTab {
+  key: string;
+  labelKey: string;
+  extension: ExtensionPageTab;
+  availability: Availability;
+}
+
+/**
+ * mergePageTabs places the extensions' tabs of page among the built-in ones,
+ * leaving out those the server hides or has not answered for yet, and admin-only
+ * ones when isAdmin is false. A tab that reuses a built-in key is a programming
+ * error and throws.
+ */
+export function mergePageTabs<T extends { key: string }>(
+  page: TabbedPage,
+  base: readonly T[],
+  extensions: readonly ConsoleExtension[],
+  availabilityOf: (feature?: string) => Availability,
+  isAdmin = false,
+): (T | ResolvedPageTab)[] {
+  const merged: (T | ResolvedPageTab)[] = [...base];
+  for (const extension of extensions) {
+    for (const tab of extension.pageTabs ?? []) {
+      if (tab.page !== page) continue;
+      if (base.some((built) => built.key === tab.key)) throw new Error(`console extension ${extension.id}: tab ${tab.key} of ${page} is built in`);
+      const availability = entryAvailability(tab, availabilityOf, isAdmin);
+      if (absent(availability)) continue;
+      const after = merged.findIndex((other) => other.key === tab.after);
+      merged.splice(after < 0 ? merged.length : after + 1, 0, { key: tab.key, labelKey: tab.labelKey, extension: tab, availability });
+    }
+  }
+  return merged;
 }
 
 /** extensionHeaderItems lists every extension top bar control, in extension order. */

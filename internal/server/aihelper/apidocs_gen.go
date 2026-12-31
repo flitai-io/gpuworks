@@ -91,9 +91,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/compute-container-shared-dirs": "容器可以挂载的共享目录 `items[]`",
 
-	"/api/v1/compute-container-volumes": "数据卷列表 `items[]`，可带 `mine=true`；`enforced` 表示写满 `limit_bytes` 后不能再写入，`min_limit_bytes` 是 `limit_bytes` 最小能改到多少，`compute_container_id` 是挂着它的容器。`state` 为 `active`、`trashing` 或 `trashed`（在回收站，`purge_at` 时清除）、`restoring`、`deleting`；`actions[]` 是现在能做的动作（`resize`、`delete`、`restore`、`purge`）",
+	"/api/v1/compute-container-volumes": "数据卷列表 `items[]`，可带 `mine=true`；`enforced` 表示写满 `limit_bytes` 后不能再写入，`min_limit_bytes` 是 `limit_bytes` 最小能改到多少，`compute_container_id` 是挂着它的容器，`together` 表示不同节点上的多个容器可以同时挂载它。`state` 为 `active`、`trashing` 或 `trashed`（在回收站，`purge_at` 时清除）、`restoring`、`deleting`；`actions[]` 是现在能做的动作（`resize`、`delete`、`restore`、`purge`）",
 
-	"/api/v1/compute-containers": "容器列表，新的在前：`items[]`、`page`、`page_size`、`total`。可带 `page`、`page_size`、`state`（多个用逗号分隔）、`q`（在名称、ID、镜像里查找，不分大小写）、`mine=true`（管理员只看自己的）。每项含 `state`、失败或停止的原因 `code`、`gpu`（要的型号与张数，`indexes` 是现在占着的卡）、`volume`、`ports[]`、`snapshot`、`ssh_command`、能用 SSH 登录它的公钥 `ssh_keys[]`（`id`、`name`、`fingerprint`、所属账号 `owner_id` 与 `owner`）、能访问的网络 `network`、运行中的程序退出后的 `program_exit_code`、容器里的程序会读到整机哪些数字的 `limits_hidden`（`cpu_memory`、`cpu`，看到的是自己的则为空）、排队时的 `queue_ahead` 与 `wait_deadline`、闲置的 `idle_since`、`idle_stop_at` 与 `idle_stop_soon`；`privileged` 表示是否为特权容器",
+	"/api/v1/compute-containers": "容器列表，新的在前：`items[]`、`page`、`page_size`、`total`。可带 `page`、`page_size`、`state`（多个用逗号分隔）、`q`（在名称、ID、镜像里查找，不分大小写）、`mine=true`（管理员只看自己的）。每项含 `state`（`waiting`、`pulling`、`prepared`、`starting`、`running` 等；`prepared` 是一组容器的成员已就绪，在等其他成员）、失败或停止的原因 `code`、`gpu`（要的型号与张数，`indexes` 是现在占着的卡）、`volume`、`ports[]`、`snapshot`、`ssh_command`、能用 SSH 登录它的公钥 `ssh_keys[]`（`id`、`name`、`fingerprint`、所属账号 `owner_id` 与 `owner`）、能访问的网络 `network`、运行中的程序退出后的 `program_exit_code`、容器里的程序会读到整机哪些数字的 `limits_hidden`（`cpu_memory`、`cpu`，看到的是自己的则为空）、排队时的 `queue_ahead` 与 `wait_deadline`、闲置的 `idle_since`、`idle_stop_at` 与 `idle_stop_soon`；`privileged` 表示是否为特权容器",
 
 	"/api/v1/compute-containers/offers": "可选的卡：`items[]` 按厂商与型号汇总空闲数与总数，并列出各节点的空闲卡；`per_gpu` 是每张卡配的 CPU 与内存，`max_per_gpu` 是每张卡最多能申请多少，节点的 `gpus_by_memory` 是按 `per_gpu` 它的内存够几张卡用；`usable_nodes` 是现在能放算力容器的节点数，`cpu_only` 与 `max_cpu_only` 是不用卡的容器的默认与最多，`public_ports` 是站点是否允许公开端口，`max_keep_hours` 是一次最多保持运行多少小时，`volume_limit_bytes` 与 `volume_hard_limit` 是新数据卷的默认上限与默认是否硬限制，`images[]` 是官方镜像（`web_port` 是它的网页端口，新建时给了 `web_password` 才启动；`run_program` 是新建时省略它的结果；`vendor` 是它支持的唯一厂商，省略为不限）；`privileged` 是平台管理员能给特权容器用的节点（`items[]`、`usable_nodes`，含义同上），`host_access` 为 `false` 表示安全设置不允许，其他账号为 `null`",
 
@@ -381,7 +381,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/ssh-keys": "自己的 SSH 公钥 `items[]`",
 
-	"/api/v1/storages": "存储列表（类型、路径或导出、节点汇总与问题节点、模型数、在用部署）；本地存储的 `nodes.on_shared_fs` 是目录落在共享文件系统上的节点数，`?all_nodes=1` 时这些节点的状态带 `shared_fs:{type,source?}`（如 `nfs4`、`10.0.0.5:/opt`；mountinfo 没说时 `type` 为 `network`）；`nodes.low_space` 是剩余空间低于保留空间（`storages/settings` 的 `reserve_free_bytes`）的在线节点数，这些节点的状态带 `low_space:true`；`?space=low` 只列这个数大于 0 的存储",
+	"/api/v1/storages": "存储列表（类型、路径或导出、节点汇总与问题节点、模型数、在用部署）；`shared` 表示各节点上看到的是同一份文件；本地存储的 `nodes.on_shared_fs` 是目录落在共享文件系统上的节点数，`?all_nodes=1` 时这些节点的状态带 `shared_fs:{type,source?}`（如 `nfs4`、`10.0.0.5:/opt`；mountinfo 没说时 `type` 为 `network`）；`nodes.low_space` 是剩余空间低于保留空间（`storages/settings` 的 `reserve_free_bytes`）的在线节点数，这些节点的状态带 `low_space:true`；`?space=low` 只列这个数大于 0 的存储",
 
 	"/api/v1/storages/settings": "控制面显示名与缓存盘保留空间",
 

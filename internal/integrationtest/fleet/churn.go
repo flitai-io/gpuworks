@@ -108,8 +108,9 @@ func (c Churn) Run() (Report, error) {
 	go c.Watch.Run(watchStop, watchDone)
 
 	readStop, readDone := make(chan struct{}), make(chan struct{})
+	open := &openDeployment{}
 	if c.Reads || c.GPUReads {
-		go c.pollReadEndpoints(&report, readStop, readDone)
+		go c.pollReadEndpoints(&report, open, readStop, readDone)
 	} else {
 		close(readDone)
 	}
@@ -128,7 +129,7 @@ func (c Churn) Run() (Report, error) {
 			wg.Add(1)
 			go func(index int, nodeUUID string, round int) {
 				defer wg.Done()
-				created[index] = c.runOneDeployment(round, nodeUUID, instances, &eventRows, &failures)
+				created[index] = c.runOneDeployment(round, nodeUUID, instances, open, &eventRows, &failures)
 			}(i, uuid, round)
 		}
 		wg.Wait()
@@ -139,6 +140,7 @@ func (c Churn) Run() (Report, error) {
 			// separates the list endpoint's own cost from the churn's writes.
 			report.QuiescedCount, report.QuiescedList = c.quiescedList(5)
 		}
+		open.set(0) // the events of a deleted deployment answer 404
 		for _, id := range created {
 			wg.Add(1)
 			go func(id uint) {
@@ -204,7 +206,7 @@ const instancePollInterval = time.Second
 // runOneDeployment creates one deployment, waits for it to run, and records how
 // many event rows it took to get there. It returns the deployment id so the
 // caller can delete it once the whole round is up.
-func (c Churn) runOneDeployment(round int, nodeUUID string, instances *instanceWatch, eventRows, failures *sync.Map) uint {
+func (c Churn) runOneDeployment(round int, nodeUUID string, instances *instanceWatch, open *openDeployment, eventRows, failures *sync.Map) uint {
 	attempt := fmt.Sprintf("round %d on %s", round+1, nodeUUID)
 	payload := map[string]any{
 		"model_id": c.ModelID, "node_uuid": nodeUUID, "served_name": fmt.Sprintf("fleet-%d-%s", round, nodeUUID),
@@ -228,6 +230,7 @@ func (c Churn) runOneDeployment(round int, nodeUUID string, instances *instanceW
 		failures.Store(attempt, "create, "+attempt+": no id returned")
 		return 0
 	}
+	open.set(created.ID)
 	deadline := time.Now().Add(5 * time.Minute)
 	for time.Now().Before(deadline) {
 		if view, ok := instances.get(created.ID); ok && view.State == "running" {
@@ -292,9 +295,34 @@ func (w *instanceWatch) get(deploymentID uint) (instanceView, bool) {
 	return view, ok
 }
 
+// openDeployment is the deployment whose events the reader follows, 0 while
+// there is none. set waits for a read under way, so after set(0) returns the
+// deployment can be deleted without failing a read of it.
+type openDeployment struct {
+	mu sync.Mutex
+	id uint
+}
+
+func (o *openDeployment) set(id uint) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	o.id = id
+}
+
+// readEvents reads the open deployment's events; read is false when none is open.
+func (o *openDeployment) readEvents(client *Client) (took time.Duration, read bool, err error) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.id == 0 {
+		return 0, false, nil
+	}
+	took, err = client.Discard("/api/v1/deployments/" + strconv.FormatUint(uint64(o.id), 10) + "/events?limit=50")
+	return took, true, err
+}
+
 // pollReadEndpoints is the browser an operator leaves open: deployment and
 // event reads, and optionally the GPU inventory, during the churn.
-func (c Churn) pollReadEndpoints(report *Report, stop <-chan struct{}, done chan<- struct{}) {
+func (c Churn) pollReadEndpoints(report *Report, open *openDeployment, stop <-chan struct{}, done chan<- struct{}) {
 	defer close(done)
 	for {
 		select {
@@ -308,10 +336,10 @@ func (c Churn) pollReadEndpoints(report *Report, stop <-chan struct{}, done chan
 			} else {
 				report.ReadFailures = append(report.ReadFailures, err.Error())
 			}
-			if took, err := c.Client.Discard("/api/v1/deployments/1/events?limit=50"); err == nil {
-				report.EventLatency.Add(took)
-			} else {
+			if took, read, err := open.readEvents(c.Client); err != nil {
 				report.ReadFailures = append(report.ReadFailures, err.Error())
+			} else if read {
+				report.EventLatency.Add(took)
 			}
 		}
 		if c.GPUReads {

@@ -122,7 +122,8 @@ export default function ModelPicker({
             return option && (
               <ComboboxItem key={modelID} value={modelID} title={`${option.title} · ${option.location}`}>
                 <span className="flex items-center gap-1.5">
-                  <span className="truncate">{option.name}</span>
+                  {/* A name often ends in what tells two models apart (-FP8, -AWQ). */}
+                  <span className="min-w-0 whitespace-normal wrap-anywhere">{option.name}</span>
                   <span className="flex shrink-0"><ModelSourceTag source={option.model.source} /></span>
                 </span>
                 {/* The revision tells same-named models apart: the location moves down before the revision is cut. */}

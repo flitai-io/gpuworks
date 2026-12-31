@@ -182,6 +182,8 @@ type Env struct {
 	// portStart is the first port of the engine-port range this harness
 	// holds (0 when it fell back to the controller's default range).
 	portStart int
+	// agents counts the in-process agents whose Run has not returned.
+	agents sync.WaitGroup
 }
 
 // harnessLogger discards output by default: a hermetic case asserts on
@@ -343,6 +345,7 @@ func newEnvConfigured(t testing.TB, configure func(*serverapp.Config), modelEndp
 	e.baseURL = "http://" + a.Addr()
 	t.Cleanup(func() {
 		cancel()
+		e.waitAgents(t)
 		e.serverMu.Lock()
 		currentCancel, currentDone := e.serverCancel, e.serverDone
 		e.serverMu.Unlock()
@@ -360,6 +363,20 @@ func newEnvConfigured(t testing.TB, configure func(*serverapp.Config), modelEndp
 		}
 	})
 	return e
+}
+
+// waitAgents returns once every in-process agent has: an agent writes its state
+// directory until then, and TempDir's removal, which runs after this cleanup,
+// fails on a file that appears meanwhile.
+func (e *Env) waitAgents(t testing.TB) {
+	t.Helper()
+	stopped := make(chan struct{})
+	go func() { e.agents.Wait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(serverShutdownBudget):
+		t.Errorf("an in-process agent was still running %s after the test ended", serverShutdownBudget)
+	}
 }
 
 // serverShutdownBudget is how long a stopped server may take to return. Run's
@@ -916,13 +933,15 @@ func (n *Node) debugLogger(t testing.TB) (*slog.Logger, *debuglog.Tee, *debuglog
 
 func (e *Env) runNodeAgent(n *Node, ctx context.Context, cancel context.CancelFunc, agent *agentapp.Agent, rolling *debuglog.Rolling) {
 	n.Agent = agent
+	e.agents.Add(1)
 	if rolling == nil {
-		go func() { _ = agent.Run(ctx) }()
+		go func() { defer e.agents.Done(); _ = agent.Run(ctx) }()
 		return
 	}
 	done := make(chan struct{})
 	n.recorderStopped = done
 	go func() {
+		defer e.agents.Done()
 		_ = agent.Run(ctx)
 		rolling.Close()
 		close(done)

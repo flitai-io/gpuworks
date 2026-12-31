@@ -108,6 +108,24 @@ func (c Caller) Reaches(cc ccrow.ComputeContainer) bool {
 	return c.owns(cc) || c.administers(cc.TenantID)
 }
 
+// actions are Actions without those cc's set leaves to its module.
+func (s *Service) actions(c Caller, cc ccrow.ComputeContainer) []Action {
+	out := Actions(c, cc)
+	if cc.Set == nil {
+		return out
+	}
+	present := s.sets.has(cc.Set.Module)
+	return slices.DeleteFunc(out, func(a Action) bool {
+		switch a {
+		case ActionStart, ActionMove, ActionKeep:
+			return true // they take all members
+		case ActionStop, ActionRestart, ActionDelete:
+			return present // else nobody could end it
+		}
+		return false
+	})
+}
+
 // Actions are what c may do to cc now.
 func Actions(c Caller, cc ccrow.ComputeContainer) []Action {
 	if !c.Reaches(cc) {

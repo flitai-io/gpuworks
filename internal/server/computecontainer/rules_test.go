@@ -115,7 +115,7 @@ func TestWhatANodeRefuses(t *testing.T) {
 		ccrow.NetworkAllowlist: {"0.0.0.0/0"},
 	} {
 		p.NetworkMode = mode
-		if n := network(p, nil); !slices.Equal(n.Deny, want) || !slices.Equal(n.Allow, p.AllowNetworks) {
+		if n := network(p, nil, nil); !slices.Equal(n.Deny, want) || !slices.Equal(n.Allow, p.AllowNetworks) {
 			t.Errorf("%s: %+v", mode, n)
 		}
 	}
@@ -204,5 +204,20 @@ func TestAnIdleStopIsAnnouncedShortlyBefore(t *testing.T) {
 		if got := stopsSoon(p, now.Add(before), now); got != want {
 			t.Errorf("%v before the stop: announced %v", before, got)
 		}
+	}
+}
+
+func TestASetStopsOnlyWhenAllItsRunningMembersAreIdle(t *testing.T) {
+	member := func(id, set string) ccrow.ComputeContainer {
+		cc := ccrow.ComputeContainer{ID: id}
+		if set != "" {
+			cc.Set = &ccrow.Member{ID: set}
+		}
+		return cc
+	}
+	a0, a1, b0, b1, single := member("a0", "a"), member("a1", "a"), member("b0", "b"), member("b1", "b"), member("s", "")
+	got := setsToStop([]ccrow.ComputeContainer{a0, a1, b0, b1, single}, []ccrow.ComputeContainer{a0, b0, b1})
+	if _, b := got["b"]; !b || len(got) != 1 {
+		t.Errorf("sets to stop: %v, want b", got)
 	}
 }

@@ -63,7 +63,7 @@ function RowActions({ t, row, actions }: { t: TFunction<"computeContainers">; ro
       {can("connect") && <TableAction label={t("action.terminal")} icon="terminal" onClick={() => window.open(containerTerminalPath(row.id), "_blank", "noopener")} />}
       {can("start") && <TableAction label={t("action.start")} icon="start" disabled={busy} onClick={() => void actions.start(row)} />}
       {can("stop") && (
-        <ConfirmPopover title={t("stop.title", { name: row.name })} onConfirm={() => actions.stop(row.id)} trigger={<TableAction label={t(row.state === "waiting" ? "action.leaveQueue" : "action.stop")} icon="stop" disabled={busy} />}>
+        <ConfirmPopover title={t("stop.title", { name: row.name })} onConfirm={() => actions.stop(row.id)} trigger={<TableAction label={t(row.state === "waiting" ? "action.leaveQueue" : "action.stop")} icon={row.state === "waiting" ? "cancel" : "stop"} disabled={busy} />}>
           <p>{t("stop.body")}</p>
         </ConfirmPopover>
       )}

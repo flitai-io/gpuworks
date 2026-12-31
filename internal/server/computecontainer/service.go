@@ -29,8 +29,10 @@ type Config struct {
 	HostAccess func() bool
 	// HostKey is the SSH host key of a container (ccentry.ContainerHostKey).
 	HostKey func(container string) (string, error)
-	Log     *slog.Logger
-	Now     func() time.Time
+	// NodeAddresses are all addresses of nodes, by node ID.
+	NodeAddresses func(ids []uint) (map[uint][]string, error)
+	Log           *slog.Logger
+	Now           func() time.Time
 }
 
 // InTenant is a store's own InTenant as Config wants it, whatever types the
@@ -45,12 +47,15 @@ func WritesIn[ID ~uint, T TenantWrites](of func(ID) T) func(tenantID uint) Tenan
 }
 
 // Service answers for compute containers. What it keeps in memory can be lost
-// at any time: the last look at the fleet and the nodes' last measurements.
+// at any time: the last looks at the fleet and the nodes' last measurements.
 type Service struct {
 	Config
-	fleet *fleetView
-	live  *liveReports
-	moves *moves
+	fleet    *recent[[]Node]
+	usage    *recent[map[string]map[int]float64] // of the cards, by node UUID and card number
+	live     *liveReports
+	moves    *moves
+	sets     *setModules
+	machines *setAddresses
 }
 
 // New makes a Service.
@@ -64,10 +69,17 @@ func New(c Config) *Service {
 	if c.HostAccess == nil {
 		c.HostAccess = func() bool { return false }
 	}
+	if c.NodeAddresses == nil {
+		c.NodeAddresses = func([]uint) (map[uint][]string, error) { return map[uint][]string{}, nil }
+	}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &Service{Config: c, fleet: newFleetView(c.nodes, c.Now), live: newLiveReports(), moves: newMoves()}
+	usage := func(ctx context.Context) (map[string]map[int]float64, error) {
+		return c.Metrics.GPUPercent(ctx, c.Now().Add(-usageWindow))
+	}
+	return &Service{Config: c, fleet: &recent[[]Node]{look: c.nodes, now: c.Now, lasts: fleetFor},
+		usage: &recent[map[string]map[int]float64]{look: usage, now: c.Now, lasts: usageFor}, live: newLiveReports(), moves: newMoves(), sets: &setModules{}, machines: &setAddresses{}}
 }
 
 // WithStore is s over another handle of the same store, sharing what s keeps
@@ -103,7 +115,7 @@ func (s *Service) Allow(c Caller, id string, a Action) (ccrow.ComputeContainer, 
 	if err != nil {
 		return cc, err
 	}
-	if slices.Contains(Actions(c, cc), a) {
+	if slices.Contains(s.actions(c, cc), a) {
 		return cc, nil
 	}
 	return cc, stateConflict(cc)
@@ -126,9 +138,10 @@ type ListQuery struct {
 }
 
 // List is a page of the compute containers c may see, newest first, and how
-// many there are.
+// many there are. A set's are left to its module, unless this build has none
+// of that name.
 func (s *Service) List(c Caller, q ListQuery) ([]dto.ComputeContainer, int64, error) {
-	f := ccrow.Filter{States: q.States, Search: q.Search, Offset: q.Offset, Limit: q.Limit}
+	f := ccrow.Filter{States: q.States, Search: q.Search, Offset: q.Offset, Limit: q.Limit, NotOf: s.sets.names}
 	if q.Mine || !c.administers(c.TenantID) {
 		f.UserID = c.UserID
 	}

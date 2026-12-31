@@ -45,11 +45,12 @@ func (t *TenantStore) setComputeContainerQuota(by *Audit, userID uint, quota *cc
 }
 
 // ComputeContainerUsage is what account userID takes of its quota: the cards its
-// compute containers hold and the compute containers it keeps.
+// compute containers hold and the compute containers it keeps. The members of
+// sets are not among them: their module limits those.
 func (t *TenantStore) ComputeContainerUsage(userID uint) (cards, computeContainers int, err error) {
 	db := t.reader()
 	var rows []ComputeContainer
-	if err := t.computeContainers(db).Select("id", "desired").Where("user_id = ?", userID).Find(&rows).Error; err != nil {
+	if err := t.computeContainers(db).Select("id", "desired").Where("user_id = ? AND set_module = ''", userID).Find(&rows).Error; err != nil {
 		return 0, 0, err
 	}
 	ids := make([]string, 0, len(rows))

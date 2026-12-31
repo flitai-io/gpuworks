@@ -2,7 +2,7 @@
   "contract_id": "gpuworks/deployment/model-picker-height",
   "name": "部署模型选择器 / 长名称和版本 / 下拉文字不越界、相邻项不重叠、选中后保持单行",
   "page_id": "deploy",
-  "scope": "Deployment ModelPicker option text bounds and selected control height only",
+  "scope": "Deployment ModelPicker option text bounds and selected control height only. The ui-check job runs both locales at all three widths for deployment page, shared component and theme changes and on scheduled runs.",
   "lane": "local-real-server-sqlite-browser-no-gpu",
   "test_file": "test/e2e/model_picker_height/case.py",
   "driver_file": "test/e2e/model_picker_height/case.py",
@@ -31,6 +31,7 @@
       "covered": [
         "empty control height captured before selection at each viewport",
         "exact name, revision and no-files text for the first registration in the popup",
+        "a long name shows its end in the popup",
         "both options have rendered text, all text ranges fit their row vertically and horizontally up to the ellipsis edge, and adjacent vertical text spans do not overlap",
         "mouse selection and URL refill preserve readable model identity",
         "selected control height equals empty control height within CSS subpixel tolerance",
@@ -44,7 +45,7 @@
         "loading/error layout",
         "multi-select is not supported here",
         "same-name registrations, ready files and missing presence summaries in the browser",
-        "full untruncated visibility of names and revisions, tooltip rendering and within-row text collisions",
+        "full untruncated visibility of revisions, tooltip rendering and within-row text collisions",
         "keyboard commit and Escape dismissal"
       ]
     }
@@ -110,13 +111,16 @@
     {
       "behavior": "Keep the two-line option but remove the shared row growth in theme/layers.css",
       "expected_failure": "option fills its row edge to edge"
+    },
+    {
+      "behavior": "Truncate the model name in the option",
+      "expected_failure": "option name loses its end"
     }
   ],
   "missing": [
     "All other dropdown consumers, menus and multi-select controls",
     "Full deployment create/evaluate/runtime acceptance",
-    "Non-admin permissions and session expiry",
-    "Automatic CI execution of this browser case; the checked-in Make target must be invoked explicitly"
+    "Non-admin permissions and session expiry"
   ],
   "result": "NOT_RUN until an actual matching report passes required evidence and observed cleanup",
   "oracle_self_tests": [

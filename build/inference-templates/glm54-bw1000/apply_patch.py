@@ -54,10 +54,95 @@ def install_new_files(sgl_root: Path) -> None:
         shutil.copyfile(src, dst)
 
 
+def patch_vision_loader(srt: Path) -> None:
+    # Transformers 5.12.1 can silently fall back to a tokenizer. Restore the pixel
+    # processor after loading the final tokenizer and before escaping special tokens.
+    path = srt / "utils/hf_transformers/processor.py"
+    anchor = "    _fix_added_tokens_encoding(tokenizer)\n    attach_additional_stop_token_ids(tokenizer)\n"
+    block = '''
+    if getattr(config, "model_type", None) == "glm_loop" and isinstance(processor, PreTrainedTokenizerBase):
+        from sglang.srt.utils.hf_transformers.glm54_image import build_glm54_processor
+
+        processor = build_glm54_processor(
+            tokenizer_name, tokenizer, config.image_token_id, image_processor_backend
+        )
+        logger.info("GLM-5.4 image processor activated for the BW1000 W4A8 checkpoint")
+'''
+    text = path.read_text(encoding="utf-8")
+    if text.count(anchor) != 1:
+        raise RuntimeError(f"Unexpected SGLang r5 image processor loader in {path}")
+    if anchor + block in text:
+        return
+    if "build_glm54_processor" in text:
+        raise RuntimeError(f"Conflicting GLM-5.4 image processor patch in {path}")
+    updated = text.replace(anchor, anchor + block)
+    compile(updated, str(path), "exec")
+    path.write_text(updated, encoding="utf-8")
+
+
+def _patch_pinned(path: Path, old: str, new: str) -> None:
+    text = path.read_text(encoding="utf-8")
+    if text.count(new) == 1 and old not in text:
+        return
+    if text.count(old) != 1 or new in text:
+        raise RuntimeError(f"Unexpected GLM-5.4 runtime in {path}")
+    updated = text.replace(old, new)
+    compile(updated, str(path), "exec")
+    path.write_text(updated, encoding="utf-8")
+
+
+def patch_agent_runtime(srt: Path) -> None:
+    # The r5 ReasonerGrammarBackend consumes </think> before starting the tool
+    # grammar. Match the neighboring tool parsers: ask for the suffix only.
+    _patch_pinned(
+        srt / "entrypoints/openai/serving_chat.py",
+        '''        if glm_constraint:
+            enable_thinking = (request.chat_template_kwargs or {}).get(
+                "enable_thinking"
+            )
+            parser = FunctionCallParser(effective_tools, self.tool_call_parser)
+            tool_call_constraint = parser.get_structure_constraint(
+                request.tool_choice,
+                parallel_tool_calls=request.parallel_tool_calls,
+                thinking_mode=True
+                if enable_thinking is None
+                else bool(enable_thinking),
+            )
+''',
+        '''        if glm_constraint:
+            parser = FunctionCallParser(effective_tools, self.tool_call_parser)
+            tool_call_constraint = parser.get_structure_constraint(
+                request.tool_choice,
+                parallel_tool_calls=request.parallel_tool_calls,
+                thinking_mode=xgrammar_reasoning,
+            )
+''',
+    )
+
+    # r5 synchronizes the accepted length and bonus. The preceding tokens
+    # come from each rank's draft buffer. Use the same proposals for every
+    # grammar traversal, target verification and subsequent commit.
+    _patch_pinned(
+        srt / "speculative/dflash_worker_v2.py",
+        '''        draft_tokens[:, 1:].copy_(draft_next)
+
+        # Must stay ahead of the target verify launch below.
+''',
+        '''        draft_tokens[:, 1:].copy_(draft_next)
+        if batch.has_grammar:
+            get_dp_tp_group().broadcast(draft_tokens, src=0)
+
+        # Must stay ahead of the target verify launch below.
+''',
+    )
+
+
 def apply_sglang_patches(sgl_root: Path) -> None:
     srt = sgl_root / "srt"
     kernels = sgl_root / "kernels"
 
+    patch_vision_loader(srt)
+    patch_agent_runtime(srt)
     install_new_files(sgl_root)
 
     # 1. configs/__init__.py

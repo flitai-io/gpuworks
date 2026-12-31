@@ -15,7 +15,6 @@ import (
 	"maps"
 	"net/netip"
 	"slices"
-	"sort"
 	"strconv"
 	"strings"
 )
@@ -31,8 +30,11 @@ const (
 	inputChain   = "GPUWORKS-CC-IN"
 	// ownChain is where forwardChain sends containers that reach something else
 	// than the others.
-	ownChain   = "GPUWORKS-CC-OWN"
-	dockerUser = "DOCKER-USER"
+	ownChain = "GPUWORKS-CC-OWN"
+	// machineChain refuses new connections to the machines of others
+	// (Policy.Machines).
+	machineChain = "GPUWORKS-CC-MACH"
+	dockerUser   = "DOCKER-USER"
 )
 
 // metadata is where clouds answer a machine about itself, its credentials
@@ -59,6 +61,9 @@ type Policy struct {
 	// NodePorts are TCP ports of the node itself they may reach: the
 	// platform's, when its server runs on this node.
 	NodePorts []int
+	// Machines are the addresses of nodes a container uses the network of
+	// (Host): none of the containers reaches one, but for NodePorts.
+	Machines []netip.Addr
 }
 
 // EnsureNetwork creates the network when the runtime (docker or nerdctl) has
@@ -98,7 +103,12 @@ func EnsureFilter(ctx context.Context, run Runner, p Policy) error {
 	// The network is IPv4 only, yet every interface on it has a link-local
 	// IPv6 address: without rules of their own, containers reach whatever
 	// listens on the node over it.
-	err := ensureChains(ctx, run, "ip6tables", render6(), "")
+	return ignoreWithoutIPv6(ctx, run, ensureChains(ctx, run, "ip6tables", render6(), ""))
+}
+
+// ignoreWithoutIPv6 is err, a failure of ip6tables, unless the node has no IPv6 to
+// reach anything over.
+func ignoreWithoutIPv6(ctx context.Context, run Runner, err error) error {
 	if err == nil {
 		return nil
 	}
@@ -106,7 +116,7 @@ func EnsureFilter(ctx context.Context, run Runner, p Policy) error {
 	if readErr != nil || strings.TrimSpace(addresses) != "" {
 		return err
 	}
-	return nil // the node has no IPv6 to reach
+	return nil
 }
 
 // ensureChains loads the chains with tool's restore and puts the jumps to
@@ -119,17 +129,17 @@ func ensureChains(ctx context.Context, run Runner, tool, rules, alsoIn string) e
 	// FORWARD itself, ahead of the chains a runtime or CNI plugin put there:
 	// CNI's accepts everything a container sends. Docker's own chain too,
 	// which stays first when docker restarts and puts its jumps back on top.
-	if err := ensureJump(ctx, run, tool, "FORWARD", forwardChain); err != nil {
+	if err := bridged("FORWARD", forwardChain).ensure(ctx, run, tool); err != nil {
 		return err
 	}
 	if alsoIn != "" {
 		if _, err := run(ctx, "", tool, "-w", "5", "-n", "-L", alsoIn); err == nil {
-			if err := ensureJump(ctx, run, tool, alsoIn, forwardChain); err != nil {
+			if err := bridged(alsoIn, forwardChain).ensure(ctx, run, tool); err != nil {
 				return err
 			}
 		}
 	}
-	return ensureJump(ctx, run, tool, "INPUT", inputChain)
+	return bridged("INPUT", inputChain).ensure(ctx, run, tool)
 }
 
 // loadAttempts bounds how often a change that came out wrong is repeated.
@@ -190,92 +200,18 @@ func targets(rules, chain string) []string {
 	return out
 }
 
-// jumpForms are two spellings of the jump to chain. A new one goes in under the
-// spelling the old one does not have, so that the old one can be taken out by
-// what it says: by its number, a rule somebody else moved there would go.
-func jumpForms(chain string) [2][]string {
-	return [2][]string{
-		{"-i", Bridge, "-j", chain},
-		{"-i", Bridge, "-m", "comment", "--comment", "gpuworks", "-j", chain},
-	}
-}
-
-// ensureJump makes the jump to chain the first rule of parent, and the only
-// one: a rule before it could accept what it refuses. It looks again after a
-// change, since other programs change the same chain.
-func ensureJump(ctx context.Context, run Runner, tool, parent, chain string) error {
-	var failed error
-	for range loadAttempts {
-		out, err := run(ctx, "", tool, "-w", "5", "-S", parent)
-		if err != nil {
-			return fmt.Errorf("list %s: %w: %s", parent, err, strings.TrimSpace(out))
-		}
-		first, count := findJumps(out, parent, chain)
-		if first && count[0]+count[1] == 1 {
-			return nil
-		}
-		if failed, err = replaceJumps(ctx, run, tool, parent, chain, count); err != nil {
-			return err
-		}
-	}
-	if failed != nil {
-		return failed
-	}
-	return fmt.Errorf("the jump to %s does not stay the first rule of %s", chain, parent)
-}
-
-// findJumps counts the jumps to chain by spelling in the listing of parent,
-// and says whether its first rule is one.
-func findJumps(listing, parent, chain string) (first bool, count [2]int) {
-	forms, rules := jumpForms(chain), 0
-	for _, line := range strings.Split(listing, "\n") {
-		if line = strings.TrimSpace(line); !strings.HasPrefix(line, "-A ") {
-			continue
-		}
-		for i, form := range forms {
-			if line == "-A "+parent+" "+strings.Join(form, " ") {
-				count[i]++
-				first = first || rules == 0
-			}
-		}
-		rules++
-	}
-	return first, count
-}
-
-// replaceJumps puts a new jump first and takes the others out. While there is
-// a jump there is never a moment without one. failed is a removal that did
-// not work; the next look tells whether it matters.
-func replaceJumps(ctx context.Context, run Runner, tool, parent, chain string, count [2]int) (failed, err error) {
-	forms := jumpForms(chain)
-	old, next := 0, 1
-	if count[0] == 0 {
-		old, next = 1, 0
-	}
-	remove := func(form int) {
-		for range count[form] {
-			if out, err := run(ctx, "", tool, append([]string{"-w", "5", "-D", parent}, forms[form]...)...); err != nil {
-				failed = fmt.Errorf("remove a duplicate jump from %s: %w: %s", parent, err, strings.TrimSpace(out))
-			}
-		}
-	}
-	remove(next)
-	if out, err := run(ctx, "", tool, append([]string{"-w", "5", "-I", parent, "1"}, forms[next]...)...); err != nil {
-		return failed, fmt.Errorf("add the jump from %s: %w: %s", parent, err, strings.TrimSpace(out))
-	}
-	remove(old)
-	return failed, nil
-}
-
 // render is the iptables-restore input of the chains. Declaring a chain
 // empties it, in the same commit that fills it.
 func render(p Policy) string {
 	var b strings.Builder
 	b.WriteString("*filter\n")
-	for _, chain := range []string{forwardChain, ownChain, inputChain} {
+	chains := []string{forwardChain, ownChain, inputChain}
+	if len(p.Machines) > 0 {
+		chains = append(chains, machineChain)
+	}
+	for _, chain := range chains {
 		b.WriteString(":" + chain + " - [0:0]\n")
 	}
-	const reject = " -j REJECT --reject-with icmp-admin-prohibited\n"
 	// These two chains only refuse, so the order of their rules lets nothing
 	// through that it should not; what none refuses goes on to the parent
 	// chain's next rule. What is allowed is therefore cut out of what is
@@ -290,6 +226,17 @@ func render(p Policy) string {
 		}
 	}
 	refuseAll(forwardChain)
+	if len(p.Machines) > 0 {
+		// A chain of its own, so that they cost a packet of a connection that is
+		// there one rule, however many they are.
+		b.WriteString("-A " + forwardChain + " -m conntrack --ctstate NEW -j " + machineChain + "\n")
+		for _, port := range tcpPorts(p.NodePorts) {
+			b.WriteString("-A " + machineChain + " -p tcp --dport " + port + " -j RETURN\n")
+		}
+		for _, addr := range addresses4(p.Machines) {
+			b.WriteString("-A " + machineChain + " -d " + addr.String() + "/32" + reject)
+		}
+	}
 	own := slices.SortedFunc(maps.Keys(p.Own), netip.Addr.Compare)
 	for _, addr := range own {
 		b.WriteString("-A " + forwardChain + " -s " + addr.String() + "/32 -g " + ownChain + "\n") // and not back
@@ -309,16 +256,33 @@ func render(p Policy) string {
 	for _, proto := range []string{"udp", "tcp"} {
 		b.WriteString("-A " + inputChain + " -p " + proto + " --dport 53 -j ACCEPT\n")
 	}
-	ports := append([]int(nil), p.NodePorts...)
-	sort.Ints(ports)
-	for i, port := range ports {
-		if port < 1 || port > 65535 || (i > 0 && port == ports[i-1]) {
-			continue
-		}
-		b.WriteString("-A " + inputChain + " -p tcp --dport " + strconv.Itoa(port) + " -j ACCEPT\n")
+	for _, port := range tcpPorts(p.NodePorts) {
+		b.WriteString("-A " + inputChain + " -p tcp --dport " + port + " -j ACCEPT\n")
 	}
 	b.WriteString("-A " + inputChain + reject + "COMMIT\n")
 	return b.String()
+}
+
+const reject = " -j REJECT --reject-with icmp-admin-prohibited\n"
+
+// tcpPorts are the ports of list as rules name them, sorted, each once.
+func tcpPorts(list []int) []string {
+	ports := slices.Clone(list)
+	slices.Sort(ports)
+	var out []string
+	for _, port := range slices.Compact(ports) {
+		if port >= 1 && port <= 65535 {
+			out = append(out, strconv.Itoa(port))
+		}
+	}
+	return out
+}
+
+// addresses4 are the IPv4 addresses of list, sorted, each once.
+func addresses4(list []netip.Addr) []netip.Addr {
+	out := slices.DeleteFunc(slices.Clone(list), func(a netip.Addr) bool { return !a.Is4() })
+	slices.SortFunc(out, netip.Addr.Compare)
+	return slices.Compact(out)
 }
 
 // render6 refuses everything a container sends over IPv6, through the node or

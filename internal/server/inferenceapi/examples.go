@@ -220,7 +220,7 @@ func buildExample(operation Operation, model string, at exampleAddress) (Example
 		audioFiles = encoded
 	}
 	example.Curl = renderCurl(example, model, at, uploads, audioFiles, audioOutput)
-	example.Python = renderPython(example, model, definition, at, audioFiles, audioOutput)
+	example.Python = renderPython(example, model, definition, at, uploads, audioFiles, audioOutput)
 	return example, nil
 }
 
@@ -436,7 +436,7 @@ func renderSpeechCurl(command string, body json.RawMessage, audioFiles json.RawM
 		`cat "$work/response.audio" > "$output" || exit`, `printf 'Saved %s\n' "$output"`, ")"), "\n")
 }
 
-func renderPython(example Example, model string, definition Definition, at exampleAddress, audioFiles json.RawMessage, audioOutput string) string {
+func renderPython(example Example, model string, definition Definition, at exampleAddress, uploads map[string]bool, audioFiles json.RawMessage, audioOutput string) string {
 	request := example.Request
 	if request.ContentType == "" {
 		return strings.Join([]string{
@@ -479,7 +479,7 @@ func renderPython(example Example, model string, definition Definition, at examp
 		}
 		lines = append(lines, fmt.Sprintf("response = requests.%s(base_url + %s, headers=headers, json=payload)", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
 	} else {
-		lines = append(lines, fmt.Sprintf("data = {\"model\": %s}", strconv.Quote(model)), "with open(\"audio.wav\", \"rb\") as audio:", fmt.Sprintf("    response = requests.%s(base_url + %s, headers=headers, data=data, files={\"file\": audio})", strings.ToLower(request.Method), strconv.Quote(request.Endpoint)))
+		lines = append(lines, pythonMultipart(request, uploads)...)
 	}
 	if audioOutput != "" {
 		lines = append(lines, "if not 200 <= response.status_code < 300:",

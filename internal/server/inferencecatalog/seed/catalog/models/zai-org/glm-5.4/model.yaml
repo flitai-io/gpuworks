@@ -1865,10 +1865,12 @@ specs:
     name: (^|[^A-Za-z0-9])BW(?:[_ -]?[0-9]+)?([^A-Za-z0-9_-]|$)
   assets:
   - file: assets/glm54-bw1000.tar.gz
-    sha256: 8866040676e7bc2122b7989e53f2bf43775a0bc3eab9624357b9736dbd15d939
-    size_bytes: 32388
+    sha256: 225a26daf364371ece1686c774ac5c56f85bb0f4b5fdb54ea4b3b808a345242b
+    size_bytes: 34179
     unpack_to: /opt/gpuworks/glm54-bw1000
   args:
+  - --image-processor-backend
+  - pil
   - --trust-remote-code
   - --tp-size
   - '${TP_SIZE}'
@@ -2006,10 +2008,12 @@ specs:
     name: (^|[^A-Za-z0-9])BW(?:[_ -]?[0-9]+)?([^A-Za-z0-9_-]|$)
   assets:
   - file: assets/glm54-bw1000.tar.gz
-    sha256: 8866040676e7bc2122b7989e53f2bf43775a0bc3eab9624357b9736dbd15d939
-    size_bytes: 32388
+    sha256: 225a26daf364371ece1686c774ac5c56f85bb0f4b5fdb54ea4b3b808a345242b
+    size_bytes: 34179
     unpack_to: /opt/gpuworks/glm54-bw1000
   args:
+  - --image-processor-backend
+  - pil
   - --trust-remote-code
   - --tp-size
   - '${TP_SIZE}'
@@ -2118,12 +2122,12 @@ specs:
     name: (^|[^A-Za-z0-9])BW[_ -]?1000([^A-Za-z0-9_-]|$)
   assets:
   - file: assets/glm54-bw1000.tar.gz
-    sha256: 8866040676e7bc2122b7989e53f2bf43775a0bc3eab9624357b9736dbd15d939
-    size_bytes: 32388
+    sha256: 225a26daf364371ece1686c774ac5c56f85bb0f4b5fdb54ea4b3b808a345242b
+    size_bytes: 34179
     unpack_to: /opt/gpuworks/glm54-bw1000
   - file: assets/glm54-bw1000-mtp32.tar.gz
-    sha256: a789360eb7ed45517883cd00409d2b0c6b172c39a99f126fc8a8f3e02da9dc46
-    size_bytes: 10400
+    sha256: 46dce2aa8008d12cef6e4d97f53b201a53bbb81a6a463bc6f7cb3546b86ab865
+    size_bytes: 9476
     unpack_to: /opt/gpuworks/glm54-bw1000-mtp32
   args:
   - --trust-remote-code
@@ -2227,7 +2231,6 @@ specs:
     set -e
     . /opt/hyhal/env.sh
     python3 /opt/gpuworks/glm54-bw1000/apply_patch.py
-    python3 /opt/gpuworks/glm54-bw1000-mtp32/apply_vision.py
     python3 /opt/gpuworks/glm54-bw1000-mtp32/apply_stripe.py
   start_timeout_sec: 3600
   placement:

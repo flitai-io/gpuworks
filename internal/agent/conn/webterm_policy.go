@@ -39,7 +39,7 @@ func (c *Conn) advertisedCaps() []string {
 		caps = append(caps, proto.CapDataLaneRetire)
 	}
 	if c.computeContainers != nil && c.computeContainers.Supported(context.Background()) {
-		caps = append(caps, proto.CapComputeContainers, proto.CapPrivilegedComputeContainers)
+		caps = append(caps, proto.CapComputeContainers, proto.CapPrivilegedComputeContainers, proto.CapHostNetworkComputeContainers)
 	}
 	caps = c.creds.Simulated.Capabilities(caps)
 	if h, ok := c.handlers.(HelloInventory); ok {

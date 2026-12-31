@@ -132,13 +132,22 @@ func (s *Service) queueAhead(list []ccrow.ComputeContainer) (map[string]int, err
 	if err != nil {
 		return nil, err
 	}
-	seen := map[[2]string]int{}
+	seen, sets := map[[2]string]int{}, map[string]int{}
 	for _, w := range waiting {
 		kind := [2]string{w.Want.Vendor, w.Want.Model}
-		if _, asked := out[w.ID]; asked {
-			out[w.ID] = seen[kind]
+		at, again := seen[kind], false
+		if w.Set != nil { // the members of a set are one request
+			if at, again = sets[w.Set.ID]; !again {
+				at = seen[kind]
+				sets[w.Set.ID] = at
+			}
 		}
-		seen[kind]++
+		if _, asked := out[w.ID]; asked {
+			out[w.ID] = at
+		}
+		if !again {
+			seen[kind]++
+		}
 	}
 	return out, nil
 }
@@ -181,7 +190,7 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 			out.ProgramExitCode, out.LimitsHidden = st.ProgramExitCode, st.LimitsHidden
 		}
 	}
-	for _, a := range Actions(c, cc) {
+	for _, a := range s.actions(c, cc) {
 		out.Actions = append(out.Actions, string(a))
 	}
 	for _, k := range cc.Keys {
@@ -252,7 +261,7 @@ func showVolume(n names, v ccrow.Volume) dto.ComputeContainerVolume {
 	node, storage := n.nodes[v.NodeID], n.storages[v.StorageID]
 	return dto.ComputeContainerVolume{
 		ID: v.ID, Name: v.Name, OwnerID: v.UserID, Owner: n.users[v.UserID],
-		StorageID: v.StorageID, Storage: storage.Name, Shared: storage.Shared, NodeUUID: node.UUID, Node: node.Name,
+		StorageID: v.StorageID, Storage: storage.Name, Shared: storage.Shared, Together: together(storage.Shared, v), NodeUUID: node.UUID, Node: node.Name,
 		LimitBytes: v.LimitBytes, UsedBytes: v.UsedBytes, MeasuredAt: v.MeasuredAt, Enforced: v.HoldsLimit(), MinLimitBytes: v.MinLimitBytes(),
 		ComputeContainerID: v.ComputeContainerID, CreatedAt: v.CreatedAt,
 		State: string(v.State), PurgeAt: v.PurgeAt, Actions: volumeActions(v),
