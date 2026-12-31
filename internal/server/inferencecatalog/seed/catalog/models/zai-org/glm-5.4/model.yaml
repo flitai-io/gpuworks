@@ -2099,11 +2099,11 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-# Single-host HSW. Only the GLM-5.4 agent profile uses the second asset.
+# Single-host HSW. Only the GLM-5.4 long-context multi-turn profile uses the second asset.
 # The token pool is shared across requests. HiCache stages inactive prefixes in host RAM.
 - name: w4a8-sglang-hygon-bw-tp8-mtp-c32
-  display_name_zh_cn: 海光 BW1000 · W4A8 · 8 卡 · MTP 智能体 · 200K · HiCache
-  display_name_en: Hygon BW1000 · W4A8 · 8 cards · MTP Agents · 200K · HiCache
+  display_name_zh_cn: 海光 BW1000 · W4A8 · 8 卡 · MTP 长上下文多轮增强版 · 200K · HiCache
+  display_name_en: Hygon BW1000 · W4A8 · 8 cards · Enhanced Long-Context Multi-Turn MTP · 200K · HiCache
   scenario: throughput
   engine: sglang
   image: gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5@sha256:e4e04a94acb8261606213fcc6ea9cc9d9e5978ffb11a0d19477c7b6d4191bea2

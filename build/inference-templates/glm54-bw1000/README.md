@@ -4,7 +4,7 @@
 
 - `w4a8-sglang-hygon-bw-tp8-dflash2`（8 卡 W4A8 + DFlash2 双向块扩散投机解码，低延迟极速）
 - `w4a8-sglang-hygon-bw-tp8-mtp`（8 卡 W4A8 + 原生 MTP `NEXTN` 投机解码，高并发大吞吐）
-- `w4a8-sglang-hygon-bw-tp8-mtp-c32`（8 卡 W4A8、原生 MTP、分级缓存、32 路智能体对话）
+- `w4a8-sglang-hygon-bw-tp8-mtp-c32`（8 卡 W4A8、MTP 长上下文多轮增强版、200K 上下文、分级缓存、最多 32 路）
 
 ## 构建与检查
 
@@ -34,7 +34,7 @@ python3 -B -m unittest discover -s build/inference-templates/glm54-bw1000 -p 'te
   - `hcu_fast_int8_linear.py`：零额外显存、bit-exact 小 M (`M <= 16`) INT8 融合反量化 GEMM；
   - `hcu_fast_standard_w4a8_moe.py` + `standard.py` + `compressed_tensors_w4a8_int8_moe.py`：解锁 BW1000 (`gfx936`, 80 CU) 预调优 HIPC W4A8 Masked 内核，替换局部专家 7 碎片映射为单 Triton 内核，向量化/分块路由计数，仅对活跃 token 量化与执行带 2 MiB guard 的融合 `silu_mul_quant`，并在 Prefill 路径及时释放 `masked_x` 且对热点单专家 `expected_m > 1024` 按 token 切分回跑（将 `chunk=4096` 下的 MoE 峰值临时显存压至 ~0.7 GiB 内，保障 `0.90` 50K+ KV 池零 OOM）。
 
-## 200K 智能体档的附加包
+## MTP 长上下文多轮增强版的附加包（200K）
 
 `w4a8-sglang-hygon-bw-tp8-mtp-c32` 先应用原包，再应用同目录的
 `assets/glm54-bw1000-mtp32.tar.gz`。单独执行 `build.py --mtp32` 可重建附加包。
