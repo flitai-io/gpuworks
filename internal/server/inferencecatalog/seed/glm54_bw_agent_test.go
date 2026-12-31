@@ -64,7 +64,12 @@ func TestGLM54BWAgentRecipe(t *testing.T) {
 		t.Error("need both hierarchical prefix caching and the vision tower")
 	}
 	predicate := chipmatch.Predicate{Vendor: agent.GPUs.Vendor, Name: agent.GPUs.Name}
-	for name, want := range map[string]bool{"BW1000 64G": true, "BW1100": false, "K100 AI": false} {
+	for name, want := range map[string]bool{
+		"BW1000 64G": true,
+		"BW150 64G":  false,
+		"BW1100":     false,
+		"K100 AI":    false,
+	} {
 		if chipmatch.Evaluate(chipmatch.GPU{Name: name, Vendor: "hygon"}, predicate).Matched != want {
 			t.Errorf("wrong match for %s", name)
 		}

@@ -163,26 +163,37 @@ The two Hygon BW1000 recipes target a single **8 × Hygon BW1000 (`gfx936`, 64 G
 
 ## Hygon BW1000 agent serving with 200K context and 4× HiCache (2026-12-31)
 
-Choose `w4a8-sglang-hygon-bw-tp8-mtp-c32` for concurrent follow-ups on independent records, document images and tool calls. It uses the W4A8 weights and r5 image above with the built-in NEXTN draft (3 steps, 4 positions). No external draft model is needed. **Prefer the original MTP throughput recipe for short, independent requests.**
+The new `w4a8-sglang-hygon-bw-tp8-mtp-c32` is a separate recipe alongside throughput MTP and low-latency DFlash2. Choose it for concurrent follow-ups on independent records, document images and tool calls. It uses the W4A8 weights and r5 image above with the built-in NEXTN draft (3 steps, 4 positions). No external draft model is needed. **Prefer the original MTP throughput recipe for short, independent requests.**
 
-Use a dedicated single node with eight fully interconnected BW1000 devices (gfx936, 64 GiB each, full HSW mesh). Budget at least 200 GiB of additional free host RAM and check GTT capacity for pinned memory. The tested host had 1,507 GiB of RAM, driver `6.3.31-V1.5.8`, DTK 26.04 and SGLang `0.5.23+hcu.dtk26041`. Only this recipe applies the extra vision, cache and scheduling patches.
+Use a dedicated single node with eight fully interconnected BW1000 devices (gfx936, 64 GiB each, full HSW mesh). Budget at least 200 GiB of additional free host RAM and check GTT capacity for pinned memory. The tested host had 1,507 GiB of RAM, driver `6.3.31-V1.5.8`, DTK 26.04 and SGLang `0.5.23+hcu.dtk26041`. All three recipes share the image and tool-call fixes. Only the agent recipe adds distributed cache and scheduling changes.
 
 - TP8 and EP8. Startup checks peer access. The BF16 MLA cache is distributed across layers and offsets within pages, with hot rows reused locally. Active requests share **203,776** device token slots. Host HiCache can restore evicted prefixes. It does not extend the active device pool.
 - The **200,000-token** context budget includes chat formatting, image placeholders, generation and engine reserves. Each request can contain up to four images. The scheduler allows up to 32 running requests and 64 additional queued requests. Submitting 32 near-limit prompts will queue work.
 - Above 2,048 visible positions, the default sparse attention policy keeps the first 256 and last 128 positions and fills the remaining positions by score, retaining 2,048 in total. This changes sparse selection. Validate quality on your own long documents and images.
 
-Both templates were deployed through GPUWorks on the same node. Requests went directly to each engine. We used two paired batches at 3K and one at 5.3K, with 32 clients per seed and three streamed turns per client. Each client has its own synthetic record and carries its replies forward. Sampling used `temperature=0`, `max_tokens=256`, and `reasoning_effort=low`. Completion requires all three turns to pass field checks with no conflicting receipt IDs. Output TPS divides actual generated tokens by total batch wall time, including queueing, prefill and decoding. TTFT and TPOT are first-turn request means. A nonempty reasoning delta counts toward TTFT.
+The throughput MTP recipe `w4a8-sglang-hygon-bw-tp8-mtp` before the image and tool fixes and this agent recipe were deployed through GPUWorks on the same node. Requests went directly to each engine. We used three matching seeds per length, with 32 clients per seed and three streamed turns per client. Each client has its own synthetic record and carries its replies forward. Sampling used `temperature=0`, `max_tokens=256`, and `chat_template_kwargs.reasoning_effort=low`. Completion requires all three turns to pass field checks with no conflicting receipt IDs. Output TPS divides actual generated tokens by total batch wall time, including queueing, prefill and decoding. TTFT and TPOT are first-turn request means. A nonempty reasoning delta counts toward TTFT.
 
 | First input (tokens) | Recipe | Passed / sessions | Output tokens/turn | Output TPS | Completed/min | First TTFT (s) | First TPOT (ms) | Follow-up TTFT (s), turns 2 / 3 |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
-| 2,991 | Original MTP | 59/64 | 35.96 | 36.90 | 18.92 | 22.71 | 93.83 | 16.91 / 18.65 |
-| 2,991 | Agent | 64/64 | 35.14 | **82.78** | 47.12 | 23.02 | 36.79 | 1.97 / 1.94 |
-| 5,258 | Original MTP | 31/32 | 35.98 | 15.84 | 8.53 | 42.64 | 89.00 | 42.61 / 42.70 |
-| 5,258 | Agent | 32/32 | 35.49 | **51.88** | 29.23 | 41.37 | 36.95 | 2.25 / 1.93 |
+| 2,990.5 | Before · throughput MTP | 84/96 | 38.19 | 36.91 | 16.91 | 23.97 | 89.93 | 16.92 / 20.04 |
+| 2,990.5 | After · agent MTP | 96/96 | 35.44 | **84.18** | 47.51 | 22.99 | 36.95 | 1.71 / 1.78 |
+| 5,256.7 | Before · throughput MTP | 79/96 | 38.27 | 19.22 | 8.26 | 35.55 | 161.36 | 36.93 / 34.72 |
+| 5,256.7 | After · agent MTP | 96/96 | 35.26 | **50.92** | 28.88 | 41.76 | 37.18 | 2.05 / 2.23 |
 
-First turns had zero cache hits. Output throughput across three turns reached **2.24×** and **3.28×** the original at the two lengths. Most of the gain came from reusing each client's own history. On a separate short code workload (32 clients, 52 input and 256 output tokens, one warm-up and two measured batches), the original averaged **750.04** output tok/s and the agent recipe averaged **644.48**.
+First turns had zero cache hits. Output throughput across three turns reached **2.28×** and **2.65×** the original at the two lengths. Most of the gain came from reusing each client's own history. At 5.3K, first-turn TTFT increased from 35.55 to 41.76 seconds. On a separate short code workload (32 clients, 52 input and 256 output tokens, one warm-up and two measured batches), the original averaged **738.48** output tok/s and the agent recipe averaged **667.07**.
 
-The candidate completed two separate 32-client trials with two tool calls and two answers per client. Near-limit 32-client acceptance is pending.
+**Two tool calls per session.** With thinking off, each client first checks a case and then asks for missing documents. We verify two tool selections, their arguments and both answers. Each row covers three batches of 32 clients. The first-call timings include any pauses between streamed tool arguments.
+
+| First input (tokens) | Recipe | Passed / sessions | Mean output/request | Output tok/s | Completed/min | First TTFT (s) | First TPOT (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3,002.3 | Before · throughput MTP | 89/96 | 34.36 | 31.79 | 13.43 | 18.85 | 216.05 |
+| 3,002.3 | After · agent MTP | 96/96 | 27.45 | 83.81 | 45.79 | 18.67 | 133.86 |
+| 5,385.7 | Before · throughput MTP | 47/96 | 78.50 | 32.00 | 4.21 | 40.79 | 168.01 |
+| 5,385.7 | After · agent MTP | 96/96 | 27.45 | 47.24 | 25.82 | 35.47 | 312.11 |
+
+At 5.4K, first-call TPOT increased. Tool errors end a session early, and incorrect text still counts toward output tokens. Compare completed workflows as well as raw throughput. At this length the new recipe completed 6.13× as many workflows per minute with 1.48× the output throughput.
+
+**Cache and image checks.** On 32 independent 8K records, the agent recipe reused 3,840 tokens on device and recovered 4,352 from host memory per revisit on average. Mean TTFT went from 44.62 s on the first access to 2.08 s on revisit. The original MTP recipe took 50.50 s on revisit. A four-image test with 128 distinct receipts passed 32/32. Another four-image test with large, repeated forms passed 31/32. One reply selected the wrong form.
 
 ## Ascend 910B Recipes and Benchmarks (2026-12-24)
 
