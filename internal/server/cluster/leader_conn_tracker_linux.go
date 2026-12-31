@@ -256,8 +256,9 @@ func openTransactionSQLWithLeadership(connector driver.Connector, freshConnector
 // transport hot-swap while respecting caller ctx deadlines and StopDeadline
 // without holding any lock across network or subprocess I/O.
 type swapBarrier struct {
-	mu   sync.Mutex
-	done chan struct{}
+	mu      sync.Mutex
+	done    chan struct{}
+	entered chan struct{}
 }
 
 func (b *swapBarrier) enter() func() {
@@ -267,7 +268,12 @@ func (b *swapBarrier) enter() func() {
 	ch := make(chan struct{})
 	b.mu.Lock()
 	b.done = ch
+	prev := b.entered
+	b.entered = nil
 	b.mu.Unlock()
+	if prev != nil {
+		close(prev)
+	}
 	var once sync.Once
 	return func() {
 		once.Do(func() {
@@ -279,6 +285,27 @@ func (b *swapBarrier) enter() func() {
 			close(ch)
 		})
 	}
+}
+
+// watch returns a channel closed when a transport hot-swap enters the barrier
+// (or already closed if a hot-swap is currently in progress) so an in-flight
+// Connect() attempt can abandon the dying helper immediately instead of
+// dialing the stopped loopback address until its caller deadline.
+func (b *swapBarrier) watch() <-chan struct{} {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.done != nil {
+		ch := make(chan struct{})
+		close(ch)
+		return ch
+	}
+	if b.entered == nil {
+		b.entered = make(chan struct{})
+	}
+	return b.entered
 }
 
 func (b *swapBarrier) wait(ctx context.Context, stopSig <-chan struct{}) error {
@@ -412,6 +439,10 @@ attemptLoop:
 			}
 		}
 
+		swapWatch := c.swapBarrier.watch()
+		if c.swapGen != nil {
+			connGen = c.swapGen.Load()
+		}
 		connector, leadership, attemptIdentityEpoch := c.currentConnector()
 		seenState, edgeCh := leadership.stateAndWatch()
 		seenEpoch := seenState.Epoch
@@ -449,6 +480,19 @@ attemptLoop:
 					}
 				}
 				break attemptLoop
+			case <-swapWatch:
+				abandonAttempt()
+				if err := c.swapBarrier.wait(waitCtx, stop.begunSignal()); err != nil {
+					done()
+					if hasWait && callerCtx.Err() == nil && (waitCtx.Err() != nil || !time.Now().Before(deadline)) {
+						return nil, databaseBusyError("connect", time.Since(started), context.DeadlineExceeded)
+					}
+					return nil, err
+				}
+				if c.swapGen != nil {
+					connGen = c.swapGen.Load()
+				}
+				continue attemptLoop
 			case <-edgeCh:
 				if leadership == nil {
 					edgeCh = nil

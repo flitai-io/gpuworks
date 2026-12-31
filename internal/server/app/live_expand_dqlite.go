@@ -115,7 +115,10 @@ func (a *App) activateLiveMemberRuntime(runCtx context.Context, r *memberRuntime
 		}
 	}
 	if r.forward != nil {
-		r.forward.liveReadiness.Store(newMemberReadiness(a.store, a.log))
+		mr := newMemberReadiness(a.store, a.log)
+		mr.reads.readOnce(runCtx)
+		mr.begin()
+		r.forward.liveReadiness.Store(mr)
 	}
 	stopLoops, err := r.startMemberLoops(runCtx, a, failed)
 	if err != nil {

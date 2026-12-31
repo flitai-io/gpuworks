@@ -2,6 +2,7 @@ package standbyfence
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -77,12 +78,18 @@ func New(group *replicated.Group, rows replicated.Rows, standbyKey, freezeKey st
 	if err != nil {
 		return nil, err
 	}
+	if _, ok := standby.Confirmed(); !ok {
+		return nil, fmt.Errorf("standby_fence setting is malformed; refusing to boot unfenced")
+	}
 	freeze, err := replicated.New(group, rows, replicated.Spec[dto.WriteFreezeStatus]{
 		Key:   freezeKey,
 		Codec: freezeCodec,
 	})
 	if err != nil {
 		return nil, err
+	}
+	if _, ok := freeze.Confirmed(); !ok {
+		return nil, fmt.Errorf("write_freeze setting is malformed; refusing to boot unfrozen")
 	}
 	c.standby = standby
 	c.freeze = freeze
@@ -222,7 +229,9 @@ func (c *Controller) GateWorkers(workers []leaderterm.Worker) []leaderterm.Worke
 // Calling ActivateStandby when already active is a no-op that preserves the
 // original record without writing or recording a mutation audit.
 func (c *Controller) ActivateStandby(ctx context.Context, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.StandbyFenceStatus, error) {
-	_ = c.standby.Refresh()
+	if err := c.standby.Refresh(); err != nil {
+		return dto.StandbyFenceStatus{}, err
+	}
 	cur := c.StandbyStatus()
 	if !cur.Fenced {
 		return cur, nil
@@ -243,7 +252,9 @@ func (c *Controller) ActivateStandby(ctx context.Context, by string, write func(
 // preserves the original record without writing or recording a mutation audit.
 func (c *Controller) SetWriteFreeze(ctx context.Context, frozen bool, reason, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.WriteFreezeStatus, error) {
 	reason = strings.TrimSpace(reason)
-	_ = c.freeze.Refresh()
+	if err := c.freeze.Refresh(); err != nil {
+		return dto.WriteFreezeStatus{}, err
+	}
 	cur := c.WriteFreezeStatus()
 	if cur.Frozen == frozen && cur.Reason == reason {
 		return cur, nil

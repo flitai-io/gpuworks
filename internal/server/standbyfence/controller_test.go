@@ -183,3 +183,28 @@ func TestPlatformLimiterPrecedence(t *testing.T) {
 		t.Fatalf("after unfreeze = %+v, want Full", got)
 	}
 }
+
+func TestControllerRefusesBootOnMalformedSettings(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		key  store.SettingKey
+	}{
+		{"standby_fence", store.SettingStandbyFence},
+		{"write_freeze", store.SettingWriteFreeze},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st, err := store.Open(memdb.DSN(t, ""), bus.New())
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = st.Close() })
+			if err := st.SetSetting(tc.key, "{not valid json"); err != nil {
+				t.Fatal(err)
+			}
+			g := replicated.NewGroup(slog.New(slog.NewTextHandler(io.Discard, nil)))
+			if _, err := standbyfence.New(g, st, string(store.SettingStandbyFence), string(store.SettingWriteFreeze), nil); err == nil {
+				t.Fatalf("standbyfence.New succeeded with malformed %s row; must fail closed", tc.key)
+			}
+		})
+	}
+}

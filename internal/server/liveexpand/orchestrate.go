@@ -109,7 +109,13 @@ func (o *orchestrator) Adopt(ctx context.Context, req AdoptRequest) (resp AdoptR
 			if resp.ClusterID != "" {
 				obj = resp.ClusterID
 			}
-			o.adopt.Audit(ctx, "live_expand_adopt", obj, retErr)
+			auditCtx := ctx
+			var cancel context.CancelFunc
+			if retErr == nil {
+				auditCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+			}
+			o.adopt.Audit(auditCtx, "live_expand_adopt", obj, retErr)
 		}
 	}()
 	var backupBytes int64
@@ -169,7 +175,13 @@ func (o *orchestrator) Promote(ctx context.Context, req PromoteRequest) (resp Pr
 	}
 	defer func() {
 		if o.promote.Audit != nil {
-			o.promote.Audit(ctx, "live_expand_promote", caps.DatabaseAddress, retErr)
+			auditCtx := ctx
+			var cancel context.CancelFunc
+			if retErr == nil {
+				auditCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
+				defer cancel()
+			}
+			o.promote.Audit(auditCtx, "live_expand_promote", caps.DatabaseAddress, retErr)
 		}
 	}()
 	count, err := o.promote.Promote(ctx)
@@ -234,9 +246,21 @@ func ValidateAdoptAddresses(databaseAddr, enrollmentListen, publicURL, httpAddr 
 	if !strings.EqualFold(parsedURL.Hostname(), host) {
 		return "", "", fmt.Errorf("database_address host %q must match public_url host %q", host, parsedURL.Hostname())
 	}
+	enrHost, enrPort, err := net.SplitHostPort(enrollmentListen)
+	if err != nil {
+		return "", "", errors.New("listen requires host:port")
+	}
+	_ = enrHost
+	enrNum, err := strconv.Atoi(enrPort)
+	if err != nil || enrNum < 1 || enrNum > 65535 {
+		return "", "", errors.New("invalid listen port")
+	}
 	sessionPort := strconv.Itoa(num + 1)
-	for _, listener := range []string{enrollmentListen, httpAddr} {
-		if _, p, err := net.SplitHostPort(listener); err == nil && (p == port || p == sessionPort) {
+	if enrNum == num || enrNum == num+1 {
+		return "", "", errors.New("database and member session ports must differ from enrollment and HTTP ports")
+	}
+	if _, p, err := net.SplitHostPort(httpAddr); err == nil {
+		if httpNum, err := strconv.Atoi(p); err == nil && (httpNum == num || httpNum == num+1) {
 			return "", "", errors.New("database and member session ports must differ from enrollment and HTTP ports")
 		}
 	}

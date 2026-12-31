@@ -24,6 +24,8 @@ type unixPeerCredServer struct {
 	socketName string
 	listener   net.Listener
 	server     *http.Server
+	cancelBase context.CancelFunc
+	inFlight   sync.WaitGroup
 	closeMu    sync.Mutex
 	closed     bool
 }
@@ -32,8 +34,18 @@ type unixPeerCredServer struct {
 // socket at <dataDir>/<socketName> using /proc/self/fd/<dirfd>/<socketName>
 // so arbitrarily long data directory paths (>108 bytes) work reliably.
 func StartPeerCredServer(dataDir, socketName string, allowed func(uid uint32) bool, handler http.Handler, writeTimeout time.Duration, log *slog.Logger) (PeerCredServer, error) {
+	return StartPeerCredServerContext(context.Background(), dataDir, socketName, allowed, handler, writeTimeout, log)
+}
+
+// StartPeerCredServerContext is StartPeerCredServer with a base context for
+// incoming requests so server shutdown cancels in-flight handlers immediately
+// and Close waits for active handlers to finish before returning.
+func StartPeerCredServerContext(baseCtx context.Context, dataDir, socketName string, allowed func(uid uint32) bool, handler http.Handler, writeTimeout time.Duration, log *slog.Logger) (PeerCredServer, error) {
 	if strings.TrimSpace(dataDir) == "" || strings.TrimSpace(socketName) == "" || handler == nil {
 		return nil, nil
+	}
+	if baseCtx == nil {
+		baseCtx = context.Background()
 	}
 	if log == nil {
 		log = slog.Default()
@@ -72,13 +84,28 @@ func StartPeerCredServer(dataDir, socketName string, allowed func(uid uint32) bo
 	if writeTimeout <= 0 {
 		writeTimeout = 2 * time.Minute
 	}
+	reqBaseCtx, cancelBase := context.WithCancel(baseCtx)
+	s := &unixPeerCredServer{dirFile: dirFile, socketName: socketName, listener: peerListener, cancelBase: cancelBase}
+	trackedHandler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		s.closeMu.Lock()
+		if s.closed {
+			s.closeMu.Unlock()
+			w.WriteHeader(http.StatusServiceUnavailable)
+			return
+		}
+		s.inFlight.Add(1)
+		s.closeMu.Unlock()
+		defer s.inFlight.Done()
+		handler.ServeHTTP(w, r)
+	})
 	srv := &http.Server{
-		Handler:           handler,
+		Handler:           trackedHandler,
+		BaseContext:       func(net.Listener) context.Context { return reqBaseCtx },
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       15 * time.Second,
 		WriteTimeout:      writeTimeout,
 	}
-	s := &unixPeerCredServer{dirFile: dirFile, socketName: socketName, listener: peerListener, server: srv}
+	s.server = srv
 	go func() {
 		if err := srv.Serve(peerListener); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
 			log.Warn("admin socket server stopped", "socket", socketName, "err", err)
@@ -98,12 +125,16 @@ func (s *unixPeerCredServer) Close() error {
 	}
 	s.closed = true
 	s.closeMu.Unlock()
+	if s.cancelBase != nil {
+		s.cancelBase()
+	}
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
 	err := s.server.Shutdown(shutdownCtx)
 	if err != nil {
 		err = errors.Join(err, s.server.Close())
 	}
+	s.inFlight.Wait()
 	if unlinkErr := unix.Unlinkat(int(s.dirFile.Fd()), s.socketName, 0); unlinkErr != nil && !errors.Is(unlinkErr, syscall.ENOENT) {
 		err = errors.Join(err, unlinkErr)
 	}

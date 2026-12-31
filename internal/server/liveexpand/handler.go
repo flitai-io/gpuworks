@@ -9,17 +9,17 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
+	"sync/atomic"
 )
 
 // RegisterHandlers attaches the live-expansion endpoints to r. Mutating calls
-// (/expand/adopt, /expand/promote) are serialized under an internal mutex so
-// concurrent invocations cannot race.
+// (/expand/adopt, /expand/promote) are gated via a non-blocking atomic flag so
+// no mutex is held across blocking I/O and concurrent calls fail fast with 409.
 func RegisterHandlers(r RouteRegistrar, hooks Hooks) {
 	if r == nil || hooks == nil {
 		return
 	}
-	var opMu sync.Mutex
+	var opBusy atomic.Bool
 	r.Get("/expand/capabilities", func(w http.ResponseWriter, r *http.Request) {
 		WriteJSON(w, http.StatusOK, hooks.Capabilities(r.Context()))
 	})
@@ -38,8 +38,11 @@ func RegisterHandlers(r RouteRegistrar, hooks Hooks) {
 			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", "listen, public_url, and database_address are required")
 			return
 		}
-		opMu.Lock()
-		defer opMu.Unlock()
+		if !opBusy.CompareAndSwap(false, true) {
+			writeError(w, http.StatusConflict, "LIVE_EXPAND_IN_PROGRESS", "another live expansion operation is already in progress")
+			return
+		}
+		defer opBusy.Store(false)
 		resp, err := hooks.Adopt(r.Context(), req)
 		if err != nil {
 			writeHookError(w, err)
@@ -55,8 +58,11 @@ func RegisterHandlers(r RouteRegistrar, hooks Hooks) {
 				return
 			}
 		}
-		opMu.Lock()
-		defer opMu.Unlock()
+		if !opBusy.CompareAndSwap(false, true) {
+			writeError(w, http.StatusConflict, "LIVE_EXPAND_IN_PROGRESS", "another live expansion operation is already in progress")
+			return
+		}
+		defer opBusy.Store(false)
 		resp, err := hooks.Promote(r.Context(), req)
 		if err != nil {
 			writeHookError(w, err)

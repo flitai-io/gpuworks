@@ -208,12 +208,12 @@ func (s *Store) PromoteSingleMemberToCluster(ctx context.Context, sets []Migrati
 		}
 	}
 	s.NoteClusterSessionRoute(sessionRouteFromMembers(single.db.ID, selfAddr, members))
-	single.promoted.Store(true)
 	if key != "" {
 		if err := s.ClusterUpgradeFor(sets).Report(ctx, key); err != nil {
 			return nil, fmt.Errorf("report member upgrade capability: %w", err)
 		}
 	}
+	single.promoted.Store(true)
 	return members, nil
 }
 

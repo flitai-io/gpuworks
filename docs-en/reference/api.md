@@ -3139,6 +3139,8 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | tenant | member |
 | PATCH | `/api/v1/branding` | `settings.manage` | platform | administrator |
 | GET | `/api/v1/branding/options` | `settings.read` | platform | member |
+| GET | `/api/v1/cluster/standby` | `server.configure` | platform | administrator |
+| POST | `/api/v1/cluster/standby/activate` | `server.configure` | platform | administrator |
 | GET | `/api/v1/community/copies` | `templates.read` | catalog | member |
 | DELETE | `/api/v1/community/copies/{id}` | `templates.manage` | platform | administrator |
 | POST | `/api/v1/community/copies/{id}/clone` | `templates.manage` | platform | administrator |
@@ -3313,6 +3315,8 @@ The routes without an action are a closed list: routes outside management authen
 | GET | `/api/v1/logs/context` | `logs.read` | tenant | member |
 | GET | `/api/v1/logs/histogram` | `logs.read` | tenant | member |
 | GET | `/api/v1/logs/search` | `logs.read` | tenant | member |
+| GET | `/api/v1/maintenance/write-freeze` | `server.configure` | platform | administrator |
+| PUT | `/api/v1/maintenance/write-freeze` | `server.configure` | platform | administrator |
 | POST | `/api/v1/mcp` | `mcp.call` | tenant | member |
 | PUT | `/api/v1/mcp/settings` | `mcp.configure` | platform | administrator |
 | GET | `/api/v1/mcp/status` | `mcp.call` | tenant | member |

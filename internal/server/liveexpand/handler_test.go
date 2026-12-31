@@ -6,8 +6,10 @@ import (
 	"context"
 	"errors"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 	"time"
 )
@@ -195,5 +197,44 @@ func TestPostJSONErrorUnwrapsErrUnavailableAndPreservesParams(t *testing.T) {
 	se = nil
 	if !errors.As(err, &se) || se.Code != "ADMIN_SESSION_USER_REFUSED" || se.Status != http.StatusForbidden || se.Params["reason"] != "locked" {
 		t.Fatalf("PostJSON(/params) err = %v (se=%+v), want Params[reason]=locked", err, se)
+	}
+}
+
+func TestRegisterHandlersRejectsConcurrentOpWith409(t *testing.T) {
+	started := make(chan struct{})
+	release := make(chan struct{})
+	mux := testRouteMux{http.NewServeMux()}
+	RegisterHandlers(mux, &fakeHooks{
+		adoptFn: func(ctx context.Context, _ AdoptRequest) (AdoptResponse, error) {
+			close(started)
+			select {
+			case <-release:
+			case <-ctx.Done():
+				return AdoptResponse{}, ctx.Err()
+			}
+			return AdoptResponse{ClusterID: "c1"}, nil
+		},
+	})
+	body := `{"listen":"127.0.0.1:9443","public_url":"https://127.0.0.1:9443","database_address":"127.0.0.1:9001"}`
+	firstDone := make(chan int, 1)
+	go func() {
+		req := httptest.NewRequest(http.MethodPost, "/expand/adopt", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		firstDone <- rec.Code
+	}()
+	<-started
+	req2 := httptest.NewRequest(http.MethodPost, "/expand/adopt", strings.NewReader(body))
+	rec2 := httptest.NewRecorder()
+	mux.ServeHTTP(rec2, req2)
+	close(release)
+	if code := <-firstDone; code != http.StatusOK {
+		t.Fatalf("first adopt = %d, want 200", code)
+	}
+	if rec2.Code != http.StatusConflict || !strings.Contains(rec2.Body.String(), "LIVE_EXPAND_IN_PROGRESS") {
+		t.Fatalf("concurrent adopt = %d body=%s, want 409 LIVE_EXPAND_IN_PROGRESS", rec2.Code, rec2.Body.String())
+	}
+	if _, _, err := ValidateAdoptAddresses("10.0.0.1:9001", "not-a-host-port", "https://10.0.0.1:9443", "0.0.0.0:8800"); err == nil {
+		t.Fatal("ValidateAdoptAddresses accepted malformed enrollmentListen")
 	}
 }

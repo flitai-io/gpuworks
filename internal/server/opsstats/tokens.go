@@ -118,7 +118,7 @@ func (s *Service) StartTokenWrites(ctx context.Context, member func() int64) {
 // EnsureTokenWritesStarted calls StartTokenWrites once if it was deferred
 // during standby fencing.
 func (s *Service) EnsureTokenWritesStarted(ctx context.Context, member func() int64) {
-	if s == nil || s.tokens.started.Load() {
+	if s == nil || s.tokens == nil || !s.tokens.started.CompareAndSwap(false, true) {
 		return
 	}
 	s.StartTokenWrites(ctx, member)

@@ -57,10 +57,10 @@ func (a *App) memberAdminLabel() string {
 }
 
 func startAdminSessionServer(dataDir string, st *store.Store, memberLabel string, closure func() *messages.Refusal, log *slog.Logger) (adminSessionServer, error) {
-	return startAdminSessionServerWithExpand(dataDir, st, func() string { return memberLabel }, nil, closure, nil, log)
+	return startAdminSessionServerWithExpand(context.Background(), dataDir, st, func() string { return memberLabel }, nil, closure, nil, log)
 }
 
-func startAdminSessionServerWithExpand(dataDir string, st *store.Store, memberLabel func() string, isMember func() bool, closure func() *messages.Refusal, hooks liveexpand.Hooks, log *slog.Logger) (adminSessionServer, error) {
+func startAdminSessionServerWithExpand(baseCtx context.Context, dataDir string, st *store.Store, memberLabel func() string, isMember func() bool, closure func() *messages.Refusal, hooks liveexpand.Hooks, log *slog.Logger) (adminSessionServer, error) {
 	if strings.TrimSpace(dataDir) == "" || st == nil {
 		return nil, nil
 	}
@@ -71,7 +71,7 @@ func startAdminSessionServerWithExpand(dataDir string, st *store.Store, memberLa
 		liveexpand.RegisterHandlers(r, hooks)
 		timeout = 2 * time.Minute
 	}
-	return liveexpand.StartPeerCredServer(dataDir, adminSessionSocketName, adminSessionPeerAllowed, r, timeout, log)
+	return liveexpand.StartPeerCredServerContext(baseCtx, dataDir, adminSessionSocketName, adminSessionPeerAllowed, r, timeout, log)
 }
 
 func adminSessionHandler(st *store.Store, memberLabel func() string, isMember func() bool, closure func() *messages.Refusal, log *slog.Logger) http.HandlerFunc {

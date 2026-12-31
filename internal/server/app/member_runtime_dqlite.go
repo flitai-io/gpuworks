@@ -389,7 +389,7 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	var adminSock adminSessionServer
 	if a.cfg.DataDir != "" && (a.activeEnrollment() != nil || a.store.SingleMemberDatabaseState().Present) {
 		var sockErr error
-		adminSock, sockErr = startAdminSessionServerWithExpand(a.cfg.DataDir, a.store, a.memberAdminLabel, r.clusterMember, r.managementClosure, a.liveExpandHooks(ctx, r, failed), a.log)
+		adminSock, sockErr = startAdminSessionServerWithExpand(ctx, a.cfg.DataDir, a.store, a.memberAdminLabel, r.clusterMember, r.managementClosure, a.liveExpandHooks(ctx, r, failed), a.log)
 		if sockErr != nil {
 			stopLoops()
 			return nil, sockErr
@@ -407,8 +407,17 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 }
 
 func (r *memberRuntime) startMemberLoops(ctx context.Context, a *App, failed chan<- error) (func(), error) {
+	enr := a.activeEnrollment()
+	if enr != nil {
+		if err := enr.Start(ctx); err != nil {
+			return nil, err
+		}
+	}
 	stopSessions, err := a.routeClusterMemberSessions(ctx, a.memberSessions())
 	if err != nil {
+		if enr != nil {
+			_ = enr.Close(context.Background())
+		}
 		return nil, err
 	}
 	closeSessions := func() {
@@ -416,13 +425,6 @@ func (r *memberRuntime) startMemberLoops(ctx context.Context, a *App, failed cha
 			if err := stopSessions(); err != nil {
 				a.log.Warn("member session route did not close cleanly", "err", err)
 			}
-		}
-	}
-	enr := a.activeEnrollment()
-	if enr != nil {
-		if err := enr.Start(ctx); err != nil {
-			closeSessions()
-			return nil, err
 		}
 	}
 	var control sync.WaitGroup

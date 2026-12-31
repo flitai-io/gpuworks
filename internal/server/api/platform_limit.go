@@ -422,14 +422,14 @@ func (a *apiHandlers) platformGuard(routes chi.Routes) func(http.Handler) http.H
 			if signIn {
 				class = platformRecovery
 			}
-			management := !public && strings.HasPrefix(pattern, "/api/v1/")
+			management := !public && strings.HasPrefix(pattern, "/api/v1/") && !standbyBlockedNodeRoutes[r.Method+" "+pattern]
 			authenticated := false
 			allowed := false
 			switch {
 			case a.standbyFenced():
 				allowed = standbyAllows(r.Method, pattern, signIn)
 			case a.writeFrozen():
-				allowed = writeFreezeAllows(r.Method, pattern, class, signIn) && class.allows(limit.Access)
+				allowed = writeFreezeAllows(r.Method, pattern, r.URL.Path, r.URL.EscapedPath(), class, signIn) && class.allows(limit.Access)
 			default:
 				if class == platformReducing {
 					if management {

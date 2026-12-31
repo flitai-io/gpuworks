@@ -16,6 +16,11 @@ func StartPeerCredServer(string, string, func(uint32) bool, http.Handler, time.D
 	return nil, ErrUnavailable
 }
 
+// StartPeerCredServerContext is only supported on Linux.
+func StartPeerCredServerContext(context.Context, string, string, func(uint32) bool, http.Handler, time.Duration, *slog.Logger) (PeerCredServer, error) {
+	return nil, ErrUnavailable
+}
+
 // ListenTCPFreebind falls back to standard net.Listen on non-Linux platforms.
 func ListenTCPFreebind(ctx context.Context, addr string) (net.Listener, error) {
 	var lc net.ListenConfig

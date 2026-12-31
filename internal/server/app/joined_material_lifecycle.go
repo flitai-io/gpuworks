@@ -160,7 +160,9 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 		if err := server.Shutdown(shutdown); err != nil {
 			_ = server.Close()
 		}
-		closeConns(lns) // Shutdown leaves hijacked websocket connections open.
+		for _, ln := range lns { // Shutdown leaves hijacked websocket connections open.
+			ln.closeConns()
+		}
 		return nil
 	case err := <-errc:
 		a.markServerStopping()

@@ -32,9 +32,10 @@ var pathReaders = map[string]int{
 	// They name, count, limit or refuse a request, or pass it on; the routes
 	// behind them are in the inventories.
 	"api apiHandlers.countUsage":                     1,
-	"api apiHandlers.platformGuard":                  8,
+	"api apiHandlers.platformGuard":                  10,
 	"api apiHandlers.routingError":                   5,
 	"api apiHandlers.securityHeaders":                1,
+	"api apiHandlers.standbyGuard":                   6,
 	"api apiHandlers.streamConnectionTest":           1,
 	"api matchedPattern":                             1,
 	"api withHealthAuthBound":                        1,

@@ -11,6 +11,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -71,16 +72,27 @@ func standbyAllows(method, pattern string, signIn bool) bool {
 }
 
 // writeFreezeAllows enforces a strict allowlist during maintenance write-freeze:
-// data-plane inference (/v1, /serve, /playground/v1), existing agent sessions,
-// health/readiness probes, non-mutating reads, auth sign-in routes, and
-// PUT /api/v1/maintenance/write-freeze remain open; every other write (including
-// upkeep, reducing, recovery mutations, enrollment, and notices/read) is blocked.
-func writeFreezeAllows(method, pattern string, class platformClass, signIn bool) bool {
+// data-plane inference (/v1, /serve, /playground/v1 — excluding /v1/files and
+// /v1/batches mutations that write to gpuworks.db and batch-files/), existing
+// agent sessions, health/readiness probes, non-mutating reads, auth sign-in
+// routes, and PUT /api/v1/maintenance/write-freeze remain open; every other
+// write (including upkeep, reducing, recovery mutations, enrollment, and
+// notices/read) is blocked.
+func writeFreezeAllows(method, pattern, decodedPath, escapedPath string, class platformClass, signIn bool) bool {
 	key := method + " " + pattern
 	if key == "PUT /api/v1/maintenance/write-freeze" || signIn || standbyAuthRoutes[key] {
 		return true
 	}
 	if class == platformServe {
+		if method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions {
+			target := decodedPath
+			if _, rest, _, ok := inferenceapi.SplitServePath(escapedPath); ok {
+				target = rest
+			}
+			if target == "/v1/files" || strings.HasPrefix(target, "/v1/files/") || target == "/v1/batches" || strings.HasPrefix(target, "/v1/batches/") {
+				return false
+			}
+		}
 		return true
 	}
 	if key == "GET /api/v1/agent/connect" || key == "GET /healthz" || key == "GET /api/v1/healthz" || key == "GET /api/v1/readyz" || key == "GET /api/v1/entry-proof" {
@@ -144,22 +156,32 @@ func (a *apiHandlers) getClusterStandby(w http.ResponseWriter, _ *http.Request) 
 	writeJSON(w, http.StatusOK, status)
 }
 
+const maxWriteFreezeReasonRunes = 512
+
 func (a *apiHandlers) settingRowWriterWithRetry(by store.Audit) func(ctx context.Context, key, raw string, committed func()) error {
 	return func(ctx context.Context, key, raw string, committed func()) error {
 		return setSettingWithWriteRetry(ctx, a.d.Store.RuntimeBackend(), by, func(callCtx context.Context, audit store.Audit) error {
 			return a.d.Store.SettingRowWriterIfChanged(audit)(callCtx, key, raw, committed)
-		}, store.ClusterMembershipGrantTimeout)
+		}, settingsWriteRetryBudget)
 	}
 }
 
 func (a *apiHandlers) postClusterStandbyActivate(w http.ResponseWriter, r *http.Request) {
 	by := a.audit(r)
-	writer := a.settingRowWriterWithRetry(by)
+	baseWriter := a.settingRowWriterWithRetry(by)
 	if a.d.Health.Standby != nil {
+		wrote := false
+		writer := func(ctx context.Context, key, raw string, committed func()) error {
+			wrote = true
+			return baseWriter(ctx, key, raw, committed)
+		}
 		status, err := a.d.Health.Standby.ActivateStandby(r.Context(), by.ActorName, writer)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
+		}
+		if !wrote {
+			by.Mark.NoteUnchanged()
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, status)
@@ -176,7 +198,7 @@ func (a *apiHandlers) postClusterStandbyActivate(w http.ResponseWriter, r *http.
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := writer(r.Context(), string(store.SettingStandbyFence), string(raw), nil); err != nil {
+	if err := baseWriter(r.Context(), string(store.SettingStandbyFence), string(raw), nil); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
@@ -202,13 +224,26 @@ func (a *apiHandlers) putMaintenanceWriteFreeze(w http.ResponseWriter, r *http.R
 		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "frozen is required", map[string]any{"field": "frozen"})
 		return
 	}
+	reason := strings.TrimSpace(req.Reason)
+	if len([]rune(reason)) > maxWriteFreezeReasonRunes {
+		writeProductError(w, http.StatusBadRequest, ErrorFieldInvalid, "reason is too long", map[string]any{"field": "reason", "detail": "max 512 characters"})
+		return
+	}
 	by := a.audit(r)
-	writer := a.settingRowWriterWithRetry(by)
+	baseWriter := a.settingRowWriterWithRetry(by)
 	if a.d.Health.Standby != nil {
-		status, err := a.d.Health.Standby.SetWriteFreeze(r.Context(), *req.Frozen, req.Reason, by.ActorName, writer)
+		wrote := false
+		writer := func(ctx context.Context, key, raw string, committed func()) error {
+			wrote = true
+			return baseWriter(ctx, key, raw, committed)
+		}
+		status, err := a.d.Health.Standby.SetWriteFreeze(r.Context(), *req.Frozen, reason, by.ActorName, writer)
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
 			return
+		}
+		if !wrote {
+			by.Mark.NoteUnchanged()
 		}
 		w.Header().Set("Cache-Control", "no-store")
 		writeJSON(w, http.StatusOK, status)
@@ -217,7 +252,7 @@ func (a *apiHandlers) putMaintenanceWriteFreeze(w http.ResponseWriter, r *http.R
 	// Fallback for API-only test rigs built without app.
 	status := dto.WriteFreezeStatus{
 		Frozen:    *req.Frozen,
-		Reason:    strings.TrimSpace(req.Reason),
+		Reason:    reason,
 		UpdatedAt: a.clock().UTC().Format(time.RFC3339),
 		UpdatedBy: strings.TrimSpace(by.ActorName),
 	}
@@ -226,7 +261,7 @@ func (a *apiHandlers) putMaintenanceWriteFreeze(w http.ResponseWriter, r *http.R
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	if err := writer(r.Context(), string(store.SettingWriteFreeze), string(raw), nil); err != nil {
+	if err := baseWriter(r.Context(), string(store.SettingWriteFreeze), string(raw), nil); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}

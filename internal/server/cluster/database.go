@@ -139,7 +139,7 @@ type Database struct {
 	transportClusterID      string
 	transportCAFingerprint  string
 	transportKeyFingerprint string
-	hotSwap                 any
+	hotSwap                 any //nolint:unused // populated and read under linux && dqlite build tags
 }
 
 // PresentedCertificate is the member certificate this member's database

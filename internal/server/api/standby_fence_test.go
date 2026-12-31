@@ -24,7 +24,7 @@ import (
 
 func newStandbyAPITestServer(t *testing.T, initialFenced bool) (http.Handler, *store.Store, string, *standbyfence.Controller) {
 	t.Helper()
-	st, err := store.Open(memdb.DSN(t, ""), bus.New())
+	st, err := store.OpenWith(memdb.DSN(t, ""), bus.New(), store.OpenOptions{Audit: true})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -420,5 +420,74 @@ func TestWriteFreezeUnderLockedBaseLimiterStillBlocksReducingAndRecoveryWrites(t
 	// Unfreeze remains allowed.
 	if r := doAuthReq(h, http.MethodPut, "/api/v1/maintenance/write-freeze", loginBody.Token, `{"frozen":false}`); r.Code != http.StatusOK {
 		t.Fatalf("unfreeze under locked limiter = %d %s", r.Code, r.Body.String())
+	}
+}
+
+func TestStandbyAndWriteFreezeAuditNoOpV1BatchEntryProofAndEnroll(t *testing.T) {
+	h, st, token, _ := newStandbyAPITestServer(t, true)
+
+	// Single-server standby must refuse GET /api/v1/entry-proof with 503 CLUSTER_STANDBY_FENCED.
+	if r := doAuthReq(h, http.MethodGet, "/api/v1/entry-proof?nonce=0123456789abcdef", "", ""); r.Code != http.StatusServiceUnavailable || !strings.Contains(r.Body.String(), messages.ErrorClusterStandbyFenced) {
+		t.Fatalf("fenced GET /api/v1/entry-proof = %d body=%s, want 503 CLUSTER_STANDBY_FENCED", r.Code, r.Body.String())
+	}
+
+	// Activate twice with audit enabled: second no-op must not record AuditUnreported or duplicate events.
+	if r := doAuthReq(h, http.MethodPost, "/api/v1/cluster/standby/activate", token, ""); r.Code != http.StatusOK {
+		t.Fatalf("first activate = %d body=%s", r.Code, r.Body.String())
+	}
+	if r := doAuthReq(h, http.MethodPost, "/api/v1/cluster/standby/activate", token, ""); r.Code != http.StatusOK {
+		t.Fatalf("second activate = %d body=%s", r.Code, r.Body.String())
+	}
+
+	// Over-long write-freeze reason (>512 chars) -> 400 FIELD_INVALID.
+	tooLong := `{"frozen":true,"reason":"` + strings.Repeat("x", 513) + `"}`
+	if r := doAuthReq(h, http.MethodPut, "/api/v1/maintenance/write-freeze", token, tooLong); r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), api.ErrorFieldInvalid) {
+		t.Fatalf("overlong reason = %d body=%s, want 400 FIELD_INVALID", r.Code, r.Body.String())
+	}
+
+	// Enable write-freeze twice (second is no-op) with audit enabled.
+	if r := doAuthReq(h, http.MethodPut, "/api/v1/maintenance/write-freeze", token, `{"frozen":true,"reason":"cutover"}`); r.Code != http.StatusOK {
+		t.Fatalf("first freeze = %d body=%s", r.Code, r.Body.String())
+	}
+	if r := doAuthReq(h, http.MethodPut, "/api/v1/maintenance/write-freeze", token, `{"frozen":true,"reason":"cutover"}`); r.Code != http.StatusOK {
+		t.Fatalf("second freeze = %d body=%s", r.Code, r.Body.String())
+	}
+
+	// Under write-freeze, /v1/files and /v1/batches write endpoints must be blocked (403 MAINTENANCE_WRITE_FROZEN)
+	// while inference (/v1/chat/completions) and GET /v1/files remain open.
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodPost, "/v1/files"},
+		{http.MethodDelete, "/v1/files/f-1"},
+		{http.MethodPost, "/v1/batches"},
+		{http.MethodPost, "/v1/batches/b-1/cancel"},
+		{http.MethodPost, "/serve/qwen/v1/files"},
+		{http.MethodDelete, "/serve/qwen/v1/files/f-1"},
+		{http.MethodPost, "/serve/qwen/v1/batches"},
+		{http.MethodPost, "/serve/qwen/v1/batches/b-1/cancel"},
+		{http.MethodPost, "/v1/%66iles"},
+		{http.MethodPost, "/v1/%62atches"},
+	} {
+		r := doAuthReq(h, tc.method, tc.path, "", "{}")
+		if r.Code != http.StatusForbidden || !strings.Contains(r.Body.String(), messages.ErrorMaintenanceWriteFrozen) {
+			t.Errorf("frozen %s %s = %d body=%s, want 403 MAINTENANCE_WRITE_FROZEN", tc.method, tc.path, r.Code, r.Body.String())
+		}
+	}
+	if r := doAuthReq(h, http.MethodGet, "/v1/files", "", ""); r.Code != http.StatusOK {
+		t.Errorf("frozen GET /v1/files = %d body=%s, want 200", r.Code, r.Body.String())
+	}
+	if r := doAuthReq(h, http.MethodPost, "/v1/chat/completions", "", `{}`); r.Code != http.StatusOK {
+		t.Errorf("frozen POST /v1/chat/completions = %d body=%s, want 200", r.Code, r.Body.String())
+	}
+	if r := doAuthReq(h, http.MethodPost, "/serve/qwen/v1/chat/completions", "", `{}`); r.Code != http.StatusOK {
+		t.Errorf("frozen POST /serve/qwen/v1/chat/completions = %d body=%s, want 200", r.Code, r.Body.String())
+	}
+
+	// Agent enrollment POST under write-freeze must return 403 MAINTENANCE_WRITE_FROZEN, not 401.
+	if r := doAuthReq(h, http.MethodPost, "/api/v1/kube/enroll", "", `{}`); r.Code != http.StatusForbidden || !strings.Contains(r.Body.String(), messages.ErrorMaintenanceWriteFrozen) {
+		t.Fatalf("frozen POST /api/v1/kube/enroll = %d body=%s, want 403 MAINTENANCE_WRITE_FROZEN", r.Code, r.Body.String())
+	}
+
+	if counters, ok := st.AuditCounters(); !ok || counters.Unreported != 0 {
+		t.Fatalf("AuditCounters = (%+v, %v), want Unreported=0", counters, ok)
 	}
 }
