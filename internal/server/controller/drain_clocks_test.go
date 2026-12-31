@@ -23,6 +23,12 @@ func (d *drainClocks) of(dep uint) map[string]time.Time {
 func (d *drainClocks) startedAt(dep uint, instance string, at time.Time) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	if d.byDep == nil {
+		d.byDep = map[uint]map[string]time.Time{}
+	}
+	if d.byDep[dep] == nil {
+		d.byDep[dep] = map[string]time.Time{}
+	}
 	d.byDep[dep][instance] = at
 }
 

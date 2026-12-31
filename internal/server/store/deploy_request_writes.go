@@ -35,7 +35,36 @@ func (s *Store) SetDeploymentStateContext(ctx context.Context, a Audit, id uint,
 		if result.RowsAffected == 0 {
 			return ErrStateChanged
 		}
-		rec.afterCommit(func() { s.publishDeployment(tenant, id, "state:"+string(state)) })
+		var releasedByRole map[string]int
+		if state != DeployActive {
+			var resRows []PDGPUReservation
+			if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Find(&resRows).Error; err != nil {
+				return err
+			}
+			if len(resRows) > 0 {
+				releasedByRole = map[string]int{}
+				for _, r := range resRows {
+					releasedByRole[r.Role]++
+				}
+				if err := acrossTenants(tx).db.Where("deployment_id = ?", id).Delete(&PDGPUReservation{}).Error; err != nil {
+					return err
+				}
+			}
+		}
+		rec.afterCommit(func() {
+			s.publishDeployment(tenant, id, "state:"+string(state))
+			if len(releasedByRole) > 0 {
+				reason := "deployment_stopped"
+				if state == DeployDeleting {
+					reason = "deployment_deleted"
+				}
+				for role, n := range releasedByRole {
+					s.AddDeploymentEventCode(tenant, id, EventKindLifecycle, EventPDGPUReservationReleased, map[string]any{
+						"role": role, "count": n, "reason": reason,
+					})
+				}
+			}
+		})
 		if current.State == state {
 			rec.unchanged()
 			return nil

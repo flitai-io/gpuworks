@@ -1186,6 +1186,14 @@ Isolates the frontend UI component kit (Zeron + `ui-kit/` wrappers retiring lega
 
 **Status** Accepted
 
+## ADR 0159
+
+PD roles scale by count (`PUT /api/v1/deployments/{id}/pd/scale` with `from`/`to` optimistic concurrency and idempotent retries), drain start and deadline timestamps are persisted on instances (default 300s, up to 3600s), `GET /monitor/deployments/{id}` gains `window=60s|5m` and per-role `pd.roles[]` fact signals (including `ttft_p95_ms`/`prefill_p95_ms`), and full-card swaps reserve released whole cards in `pd_gpu_reservations` coordinated with the unified card ledger (including compute container `card_claims`)
+
+[Decision record](0159-pd-role-scaling-by-count.md) · 2026-12-24
+
+**Status** Accepted, being implemented
+
 ## ADR 0173
 
 Compute containers are a native platform feature; SSH goes through one gateway; container ports are dialed inside the network namespace
@@ -1503,6 +1511,8 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: ed5212c01963ac7331fb6d8698d505e480a3f6e2b439197dc776a14bea73a2f9 ## ADR 0157 -->
 
 <!-- translation-source-sha256: a131ae32ccdaa65253ed1cda31e648f793329f4278629ff8b6a55c729375ce31 ## ADR 0158 -->
+
+<!-- translation-source-sha256: aca0f77d2442e582c7b51916aaf02787cb11508e205803b6bbe4781e7fc3c14b ## ADR 0159 -->
 
 <!-- translation-source-sha256: 3418c25753c82600379f653f96e3ff689f9fe48f5d026d7b11ceec29baee4ea2 ## ADR 0173 -->
 

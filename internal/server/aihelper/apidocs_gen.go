@@ -245,7 +245,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/models/{}/logo": "模型 logo 图片",
 
-	"/api/v1/monitor/deployments/{}": "服务监控快照；`range` 为 `15m/1h/6h/24h/168h`（默认 `1h`），也可使用 `from`+`to`。含请求、延迟、副本、`health`、供日志查询的 `log_instances`、指标来源 `sources`（engine/gateway）；PD 另有 `pd` 的降级、Prefill 统计与 `kv_transfer`。未知部署 404；已删除的部署 404 `MONITOR_DEPLOYMENT_DELETED`，`params` 含 `deployment_id`、`name`、`served_name`。见[服务监控返回值](#服务监控返回值)",
+	"/api/v1/monitor/deployments/{}": "服务监控快照；`range` 为 `15m/1h/6h/24h/168h`（默认 `1h`），也可使用 `from`+`to`；另可选 `window=60s|5m`（默认 `5m`，非法值 400 `MONITOR_RANGE_INVALID`）控制 PD 按角色信号窗口。含请求、延迟、副本、`health`、供日志查询的 `log_instances`、指标来源 `sources`（engine/gateway）；PD 另有 `pd` 的降级、Prefill 统计、`kv_transfer` 与按角色聚合的 `pd.roles[]`（`running`、`waiting`、`queue_p95_ms`、`ttft_p95_ms`、`prefill_p95_ms`、`kv_usage`、`tpot_p95_ms`、`as_of`、`reporting_instances`，无数据时为 `null`）。未知部署 404；已删除的部署 404 `MONITOR_DEPLOYMENT_DELETED`，`params` 含 `deployment_id`、`name`、`served_name`。见[服务监控返回值](#服务监控返回值)",
 
 	"/api/v1/monitor/deployments/{}/latency": "`range` 内完整回复的端到端延迟、阶段耗时与生成速度：`requests` 为数量，`end_to_end`、`segments` 含 `mean_ms/p50_ms/p95_ms`；`speeds` 含 `prefill_tok_s/thinking_tok_s/answering_tok_s/decode_tok_s`。不受日志抽样影响。见[延迟汇总口径](#延迟汇总口径)",
 

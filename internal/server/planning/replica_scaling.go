@@ -352,7 +352,14 @@ func (s Scaling) AutoPDRoles(dep *store.Deployment, current *PDPlacement, roles 
 	if err != nil {
 		return err
 	}
-	chosen, counts, ok := ChoosePDUnits(facts, needs, fixed, dep.PlacementStrategy, func(map[string][]PDUnit) string { return "" })
+	strategy := dep.PlacementStrategy
+	if mode.SameNode {
+		strategy = store.PlacementBinpack
+	}
+	facts.PeerMemory = mode.PeerMemory
+	facts.RuntimeFeature = mode.RuntimeFeature
+	facts.UCXNetlinkAffects = mode.UCXNetlinkAffects()
+	chosen, counts, ok := ChoosePDUnits(facts, needs, fixed, strategy, func(map[string][]PDUnit) string { return "" })
 	if !ok {
 		return scaleErr(ScaleConflict, UnitPlacementNone(counts))
 	}

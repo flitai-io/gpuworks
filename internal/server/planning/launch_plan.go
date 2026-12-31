@@ -55,6 +55,10 @@ type LaunchRequest struct {
 	// ExcludeDeploymentID previews the node without that deployment's
 	// instances (Input.ExcludeDeploymentID).
 	ExcludeDeploymentID uint
+	// ReservationDeploymentID and ReservationRole exempt this PD role's own
+	// GPU swap reservations during launch planning (ADR 0159).
+	ReservationDeploymentID uint
+	ReservationRole         string
 	// ExcludeInstanceUUID previews the node without that one instance
 	// (Input.ExcludeInstanceUUID).
 	ExcludeInstanceUUID string
@@ -462,7 +466,9 @@ func launchInput(st LaunchPlanReader, req LaunchRequest) (Input, error) {
 		RuntimeImageCached:   runtimeImageCached(st, req),
 		ManagedDirBytes:      deploy.ManagedDirBytes(req.Selection.Dirs),
 		Unloaded:             req.Unloaded,
-		ExcludeDeploymentID:  req.ExcludeDeploymentID,
+		ExcludeDeploymentID:     req.ExcludeDeploymentID,
+		ReservationDeploymentID: req.ReservationDeploymentID,
+		ReservationRole:         req.ReservationRole,
 		ExcludeInstanceUUID:  req.ExcludeInstanceUUID,
 		DeploymentID:         req.Source.DeploymentID,
 		YieldPolicy:          req.YieldPolicy,

@@ -76,6 +76,17 @@ func HeldGPUs(st HeldGPUsReader, policy string) (map[uint]map[int]bool, error) {
 			markHeld(held, node, index)
 		}
 	}
+	if rr, ok := st.(fleetPDGPUReservationReader); ok {
+		reservations, err := rr.ActivePDGPUReservationsByNode()
+		if err != nil {
+			return nil, err
+		}
+		for node, rows := range reservations {
+			for _, r := range rows {
+				markHeld(held, node, r.GPUIndex)
+			}
+		}
+	}
 	reserved := reservedAgainst(st, policy)
 	if reserved == nil {
 		return held, nil

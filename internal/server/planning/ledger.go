@@ -233,6 +233,11 @@ type ledgerView struct {
 	// it shares its cards by yield policy, but not with the deployment
 	// being placed (reservedAgainst).
 	reserved func(*store.Instance) bool
+	// reservationDep and reservationRole identify the PD deployment and role
+	// being planned so its own GPU reservations stay available to it while
+	// blocking all other deployments and roles (ADR 0159).
+	reservationDep  uint
+	reservationRole string
 }
 
 func (v ledgerView) excludes(in *store.Instance) bool {
@@ -390,6 +395,11 @@ func gpuAllocations(st GPUAllocationsReader, node *store.Node, view ledgerView) 
 	allocations := allocateInstances(st, node, instances, view, newResidues(st), func(in *store.Instance) bool { return chargesResidue(st, in) })
 	claims, _ := st.CardClaimsForNode(node.ID)
 	chargeCardClaims(allocations, node, claims)
+	if rr, ok := st.(pdGPUReservationReader); ok {
+		if reservations, err := rr.ActivePDGPUReservationsForNode(node.ID); err == nil {
+			chargePDGPUReservations(allocations, node, reservations, view.reservationDep, view.reservationRole)
+		}
+	}
 	return allocations
 }
 

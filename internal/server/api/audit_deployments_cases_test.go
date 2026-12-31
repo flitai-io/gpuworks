@@ -29,6 +29,7 @@ func init() {
 	auditCases["POST /api/v1/deployments/{id}/image-sources/refresh"] = deploymentImageSourcesRefreshCases()
 	auditCases["PUT /api/v1/deployments/{id}/node-replacement"] = deploymentSimpleSettingCases("/node-replacement", `{"after_sec":300}`)
 	auditCases["PUT /api/v1/deployments/{id}/pd"] = deploymentPDCases()
+	auditCases["PUT /api/v1/deployments/{id}/pd/scale"] = deploymentPDScaleCases()
 	auditCases["PUT /api/v1/deployments/{id}/placement-mode"] = deploymentPlacementModeCases()
 	auditCases["PUT /api/v1/deployments/{id}/replicas"] = deploymentSimpleSettingCases("/replicas", `{"replicas":2}`)
 	auditCases["PUT /api/v1/deployments/{id}/requirements"] = deploymentRequirementsCases()
@@ -377,6 +378,26 @@ func deploymentPDCases() []auditCase {
 					d.Placement = `{"pd":{"mode":"vllm-nixl","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pd-a"}]},"decode":{"tp":1,"units":[{"node_uuid":"pd-b"}]}}}}`
 				})
 				return fmt.Sprintf("/api/v1/deployments/%d/pd", dep.ID), `{"fallback":"decode"}`, deploymentObject(dep)
+			},
+		}
+	}
+	return []auditCase{one("default tenant", false), one("second tenant", true)}
+}
+
+func deploymentPDScaleCases() []auditCase {
+	one := func(label string, secondTenant bool) auditCase {
+		return auditCase{
+			storage: label,
+			deps:    func(d *Deps) { d.Online = func(string) bool { return true } },
+			request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
+				tenant, ownerID := auditTenantActor(t, rig, secondTenant)
+				na := seedAuditNode(t, rig.st, "pds-a")
+				nb := seedAuditNode(t, rig.st, "pds-b")
+				dep := seedAuditDeployment(t, rig.st, tenant, ownerID, na, seedAuditModel(t, rig.st, "org/pd-scale-model"), func(d *store.Deployment) {
+					d.NodeIDs = fmt.Sprintf("[%d,%d]", na.ID, nb.ID)
+					d.Placement = `{"pd":{"mode":"vllm-nixl-ucx","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"pds-a"}]},"decode":{"tp":1,"units":[{"node_uuid":"pds-b"}]}}}}`
+				})
+				return fmt.Sprintf("/api/v1/deployments/%d/pd/scale", dep.ID), `{"roles":{"prefill":{"from":1,"to":0}}}`, deploymentObject(dep)
 			},
 		}
 	}

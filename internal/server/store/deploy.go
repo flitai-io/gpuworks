@@ -410,6 +410,24 @@ const (
 	// instance's state from its timeline (residency, the usage report) do not
 	// read it.
 	instanceEventEarlierAttemptEnded = "INSTANCE_EARLIER_ATTEMPT_ENDED"
+	// instanceEventDrainCompleted and instanceEventDrainTimedOut record the
+	// end of an instance's drain with its waited duration and, on timeout,
+	// how much work was still in flight when cut (ADR 0159).
+	instanceEventDrainCompleted = "INSTANCE_DRAIN_COMPLETED"
+	instanceEventDrainTimedOut  = "INSTANCE_DRAIN_TIMED_OUT"
+)
+
+// Drain timeout bounds for per-request PD scaling and default drains (ADR 0159).
+const (
+	DefaultDrainTimeoutSec = 300
+	MaxDrainTimeoutSec     = 3600
+	DefaultDrainTimeout    = DefaultDrainTimeoutSec * time.Second
+)
+
+// Exported drain outcome timeline event codes (ADR 0159).
+const (
+	EventInstanceDrainCompleted = instanceEventDrainCompleted
+	EventInstanceDrainTimedOut  = instanceEventDrainTimedOut
 )
 
 // Event kinds carried in InstanceEvent.Kind. The schema reserved `schedule`
@@ -473,6 +491,9 @@ func (s *Store) createInstance(tx *gorm.DB, i *Instance) (InstanceEvent, error) 
 	}
 	i.TenantID = tenant
 	if err := refuseHeldCards(tx, i); err != nil {
+		return InstanceEvent{}, err
+	}
+	if err := claimReservedCards(tx, i); err != nil {
 		return InstanceEvent{}, err
 	}
 	if err := stampDeploymentSleep(tx, i); err != nil {

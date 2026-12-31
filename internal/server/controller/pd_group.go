@@ -167,6 +167,8 @@ func (c *Controller) planPDRank(ctx context.Context, deployment *unitDeployment,
 		return nil, planning.PDRecord{}, nil, err
 	}
 	pd.placement.RankLaunch(pd.mode, launch.role, launch.unit, launch.rank.Rank, topology, launch.ports).Apply(&req)
+	req.ReservationDeploymentID = dep.ID
+	req.ReservationRole = launch.role
 	plan, refusal, err := c.planInstanceLaunch(ctx, dep, node, req, templateLayer)
 	if err != nil {
 		return nil, planning.PDRecord{}, nil, err

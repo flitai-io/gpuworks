@@ -157,5 +157,12 @@ func setDeploymentReplicaUnits(tx *gorm.DB, id uint, patch ReplicaUnitsPatch) (T
 	if dep.NodeID != patch.NodeID {
 		updates["master_addr"] = ""
 	}
-	return dep.TenantID, acrossTenants(tx).db.Model(&Deployment{}).Where("id = ?", id).Updates(updates).Error
+	res := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND placement = ?", id, patch.From).Updates(updates)
+	if res.Error != nil {
+		return 0, res.Error
+	}
+	if res.RowsAffected == 0 {
+		return 0, ErrStateChanged
+	}
+	return dep.TenantID, nil
 }

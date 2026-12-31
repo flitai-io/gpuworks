@@ -337,6 +337,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Post("/deployments/{id}/stop", a.stopDeployment)
 			r.Post("/deployments/{id}/start", a.startDeployment)
 			r.Put("/deployments/{id}/pd", a.updatePD)
+			r.Put("/deployments/{id}/pd/scale", a.scalePD)
 			r.Put("/deployments/{id}/replicas", a.scaleReplicas)
 			r.Post("/deployments/{id}/restart", a.restartDeployment)
 			r.Post("/deployments/{id}/units/retry", a.retryUnit)

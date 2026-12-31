@@ -287,6 +287,27 @@ Open **Scale roles** in deployment details to change the instances for each role
   This differs from still expecting P instances but falling back or returning 503 according to `fallback` when P fails.
 - `sglang-nvidia-nixl-ucx`, `sglang-hygon-mooncake-rdma`, `sglang-nvidia-mooncake-rdma`, `sglang-ppu-mooncake-ipc`, `sglang-ppu-mooncake-rdma`, and `vllm-ppu-mooncake-rdma` require instances to remain for both P and D.
 
+#### Scaling by Count and External Autoscalers (ADR 0159)
+
+External controllers (such as a sidecar autoscaler) should use `PUT /api/v1/deployments/{id}/pd/scale` to adjust P and D counts independently without overwriting the full unit list:
+
+```json
+PUT /api/v1/deployments/12/pd/scale
+{
+  "roles": {
+    "prefill": { "from": 3, "to": 2 },
+    "decode":  { "from": 4, "to": 5 }
+  },
+  "drain_timeout_seconds": 900,
+  "reason": "decode kv_usage 0.93 for 3m"
+}
+```
+
+- **Idempotent and concurrency-safe**: returns 200 with no changes when all roles already equal `to`, applies when all equal `from`, and returns 409 `PD_SCALE_COUNT_MISMATCH` otherwise.
+- **Drain and convergence**: shrink victims are chosen in priority order (unfilled slots → not running → asleep → fewest in-flight including pending KV handoffs → newest) and marked draining atomically with persisted `drain_deadline` (0–3600s, default 300s, keeping the 3s minimum grace) across restarts and failovers. Deployment details expose `draining` and `nearest_drain_deadline` under `pd.roles[]`: the change has converged when every role has `ready == desired && draining == 0`, while `units[].retry_exhausted == true` signals an operator alert rather than waiting forever.
+- **Full-card swaps and GPU holds**: when no free cards remain and one role shrinks while another grows, the platform holds the released whole cards in `pd_gpu_reservations` for the growing role (10 minutes after cards become free; released immediately on `retry_exhausted` by default, configurable via deployment policy `pd_reservation_release_on_retry_exhausted`). Externally leased nodes return 409 `PD_SCALE_RESERVE_EXTERNAL_LEASE`.
+- **Per-role monitoring signals**: poll `GET /api/v1/monitor/deployments/{id}?window=60s` (or `5m`) and inspect `pd.roles[]` (`running`, `waiting`, `queue_p95_ms`, `ttft_p95_ms`, `prefill_p95_ms`, `kv_usage` in 0–1, `tpot_p95_ms`, `as_of`, and `reporting_instances`). Missing signals are `null`; hold off on scaling when `partial == true` or `as_of` is stale.
+
 ### Retry an Instance
 
 Once an instance reaches the consecutive failure limit, the platform stops recreating it. Deployment details show its failure count and latest reason and provide
@@ -387,7 +408,7 @@ By default, evaluations measure end-to-end performance through the gateway. If y
 
 <!-- translation-source-sha256: e11cfd2a94a9df70a3233394de85be27db77a076401389e617e7e8babb2f7889 ### Self-Check -->
 
-<!-- translation-source-sha256: b7a0ac55c8b6bae852bec069bdab53c4ebbb8d416a294baa2b54a0625ca298b1 ### Scale -->
+<!-- translation-source-sha256: 2140f8f35e8e221e6167b407865a8769f32b14562e1ca36f78ba22ff6e304fa3 ### Scale -->
 
 <!-- translation-source-sha256: ae0d77ab05d39213fde4ab7a5b99a2e8c55975c7c1749db2a7251bf41e79b497 ### Retry an Instance -->
 

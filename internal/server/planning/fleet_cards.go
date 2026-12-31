@@ -118,7 +118,7 @@ func FleetCards(st FleetCardsReader, nodes []store.Node) (*FleetLedger, error) {
 	}
 	for i := range nodes {
 		node := &nodes[i]
-		out.Cards[node.ID] = nodeCards(st, node, charge.byNode[node.ID], charge.claims[node.ID], charge.residue, charge.sleeper, charge.reported)
+		out.Cards[node.ID] = nodeCards(st, node, charge.byNode[node.ID], charge.claims[node.ID], charge.reservations[node.ID], charge.residue, charge.sleeper, charge.reported)
 	}
 	return out, nil
 }
@@ -156,6 +156,7 @@ func FleetAllocations(st FleetAllocationsReader, nodes []store.Node, instances [
 		node := &nodes[i]
 		out[node.ID] = allocateInstances(st, node, charge.byNode[node.ID], ledgerView{}, charge.residue, charge.sleeper)
 		chargeCardClaims(out[node.ID], node, charge.claims[node.ID])
+		chargePDGPUReservations(out[node.ID], node, charge.reservations[node.ID], 0, "")
 	}
 	return out, nil
 }
@@ -164,11 +165,12 @@ func FleetAllocations(st FleetAllocationsReader, nodes []store.Node, instances [
 // nodes: the instances by node, how a sleeper is told and what its residue
 // is sized from, all derived from rows read once for the fleet.
 type fleetCharge struct {
-	byNode   map[uint][]store.Instance
-	claims   map[uint]map[int]string
-	residue  *residues
-	sleeper  func(*store.Instance) bool
-	reported func(*store.Instance) (int, uint64)
+	byNode       map[uint][]store.Instance
+	claims       map[uint]map[int]string
+	reservations map[uint][]store.PDGPUReservation
+	residue      *residues
+	sleeper      func(*store.Instance) bool
+	reported     func(*store.Instance) (int, uint64)
 }
 
 // newFleetCharge prepares the charge of instances against the fleet. The
@@ -225,9 +227,16 @@ func newFleetCharge(st FleetAllocationsReader, instances []store.Instance, deplo
 	if err != nil {
 		return nil, err
 	}
+	var reservations map[uint][]store.PDGPUReservation
+	if rr, ok := st.(fleetPDGPUReservationReader); ok {
+		reservations, err = rr.ActivePDGPUReservationsByNode()
+		if err != nil {
+			return nil, err
+		}
+	}
 	residue := newResidues(st)
 	residue.known = func(deploymentID uint) float64 { return modelParams(byModel[modelOf[deploymentID]]) }
-	return &fleetCharge{byNode: byNode, claims: claims, residue: residue, sleeper: sleeper, reported: reported}, nil
+	return &fleetCharge{byNode: byNode, claims: claims, reservations: reservations, residue: residue, sleeper: sleeper, reported: reported}, nil
 }
 
 // NodeCards is one node's cards, as FleetCards gives them, from that node's
@@ -243,15 +252,23 @@ func NodeCards(st GPUAllocationsReader, node *store.Node) ([]FleetCard, error) {
 	if err != nil {
 		return nil, err
 	}
-	return nodeCards(st, node, rows, claims, newResidues(st), sleeper, reported), nil
+	var reservations []store.PDGPUReservation
+	if rr, ok := st.(pdGPUReservationReader); ok {
+		reservations, err = rr.ActivePDGPUReservationsForNode(node.ID)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return nodeCards(st, node, rows, claims, reservations, newResidues(st), sleeper, reported), nil
 }
 
 // nodeCards charges a node's instances (rows) to its cards - the arithmetic
 // of the ledger, allocateInstances and occupantsOf - with what a card shows
 // besides.
-func nodeCards(st deploymentReader, node *store.Node, rows []store.Instance, claims map[int]string, residue *residues, sleeper func(*store.Instance) bool, reported func(*store.Instance) (int, uint64)) []FleetCard {
+func nodeCards(st deploymentReader, node *store.Node, rows []store.Instance, claims map[int]string, reservations []store.PDGPUReservation, residue *residues, sleeper func(*store.Instance) bool, reported func(*store.Instance) (int, uint64)) []FleetCard {
 	allocations := allocateInstances(st, node, rows, ledgerView{}, residue, sleeper)
 	chargeCardClaims(allocations, node, claims)
+	chargePDGPUReservations(allocations, node, reservations, 0, "")
 	occupants := occupantsOf(st, node, rows, residue, sleeper)
 	cards := make([]FleetCard, 0, len(node.GPUs))
 	for _, gpu := range node.OwnedGPUs() {

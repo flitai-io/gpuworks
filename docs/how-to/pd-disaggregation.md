@@ -283,6 +283,27 @@ P 与 D 并发收到请求，网关不等 prefill，与 `sglang-nvidia-nixl-ucx`
   这与仍期望 P 实例、但 P 故障时按 `fallback` 选择降级或返回 503 不同。
 - `sglang-nvidia-nixl-ucx`、`sglang-hygon-mooncake-rdma`、`sglang-nvidia-mooncake-rdma`、`sglang-ppu-mooncake-ipc`、`sglang-ppu-mooncake-rdma`、`vllm-ppu-mooncake-rdma` 的 P、D 都必须保留实例。
 
+#### 按数量独立扩缩与外部弹性控制器（ADR 0159）
+
+外部控制器（如旁路弹性扩缩脚本）应使用 `PUT /api/v1/deployments/{id}/pd/scale` 按数量独立调整 P 与 D，而不要覆盖整个实例列表：
+
+```json
+PUT /api/v1/deployments/12/pd/scale
+{
+  "roles": {
+    "prefill": { "from": 3, "to": 2 },
+    "decode":  { "from": 4, "to": 5 }
+  },
+  "drain_timeout_seconds": 900,
+  "reason": "decode kv_usage 0.93 for 3m"
+}
+```
+
+- **幂等与并发安全**：所有角色已等于 `to` 时返回 200 且不做改动；所有角色等于 `from` 时执行；其他情况返回 409 `PD_SCALE_COUNT_MISMATCH`。
+- **排水与收敛**：缩容按「未填充槽位 → 未就绪 → 休眠 → 在途最少（含未取 KV）→ 最新」挑选实例并原子写入 `drain_deadline`（0–3600s，默认 300s，保留 3s 最短宽限），重启或换主后截止时间不变。部署详情 `pd.roles[]` 给出 `draining` 与 `nearest_drain_deadline`：当所有角色满足 `ready == desired && draining == 0` 即已收敛；`units[].retry_exhausted == true` 时应告警而非无限等待。
+- **满卡切换与卡保留**：当集群无空闲卡且同时缩一个角色、扩另一个角色时，平台为新角色保留本次释放的整卡（`pd_gpu_reservations`，腾空后保持 10 分钟，默认在目标单元重试耗尽时立即释放，可通过部署策略 `pd_reservation_release_on_retry_exhausted` 配置）。外部平台租借的节点返回 409 `PD_SCALE_RESERVE_EXTERNAL_LEASE`。
+- **按角色观测信号**：轮询 `GET /api/v1/monitor/deployments/{id}?window=60s`（或 `5m`）读取 `pd.roles[]` 的 `running`、`waiting`、`queue_p95_ms`、`ttft_p95_ms`、`prefill_p95_ms`、`kv_usage`（0–1）、`tpot_p95_ms`、`as_of` 与 `reporting_instances`。无数据时为 `null`；若 `partial == true` 或 `as_of` 过期，外部控制器应保持不动。
+
 ### 重试一个实例
 
 一个实例连续失败达到上限后平台不再重建，部署详情会列出它的失败次数与最后一次原因，并给出

@@ -35,6 +35,7 @@ func TestGrowthWritesAreTheDecidedOnes(t *testing.T) {
 		"PUT /api/v1/deployments/{id}/replicas":                     growthInHandler,
 		"PUT /api/v1/deployments/{id}":                              growthInHandler,
 		"PUT /api/v1/deployments/{id}/pd":                           growthInHandler,
+		"PUT /api/v1/deployments/{id}/pd/scale":                     growthInHandler,
 		"PUT /api/v1/nodes/{uuid}/scheduling":                       growthUnlessReducing,
 		"PUT /api/v1/nodes/{uuid}/gpus/scheduling":                  growthUnlessReducing,
 		"POST /api/v1/nodes":                                        growthAlways,

@@ -256,6 +256,9 @@ func deleteNodeRows(tx *gorm.DB, ids []uint) error {
 		if err := tx.Where("kind = ? AND entry IN ?", extapi.KindNodeHolds, entries).Delete(&pstate.NoticeParam{}).Error; err != nil {
 			return err
 		}
+		if err := acrossTenants(tx).db.Where("node_id IN ?", chunk).Delete(&PDGPUReservation{}).Error; err != nil {
+			return err
+		}
 		return tx.Model(&ProviderInstance{}).Where("node_id IN ?", chunk).Update("node_id", 0).Error
 	})
 }

@@ -84,15 +84,19 @@ func (c *Controller) nodeDrain(deployment *unitDeployment, units []planning.Unit
 		surged := append(append([]planning.Unit(nil), units...), surge)
 		return surged, insts, nil
 	}
-	err = c.store.TransitionInstances(dep.ID, []string{release.UUID}, store.ReplicaFillingStates(), proto.InstDraining, drainMessage)
+	at := c.now().UTC()
+	err = c.store.TransitionInstancesAt(dep.ID, []string{release.UUID}, store.ReplicaFillingStates(), proto.InstDraining, drainMessage, at)
 	if errors.Is(err, store.ErrStateChanged) {
 		return units, insts, nil
 	}
 	if err != nil {
 		return units, insts, err
 	}
+	dl := at.Add(store.DefaultDrainTimeout)
 	out := append([]store.Instance(nil), insts...)
 	out[movable[0]].State = proto.InstDraining
+	out[movable[0]].DrainStartedAt = &at
+	out[movable[0]].DrainDeadline = &dl
 	c.log.Info("replica moved off a draining node", "dep", dep.ID, "instance", release.UUID, "node", release.NodeID)
 	return units, out, nil
 }

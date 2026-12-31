@@ -118,6 +118,11 @@ type Input struct {
 	// instances: an edit of the deployment replaces them, so what they hold
 	// now is not in the way of the launch being previewed. Zero excludes none.
 	ExcludeDeploymentID uint
+	// ReservationDeploymentID and ReservationRole identify the PD deployment
+	// and role being planned so its own GPU reservations stay available to it
+	// while blocking other deployments and roles (ADR 0159).
+	ReservationDeploymentID uint
+	ReservationRole         string
 	// ExcludeInstanceUUID previews the node without that one instance: a
 	// replacement checked before the instance it replaces goes (a rolling
 	// restart) is not charged what that instance holds. Empty excludes none.
@@ -310,7 +315,14 @@ func (in Input) Evaluate(st EvaluateReader) Output {
 		out.Warnings = append(out.Warnings, messages.NewWarning(messages.WarningPlanningGPUArchCaution, map[string]any{"detail": q}))
 	}
 
-	view := ledgerView{excludeDeployment: in.ExcludeDeploymentID, excludeInstance: in.ExcludeInstanceUUID, reserved: reservedAgainst(st, in.YieldPolicy), servingUnavailable: in.ServingUnavailable}
+	view := ledgerView{
+		excludeDeployment:  in.ExcludeDeploymentID,
+		excludeInstance:    in.ExcludeInstanceUUID,
+		reserved:           reservedAgainst(st, in.YieldPolicy),
+		servingUnavailable: in.ServingUnavailable,
+		reservationDep:     in.ReservationDeploymentID,
+		reservationRole:    in.ReservationRole,
+	}
 	snap := nodeSnapshot(st, in.Node, dtypeOK, dtypeReason, view)
 	snap.ManagedDirDiskAvailBytes = managedDirs.AvailBytes
 	if in.Unloaded {

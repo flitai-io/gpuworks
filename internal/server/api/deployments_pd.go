@@ -2,7 +2,9 @@ package api
 
 import (
 	"fmt"
+	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
@@ -33,8 +35,9 @@ func deploymentPDDTO(rows deployment.Rows, d *store.Deployment, insts []store.In
 	for _, role := range view.Roles() {
 		counts := facts.Roles[role]
 		unitCount := len(pd.Units(role))
+		draining, nearest := roleDrainSummary(insts, role)
 		row := dto.DeploymentPDRole{Role: role, TP: pd.TP(role), PP: pd.Roles[role].PP, Desired: unitCount, Ready: counts.Awake,
-			Asleep: counts.Asleep, MayBeEmpty: mode.MayBeEmpty(role), Units: []dto.DeploymentPDUnit{}}
+			Asleep: counts.Asleep, Draining: draining, NearestDrainDeadline: nearest, MayBeEmpty: mode.MayBeEmpty(role), Units: []dto.DeploymentPDUnit{}}
 		if row.Ready < row.Desired {
 			out.Short = true
 		}
@@ -82,6 +85,31 @@ func pdStateOf(view replicaView, facts deployment.Facts) string {
 		return planning.PDStatePartial
 	}
 	return planning.PDStateRunning
+}
+
+// roleDrainSummary counts non-headless instances of role currently draining or
+// stopping their containers and returns the earliest drain deadline among the
+// draining ones (ADR 0159).
+func roleDrainSummary(insts []store.Instance, role string) (int, *time.Time) {
+	draining := 0
+	var nearest *time.Time
+	for i := range insts {
+		inst := &insts[i]
+		if inst.Headless || inst.Role != role {
+			continue
+		}
+		switch inst.State {
+		case proto.InstDraining:
+			draining++
+			if inst.DrainDeadline != nil && (nearest == nil || inst.DrainDeadline.Before(*nearest)) {
+				t := inst.DrainDeadline.UTC()
+				nearest = &t
+			}
+		case proto.InstRemoving, proto.InstPendingRemoval:
+			draining++
+		}
+	}
+	return draining, nearest
 }
 
 // unitAttempts fills a unit's spent retry budget: how many launches failed,

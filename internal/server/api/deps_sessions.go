@@ -196,6 +196,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"ForgetInitialCredentials":                 memberNone,
 	"Gateway.PlaygroundFilter":                 memberRead, // checks agent connectivity for distributed replicas
 	"Gateway.WakeHeld":                         memberNone, // requests the gateway holds in its own memory
+	"Gateway.InFlight":                         memberNone, // active requests and pending PD KV handoffs in gateway memory
 	"Health.ClusterClock":                      memberNone, // leader-adjusted UTC clock for local credential checks
 	"Health.LeaderTermSince":                   memberNone, // when this cluster member's leadership term began
 	"Health.MemberAnswers":                     memberNone, // the control-plane cluster member's own answers

@@ -57,6 +57,11 @@ func (c *Controller) autoPlaceUnit(ctx context.Context, deployment *unitDeployme
 			// (a restart, a retired attempt): their cards come back.
 			return false, nil
 		}
+		if role != "" && c.store.HasActivePDGPUReservation(dep.ID, role, node.ID, c.now()) {
+			// Cards on this node are reserved for this PD role (ADR 0159):
+			// do not move the unit to another node while the hold is live.
+			return false, nil
+		}
 		nodes[node.UUID] = node
 	}
 	unfit := map[string]bool{}

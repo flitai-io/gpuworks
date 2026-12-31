@@ -99,8 +99,15 @@ func (e *deploymentNotFoundError) Error() string {
 }
 
 // BuildService assembles the service-layer snapshot for one deployment and
-// chart range.
+// chart range using the default 5-minute PD role observation window.
 func BuildService(ctx context.Context, deps Deps, deploymentID uint, rng time.Duration) (ServiceSnapshot, error) {
+	return BuildServiceWithWindow(ctx, deps, deploymentID, rng, DiagnosisWindow)
+}
+
+// BuildServiceWithWindow is BuildService with an explicit PD role observation
+// window (60s or 5m, ADR 0159). The engine series are fetched once over
+// DiagnosisWindow and sliced in memory for shorter windows.
+func BuildServiceWithWindow(ctx context.Context, deps Deps, deploymentID uint, rng, pdWindow time.Duration) (ServiceSnapshot, error) {
 	if deps.TSDB == nil {
 		return ServiceSnapshot{}, fmt.Errorf("monitor: BuildService requires a non-nil Deps.TSDB")
 	}
@@ -143,6 +150,7 @@ func BuildService(ctx context.Context, deps Deps, deploymentID uint, rng time.Du
 	w := ComputeWindow(series, WindowParams{Now: now, Span: DiagnosisWindow})
 	if pd != nil {
 		ComputePDWindow(&w, *pd, dep.PDTransferMetrics)
+		w.PD.Roles = ComputePDRoleWindows(engineSeries, instances, now, pdWindow)
 	}
 
 	snap := ServiceSnapshot{

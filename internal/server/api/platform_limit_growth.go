@@ -48,6 +48,7 @@ var platformGrowthWrites = map[string]platformGrowthJudge{
 	"PUT /api/v1/deployments/{id}/replicas": growthInHandler,
 	"PUT /api/v1/deployments/{id}":          growthInHandler,
 	"PUT /api/v1/deployments/{id}/pd":       growthInHandler,
+	"PUT /api/v1/deployments/{id}/pd/scale": growthInHandler,
 	// Out of service is served; schedulable again gives new work a node or
 	// a card it did not have (the reducing judges, ADR 0091).
 	"PUT /api/v1/nodes/{uuid}/scheduling":      growthUnlessReducing,
