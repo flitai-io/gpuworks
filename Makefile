@@ -323,6 +323,7 @@ test-runner-image-scripts:
 
 .PHONY: test-inference-template-assets
 test-inference-template-assets:
+	python3 -B internal/server/inferencecatalog/seed/testdata/qwen3-asr-910b/harness.py PatchTests.test_archive_and_worker
 	python3 -B build/inference-templates/test_layout.py
 	python3 -B build/test_inference_template_assets.py
 	python3 -B build/inference-templates/mineru2.5-pro/build.py --check
