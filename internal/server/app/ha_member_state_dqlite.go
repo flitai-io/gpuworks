@@ -16,8 +16,9 @@ import (
 type memberState struct {
 	// businessHTTP admits requests to the business handler; enrollment is
 	// the member's enrollment listener and material endpoint.
-	businessHTTP *businessHandlerGate
-	enrollment   *enrollmentServer
+	businessHTTP   *businessHandlerGate
+	enrollment     *enrollmentServer
+	liveEnrollment atomic.Pointer[enrollmentServer]
 	// joinedClosed marks a member whose business is closed; legacyClosed one
 	// that also waits for a coordinated schema migration. joinedRaft is the
 	// Raft session such a member keeps while it has no store.
@@ -82,13 +83,14 @@ type memberState struct {
 
 type memberMaterialPointers = materials.MemberPointers
 
-func (a *App) materialPointers() memberMaterialPointers {
-	return a.materials.Pointers()
+func (a *App) materialPointers() memberMaterialPointers         { return a.materials.Pointers() }
+func (a *App) currentMaterialCompletion() *materials.Completion { return a.materials.CurrentCompletion() }
+func (a *App) activeEnrollment() *enrollmentServer {
+	if e := a.liveEnrollment.Load(); e != nil {
+		return e
+	}
+	return a.enrollment
 }
-
-func (a *App) currentMaterialCompletion() *materials.Completion {
-	return a.materials.CurrentCompletion()
-}
-
-func (m *memberState) markListenersClosing() { m.lnsClosing = true }
-func (m *memberState) waitLiveListeners()    { m.liveLnsWG.Wait() }
+func (m *memberState) markListenersClosing()  { m.lnsClosing = true }
+func (m *memberState) resetListenersClosing() { m.lnsClosing = false }
+func (m *memberState) waitLiveListeners()     { m.liveLnsWG.Wait() }

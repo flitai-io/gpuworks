@@ -24,7 +24,7 @@ import (
 // sendMemberFile is Host.SendMemberFile on a cluster member.
 func (a *App) sendMemberFile(ctx context.Context, member uint64, name, path, digest string, progress func(held, size int64)) error {
 	runtime, ok := a.ha.(*memberRuntime)
-	if !ok || runtime.bundle == nil {
+	if !ok || runtime.activeBundle() == nil {
 		return ErrNotClusterMember
 	}
 	if runtime.forward == nil {

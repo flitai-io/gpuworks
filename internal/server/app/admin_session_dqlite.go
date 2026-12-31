@@ -59,11 +59,9 @@ func startAdminSessionServerWithExpand(dataDir string, st *store.Store, memberLa
 	}
 	r := chi.NewRouter()
 	r.Post("/admin-session", adminSessionHandler(st, memberLabel, isMember, closure, log))
-	if hooks != nil {
-		liveexpand.RegisterHandlers(r, hooks)
-	}
 	timeout := adminSessionWriteTimeout + 5*time.Second
 	if hooks != nil {
+		liveexpand.RegisterHandlers(r, hooks)
 		timeout = 2 * time.Minute
 	}
 	srv, err := liveexpand.StartPeerCredServer(dataDir, adminSessionSocketName, adminSessionPeerAllowed, r, timeout, log)
@@ -103,11 +101,10 @@ func adminSessionHandler(st *store.Store, memberLabel func() string, isMember fu
 			writeLocalAdminSessionError(w, http.StatusBadRequest, api.ErrorClusterRequestInvalid, "invalid admin-session request", nil)
 			return
 		}
-		username := strings.TrimSpace(req.User)
+		username, actor := strings.TrimSpace(req.User), strings.TrimSpace(req.Actor)
 		if username == "" {
 			username = "admin"
 		}
-		actor := strings.TrimSpace(req.Actor)
 		if actor == "" {
 			actor = "root"
 		}
@@ -127,8 +124,7 @@ func adminSessionHandler(st *store.Store, memberLabel func() string, isMember fu
 			writeLocalAdminAccountRefusal(w, err)
 			return
 		}
-		claims := auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, LocalAdmin: user.IsLocalAdmin(), TenantID: uint(user.TenantID)}
-		if claims.Decide(auth.ActionServerConfigure) != auth.CeilingAllows {
+		if (auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, LocalAdmin: user.IsLocalAdmin(), TenantID: uint(user.TenantID)}).Decide(auth.ActionServerConfigure) != auth.CeilingAllows {
 			writeLocalAdminSessionError(w, http.StatusForbidden, messages.ErrorAdminSessionUserRefused, "account is not a platform administrator", map[string]any{"reason": messages.AdminSessionUserNotAdmin})
 			return
 		}
@@ -139,15 +135,14 @@ func adminSessionHandler(st *store.Store, memberLabel func() string, isMember fu
 			if writeLocalAdminAccountRefusal(w, err) {
 				return
 			}
-			if errors.Is(err, store.ErrNotFound) {
+			switch {
+			case errors.Is(err, store.ErrNotFound):
 				writeLocalAdminSessionError(w, http.StatusForbidden, messages.ErrorAdminSessionUserRefused, "account not found", map[string]any{"reason": messages.AdminSessionUserNotFound})
-				return
-			}
-			if errors.Is(err, store.ErrClusterAdmissionRejected) {
+			case errors.Is(err, store.ErrClusterAdmissionRejected):
 				writeLocalAdminSessionError(w, http.StatusServiceUnavailable, api.ErrorClusterUnavailable, "this member is no longer admitted", map[string]any{"reason": string(closeWriterRefused)})
-				return
+			default:
+				writeLocalAdminSessionError(w, http.StatusServiceUnavailable, api.ErrorClusterUnavailable, "cluster database could not commit the session within 10s", nil)
 			}
-			writeLocalAdminSessionError(w, http.StatusServiceUnavailable, api.ErrorClusterUnavailable, "cluster database could not commit the session within 10s", nil)
 			return
 		}
 		label := ""
@@ -160,16 +155,16 @@ func adminSessionHandler(st *store.Store, memberLabel func() string, isMember fu
 }
 
 func writeLocalAdminAccountRefusal(w http.ResponseWriter, err error) bool {
-	if errors.Is(err, store.ErrUserDisabled) || errors.Is(err, store.ErrTenantDisabled) {
-		writeLocalAdminSessionError(w, http.StatusForbidden, messages.ErrorAdminSessionUserRefused, "account is disabled", map[string]any{"reason": messages.AdminSessionUserDisabled})
-		return true
-	}
 	var locked *store.AccountLockedError
-	if errors.As(err, &locked) {
+	switch {
+	case errors.Is(err, store.ErrUserDisabled), errors.Is(err, store.ErrTenantDisabled):
+		writeLocalAdminSessionError(w, http.StatusForbidden, messages.ErrorAdminSessionUserRefused, "account is disabled", map[string]any{"reason": messages.AdminSessionUserDisabled})
+	case errors.As(err, &locked):
 		writeLocalAdminSessionError(w, http.StatusForbidden, messages.ErrorAdminSessionUserRefused, "account is locked", map[string]any{"reason": messages.AdminSessionUserLocked})
-		return true
+	default:
+		return false
 	}
-	return false
+	return true
 }
 
 func writeLocalAdminSessionError(w http.ResponseWriter, status int, code, fallback string, params map[string]any) {
@@ -178,14 +173,13 @@ func writeLocalAdminSessionError(w http.ResponseWriter, status int, code, fallba
 
 func isClusterMemberDataDir(dataDir string) bool { return liveexpand.IsClusterMemberDataDir(dataDir) }
 
-// RequestLocalAdminSession requests a short-lived platform admin session from
-// the running local cluster member over <dataDir>/admin-session.sock (ADR 0109
-// decision 19).
+// RequestLocalAdminSession requests a short-lived platform admin session over
+// <dataDir>/admin-session.sock (ADR 0109 decision 19).
 func RequestLocalAdminSession(ctx context.Context, dataDir, username, actor string) (LocalAdminSessionResult, error) {
-	if !adminSessionRootCheck() {
+	switch {
+	case !adminSessionRootCheck():
 		return LocalAdminSessionResult{}, messages.NewProductError(messages.ErrorAdminSessionRootRequired, "gpuworks admin-session must be run as root on the member host", nil)
-	}
-	if !isClusterMemberDataDir(dataDir) {
+	case !isClusterMemberDataDir(dataDir):
 		return LocalAdminSessionResult{}, messages.NewProductError(messages.ErrorAdminSessionNotAMember, "data directory is not a cluster member; use gpuworks reset-password on a standalone server", nil)
 	}
 	status, body, absent, err := liveexpand.PostAdminSocketJSON(ctx, dataDir, adminSessionSocketName, "/admin-session", adminSessionWriteTimeout+5*time.Second, localAdminSessionRequest{User: username, Actor: actor})

@@ -31,15 +31,20 @@ type HotSwapTransportParams struct {
 	StorageTier   storagetier.Tier
 }
 
+// hotSwapAfterReconfigureHook is an optional test-only fault-injection hook
+// invoked after reconfigureSingleVoter and identity file writes so rollback
+// tests can exercise the real post-stop recovery path deterministically.
+var hotSwapAfterReconfigureHook func() error
+
 // HotSwapSingleMemberTransport replaces a running loopback single-member
 // dqlite helper in place with an mTLS cluster-address helper while keeping the
 // existing *Database SQL pools (SQL, Read, Scheduling, Readiness) open and
 // usable without restarting the server process.
 //
 // No sync.Mutex is held across blocking subprocess, disk, or network I/O:
-// concurrent swaps are rejected via atomic CompareAndSwap, and new SQL Connect
-// calls wait on a context-aware swapBarrier that respects caller deadlines and
-// StopDeadline.
+// concurrent swaps are rejected via swapDone under hs.mu (which Database.Close
+// also waits on), and new SQL Connect calls wait on a context-aware swapBarrier
+// that respects caller deadlines and StopDeadline.
 func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotSwapTransportParams) (Member, error) {
 	if err := ctx.Err(); err != nil {
 		return Member{}, err
@@ -51,14 +56,25 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 	if !ok || hs == nil {
 		return Member{}, ErrUnavailable
 	}
-	if !hs.swapping.CompareAndSwap(false, true) {
-		return Member{}, errors.New("database transport hot-swap is already in progress")
-	}
-	defer hs.swapping.Store(false)
-
+	hs.mu.Lock()
 	if d.closed.Load() {
+		hs.mu.Unlock()
 		return Member{}, errors.New("database is closed")
 	}
+	if hs.swapDone != nil {
+		hs.mu.Unlock()
+		return Member{}, errors.New("database transport hot-swap is already in progress")
+	}
+	swapDone := make(chan struct{})
+	hs.swapDone = swapDone
+	hs.mu.Unlock()
+	defer func() {
+		hs.mu.Lock()
+		hs.swapDone = nil
+		hs.mu.Unlock()
+		close(swapDone)
+	}()
+
 	old := hs.current()
 	if old == nil {
 		return Member{}, ErrUnavailable
@@ -130,7 +146,7 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 	leaveBarrier := hs.swapBarrier.enter()
 	defer leaveBarrier()
 
-	var reconfigured bool
+	var reconfigureAttempted bool
 	var owner *identity.RuntimeTransportPolicy
 	rollback := func(cause error) (Member, error) {
 		if owner != nil {
@@ -142,7 +158,7 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 		_ = os.RemoveAll(dir + ".helper-tls")
 		rbCtx, rbCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer rbCancel()
-		if reconfigured {
+		if reconfigureAttempted {
 			if rbErr := retryHelperLockBusy(rbCtx, func() error {
 				return reconfigureSingleVoter(rbCtx, dir, old.self)
 			}); rbErr != nil {
@@ -152,11 +168,19 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 				return Member{}, errors.Join(cause, fmt.Errorf("rollback persist identity files: %w", rbErr))
 			}
 		}
+		if d.closed.Load() {
+			return Member{}, errors.Join(cause, errors.New("database is closed"))
+		}
 		restored, startErr := startDatabaseRuntime(rbCtx, old.cfg)
 		if startErr != nil {
 			return Member{}, errors.Join(cause, fmt.Errorf("rollback restart loopback helper: %w", startErr))
 		}
 		hs.mu.Lock()
+		if d.closed.Load() {
+			hs.mu.Unlock()
+			_ = restored.process.stop(0)
+			return Member{}, errors.Join(cause, errors.New("database is closed"))
+		}
 		installErr := hs.installRuntime(d, restored, nil, "", "", "")
 		hs.mu.Unlock()
 		if installErr != nil {
@@ -181,14 +205,19 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 	}
 
 	updated := client.NodeInfo{ID: old.self.ID, Address: params.Address, Role: client.Voter}
+	reconfigureAttempted = true
 	if err := retryHelperLockBusy(ctx, func() error {
 		return reconfigureSingleVoter(ctx, dir, updated)
 	}); err != nil {
 		return rollback(fmt.Errorf("reconfigure single-member Raft address: %w", err))
 	}
-	reconfigured = true
 	if err := writeSingleMemberIdentityFiles(dir, updated.ID, updated.Address); err != nil {
 		return rollback(fmt.Errorf("persist single-member identity files: %w", err))
+	}
+	if hook := hotSwapAfterReconfigureHook; hook != nil {
+		if err := hook(); err != nil {
+			return rollback(err)
+		}
 	}
 	if err := PrepareDatabaseTransport(dir, params.Address, params.ClusterID, params.CAFingerprint, params.CA, params.Certificate, params.Key, params.Policy); err != nil {
 		return rollback(fmt.Errorf("prepare database transport: %w", err))
@@ -231,6 +260,12 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 		return rollback(fmt.Errorf("swapped database helper reported identity (%d, %q), want (%d, %q)", nextRT.self.ID, nextRT.self.Address, old.self.ID, params.Address))
 	}
 	hs.mu.Lock()
+	if d.closed.Load() {
+		hs.mu.Unlock()
+		_ = nextRT.process.stop(0)
+		_ = owner.Close()
+		return Member{}, errors.New("database is closed")
+	}
 	installErr := hs.installRuntime(d, nextRT, owner, params.ClusterID, params.CAFingerprint, memberCert.KeyFingerprint())
 	hs.mu.Unlock()
 	if installErr != nil {

@@ -542,12 +542,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.hub.StartSessions()
 	a.proxy.Start()
 	defer a.proxy.Close()
-	defer func() {
-		closeAll(lns)
-		a.lnMu.Lock()
-		a.lns = nil
-		a.lnMu.Unlock()
-	}()
+	defer a.clearListeners(lns)
 	// A member's own listeners and control loops come up before any business
 	// loop; one that cannot start fails Run like a failed bind.
 	errc := make(chan error, len(lns)+1)

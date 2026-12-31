@@ -63,6 +63,8 @@ var postRouteDocs = map[string]string{
 
 	"POST /api/v1/benchmarks/{}/cancel": "取消未结束的评测；排队中的评测立即变为 `canceled` 并回 200，不需要停止执行",
 
+	"POST /api/v1/cluster/standby/activate": "在线解除控制面待机围栏（0 重启）：放开 `/api/v1/readyz`、`/api/v1/agent/connect`、`/v1/*` 推理与控制面后台循环，重置 agent 重连观察窗口；已处于激活状态时幂等返回当前状态不写库",
+
 	"POST /api/v1/community/copies/{}/clone": "复制为可独立编辑的用户模板，保留来源。返回 201 及 `template_id, spec_name`",
 
 	"POST /api/v1/community/imports": "确认在线或离线导入、切换版本，按幂等键复用结果",

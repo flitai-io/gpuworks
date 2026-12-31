@@ -364,7 +364,8 @@ func TestHotSwapSingleMemberTransportRollbackRestoresLoopbackAndBarrierRespectsC
 		t.Fatal(err)
 	}
 
-	_, swapErr := db.HotSwapSingleMemberTransport(ctx, HotSwapTransportParams{
+	// Case 1: Pre-probe rejects occupied target port before stopping loopback helper.
+	if _, swapErr := db.HotSwapSingleMemberTransport(ctx, HotSwapTransportParams{
 		Address:       targetAddr,
 		ClusterID:     clusterID,
 		CAFingerprint: caFP,
@@ -372,20 +373,62 @@ func TestHotSwapSingleMemberTransportRollbackRestoresLoopbackAndBarrierRespectsC
 		Certificate:   memberCert,
 		Key:           memberKey,
 		Policy:        identity.TransportPolicy{ClusterID: clusterID, CAFingerprint: caFP, Revision: 1, AllowedKeys: []string{keyFP}},
-	})
-	if swapErr == nil {
+	}); swapErr == nil {
 		t.Fatalf("expected HotSwapSingleMemberTransport to fail when target port %s is already bound", targetAddr)
+	}
+	if diedCalled.Load() {
+		t.Fatal("helperDied was called during pre-probe refusal")
+	}
+
+	// Case 2: Genuine post-stop, post-reconfigure failure triggers rollback(),
+	// restores loopback Raft & YAML, cleans up .transport files, and keeps all 4 pools live.
+	origAddr := db.CurrentAddress()
+	freeAddr := testport.Address(t)
+	freeCert, err := auth.IssueMemberCertificate(csr, keyFP, freeAddr, "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hookCalled atomic.Bool
+	prevHook := hotSwapAfterReconfigureHook
+	hotSwapAfterReconfigureHook = func() error {
+		hookCalled.Store(true)
+		return fmt.Errorf("simulated post-reconfigure fault")
+	}
+	t.Cleanup(func() { hotSwapAfterReconfigureHook = prevHook })
+
+	_, rollbackErr := db.HotSwapSingleMemberTransport(ctx, HotSwapTransportParams{
+		Address:       freeAddr,
+		ClusterID:     clusterID,
+		CAFingerprint: caFP,
+		CA:            caCert,
+		Certificate:   freeCert,
+		Key:           memberKey,
+		Policy:        identity.TransportPolicy{ClusterID: clusterID, CAFingerprint: caFP, Revision: 1, AllowedKeys: []string{keyFP}},
+	})
+	hotSwapAfterReconfigureHook = prevHook
+	if rollbackErr == nil || !hookCalled.Load() {
+		t.Fatalf("expected post-reconfigure fault to trigger rollback (err=%v hookCalled=%v)", rollbackErr, hookCalled.Load())
 	}
 	if diedCalled.Load() {
 		t.Fatal("helperDied was called during rolled-back hot-swap")
 	}
+	if got := db.CurrentAddress(); got != origAddr {
+		t.Fatalf("CurrentAddress after rollback = %q, want %q", got, origAddr)
+	}
+	for _, artifact := range []string{filepath.Join(dir, ".transport"), filepath.Join(dir, ".transport-required"), dir + ".helper-tls"} {
+		if _, err := os.Lstat(artifact); !os.IsNotExist(err) {
+			t.Errorf("expected rollback to remove %s, stat err=%v", artifact, err)
+		}
+	}
 
-	// After rollback, the original loopback helper must be running and serving writes & reads.
+	// After rollback, the original loopback helper must be running and serving writes & reads on all 4 pools.
 	if _, err := db.SQL.ExecContext(ctx, `INSERT INTO kv (k, v) VALUES (2, 'after-rollback')`); err != nil {
 		t.Fatalf("post-rollback write failed: %v", err)
 	}
-	var count int
-	if err := db.Read.QueryRowContext(ctx, `SELECT COUNT(*) FROM kv`).Scan(&count); err != nil || count != 2 {
-		t.Fatalf("post-rollback read = (%d, %v), want (2, nil)", count, err)
+	for name, pool := range map[string]*sql.DB{"SQL": db.SQL, "Read": db.Read, "Scheduling": db.Scheduling, "Readiness": db.Readiness} {
+		var count int
+		if err := pool.QueryRowContext(ctx, `SELECT COUNT(*) FROM kv`).Scan(&count); err != nil || count != 2 {
+			t.Fatalf("post-rollback %s read = (%d, %v), want (2, nil)", name, count, err)
+		}
 	}
 }

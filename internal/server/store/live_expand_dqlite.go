@@ -87,8 +87,9 @@ func (s *Store) SnapshotSingleMemberImage(ctx context.Context) ([]byte, error) {
 
 // AdoptSingleMemberTransport validates the generated member certificate against
 // dbHost, loads server.pem/server.key from enrollDir, and executes
-// HotSwapSingleMemberTransport with an initial single-key policy.
-func (s *Store) AdoptSingleMemberTransport(ctx context.Context, enrollDir, dbAddr, dbHost string, expected ClusterIdentity, ca []byte, leaf *x509.Certificate, trust *identity.Trust, tier storagetier.Tier) (cluster.Member, error) {
+// HotSwapSingleMemberTransport with an initial single-key policy and optional
+// enrollmentOrigin.
+func (s *Store) AdoptSingleMemberTransport(ctx context.Context, enrollDir, dbAddr, dbHost, enrollmentOrigin string, expected ClusterIdentity, ca []byte, leaf *x509.Certificate, trust *identity.Trust, tier storagetier.Tier) (cluster.Member, error) {
 	if err := leaf.VerifyHostname(dbHost); err != nil {
 		return cluster.Member{}, fmt.Errorf("database address must match member certificate: %w", err)
 	}
@@ -108,15 +109,16 @@ func (s *Store) AdoptSingleMemberTransport(ctx context.Context, enrollDir, dbAdd
 	return s.HotSwapSingleMemberTransport(ctx, cluster.HotSwapTransportParams{
 		Address: dbAddr, ClusterID: expected.ClusterID, CAFingerprint: expected.CAFingerprint,
 		CA: ca, Certificate: certPEM, Key: keyPEM, Policy: policy, StorageTier: tier,
-	}, expected)
+	}, expected, enrollmentOrigin)
 }
 
 // HotSwapSingleMemberTransport replaces the running loopback single-member
 // dqlite helper in place with an authenticated mTLS cluster transport, records
-// the seed member admission, and binds cluster identity callbacks on this live
-// Store without restarting the server process. It is safely resumable if a
-// previous attempt swapped transport before seed admission completed.
-func (s *Store) HotSwapSingleMemberTransport(ctx context.Context, params cluster.HotSwapTransportParams, expected ClusterIdentity) (cluster.Member, error) {
+// the seed member admission (and optional enrollment origin), and binds
+// cluster identity callbacks on this live Store without restarting the server
+// process. It is safely resumable if a previous attempt swapped transport
+// before seed admission completed.
+func (s *Store) HotSwapSingleMemberTransport(ctx context.Context, params cluster.HotSwapTransportParams, expected ClusterIdentity, enrollmentOrigin string) (cluster.Member, error) {
 	if s == nil {
 		return cluster.Member{}, cluster.ErrUnavailable
 	}
@@ -142,7 +144,18 @@ func (s *Store) HotSwapSingleMemberTransport(ctx context.Context, params cluster
 	if _, err := s.InitializeClusterSeedAdmission(ctx, expected.ClusterID, key, params.Address); err != nil {
 		return cluster.Member{}, fmt.Errorf("record initial cluster seed admission: %w", err)
 	}
-	bindNativeClusterIdentity(s, single.db, expected, ctx)
+	if enrollmentOrigin != "" {
+		// Record the member's own HTTPS origin before the synchronous initial
+		// transport-authorization refresh so background material replication
+		// does not immediately advance cluster_authorizations.revision ahead
+		// of the helper's applied policy and stall /v1/* inference requests.
+		if err := s.SetClusterEnrollmentOriginForVerifiedKey(ctx, expected, key, enrollmentOrigin); err != nil {
+			return cluster.Member{}, fmt.Errorf("record initial cluster enrollment origin: %w", err)
+		}
+	}
+	if err := bindNativeClusterIdentityAtomic(s, single.db, expected, ctx, true); err != nil {
+		return cluster.Member{}, err
+	}
 	s.SetDatabaseHandoverNode(single.db.HandoverNode())
 	single.hasClusterIdentity.Store(true)
 	return member, nil

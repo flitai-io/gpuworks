@@ -3830,7 +3830,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 67bb8828ee5d3466a3d7573708eb16610d32c69ad9a4aa5e777aaa2e29e989f5 ## Networks -->
 
-<!-- translation-source-sha256: 92eb9d56d23c31f57d3a494a58e5c7fd93be29ce6af3935b35aafd180f9e2789 ## Settings / Network Presets -->
+<!-- translation-source-sha256: fbf497d170aaea6b5837b4695c85e2e57fb6a852f11577bfabb9ed225138f67d ## Settings / Network Presets -->
 
 <!-- translation-source-sha256: d6920af23420986971f09e5deae87fd23c34d32dcc4a191fd5f2e541cc90077c ### Update Check Results -->
 
@@ -3874,7 +3874,7 @@ An unknown `target_vendor` on `/api/v1/engines` returns 400. If custom-command f
 
 <!-- translation-source-sha256: 97f596d07a3431a2a65f3f83ccc0ab64ac789db14a30d97e9ed5aeb41cea05f6 ### OpenAI-Compatible Files and Batches Endpoints -->
 
-<!-- translation-source-sha256: 81686e0a53e53305f2f18894844e9e739f7e5bf2b803a75ca577b0c21888bc57 ## Route Actions -->
+<!-- translation-source-sha256: 3b0fbe1b842ce0402ca3c8f77da7ef9604d7f9bbf94fc4e6f43eabf491d4f84e ## Route Actions -->
 
 <!-- translation-source-sha256: a896a5dab1c99b94dd8ffc62b82650f6309812d3ef0bf90b28daeb38d7cc2c25 ## Out of Scope -->
 

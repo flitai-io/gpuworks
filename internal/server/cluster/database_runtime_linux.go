@@ -66,7 +66,7 @@ func (r *databaseRuntime) stopPollers() {
 
 type databaseHotSwap struct {
 	mu            sync.Mutex
-	swapping      atomic.Bool
+	swapDone      chan struct{}
 	swapBarrier   *swapBarrier
 	swapGen       *atomic.Uint64
 	rt            atomic.Pointer[databaseRuntime]

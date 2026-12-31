@@ -428,8 +428,8 @@ func (a *apiHandlers) platformGuard(routes chi.Routes) func(http.Handler) http.H
 			switch {
 			case a.standbyFenced():
 				allowed = standbyAllows(r.Method, pattern, signIn)
-			case a.writeFrozen() && limit.Access == featuregate.ReadOnly:
-				allowed = writeFreezeAllows(r.Method, pattern, class, signIn)
+			case a.writeFrozen():
+				allowed = writeFreezeAllows(r.Method, pattern, class, signIn) && class.allows(limit.Access)
 			default:
 				if class == platformReducing {
 					if management {

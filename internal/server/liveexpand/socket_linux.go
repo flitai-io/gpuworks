@@ -179,9 +179,11 @@ func ListenTCPFreebind(ctx context.Context, addr string) (net.Listener, error) {
 }
 
 // ServeLiveListener binds addr with IP_FREEBIND, wraps the raw listener via
-// wrap (if non-nil), registers it via attach (returning false if stopping),
-// and serves it on srv in a tracked goroutine.
-func ServeLiveListener(ctx context.Context, addr string, srv *http.Server, wrap func(net.Listener) net.Listener, attach func(net.Listener) bool, isTLS func(net.Listener) bool, wg *sync.WaitGroup, failed chan<- error, log *slog.Logger) (string, error) {
+// wrap (if non-nil), registers it via attach (returning done,true or nil,false
+// if stopping; callers that track the goroutine in a WaitGroup MUST call
+// wg.Add(1) inside attach while holding their shutdown mutex so Add never races
+// Wait), and serves it on srv in a tracked goroutine.
+func ServeLiveListener(ctx context.Context, addr string, srv *http.Server, wrap func(net.Listener) net.Listener, attach func(net.Listener) (done func(), ok bool), isTLS func(net.Listener) bool, failed chan<- error, log *slog.Logger) (string, error) {
 	if srv == nil {
 		return "", errors.New("HTTP server is not running")
 	}
@@ -193,16 +195,14 @@ func ServeLiveListener(ctx context.Context, addr string, srv *http.Server, wrap 
 	if wrap != nil {
 		ln = wrap(raw)
 	}
-	if !attach(ln) {
+	done, ok := attach(ln)
+	if !ok {
 		_ = ln.Close()
 		return "", errors.New("server is stopping")
 	}
-	if wg != nil {
-		wg.Add(1)
-	}
 	go func() {
-		if wg != nil {
-			defer wg.Done()
+		if done != nil {
+			defer done()
 		}
 		if log != nil {
 			log.Info("live console listener bound", "addr", ln.Addr().String())

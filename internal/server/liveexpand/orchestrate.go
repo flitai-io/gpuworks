@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -83,9 +84,14 @@ func (o *orchestrator) Adopt(ctx context.Context, req AdoptRequest) (resp AdoptR
 		return AdoptResponse{}, &StatusError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST", Err: err}
 	}
 	// Pre-probe listener bindability before taking backup or mutating disk/DB
-	// state (skip probing addresses already bound during a partial retry).
-	if !caps.HasClusterIdentity {
-		for _, addr := range []string{req.Listen, req.DatabaseAddress, sessionAddr} {
+	// state (skip probing addresses already bound by this server on partial retry).
+	if !caps.RuntimeActive {
+		var toProbe []string
+		toProbe = append(toProbe, req.Listen, sessionAddr)
+		if !caps.HasClusterIdentity && caps.DatabaseAddress != req.DatabaseAddress {
+			toProbe = append(toProbe, req.DatabaseAddress)
+		}
+		for _, addr := range toProbe {
 			ln, listenErr := net.Listen("tcp", addr)
 			if listenErr != nil {
 				return AdoptResponse{}, &StatusError{
@@ -108,14 +114,21 @@ func (o *orchestrator) Adopt(ctx context.Context, req AdoptRequest) (resp AdoptR
 	}()
 	var backupBytes int64
 	if req.BackupImagePath != "" && !caps.HasClusterIdentity {
-		if info, statErr := os.Lstat(req.BackupImagePath); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
+		cleanBackup := filepath.Clean(req.BackupImagePath)
+		if !filepath.IsAbs(cleanBackup) {
+			return AdoptResponse{}, &StatusError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST", Err: errors.New("backup_image_path must be an absolute path")}
+		}
+		if err := checkNoAncestorSymlinks(filepath.Dir(cleanBackup)); err != nil {
+			return AdoptResponse{}, &StatusError{Status: http.StatusBadRequest, Code: "INVALID_REQUEST", Err: fmt.Errorf("backup_image_path: %w", err)}
+		}
+		if info, statErr := os.Lstat(cleanBackup); statErr == nil && info.Mode().IsRegular() && info.Size() > 0 {
 			backupBytes = info.Size()
 		} else {
 			img, err := o.adopt.Snapshot(ctx)
 			if err != nil {
 				return AdoptResponse{}, fmt.Errorf("snapshot single-member database: %w", err)
 			}
-			backupBytes, err = WriteBackupImage(req.BackupImagePath, img)
+			backupBytes, err = WriteBackupImage(cleanBackup, img)
 			if err != nil {
 				return AdoptResponse{}, fmt.Errorf("write snapshot backup: %w", err)
 			}
@@ -147,11 +160,11 @@ func (o *orchestrator) Promote(ctx context.Context, req PromoteRequest) (resp Pr
 	if !caps.OnlineExpand || o.promote.Promote == nil {
 		return PromoteResponse{}, ErrUnavailable
 	}
-	if !caps.HasClusterIdentity {
+	if !caps.HasClusterIdentity || !caps.RuntimeActive {
 		return PromoteResponse{}, &StatusError{
 			Status: http.StatusConflict,
 			Code:   "NOT_ADOPTED",
-			Err:    errors.New("cannot promote before cluster transport is active"),
+			Err:    errors.New("cannot promote before cluster transport and member runtime are active"),
 		}
 	}
 	defer func() {
@@ -228,6 +241,16 @@ func ValidateAdoptAddresses(databaseAddr, enrollmentListen, publicURL, httpAddr 
 		}
 	}
 	return host, net.JoinHostPort(host, sessionPort), nil
+}
+
+// AnyListenerCovers reports whether any listener in lns already covers target.
+func AnyListenerCovers[L interface{ Addr() net.Addr }](lns []L, target string) bool {
+	for _, ln := range lns {
+		if ListenerCovers(ln.Addr().String(), target) {
+			return true
+		}
+	}
+	return false
 }
 
 // StopStack records stop callbacks added at runtime and runs them in LIFO

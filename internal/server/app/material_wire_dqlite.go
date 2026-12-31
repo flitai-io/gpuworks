@@ -65,16 +65,16 @@ func (a *App) materialHost() materials.Host {
 			return b.materialBundle(), ok
 		},
 		Receiver: func() *materials.Receiver {
-			if a.enrollment == nil {
-				return nil
+			if enr := a.activeEnrollment(); enr != nil {
+				return enr.materialReceiver
 			}
-			return a.enrollment.materialReceiver
+			return nil
 		},
 		Requests: func() *materials.RequestTracker {
-			if a.enrollment == nil {
-				return nil
+			if enr := a.activeEnrollment(); enr != nil {
+				return enr.materialRequests
 			}
-			return a.enrollment.materialRequests
+			return nil
 		},
 		IngestMetrics: func(node string, samples []proto.MetricSample) {
 			if obs := a.activeObs(); obs != nil {

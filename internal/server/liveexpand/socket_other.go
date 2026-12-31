@@ -8,7 +8,6 @@ import (
 	"net"
 	"net/http"
 	"strings"
-	"sync"
 	"time"
 )
 
@@ -24,7 +23,7 @@ func ListenTCPFreebind(ctx context.Context, addr string) (net.Listener, error) {
 }
 
 // ServeLiveListener is only supported on Linux.
-func ServeLiveListener(context.Context, string, *http.Server, func(net.Listener) net.Listener, func(net.Listener) bool, func(net.Listener) bool, *sync.WaitGroup, chan<- error, *slog.Logger) (string, error) {
+func ServeLiveListener(context.Context, string, *http.Server, func(net.Listener) net.Listener, func(net.Listener) (func(), bool), func(net.Listener) bool, chan<- error, *slog.Logger) (string, error) {
 	return "", ErrUnavailable
 }
 

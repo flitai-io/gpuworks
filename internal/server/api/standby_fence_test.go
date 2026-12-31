@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/standbyfence"
@@ -339,13 +340,85 @@ func TestStandbyFenceStrictBlockingRBACGenericSettingsAndIdempotency(t *testing.
 	if wf2.UpdatedAt != wf1.UpdatedAt {
 		t.Fatalf("redundant freeze overwrote UpdatedAt: %+v vs %+v", wf1, wf2)
 	}
-	for _, tc := range []struct{ method, path string }{
-		{http.MethodDelete, "/api/v1/nodes/nonexistent"},
-		{http.MethodPost, "/api/v1/cluster/standby/activate"},
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodDelete, "/api/v1/nodes/nonexistent", ""},
+		{http.MethodPost, "/api/v1/notices/read", `{}`},
+		{http.MethodPost, "/api/v1/cluster/standby/activate", ""},
 	} {
-		r := doAuthReq(h, tc.method, tc.path, adminToken, "")
+		r := doAuthReq(h, tc.method, tc.path, adminToken, tc.body)
 		if r.Code != http.StatusForbidden || !strings.Contains(r.Body.String(), messages.ErrorMaintenanceWriteFrozen) {
 			t.Errorf("frozen %s %s = %d %s, want 403 MAINTENANCE_WRITE_FROZEN", tc.method, tc.path, r.Code, r.Body.String())
 		}
+	}
+}
+
+type staticPlatformLimiter struct{ limit api.PlatformLimit }
+
+func (s staticPlatformLimiter) PlatformLimit() api.PlatformLimit { return s.limit }
+
+func TestWriteFreezeUnderLockedBaseLimiterStillBlocksReducingAndRecoveryWrites(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	signer, err := auth.NewTokenSigner("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef", 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "password123"); err != nil {
+		t.Fatal(err)
+	}
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	group := replicated.NewGroup(log)
+	deps := api.Deps{
+		Store:      st,
+		AuthSigner: signer,
+		ProxyV1: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusOK)
+		}),
+		Extensions: api.ExtensionDeps{
+			Platform: staticPlatformLimiter{limit: api.PlatformLimit{
+				Access: featuregate.Locked,
+				Notice: messages.NewProductError("LICENSE_REQUIRED", "license required", nil),
+			}},
+		},
+	}
+	if _, err := standbyfence.Wire(group, st, string(store.SettingStandbyFence), string(store.SettingWriteFreeze), log, &deps, nil); err != nil {
+		t.Fatal(err)
+	}
+	h := api.Router(deps)
+	loginRec := doAuthReq(h, http.MethodPost, "/api/v1/auth/login", "", `{"username":"admin","password":"password123"}`)
+	if loginRec.Code != http.StatusOK {
+		t.Fatalf("login = %d %s", loginRec.Code, loginRec.Body.String())
+	}
+	var loginBody struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(loginRec.Body.Bytes(), &loginBody); err != nil {
+		t.Fatal(err)
+	}
+
+	// Enable write-freeze even while base platform limiter is Locked (PUT write-freeze is a recovery route).
+	if r := doAuthReq(h, http.MethodPut, "/api/v1/maintenance/write-freeze", loginBody.Token, `{"frozen":true,"reason":"locked-cutover"}`); r.Code != http.StatusOK {
+		t.Fatalf("enable write-freeze under locked limiter = %d %s", r.Code, r.Body.String())
+	}
+	// Reducing, recovery (other than write-freeze), and notices/read writes MUST stay refused (not bypassed!).
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodDelete, "/api/v1/nodes/nonexistent", ""},
+		{http.MethodPost, "/api/v1/notices/read", `{}`},
+		{http.MethodPost, "/api/v1/cluster/standby/activate", ""},
+	} {
+		if r := doAuthReq(h, tc.method, tc.path, loginBody.Token, tc.body); r.Code != http.StatusForbidden {
+			t.Errorf("locked+frozen %s %s = %d %s, want 403", tc.method, tc.path, r.Code, r.Body.String())
+		}
+	}
+	// /v1/models stays refused by the stricter Locked base limiter.
+	if r := doAuthReq(h, http.MethodGet, "/v1/models", "", ""); r.Code != http.StatusForbidden {
+		t.Errorf("locked+frozen GET /v1/models = %d %s, want 403", r.Code, r.Body.String())
+	}
+	// Unfreeze remains allowed.
+	if r := doAuthReq(h, http.MethodPut, "/api/v1/maintenance/write-freeze", loginBody.Token, `{"frozen":false}`); r.Code != http.StatusOK {
+		t.Fatalf("unfreeze under locked limiter = %d %s", r.Code, r.Body.String())
 	}
 }

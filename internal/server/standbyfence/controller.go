@@ -95,9 +95,18 @@ func New(group *replicated.Group, rows replicated.Rows, standbyKey, freezeKey st
 
 func (c *Controller) applyStandby(s dto.StandbyFenceStatus) {
 	c.mu.Lock()
-	prev := c.fenced.Swap(s.Fenced)
-	var onActivate func()
+	wasFenced := c.fenced.Load()
 	if !s.Fenced {
+		var onActivate func()
+		if wasFenced {
+			onActivate = c.onActivate
+		}
+		c.mu.Unlock()
+		if onActivate != nil {
+			onActivate()
+		}
+		c.mu.Lock()
+		prev := c.fenced.Swap(false)
 		select {
 		case <-c.activeCh:
 		default:
@@ -105,14 +114,11 @@ func (c *Controller) applyStandby(s dto.StandbyFenceStatus) {
 		}
 		if prev {
 			c.log.Info("standby fence lifted; active control loops unblocked", "by", s.UpdatedBy)
-			onActivate = c.onActivate
 		}
 		c.mu.Unlock()
-		if onActivate != nil {
-			onActivate()
-		}
 		return
 	}
+	prev := c.fenced.Swap(true)
 	// Transitioned back to fenced (or initialized fenced): ensure activeCh is open.
 	select {
 	case <-c.activeCh:

@@ -123,7 +123,7 @@ func (m *memberRoute) serving() (*memberForward, error) {
 // askMember is Host.AskMember on a cluster member.
 func (a *App) askMember(ctx context.Context, member uint64, name string, question []byte) ([]byte, error) {
 	runtime, ok := a.ha.(*memberRuntime)
-	if !ok || runtime.bundle == nil {
+	if !ok || runtime.activeBundle() == nil {
 		// Not on a replicated store, or never enrolled in a cluster.
 		return nil, ErrNotClusterMember
 	}

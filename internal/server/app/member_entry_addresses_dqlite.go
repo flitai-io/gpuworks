@@ -20,17 +20,17 @@ import (
 )
 
 func (f *memberForward) serveEntryAddresses(w http.ResponseWriter, r *http.Request) {
-	accessaddress.ServeMemberEntryAddresses(w, r, f.entryProof, f.agentListeners, nil)
+	accessaddress.ServeMemberEntryAddresses(w, r, f.activeEntryProof(), f.agentListeners, nil)
 }
 
 func (f *memberForward) askEntryAddresses(ctx context.Context, member uint64, req accessaddress.MemberEntryAddressesRequest) (accessaddress.MemberEntryAddressesResponse, error) {
 	if member == f.memberID() {
-		if f.entryProof != nil && len(req.Nonces) > 0 {
+		if ep := f.activeEntryProof(); ep != nil && len(req.Nonces) > 0 {
 			nonces := req.Nonces
 			if len(nonces) > 3 {
 				nonces = nonces[:3]
 			}
-			f.entryProof.RegisterNonces(nonces)
+			ep.RegisterNonces(nonces)
 		}
 		localIPs, err := accessaddress.LocalInterfaceIPs()
 		if err != nil {
@@ -94,7 +94,7 @@ func (r *memberRuntime) ensureEntryProofResponder(gate *businessHandlerGate, pro
 	if r.entryProof != nil {
 		return r.entryProof
 	}
-	if r.bundle == nil {
+	if r.activeBundle() == nil {
 		return nil
 	}
 	var clientAddr func(*http.Request) string
@@ -103,19 +103,18 @@ func (r *memberRuntime) ensureEntryProofResponder(gate *businessHandlerGate, pro
 	}
 	r.entryProof = accessaddress.NewMemberProofResponder(accessaddress.MemberSigner{
 		Key: func() (ed25519.PrivateKey, []byte, bool) {
-			cert, ok := r.bundle.presented()
-			if !ok || cert.Leaf == nil {
-				return nil, nil, false
+			if b := r.activeBundle(); b != nil {
+				if cert, ok := b.presented(); ok && cert.Leaf != nil {
+					if priv, ok := cert.PrivateKey.(ed25519.PrivateKey); ok && len(priv) == ed25519.PrivateKeySize && len(cert.Leaf.RawSubjectPublicKeyInfo) > 0 {
+						return priv, cert.Leaf.RawSubjectPublicKeyInfo, true
+					}
+				}
 			}
-			priv, ok := cert.PrivateKey.(ed25519.PrivateKey)
-			if !ok || len(priv) != ed25519.PrivateKeySize || len(cert.Leaf.RawSubjectPublicKeyInfo) == 0 {
-				return nil, nil, false
-			}
-			return priv, cert.Leaf.RawSubjectPublicKeyInfo, true
+			return nil, nil, false
 		},
 		Generation: func() uint64 {
-			if r.clusterGeneration != nil {
-				return r.clusterGeneration.Generation()
+			if g := r.activeClusterGeneration(); g != nil {
+				return g.Generation()
 			}
 			return 0
 		},
@@ -137,8 +136,8 @@ func (r *memberRuntime) ensureEntryProofResponder(gate *businessHandlerGate, pro
 func (r *memberRuntime) memberAgentListeners(cfg Config) func() []string {
 	return func() []string {
 		memberHost := ""
-		if r != nil && r.bundle != nil {
-			if host, _, err := net.SplitHostPort(r.bundle.info.ListenAddress); err == nil {
+		if b := r.activeBundle(); b != nil {
+			if host, _, err := net.SplitHostPort(b.info.ListenAddress); err == nil {
 				memberHost = host
 			}
 		}
@@ -152,15 +151,15 @@ func buildAccessAddressResponderAndHooks(a *App, st *store.Store, ha haRuntime) 
 		clientAddr = a.proxyTrust.ClientAddr
 	}
 	mr, isCluster := ha.(*memberRuntime)
-	if isCluster && mr != nil && mr.bundle != nil {
+	if isCluster && mr != nil && mr.activeBundle() != nil {
 		responder := mr.ensureEntryProofResponder(mr.gate, a.proxyTrust)
-		clusterID := mr.bundle.info.ClusterID
+		clusterID := mr.activeBundle().info.ClusterID
 		verifier := accessaddress.ProofVerifierConfig{
 			ClusterMode: true,
 			LocalGeneration: func(ctx context.Context) (uint64, error) {
-				if mr.clusterGeneration != nil {
-					if g := mr.clusterGeneration.Generation(); g > 0 {
-						return g, nil
+				if g := mr.activeClusterGeneration(); g != nil {
+					if v := g.Generation(); v > 0 {
+						return v, nil
 					}
 				}
 				return st.ClusterGeneration(ctx)

@@ -59,6 +59,14 @@ func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *bus
 	workers.stop()
 }
 
+func (a *App) clearListeners(lns []*trackingListener) {
+	closeAll(lns)
+	a.lnMu.Lock()
+	a.lns = nil
+	a.resetListenersClosing()
+	a.lnMu.Unlock()
+}
+
 // backgroundGroup tracks loops Run starts on its shared ctx (other than
 // accounting and ingest, which stop in order below) so all return before Close.
 type backgroundGroup struct {

@@ -148,7 +148,7 @@ func (s *requestSource) KeyNames() map[uint]string {
 // flushRequestSinks makes a stopped Run's last requests visible while keeping
 // the databases and fixed adapters available for another Run.
 func (a *App) flushRequestSinks() {
-	if a.ops != nil {
+	if a.ops != nil && !a.standby.Fenced() {
 		a.ops.FinalFlush()
 	}
 	if a.obs != nil && a.obs.UX() != nil {

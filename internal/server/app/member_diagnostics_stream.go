@@ -122,7 +122,7 @@ func (a *App) routeMembers(context.Context) ([]memberdata.Member, error) {
 // memberRouteForward is this member's route, or why there is none.
 func (a *App) memberRouteForward() (*memberForward, error) {
 	runtime, ok := a.ha.(*memberRuntime)
-	if !ok || runtime.bundle == nil {
+	if !ok || runtime.activeBundle() == nil {
 		return nil, ErrNotClusterMember
 	}
 	if runtime.forward == nil {

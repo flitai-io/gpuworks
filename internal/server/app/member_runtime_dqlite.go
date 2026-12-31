@@ -124,7 +124,6 @@ type memberRuntime struct {
 	askBuild   func(context.Context, store.ClusterTransportMember) (enrollment.ClusterBuildResponse, error)
 	signer     *auth.TokenSigner
 	catalog    *packages.Store
-	liveMu     sync.Mutex
 	liveStops  liveexpand.StopStack
 	liveBundle atomic.Pointer[enrollmentBundle]
 	liveGen    atomic.Pointer[clustergeneration.Watch]
@@ -153,7 +152,7 @@ func (r *memberRuntime) setBuild(b string) {
 // startCertificateRenewal runs the member's certificate renewer on st until
 // ctx ends (docs/adr/0119). wait runs it.
 func (r *memberRuntime) startCertificateRenewal(ctx context.Context, a *App, wait *sync.WaitGroup) {
-	renewer := newMemberCertificateRenewer(r.bundle, a.store, a.cfg, a.log)
+	renewer := newMemberCertificateRenewer(r.activeBundle(), a.store, a.cfg, a.log)
 	if renewer == nil || r.certificates == nil {
 		return
 	}
@@ -389,7 +388,7 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 		return nil, err
 	}
 	var adminSock *adminSessionServer
-	if a.cfg.DataDir != "" && (a.enrollment != nil || a.store.SingleMemberDatabaseState().Present) {
+	if a.cfg.DataDir != "" && (a.activeEnrollment() != nil || a.store.SingleMemberDatabaseState().Present) {
 		memberLabel := func() string {
 			if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {
 				return fmt.Sprintf("%d", route.ID)
@@ -405,9 +404,9 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	}
 	stopHeadroom := r.startStorageHeadroom(ctx, a)
 	return func() {
+		_ = adminSock.Close()
 		r.liveStops.StopAll()
 		stopHeadroom()
-		_ = adminSock.Close()
 		stopLoops()
 	}, nil
 }
@@ -424,8 +423,9 @@ func (r *memberRuntime) startMemberLoops(ctx context.Context, a *App, failed cha
 			}
 		}
 	}
-	if a.enrollment != nil {
-		if err := a.enrollment.Start(ctx); err != nil {
+	enr := a.activeEnrollment()
+	if enr != nil {
+		if err := enr.Start(ctx); err != nil {
 			closeSessions()
 			return nil, err
 		}
@@ -443,11 +443,11 @@ func (r *memberRuntime) startMemberLoops(ctx context.Context, a *App, failed cha
 		}
 		control.Go(func() { runTransportAuthorization(ctx, refresh, a.log, time.Second, 5*time.Second) })
 	}
-	if a.enrollment != nil {
+	if enr != nil {
 		r.startCertificateRenewal(ctx, a, &control)
 		go a.runMaterialReplication(ctx, time.Minute)
 		go func() {
-			err := a.enrollment.Wait()
+			err := enr.Wait()
 			if ctx.Err() != nil {
 				return
 			}
@@ -507,10 +507,10 @@ func (a *App) withdrawMember(timeout time.Duration) error {
 	if err != nil {
 		return memberStopError(a.log, "withdraw_business_generation", a.closedBusinessDrainStep(), "withdraw joined business generation", err)
 	}
-	if a.enrollment != nil && a.enrollment.materialRequests != nil {
+	if enr := a.activeEnrollment(); enr != nil && enr.materialRequests != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		if err := a.enrollment.materialRequests.Withdraw(ctx); err != nil {
+		if err := enr.materialRequests.Withdraw(ctx); err != nil {
 			// A forced listener close does not wait for a handler that ignores
 			// cancellation. Keep Store and its runtime lease for a later retry.
 			return memberStopError(a.log, "withdraw_material_requests", "", "withdraw material requests", err)

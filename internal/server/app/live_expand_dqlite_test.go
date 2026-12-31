@@ -103,7 +103,7 @@ func TestLiveExpandOnlineAdoptAndConsoleListenerWithoutRestart(t *testing.T) {
 	if st, body, _, err := liveexpand.PostAdminSocketJSON(ctx, cfg.DataDir, liveexpand.SocketName, "/admin-session", 5*time.Second, localAdminSessionRequest{User: "admin", Actor: "root"}); err != nil || st != http.StatusForbidden || !strings.Contains(string(body), messages.ErrorAdminSessionNotAMember) {
 		t.Fatalf("pre-adopt /admin-session = (%d, %q, %v), want 403 ADMIN_SESSION_NOT_A_MEMBER", st, string(body), err)
 	}
-	if _, err := liveexpand.Promote(ctx, cfg.DataDir, liveexpand.PromoteRequest{}); err == nil || !strings.Contains(err.Error(), "cannot promote before cluster transport is active") {
+	if _, err := liveexpand.Promote(ctx, cfg.DataDir, liveexpand.PromoteRequest{}); err == nil || !strings.Contains(err.Error(), "cannot promote before") {
 		t.Fatalf("pre-adopt Promote err = %v, want NOT_ADOPTED", err)
 	}
 
@@ -150,9 +150,24 @@ func TestLiveExpandOnlineAdoptAndConsoleListenerWithoutRestart(t *testing.T) {
 		t.Fatal("expected concurrent /api/v1/readyz probes to succeed during adopt")
 	}
 
-	// 3b. Once adopted, POST /admin-session is allowed on the live member.
+	// 3b. Once adopted, POST /admin-session is allowed on the live member,
+	// core cluster subsystems (cert renewer, material bundle, generation watch,
+	// entry proof, and live inference WithInferenceRequest) are all active,
+	// and an audit event was recorded for live_expand_adopt.
 	if st, body, _, err := liveexpand.PostAdminSocketJSON(ctx, cfg.DataDir, liveexpand.SocketName, "/admin-session", 5*time.Second, localAdminSessionRequest{User: "admin", Actor: "root"}); err != nil || st != http.StatusOK || !strings.Contains(string(body), `"token"`) {
 		t.Fatalf("post-adopt /admin-session = (%d, %q, %v), want 200 with token", st, string(body), err)
+	}
+	if rt, ok := a.ha.(*memberRuntime); !ok || rt.certificates.Load() == nil || rt.forward.activeEntryProof() == nil {
+		t.Fatalf("post-adopt memberRuntime missing cert renewer or entry proof responder")
+	}
+	if _, ok := a.clusterMaterialBundle(); !ok {
+		t.Fatal("post-adopt clusterMaterialBundle() = false, want true")
+	}
+	if a.generationWatch() == nil {
+		t.Fatal("post-adopt generationWatch() = nil, want non-nil")
+	}
+	if err := a.store.WithInferenceRequest(ctx, func() error { return nil }); err != nil {
+		t.Fatalf("post-adopt WithInferenceRequest failed (transport auth lag?): %v", err)
 	}
 
 	// Verify the online SQLite snapshot backup is a valid standalone SQLite database.

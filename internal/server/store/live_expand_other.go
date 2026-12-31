@@ -38,12 +38,12 @@ func (s *Store) SnapshotSingleMemberImage(context.Context) ([]byte, error) {
 }
 
 // AdoptSingleMemberTransport requires a Linux build with the dqlite build tag.
-func (s *Store) AdoptSingleMemberTransport(context.Context, string, string, string, ClusterIdentity, []byte, *x509.Certificate, *identity.Trust, storagetier.Tier) (cluster.Member, error) {
+func (s *Store) AdoptSingleMemberTransport(context.Context, string, string, string, string, ClusterIdentity, []byte, *x509.Certificate, *identity.Trust, storagetier.Tier) (cluster.Member, error) {
 	return cluster.Member{}, cluster.ErrUnavailable
 }
 
 // HotSwapSingleMemberTransport requires a Linux build with the dqlite build tag.
-func (s *Store) HotSwapSingleMemberTransport(context.Context, cluster.HotSwapTransportParams, ClusterIdentity) (cluster.Member, error) {
+func (s *Store) HotSwapSingleMemberTransport(context.Context, cluster.HotSwapTransportParams, ClusterIdentity, string) (cluster.Member, error) {
 	return cluster.Member{}, cluster.ErrUnavailable
 }
 

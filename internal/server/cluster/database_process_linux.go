@@ -23,6 +23,7 @@ import (
 
 	"github.com/canonical/go-dqlite/v3/client"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 )
 
@@ -103,11 +104,21 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	hs.rt.Store(rt)
 	var db *Database
 	db = &Database{SQL: normal, Read: read, Scheduling: local, Readiness: readiness, ID: rt.self.ID, Address: rt.self.Address, leadership: rt.process.leadership, hotSwap: hs, stop: func() error {
-		hs.mu.Lock()
-		cur := hs.current()
-		owner := hs.policyOwner
-		hs.policyOwner = nil
-		hs.mu.Unlock()
+		var cur *databaseRuntime
+		var owner *identity.RuntimeTransportPolicy
+		for {
+			hs.mu.Lock()
+			if done := hs.swapDone; done != nil {
+				hs.mu.Unlock()
+				<-done
+				continue
+			}
+			cur = hs.current()
+			owner = hs.policyOwner
+			hs.policyOwner = nil
+			hs.mu.Unlock()
+			break
+		}
 		databaseHelperPIDs.Delete(db)
 		// A leader hands over before its process stops: the process
 		// itself only steps down when interrupted (GWKS-765).

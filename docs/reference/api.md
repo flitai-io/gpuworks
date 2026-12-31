@@ -2601,6 +2601,10 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | PUT | `/api/v1/access-address` | 重新执行 7 步核对，不通过回 409 与逐项结果且不保存；通过后在同一事务内保存 `access_address` 并改写 Kubernetes/Slurm 条目地址（`https` 条目永不降为 `http`），触发 agent 自动收敛 | JWT(admin) |
 | DELETE | `/api/v1/access-address` | 清除平台访问地址设置（204）；agent 与条目保留各自当前地址 | JWT(admin) |
 | POST | `/api/v1/access-address/retry` | 批量重试已退回（`reverted`）节点的访问地址收敛：接受 `{node_uuids}` 或 `{filter:"reverted",expected_total}`，逐节点返回结果码 | JWT(admin) |
+| GET | `/api/v1/cluster/standby` | 读取控制面待机围栏状态（`fenced`、`reason`、`updated_at`、`updated_by`）；蓝绿影子集群启动待机围栏时 `fenced=true` | JWT(admin) |
+| POST | `/api/v1/cluster/standby/activate` | 在线解除控制面待机围栏（0 重启）：放开 `/api/v1/readyz`、`/api/v1/agent/connect`、`/v1/*` 推理与控制面后台循环，重置 agent 重连观察窗口；已处于激活状态时幂等返回当前状态不写库 | JWT(admin) |
+| GET | `/api/v1/maintenance/write-freeze` | 读取控制面维护只读冻结状态（`frozen`、`reason`、`updated_at`、`updated_by`） | JWT(admin) |
+| PUT | `/api/v1/maintenance/write-freeze` | 开启或解除控制面维护只读冻结（请求体必填布尔 `frozen`，可选 `reason`）：冻结期间拒绝所有控制面写操作，同时保持 `/v1/*` 推理、已连 agent 与 `/api/v1/readyz` 在线；目标状态未变化时幂等返回不写库 | JWT(admin) |
 
 同步组创建和改名的名称按 trim 后精确文本唯一（区分大小写，最多 64 个 UTF-8 字节）。重复名为 400 `PULL_SETTING_INVALID`，`params.field=name`、`params.reason=name_duplicate`。校验错误提供稳定 `reason` 和参数（如 `max`），英文 `detail` 保留供旧客户端和诊断；界面按 `reason` 本地化。
 
@@ -3151,6 +3155,8 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | 租户 | 成员 |
 | PATCH | `/api/v1/branding` | `settings.manage` | 平台 | 管理员 |
 | GET | `/api/v1/branding/options` | `settings.read` | 平台 | 成员 |
+| GET | `/api/v1/cluster/standby` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/cluster/standby/activate` | `server.configure` | 平台 | 管理员 |
 | GET | `/api/v1/community/copies` | `templates.read` | 目录 | 成员 |
 | DELETE | `/api/v1/community/copies/{id}` | `templates.manage` | 平台 | 管理员 |
 | POST | `/api/v1/community/copies/{id}/clone` | `templates.manage` | 平台 | 管理员 |
@@ -3325,6 +3331,8 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/logs/context` | `logs.read` | 租户 | 成员 |
 | GET | `/api/v1/logs/histogram` | `logs.read` | 租户 | 成员 |
 | GET | `/api/v1/logs/search` | `logs.read` | 租户 | 成员 |
+| GET | `/api/v1/maintenance/write-freeze` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/maintenance/write-freeze` | `server.configure` | 平台 | 管理员 |
 | POST | `/api/v1/mcp` | `mcp.call` | 租户 | 成员 |
 | PUT | `/api/v1/mcp/settings` | `mcp.configure` | 平台 | 管理员 |
 | GET | `/api/v1/mcp/status` | `mcp.call` | 租户 | 成员 |
