@@ -156,6 +156,7 @@ served POST /api/v1/benchmarks/models
 served POST /api/v1/benchmarks/probe
 served POST /api/v1/benchmarks/tokenizers/import
 served POST /api/v1/benchmarks/{id}/cancel
+served POST /api/v1/cluster/standby/activate
 served POST /api/v1/community/copies/{id}/clone
 served POST /api/v1/community/imports
 served POST /api/v1/community/imports/preview
@@ -326,6 +327,7 @@ served PUT /api/v1/diagnostics/background-policy
 served PUT /api/v1/experience/enabled
 served PUT /api/v1/kube/clusters/{uuid}
 served PUT /api/v1/kube/clusters/{uuid}/pools
+served PUT /api/v1/maintenance/write-freeze
 served PUT /api/v1/mcp/settings
 served PUT /api/v1/networks/{id}
 served PUT /api/v1/networks/{id}/attachments/{attachmentID}

@@ -41,6 +41,8 @@ var auditRouteExtraKinds = map[string][]string{
 	"PUT /api/v1/mcp/settings":                            {"setting"},
 	"PATCH /api/v1/security/settings":                     {"setting"},
 	"PUT /api/v1/server/listen":                           {"setting"},
+	"POST /api/v1/cluster/standby/activate":               {"setting"},
+	"PUT /api/v1/maintenance/write-freeze":                {"setting"},
 	"PUT /api/v1/server/outbound-policy":                  {"setting"},
 	"PUT /api/v1/server/template-repository":              {"setting"},
 	"PUT /api/v1/ssh-key":                                 {"platform_ssh_key"},

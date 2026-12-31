@@ -21,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/pushstate"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
+	"gpuworks.ai/gpuworks/internal/server/standbyfence"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
 )
@@ -185,6 +186,9 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	if deps.Extensions, err = set.apiDeps(); err != nil {
 		return err
 	}
+	if a.standby, err = standbyfence.Wire(a.replicated, a.store, string(store.SettingStandbyFence), string(store.SettingWriteFreeze), a.log, deps); err != nil {
+		return err
+	}
 	if b := a.storageHeadroomBannerSource(); b != nil {
 		deps.Extensions.Banners = append(deps.Extensions.Banners, b)
 	}
@@ -211,7 +215,7 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		deps.Extensions.SignInOnPage, deps.Extensions.Accounts, deps.Extensions.Finish = set.accounts.OnPage, red, &set.finish
 	}
 	a.ext = set
-	if limiter := set.platform; limiter != nil {
+	if limiter := deps.Extensions.Platform; limiter != nil {
 		// A node that joins is growth (ADR 0131): under a limit that refuses
 		// growth, the first connection of a node that never joined is
 		// refused with the limit's code; joined nodes keep reconnecting.
@@ -287,13 +291,10 @@ func newSignInRedeemer(st *store.Store, master string) (signInRedeemer, error) {
 func (r signInRedeemer) RedeemSignInTicket(ticket, source, handle string) (*store.User, error) {
 	return r.st.RedeemSignInTicket(ticket, source, handle)
 }
-
 func (r signInRedeemer) DiscardSignInTicket(ticket string) error {
 	return r.st.DiscardSignInTicket(ticket)
 }
-
 func (r signInRedeemer) BindingKey() []byte { return r.key }
-
 func (r signInRedeemer) RefusalKey() []byte { return r.refusal }
 
 // tenantLimit is pushed state's tenant capacity as the store judges a

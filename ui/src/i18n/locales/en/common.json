@@ -551,6 +551,8 @@
     "FEATURE_LIMIT_REACHED": "{{feature}} allows at most {{max}} {{dim}}; {{used}} are already in use.",
     "PLATFORM_LOCKED": "This server is locked: it can be viewed; changes and inference are refused.",
     "PLATFORM_READ_ONLY": "This server is read-only: what runs keeps running and can be viewed, but nothing can be changed.",
+    "CLUSTER_STANDBY_FENCED": "This standby shadow cluster is fenced: data can be viewed, while active control loops, agent connections, changes, and inference stay closed until activated.",
+    "MAINTENANCE_WRITE_FROZEN": "Control-plane changes are frozen for maintenance: running inference and reads stay available until unfrozen.",
     "ACCELERATOR_FEATURE_UNSUPPORTED": "{{vendor}} does not support {{feature}}. Choose a supported feature or select another accelerator.",
     "PRIORITY_SCHEDULING_LAUNCH_UNSUPPORTED": "Priority scheduling has not been verified for this {{engine}} entrypoint or pipeline. Turn it off or select a supported LLM entrypoint.",
     "PRIORITY_SCHEDULING_ENGINE_UNSUPPORTED": "The {{engine}} engine has no request priority scheduling; this deployment does not distinguish priorities.",

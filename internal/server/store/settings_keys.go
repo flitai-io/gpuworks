@@ -128,6 +128,18 @@ const (
 	// events; listen bindings stay per-member in server.yaml and are never
 	// stored in the settings table.
 	SettingServerListen SettingKey = "listen"
+
+	// SettingStandbyFence records whether a shadow cluster is fenced in standby
+	// mode (store.StandbyFenceRecord). Only offline seeding and the dedicated
+	// standby activation route write it.
+	// Ownership: platform.
+	SettingStandbyFence SettingKey = "standby_fence"
+
+	// SettingWriteFreeze records whether control-plane writes are frozen while
+	// reads and the inference data plane remain available
+	// (store.WriteFreezeRecord). Only the dedicated maintenance route writes it.
+	// Ownership: platform.
+	SettingWriteFreeze SettingKey = "write_freeze"
 )
 
 // SettingKeys returns every setting key this server writes on its own. The
@@ -153,7 +165,7 @@ var otherSettingKeys = []SettingKey{
 	SettingTemplateRepository, SettingImageRegistryRewrites, SettingImageRegistryMirrors, SettingOfficialCatalogs,
 	SettingUsageReportLastDay, SettingControlPlane, SettingStoragePolicy, SettingContainerResources,
 	SettingBenchmarkQueue, SettingSecurityPolicy, SettingBranding, SettingAuditRetentionDays, SettingServerListen,
-	SettingComputeContainers,
+	SettingComputeContainers, SettingStandbyFence, SettingWriteFreeze,
 }
 
 // knownSettingKey reports whether key is one this server declares, a node's

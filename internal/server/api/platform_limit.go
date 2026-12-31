@@ -153,6 +153,10 @@ var platformRecoveryRoutes = map[string]bool{
 	"POST /api/v1/tenants/{id}/disable":                 true,
 	"POST /api/v1/terminal/sessions/{id}/disconnect":    true,
 	"POST /api/v1/terminal/sessions/disconnect-all":     true,
+	// Standby activation and maintenance write-freeze toggle lift their own
+	// server-wide limits, so an administrator must always be able to invoke them.
+	"POST /api/v1/cluster/standby/activate":  true,
+	"PUT /api/v1/maintenance/write-freeze":   true,
 }
 
 // platformRecoveryPrefixes are subtrees served under any limit: the

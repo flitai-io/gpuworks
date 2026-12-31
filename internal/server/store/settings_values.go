@@ -67,6 +67,10 @@ func CheckSettingValue(key SettingKey, raw string) error {
 		_, err = auth.DecodePolicySetting(raw)
 	case SettingSessionPolicy:
 		_, err = auth.DecodeSessionPolicySetting(raw)
+	case SettingStandbyFence:
+		_, err = decodeStandbyFence(raw)
+	case SettingWriteFreeze:
+		_, err = decodeWriteFreeze(raw)
 	}
 	if err != nil {
 		return InvalidSettingError(key, err)

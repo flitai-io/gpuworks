@@ -25,18 +25,23 @@ type SnapshotSQLiteOptions struct {
 	// logs.db, metrics.db), avoiding long read snapshots on large logs/metrics
 	// databases that can delay WAL checkpoints on busy hosts.
 	SkipAuxiliary bool
+	// IncludeAssets exports optional non-SQLite control-plane state
+	// (ssh-hostkeys.json, model-logos/, benchmark-artifacts/, batch-files/)
+	// into <outDir>/assets/ with a SHA-256 assets-manifest.json.
+	IncludeAssets bool
 }
 
 // SQLiteDataSnapshot describes a consistent live snapshot taken from a running
 // SQLite server data directory without stopping the server.
 type SQLiteDataSnapshot struct {
-	OutDir          string        `json:"out_dir"`
-	DatabaseBytes   int64         `json:"database_bytes"`
-	DatabaseSHA256  string        `json:"database_sha256"`
-	MasterKeySHA256 string        `json:"master_key_sha256"`
-	Auxiliary       []string      `json:"auxiliary,omitempty"`
-	Elapsed         time.Duration `json:"-"`
-	ElapsedMs       int64         `json:"elapsed_ms"`
+	OutDir          string                `json:"out_dir"`
+	DatabaseBytes   int64                 `json:"database_bytes"`
+	DatabaseSHA256  string                `json:"database_sha256"`
+	MasterKeySHA256 string                `json:"master_key_sha256"`
+	Auxiliary       []string              `json:"auxiliary,omitempty"`
+	Assets          []SQLiteSnapshotAsset `json:"assets,omitempty"`
+	Elapsed         time.Duration         `json:"-"`
+	ElapsedMs       int64                 `json:"elapsed_ms"`
 }
 
 // SnapshotSQLiteDataDir takes a consistent, self-contained hot snapshot of a
@@ -143,6 +148,14 @@ func SnapshotSQLiteDataDirWith(ctx context.Context, dataDir, outDir string, opts
 		}
 	}
 
+	var assets []SQLiteSnapshotAsset
+	if opts.IncludeAssets {
+		assets, err = snapshotSQLiteAssets(ctx, absData, stageDir)
+		if err != nil {
+			return SQLiteDataSnapshot{}, err
+		}
+	}
+
 	if err := syncSnapshotDir(stageDir); err != nil {
 		return SQLiteDataSnapshot{}, err
 	}
@@ -166,6 +179,7 @@ func SnapshotSQLiteDataDirWith(ctx context.Context, dataDir, outDir string, opts
 		DatabaseSHA256:  dbSum,
 		MasterKeySHA256: keySum,
 		Auxiliary:       aux,
+		Assets:          assets,
 		Elapsed:         elapsed,
 		ElapsedMs:       elapsed.Milliseconds(),
 	}, nil

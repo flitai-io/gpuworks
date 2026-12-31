@@ -190,7 +190,7 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 	if a.ext != nil {
 		workers = append(workers, a.ext.services...)
 	}
-	return leaderterm.NewPlan(workers...)
+	return leaderterm.NewPlan(a.standby.GateWorkers(workers)...)
 }
 
 // runAutomation runs the scheduling automation for one leadership term, on a

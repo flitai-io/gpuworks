@@ -551,6 +551,8 @@
     "FEATURE_LIMIT_REACHED": "{{feature}} 最多允许 {{max}} 个 {{dim}}，已使用 {{used}} 个。",
     "PLATFORM_LOCKED": "此服务器已锁定：可以查看，不能改动，推理接口不可用。",
     "PLATFORM_READ_ONLY": "此服务器为只读：正在运行的业务不受影响，可以查看，但不能修改。",
+    "CLUSTER_STANDBY_FENCED": "此影子集群处于待机隔离模式：数据可查看，后台控制循环、Agent 连接、修改和推理在激活前保持关闭。",
+    "MAINTENANCE_WRITE_FROZEN": "控制面写操作已因维护冻结：现有推理服务和查询不受影响，解除冻结后恢复修改。",
     "ACCELERATOR_FEATURE_UNSUPPORTED": "{{vendor}} 不支持{{feature}}。请关闭此能力或选择其他加速卡。",
     "PRIORITY_SCHEDULING_LAUNCH_UNSUPPORTED": "此 {{engine}} 启动入口或流水线尚未验证支持请求优先级调度。请关闭优先级调度，或选择受支持的 LLM 启动入口。",
     "PRIORITY_SCHEDULING_ENGINE_UNSUPPORTED": "{{engine}} 引擎不支持请求优先级调度，此部署不区分优先级。",

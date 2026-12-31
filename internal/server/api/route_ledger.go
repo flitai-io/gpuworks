@@ -135,6 +135,8 @@ var readRoutes = map[string]bool{
 	"GET /api/v1/scheduling/yield-policies":                   true,
 	"GET /api/v1/security/settings":                           true,
 	"GET /api/v1/server/listen":                               true,
+	"GET /api/v1/cluster/standby":                             true,
+	"GET /api/v1/maintenance/write-freeze":                    true,
 	"GET /api/v1/server/template-repository":                  true,
 	"GET /api/v1/server/outbound-policy":                      true,
 	"GET /api/v1/settings":                                    true,

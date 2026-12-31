@@ -3,6 +3,7 @@ package store
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -228,6 +229,66 @@ func TestSnapshotSQLiteDataDirRefusalsAndEdgeCases(t *testing.T) {
 		}
 		if snap.OutDir != outDir {
 			t.Fatalf("OutDir = %q, want %q", snap.OutDir, outDir)
+		}
+	})
+
+	t.Run("include-assets exports non-SQLite control-plane state and rejects symlinks", func(t *testing.T) {
+		dataDir := t.TempDir()
+		st, _ := seedLiveSQLiteDataDir(t, dataDir)
+		defer st.Close()
+		if err := os.WriteFile(filepath.Join(dataDir, "ssh-hostkeys.json"), []byte(`{"hosts":{}}`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		logoDir := filepath.Join(dataDir, "model-logos")
+		if err := os.MkdirAll(logoDir, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(logoDir, "abc.png"), []byte("pngdata"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		// Excluded cache directories must not be exported.
+		if err := os.MkdirAll(filepath.Join(dataDir, "images"), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dataDir, "images", "huge.tar"), []byte("ignored"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+
+		outDir := filepath.Join(t.TempDir(), "snap-assets")
+		snap, err := SnapshotSQLiteDataDirWith(context.Background(), dataDir, outDir, SnapshotSQLiteOptions{
+			SkipAuxiliary: true,
+			IncludeAssets: true,
+		})
+		if err != nil {
+			t.Fatalf("SnapshotSQLiteDataDirWith IncludeAssets: %v", err)
+		}
+		if len(snap.Assets) != 2 {
+			t.Fatalf("Assets = %+v, want 2 files", snap.Assets)
+		}
+		rawManifest, err := os.ReadFile(filepath.Join(outDir, "assets-manifest.json"))
+		if err != nil {
+			t.Fatalf("read assets-manifest.json: %v", err)
+		}
+		var manifest SQLiteSnapshotAssetManifest
+		if err := json.Unmarshal(rawManifest, &manifest); err != nil || manifest.Version != 1 || len(manifest.Assets) != 2 {
+			t.Fatalf("unexpected manifest: %s (err=%v)", string(rawManifest), err)
+		}
+		if _, err := os.Stat(filepath.Join(outDir, "assets", "ssh-hostkeys.json")); err != nil {
+			t.Fatalf("missing exported ssh-hostkeys.json: %v", err)
+		}
+		if _, err := os.Stat(filepath.Join(outDir, "assets", "images", "huge.tar")); !os.IsNotExist(err) {
+			t.Fatalf("images/ must not be exported into assets/")
+		}
+
+		// Symlinks inside exported asset directories must be rejected.
+		if err := os.Symlink("/etc/hosts", filepath.Join(logoDir, "link.png")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := SnapshotSQLiteDataDirWith(context.Background(), dataDir, filepath.Join(t.TempDir(), "snap-symlink"), SnapshotSQLiteOptions{
+			SkipAuxiliary: true,
+			IncludeAssets: true,
+		}); err == nil || !strings.Contains(err.Error(), "symlink") {
+			t.Fatalf("expected symlink error, got %v", err)
 		}
 	})
 }

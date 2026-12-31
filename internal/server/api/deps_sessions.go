@@ -201,6 +201,11 @@ var depsMemberGroups = map[string]memberGroup{
 	"Health.LeaderTermSince":                   memberNone, // when this cluster member's leadership term began
 	"Health.MemberAnswers":                     memberNone, // the control-plane cluster member's own answers
 	"Health.SessionCount":                      memberRead,
+	"Health.Standby.ActivateStandby":           memberNone,
+	"Health.Standby.Fenced":                    memberNone,
+	"Health.Standby.SetWriteFreeze":            memberNone,
+	"Health.Standby.StandbyStatus":             memberNone,
+	"Health.Standby.WriteFreezeStatus":         memberNone,
 	"Health.WatchLeaderStream":                 memberNone, // closes open /api/v1/events streams on leadership loss
 	"ImageExists":                              memberCall,
 	"ImageFetch.Cancel":                        memberCall,

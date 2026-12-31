@@ -38,8 +38,9 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 	r.Use(a.countUsage)
 	a.aiAsks.limit, a.mcpCalls.limit = aiAsksPerUser, mcpCallsPerUser
 	r.Use(a.securityHeaders)
-	// Before authentication and every handler: what a limit on the whole
-	// server does not serve (platform_limit.go). Nothing without a limiter.
+	// Before authentication and every handler: standby fencing blocks node/agent
+	// endpoints on a shadow cluster, and platformGuard enforces server-wide limits.
+	r.Use(a.standbyGuard(r))
 	r.Use(a.platformGuard(r))
 	r.NotFound(a.routingError(http.StatusNotFound))
 	r.MethodNotAllowed(a.routingError(http.StatusMethodNotAllowed))
@@ -521,6 +522,10 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/server/listen", a.getServerListen)
 			r.Put("/server/listen", a.putServerListen)
 			r.Post("/server/restart", a.restartServer)
+			r.Get("/cluster/standby", a.getClusterStandby)
+			r.Post("/cluster/standby/activate", a.postClusterStandbyActivate)
+			r.Get("/maintenance/write-freeze", a.getMaintenanceWriteFreeze)
+			r.Put("/maintenance/write-freeze", a.putMaintenanceWriteFreeze)
 			a.accessAddressRoutes(r)
 
 			// Metrics + logs.

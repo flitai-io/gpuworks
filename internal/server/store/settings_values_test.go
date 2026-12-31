@@ -73,6 +73,14 @@ func TestCheckSettingValueRefusesWhatTheReaderWouldDiscard(t *testing.T) {
 		{SettingSessionPolicy, `{"idle_timeout":"0s","max_lifetime":"72h"}`, false},
 		{SettingSessionPolicy, `{"idle_timeout":"2h"}`, false},
 		{SettingSessionPolicy, `null`, false},
+		{SettingStandbyFence, `{"fenced":true,"reason":"shadow"}`, true},
+		{SettingStandbyFence, `{"fenced":false}`, true},
+		{SettingStandbyFence, `{"unknown":1}`, false},
+		{SettingStandbyFence, `null`, false},
+		{SettingWriteFreeze, `{"frozen":true,"reason":"migration"}`, true},
+		{SettingWriteFreeze, `{"frozen":false}`, true},
+		{SettingWriteFreeze, `{"unknown":1}`, false},
+		{SettingWriteFreeze, `null`, false},
 	} {
 		err := CheckSettingValue(tc.key, tc.raw)
 		if (err == nil) != tc.accept {

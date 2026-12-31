@@ -123,6 +123,16 @@ func init() {
 				return "/api/v1/server/restart", "", auditCaseObject{}
 			},
 		}},
+		"POST /api/v1/cluster/standby/activate": {{
+			request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
+				return "/api/v1/cluster/standby/activate", "", settingObject(store.SettingStandbyFence)
+			},
+		}},
+		"PUT /api/v1/maintenance/write-freeze": {{
+			request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
+				return "/api/v1/maintenance/write-freeze", `{"frozen":true,"reason":"migration"}`, settingObject(store.SettingWriteFreeze)
+			},
+		}},
 		"PUT /api/v1/server/template-repository": {{
 			noQuery: true,
 			deps:    func(d *Deps) { d.Outside.Marketplace = &auditTemplateRepo{} },

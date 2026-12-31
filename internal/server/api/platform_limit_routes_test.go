@@ -53,6 +53,7 @@ read GET /api/v1/benchmarks/{id}/points/{seq}/detail
 read GET /api/v1/benchmarks/{id}/points/{seq}/timeline
 read GET /api/v1/benchmarks/{id}/report
 read GET /api/v1/branding/options
+read GET /api/v1/cluster/standby
 read GET /api/v1/community/copies
 read GET /api/v1/community/plans
 read GET /api/v1/community/plans/{plan_id}
@@ -116,6 +117,7 @@ read GET /api/v1/limits
 read GET /api/v1/logs/context
 read GET /api/v1/logs/histogram
 read GET /api/v1/logs/search
+read GET /api/v1/maintenance/write-freeze
 read GET /api/v1/mcp/status
 read GET /api/v1/metrics/plugins
 read GET /api/v1/metrics/query
@@ -255,6 +257,7 @@ recovery POST /api/v1/auth/login/mfa
 recovery POST /api/v1/auth/logout
 recovery POST /api/v1/auth/password
 recovery POST /api/v1/auth/step-up
+recovery POST /api/v1/cluster/standby/activate
 recovery POST /api/v1/diagnostics/bundles
 recovery POST /api/v1/diagnostics/debug-session
 recovery POST /api/v1/kube/conflict
@@ -277,6 +280,7 @@ recovery POST /api/v1/users/{id}/lock
 recovery POST /api/v1/users/{id}/revoke-admin
 recovery POST /api/v1/users/{id}/revoke-api-keys
 recovery PUT /api/v1/diagnostics/background-policy
+recovery PUT /api/v1/maintenance/write-freeze
 recovery PUT /api/v1/updates/auto-check
 recovery PUT /api/v1/updates/channel
 reducing DELETE /api/v1/compute-containers/{id}

@@ -46,4 +46,17 @@ func TestRunSnapshotSQLiteJSONAndHuman(t *testing.T) {
 	if !strings.Contains(stdout.String(), "source server was not stopped") {
 		t.Fatalf("unexpected text output:\n%s", stdout.String())
 	}
+
+	if err := os.WriteFile(filepath.Join(dataDir, "ssh-hostkeys.json"), []byte(`{}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out3 := filepath.Join(t.TempDir(), "snap-assets")
+	stdout.Reset()
+	stderr.Reset()
+	if err := runSnapshotSQLite(context.Background(), []string{"--data", dataDir, "--out", out3, "--include-assets"}, &stdout, &stderr); err != nil {
+		t.Fatalf("runSnapshotSQLite --include-assets: %v (stderr=%s)", err, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "assets-manifest.json") {
+		t.Fatalf("expected assets-manifest.json in output:\n%s", stdout.String())
+	}
 }
