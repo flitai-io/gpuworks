@@ -1288,11 +1288,17 @@ specs:
     weight_bytes: 36802566396
     mount_path: /cal
   env:
-    # The release keeps 2 GB of finished conversations and every snapshot of
-    # each. In a 15-minute AgentX replay with 4 agents, 16 GB and the newest 4
-    # snapshots raised the prefix cache hit rate from 67% to 82%.
-    Q4_ARCHIVE_MAX_MB: '16384'
+    # Finished conversations stay in memory for prefix reuse, the newest 4
+    # snapshots of each. The archive shares the 121.7 GiB of the machine with
+    # the KV cache: at 16 GB, four concurrent 1M prompts left less than 7 GiB
+    # available; at 8 GB, eight with short answers all finish and leave 24 GiB.
+    Q4_ARCHIVE_MAX_MB: '8192'
     Q4_ARCHIVE_SNAPS_KEEP: '4'
+    # A 1M context maps 9.4 GiB of KV. Keep 12 GiB available: when memory runs
+    # short the engine first gives back unused KV, then ends or refuses the
+    # largest request (of 131072 tokens or more) with 429 and Retry-After, and
+    # the others go on. Six or eight 1M contexts held at once reach this floor.
+    Q4_KV_RECLAIM_MIN_AVAIL_MB: '12288'
     # The release caps the experts of a decode step at 36 of 256 as soon as two
     # requests run together (--batch-ecap 36), and the answers go wrong without
     # any error: GSM8K (1319 questions, concurrency 8) scores 48.4%, against
@@ -1305,7 +1311,7 @@ specs:
       # The engine's own preflight plans 78.8 GiB at 1M context and 8
       # sequences (43.9 weights, 11.1 FP8 KV, 4.0 drafters, the rest
       # scratch, graphs and state), 2 GB of it for the prefix archive that
-      # this profile raises to 16 GB; about 68 GB is resident right after start.
+      # this profile raises to 8 GB; about 68 GB is resident right after start.
       def resolve(gpu):
           if gpu.count != 1 or gpu.nnodes != 1:
               return reject("ALDRISE runs Qwen4-35B-A3B on 1 GB10 / RTX Spark node")
