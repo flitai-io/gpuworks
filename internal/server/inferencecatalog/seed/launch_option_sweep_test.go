@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 	"testing"
@@ -14,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -102,6 +104,15 @@ func TestBuiltinSpecsLaunchUnderEverySupportedOption(t *testing.T) {
 		imageKVCache[ref] = kv
 		return kv
 	}
+	imageCapsCache := map[string]deploy.ImageCapabilities{}
+	imageCapsFor := func(ref string) deploy.ImageCapabilities {
+		if caps, ok := imageCapsCache[ref]; ok {
+			return caps
+		}
+		caps := planning.ImageCapabilitiesOf(st, ref)
+		imageCapsCache[ref] = caps
+		return caps
+	}
 	specs, combinations, skippedPD, skippedMultiNode := 0, 0, 0, 0
 	perOption := map[string]int{}
 	refusals := map[string][]string{}
@@ -129,10 +140,21 @@ func TestBuiltinSpecsLaunchUnderEverySupportedOption(t *testing.T) {
 			}
 			specs++
 			imageKV := imageKVFor(spec.Image)
+			imageCaps := imageCapsFor(spec.Image)
 			for _, option := range options {
 				combinations++
 				perOption[option.String()]++
-				if err := resolveOnSomePlacement(engine, vendor, spec, option, imageKV); err != nil {
+				err := resolveOnSomePlacement(engine, vendor, spec, option, imageKV, imageCaps)
+				// Omni 0.34 and later reject global sleep flags. Read the release
+				// floor so a catalog image upgrade keeps this regression covered.
+				if option.sleepable && slices.Contains(spec.Args, "--omni") && deploy.EngineVersionAtLeast(deploy.ImageEngineVersion("vllm-omni", spec.Image, imageCaps.EngineVersion), "0.34.0") {
+					var product *messages.ProductError
+					if !errors.As(err, &product) || product.Code() != messages.ErrorVLLMOmniGlobalSleep {
+						t.Errorf("%s %s: expected the Omni sleep refusal, got %v", where, option, err)
+					}
+					continue
+				}
+				if err != nil {
 					key := option.String() + ": " + refusalKey(err)
 					refusals[key] = append(refusals[key], where)
 				}
@@ -202,9 +224,9 @@ var errNoPlacement = errors.New("no offered GPU count is accepted by the placeme
 // GPU set to the launch: the resolver's variables, the GPU count, and the
 // tensor-parallel degree the set gives each data-parallel replica. It answers
 // nil when one of them launches, else the first refusal.
-func resolveOnSomePlacement(engine deploy.Engine, vendor string, spec inferencecatalog.InferenceSpec, option launchOption, imageKV deploy.ImageKVOffload) error {
+func resolveOnSomePlacement(engine deploy.Engine, vendor string, spec inferencecatalog.InferenceSpec, option launchOption, imageKV deploy.ImageKVOffload, imageCaps deploy.ImageCapabilities) error {
 	for _, nodes := range releasePlacementNodeCounts(spec) {
-		err := resolveOnNodeCount(engine, vendor, spec, option, imageKV, nodes)
+		err := resolveOnNodeCount(engine, vendor, spec, option, imageKV, imageCaps, nodes)
 		if !errors.Is(err, errNoPlacement) {
 			return err
 		}
@@ -225,7 +247,7 @@ func releasePlacementNodeCounts(spec inferencecatalog.InferenceSpec) []int {
 	return []int{1}
 }
 
-func resolveOnNodeCount(engine deploy.Engine, vendor string, spec inferencecatalog.InferenceSpec, option launchOption, imageKV deploy.ImageKVOffload, nodes int) error {
+func resolveOnNodeCount(engine deploy.Engine, vendor string, spec inferencecatalog.InferenceSpec, option launchOption, imageKV deploy.ImageKVOffload, imageCaps deploy.ImageCapabilities, nodes int) error {
 	dp, err := deploy.PlacementDataParallel(engine.Name(), 0, spec.Args, nil)
 	if err != nil {
 		return err
@@ -274,6 +296,7 @@ func resolveOnNodeCount(engine deploy.Engine, vendor string, spec inferencecatal
 		}
 		input := builtinLaunchInput(engine, vendor, spec, option, gpus, tp, variables)
 		input.Params.ImageKV = imageKV
+		input.Params.ImageCapabilities = imageCaps
 		if nodes > 1 {
 			input.Params.NNodes, input.Params.MasterAddr, input.Params.MasterPort = nodes, "192.0.2.1", 29500
 			input.Params.PipelineParallel = pp

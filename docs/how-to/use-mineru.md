@@ -17,14 +17,19 @@ GPUWorks 负责部署 MinerU 视觉模型、管理 GPU 资源并提供推理网�
 3. 等待部署状态为运行中，在实例日志确认引擎启动完成。
 4. 记下部署的**对外服务名**；在 **API 令牌 → 推理服务令牌**创建调用凭据。
 
-两个配方都使用 `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` 和 FP16，支持
-NVIDIA Turing 及以上的显卡。MinerU 的 logits processor 由模板资产离线挂载，用来抑制
-长表格中的重复输出，不在启动时安装 Python 包。请按镜像要求准备 NVIDIA 驱动；
-模型文件大小不等于推理所需显存。
+根据客户端版本和显卡选择配方。仅 2.7.6 的 Turing 配方需要强制使用 V1 接口。
 
-`MinerU2.5-2509-1.2B` 的处理器只支持 vLLM 的 V1 接口，配方因此设置了
-`VLLM_USE_V2_MODEL_RUNNER=0`，不要移除。`MinerU2.5-Pro-2605-1.2B` 使用 vLLM 默认接口，
-不需要这个变量。
+| MinerU 客户端 | NVIDIA 显卡 | 镜像 | logits processor 接口 |
+|---|---|---|---|
+| 4.5 | Turing 及以上 | `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` | vLLM 默认接口 |
+| 2.7.6 | Ampere 及以上 | `gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1` | Model Runner V2，支持客户端传入的 `no_repeat_ngram_size` |
+| 2.7.6 | Turing | `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` | V1，保留 `VLLM_USE_V2_MODEL_RUNNER=0` |
+
+各配方均使用 FP16，通过模板资产离线挂载 MinerU 的 logits processor，抑制长表格中的重复输出。
+启动时无需安装 Python 包。请按镜像要求准备 NVIDIA 驱动，模型文件大小不等于推理所需显存。
+
+使用 MinerU 2.7.6 和 Turing 配方在 Quadro RTX 8000（SM 7.5）上验证过单页 PDF 解析。
+请求经 GPUWorks 网关，输出的 Markdown 包含正文和表格。
 
 模型提供 `/v1/chat/completions`，采用 MinerU 专用的版面与内容识别提示词。
 普通聊天成功不代表 PDF 解析可用，应使用下面的 MinerU 客户端验证。

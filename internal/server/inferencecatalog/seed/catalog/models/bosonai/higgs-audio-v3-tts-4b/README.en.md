@@ -1,8 +1,11 @@
 # Higgs Audio V3 TTS
 
+The Ampere+ NVIDIA profile uses `cuda13.0-vllm-omni0.34.0-r1`. GPUWorks omits the top-level `--tensor-parallel-size` on a single GPU. Both stages accept the top-level `--enable-sleep-mode` flag. GPUWorks rejects a sleepable deployment or an explicit request for this flag before launch.
+
+
 ## GPUWorks benchmark results
 
-### Ampere+ · BF16 (`bf16-vllm-nvidia-general`) · GeForce RTX 3090 × 1 (24.0 GiB per device)
+### Ampere+ · BF16 (`bf16-vllm-nvidia-general`) · GeForce RTX 3090 × 1 (24.0 GiB per device) · Benchmarked on 0.30.0-r4
 
 Measurement recorded on 2026-12-07 (UTC+8). Engine `vllm` (image version label `0.30.0`), image `gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4`. Deployment parallelism was `TP=1`.
 

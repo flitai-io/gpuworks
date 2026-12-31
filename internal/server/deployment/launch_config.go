@@ -270,11 +270,14 @@ func launchConfigDiff(req *dto.DeployRequest, selection templateSelection) []str
 // catalog records for it, otherwise what its tag says
 // (deploy.ImageEngineVersion).
 func (s *Service) imageEngineVersion(engine, image string) string {
-	catalogVersion := ""
-	if row, err := s.d.Store.ResolveImageRef(image); err == nil {
-		catalogVersion = row.EngineVersion
+	return deploy.ImageEngineVersion(engine, image, s.catalogEngineVersion(image))
+}
+
+func (s *Service) catalogEngineVersion(image string) string {
+	if row, err := s.d.Store.ResolveImageMetadata(image); err == nil {
+		return row.EngineVersion
 	}
-	return deploy.ImageEngineVersion(engine, image, catalogVersion)
+	return ""
 }
 
 // requestEngineVersion is the engine release a deploy request will run, as far

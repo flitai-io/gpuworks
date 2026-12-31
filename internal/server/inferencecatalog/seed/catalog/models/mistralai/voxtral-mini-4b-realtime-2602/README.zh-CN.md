@@ -1,8 +1,10 @@
 # Voxtral-Mini-4B-Realtime-2602
 
+Ampere 及以上 NVIDIA 档使用 `cuda13.0-vllm0.34.0-r1`。启动补丁校验 vLLM 0.34.0 源文件的 SHA-256。
+
 ## GPUWorks 实测性能
 
-### Ampere 及以上 · BF16（`bf16-vllm-nvidia-general`） · GeForce RTX 3090 × 1（24.0 GiB/卡）
+### Ampere 及以上 · BF16（`bf16-vllm-nvidia-general`） · GeForce RTX 3090 × 1（24.0 GiB/卡） · 性能实测镜像 0.30.0-r4
 
 测量记录日期 2026-12-07（UTC+8）。引擎 `vllm`（镜像版本标注 `0.30.0`），镜像 `gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4`，运行时镜像 ID `sha256:cc8079ab991e3bb69602efcbb7c716b4ead4956d7f70c2c089f929aa59f8a73f`。部署并行度为 `TP=1`。
 

@@ -16,25 +16,31 @@ import (
 // engine will use, so nothing else is read, and a script that starts the
 // engine twice (two processes, or two branches) states no single world.
 func manualScriptEngineCommand(engine string, launch ResolvedLaunch) (words []string, ok bool) {
+	commands := manualScriptEngineCommands(engine, launch)
+	if len(commands) != 1 {
+		return nil, false
+	}
+	return commands[0], true
+}
+
+// manualScriptEngineCommands keeps the arguments of each server invocation
+// together, including the separate rank commands emitted by ManualCommandDraft.
+func manualScriptEngineCommands(engine string, launch ResolvedLaunch) [][]string {
 	if launch.CommandMode != string(CommandManual) || len(launch.Entrypoint) != 1 || launch.Entrypoint[0] != "/bin/sh" ||
 		len(launch.Argv) != 2 || launch.Argv[0] != "-c" {
-		return nil, false
+		return nil
 	}
 	commands, readable := shellSimpleCommands(launch.Argv[1])
 	if !readable {
-		return nil, false
+		return nil
 	}
+	servers := commands[:0]
 	for _, command := range commands {
-		invocation := engineInvocation(engine, command)
-		if invocation == nil {
-			continue
+		if invocation := engineInvocation(engine, command); invocation != nil {
+			servers = append(servers, invocation)
 		}
-		if words != nil {
-			return nil, false
-		}
-		words = invocation
 	}
-	return words, words != nil
+	return servers
 }
 
 // shellCommandPrefixes are the words a shell allows before the program of a

@@ -1,8 +1,11 @@
 # Higgs Audio V3 TTS
 
+Ampere 及以上 NVIDIA 档使用 `cuda13.0-vllm-omni0.34.0-r1`。单卡启动时，GPUWorks 省略顶层 `--tensor-parallel-size`。此档的两个阶段都会接收顶层 `--enable-sleep-mode`。GPUWorks 在启动前拒绝开启可休眠部署或显式启用该参数。
+
+
 ## GPUWorks 实测性能
 
-### Ampere 及以上 · BF16（`bf16-vllm-nvidia-general`） · GeForce RTX 3090 × 1（24.0 GiB/卡）
+### Ampere 及以上 · BF16（`bf16-vllm-nvidia-general`） · GeForce RTX 3090 × 1（24.0 GiB/卡） · 性能实测镜像 0.30.0-r4
 
 测量记录日期 2026-12-07（UTC+8）。引擎 `vllm`（镜像版本标注 `0.30.0`），镜像 `gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4`。部署并行度为 `TP=1`。
 

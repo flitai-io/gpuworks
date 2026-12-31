@@ -11,7 +11,18 @@ specs:
   display_name_en: Ampere+ · BF16
   scenario: balanced
   engine: vllm
-  image: gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.30.0-r4
+  # For this single-GPU profile GPUWorks omits the global --tensor-parallel-size.
+  # GPUWorks rejects sleepable launches and a top-level --enable-sleep-mode
+  # before startup. Omni 0.34 reports that this flag targets stages 0 and 1.
+  # Verified 2026-12-22 on one NVIDIA H20-3e with the image below.
+  # Created from this built-in spec in engine command mode, with no template
+  # deviation. Runtime argv kept --trust-remote-code --omni and omitted
+  # --tensor-parallel-size. The auxiliary audio tokenizer was mounted using
+  # this spec's components and HIGGS_AUDIO_TOKENIZER_PATH.
+  # A gateway POST /v1/audio/speech with English text and reference audio
+  # returned HTTP 200 and a non-silent, decodable WAV
+  # (24000 Hz, mono, 4.64 s, 222764 bytes).
+  image: gpuworks/gpuworks-runner:cuda13.0-vllm-omni0.34.0-r1
   weights:
     quantization: bf16
     sources:
@@ -28,6 +39,13 @@ specs:
   args:
   - --omni
   - --trust-remote-code
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("Higgs Audio V3 uses one GPU on one node")
+          return {"GPU_COUNT": 1, "TP_SIZE": 1}
   env:
     HIGGS_AUDIO_TOKENIZER_PATH: /models/audio-tokenizer
   components:
@@ -79,6 +97,10 @@ specs:
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:hggc13.0-vllm0.23.0-r2
+  # 此镜像从厂商基础镜像 asllm:2.0.0-vanilla 继承 vllm-omni 0.23.0rc2。
+  # 此镜像搭配下方的 --omni 参数已通过 PPU 真机验证。
+  # 换用 hggc13.0-vllm0.34.0-r1 后启动失败，报错为
+  # `--omni flag requires a valid instance of vllm-omni to be installed.`
   weights:
     quantization: bf16
     sources:

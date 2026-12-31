@@ -1,8 +1,10 @@
 package deploy
 
 import (
+	"slices"
 	"strings"
 
+	enginenames "gpuworks.ai/gpuworks/internal/engines"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -17,6 +19,72 @@ func isVLLMOmniLaunch(arguments []string) bool {
 		}
 	}
 	return false
+}
+
+// Omni 0.34 rejects a global TP flag when more than one stage could consume
+// it. On one GPU the automatic TP of one is redundant, so let the stage
+// config supply it. Explicit flags in the launch args keep their precedence.
+func vllmOmniUsesStageTP(image string, p Params) bool {
+	if p.AssignedGPUs != 1 || p.TensorParallel > 1 || p.PipelineParallel > 1 || p.DataParallel > 1 || p.multiRank() {
+		return false
+	}
+	if !isVLLMOmniLaunch(p.TemplateArgs) && !isVLLMOmniLaunch(p.ExtraArgs) {
+		return false
+	}
+	return vllmOmniHasStageFlags(image, p.ImageCapabilities.EngineVersion)
+}
+
+func vllmOmniHasStageFlags(image, catalogVersion string) bool {
+	version := ImageEngineVersion("vllm-omni", image, catalogVersion)
+	return EngineVersionAtLeast(version, "0.34.0")
+}
+
+// ValidateOmniSleep checks a launch before placement. Both switches are
+// residual arguments unless the command override replaces them. Manual
+// scripts own the whole invocation, including the executable.
+func ValidateOmniSleep(input ResolveLaunchInput) error {
+	if input.Engine.Name() != EngineVLLM {
+		return nil
+	}
+	overrides := input.ContainerOverrides
+	command, err := ResolveEffectiveCommand(overrides, input.Entrypoint)
+	if err != nil {
+		return err
+	}
+	launch := ResolvedLaunch{CommandMode: string(command.Mode), Entrypoint: command.Entrypoint}
+	switch script := ManualScript(overrides); {
+	case script != "":
+		launch.Entrypoint = []string{"/bin/sh"}
+		launch.Argv = []string{"-c", script}
+	case command.Mode == CommandManual || strings.TrimSpace(overrides.CmdDisplay) != "":
+		launch.Argv, err = parseOptionalCommand(ParamFieldContainerCmd, overrides.CmdDisplay)
+		if err != nil {
+			return err
+		}
+	default:
+		_, template := residualLayers(input.Params.TemplateArgs, input.Params.ExtraArgs)
+		launch.Argv = slices.Concat(template, input.Params.ExtraArgs)
+	}
+	return validateOmniSleep(input, launch)
+}
+
+// Check each rank's command independently. Only a sleep flag on the same
+// invocation as --omni conflicts, while deployment sleep applies to all ranks.
+// Template wrappers such as MOSS forward the engine-mode argv to vllm serve.
+func validateOmniSleep(input ResolveLaunchInput, launch ResolvedLaunch) error {
+	if input.Engine.Name() != EngineVLLM || !vllmOmniHasStageFlags(input.Image, input.Params.ImageCapabilities.EngineVersion) {
+		return nil
+	}
+	for _, args := range launchEngineCommands(EngineVLLM, launch) {
+		if !isVLLMOmniLaunch(args) {
+			continue
+		}
+		features, _ := enginenames.ArgumentFeatures(EngineVLLM, args, engineValueFlags(EngineVLLM)...)
+		if input.Params.Sleepable || slices.Contains(features, enginenames.EngineSleep) {
+			return messages.NewProductError(messages.ErrorVLLMOmniGlobalSleep, "disable sleepable and remove the top-level --enable-sleep-mode for vLLM-Omni 0.34 and later", nil)
+		}
+	}
+	return nil
 }
 
 // ImageWarnings reads the final server invocation; a model name, a shell

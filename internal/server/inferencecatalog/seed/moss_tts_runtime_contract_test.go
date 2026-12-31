@@ -27,16 +27,7 @@ func TestMossTTSStartsWithBothStagesOnOneA100(t *testing.T) {
 			if removeAt < 0 || copyAt < 0 || removeAt > copyAt {
 				t.Errorf("preparation must remove the linked processor before copying it: %s", spec.PreStartScript)
 			}
-			args := strings.Join(spec.Args, " ")
-			for _, want := range []string{
-				`codec_model_name_or_path":"/models/moss-audio-tokenizer`,
-				"--gpu-memory-utilization 0.75",
-				"--enforce-eager",
-			} {
-				if !strings.Contains(args, want) {
-					t.Errorf("launch arguments do not contain %q: %v", want, spec.Args)
-				}
-			}
+			assertMossOmniStageOverrides(t, spec.Args)
 			return
 		}
 		t.Fatal("MOSS-TTS NVIDIA spec is missing")

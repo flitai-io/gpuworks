@@ -66,3 +66,10 @@ func imageTagVersion(engine, ref string, leading *regexp.Regexp) string {
 	}
 	return ""
 }
+
+// EngineVersionAtLeast reports whether a known engine version meets floor.
+// Unknown versions remain false so callers can avoid applying a release-gated
+// rule based on an image whose engine version could not be resolved.
+func EngineVersionAtLeast(version, floor string) bool {
+	return strings.TrimSpace(version) != "" && compareVersion(version, floor) >= 0
+}

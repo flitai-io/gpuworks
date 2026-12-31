@@ -1,8 +1,10 @@
 # Voxtral-Mini-4B-Realtime-2602
 
+The Ampere+ NVIDIA profile uses `cuda13.0-vllm0.34.0-r1`. The startup patch checks the SHA-256 digests of the vLLM 0.34.0 source files.
+
 ## GPUWorks benchmark results
 
-### Ampere+ · BF16 (`bf16-vllm-nvidia-general`) · GeForce RTX 3090 × 1 (24.0 GiB per device)
+### Ampere+ · BF16 (`bf16-vllm-nvidia-general`) · GeForce RTX 3090 × 1 (24.0 GiB per device) · Benchmarked on 0.30.0-r4
 
 Measurement recorded on 2026-12-07 (UTC+8). Engine `vllm` (image version label `0.30.0`), image `gpuworks/gpuworks-runner:cuda13.0-vllm0.30.0-r4`, runtime image ID `sha256:cc8079ab991e3bb69602efcbb7c716b4ead4956d7f70c2c089f929aa59f8a73f`. Deployment parallelism was `TP=1`.
 

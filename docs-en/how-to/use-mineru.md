@@ -18,15 +18,23 @@ the machine running MinerU.
 3. Wait for the deployment to be running and confirm engine startup in the instance logs.
 4. Note the deployment's **served model name** and create an **Inference service token** under **API Tokens**.
 
-Both recipes use `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` with FP16 and
-support NVIDIA Turing and newer GPUs. A catalog asset mounts MinerU's logits
-processor offline; it suppresses repeated output in long tables. No Python
-packages are installed at startup. Meet the image's NVIDIA driver requirements;
-weight size is not the total inference memory requirement.
+Choose the recipe for your client version and GPU. Only the Turing recipe for
+2.7.6 requires the V1 override.
 
-The processor in `MinerU2.5-2509-1.2B` supports only vLLM's V1 interface, so that
-recipe sets `VLLM_USE_V2_MODEL_RUNNER=0`; do not remove it.
-`MinerU2.5-Pro-2605-1.2B` uses vLLM's default interface and does not need the variable.
+| MinerU client | NVIDIA GPU | Image | Logits processor interface |
+|---|---|---|---|
+| 4.5 | Turing or newer | `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` | vLLM default |
+| 2.7.6 | Ampere or newer | `gpuworks/gpuworks-runner:cuda13.0-vllm0.34.0-r1` | Model Runner V2, supports the client's `no_repeat_ngram_size` |
+| 2.7.6 | Turing | `gpuworks/gpuworks-runner:cuda12.9-vllm0.31.0-r2` | V1, keep `VLLM_USE_V2_MODEL_RUNNER=0` |
+
+All recipes use FP16 and mount MinerU's logits processor offline from a template
+asset to suppress repeated output in long tables. Startup requires no Python
+package installation. Check the image's NVIDIA driver requirements and allow
+for inference memory beyond the size of the weights.
+
+A single-page PDF test with MinerU 2.7.6 and the Turing recipe on a Quadro RTX
+8000 (SM 7.5) went through the GPUWorks gateway and produced Markdown with
+both body text and a table.
 
 The model exposes `/v1/chat/completions` for MinerU's specialized layout and
 recognition prompts. A successful ordinary chat does not prove that PDF parsing
@@ -121,7 +129,7 @@ and [MinerU remote VLM configuration](https://opendatalab.github.io/MinerU/usage
 
 <!-- translation-source-sha256: 643d0ad0e2555e4a066ce2c869cd14ac7ae8c807db140f08793e2a82965e33e9 # Connect MinerU to a remote vision model -->
 
-<!-- translation-source-sha256: d2c74666a73f1e1ca0f029bf01300856c8bf933daba7477ff884f3e6007c868a ## Deploy the vision model -->
+<!-- translation-source-sha256: a7ee650d8e8b4ace3e0458c4ebe623f76e9ecb07a1dac3573a74824574fe2ed1 ## Deploy the vision model -->
 
 <!-- translation-source-sha256: e4367313ccfe5b62a0568c57e9da047fcb1413a11ce56056c32e09421243aa91 ## Configure the parsing client -->
 

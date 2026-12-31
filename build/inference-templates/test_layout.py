@@ -21,7 +21,6 @@ MAX_FILE_BYTES = 256 * 1024
 WITHOUT_README = {
     "ernie-image",
     "flash-next-sleep-pool",
-    "mineru",
     "qwen4-h20-dflash2",
     "system-one",
 }

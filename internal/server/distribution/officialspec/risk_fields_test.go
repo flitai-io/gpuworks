@@ -61,6 +61,8 @@ var plainFields = strings.Fields(`
 	API.HealthEndpoint API.HealthProbe API.ChatContinuousUsageStats API.TokenizerRef
 	API.Operations.RequestDefaults API.Operations.RequestEncoding API.Operations.Type API.Operations.Endpoint API.Operations.Mode
 	API.Operations.ExampleInput API.Operations.MaxReferenceImages API.Operations.UserTurnKwargs.List API.Operations.UserTurnKwargs.Fields
+	API.Operations.RequiresInlineImage API.Operations.ExampleContent.Type API.Operations.ExampleContent.Text
+	API.Operations.ExampleContent.SourceLangCode API.Operations.ExampleContent.TargetLangCode
 	API.Operations.Inputs.Name API.Operations.Inputs.Kind API.Operations.Inputs.Encoding API.Operations.Inputs.Required
 	API.Operations.Inputs.Multiple API.Operations.Inputs.MaxItems API.Operations.Inputs.MaxBytes API.Operations.Inputs.Label
 	API.Operations.Inputs.Options API.Operations.Inputs.Default API.Operations.Inputs.DefaultsByCount
