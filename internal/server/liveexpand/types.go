@@ -74,6 +74,7 @@ type ErrorBody struct {
 type StatusError struct {
 	Status int
 	Code   string
+	Params map[string]any
 	Err    error
 }
 

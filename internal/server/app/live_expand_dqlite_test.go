@@ -6,6 +6,7 @@ import (
 	"context"
 	"database/sql"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -169,6 +170,15 @@ func TestLiveExpandOnlineAdoptAndConsoleListenerWithoutRestart(t *testing.T) {
 	if err := a.store.WithInferenceRequest(ctx, func() error { return nil }); err != nil {
 		t.Fatalf("post-adopt WithInferenceRequest failed (transport auth lag?): %v", err)
 	}
+	if got := a.settings.SelfUpgradeBlocker(); got != "cluster_member" {
+		t.Fatalf("post-adopt SelfUpgradeBlocker() = %q, want cluster_member", got)
+	}
+	if listen := a.settings.Listen(); !listen.PerMember || listen.Editable {
+		t.Fatalf("post-adopt Listen() = %+v, want PerMember=true Editable=false", listen)
+	}
+	if chk := a.settings.CheckAccessAddress(ctx, baseURL); !chk.OK {
+		t.Fatalf("post-adopt CheckAccessAddress(%s) failed: %+v", baseURL, chk)
+	}
 
 	// Verify the online SQLite snapshot backup is a valid standalone SQLite database.
 	snapDB, err := sql.Open("sqlite", backupImage)
@@ -223,6 +233,74 @@ func TestLiveExpandOnlineAdoptAndConsoleListenerWithoutRestart(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("live-bound listener /healthz status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestLiveExpandFailedActivationKeepsReadyzAndEntryProofHealthy(t *testing.T) {
+	cfg, _ := enrollmentNativeConfig(t)
+	a, err := New(cfg, enrollmentNativeLog())
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	t.Cleanup(func() { _ = a.Close() })
+
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
+	defer cancel()
+	runCtx, runCancel := context.WithCancel(ctx)
+	runErr := make(chan error, 1)
+	go func() { runErr <- a.Run(runCtx) }()
+	t.Cleanup(func() {
+		runCancel()
+		select {
+		case <-runErr:
+		case <-time.After(15 * time.Second):
+		}
+	})
+
+	var httpAddr string
+	for deadline := time.Now().Add(15 * time.Second); time.Now().Before(deadline); {
+		if addr := a.Addr(); addr != "" && !strings.HasSuffix(addr, ":0") {
+			httpAddr = addr
+			break
+		}
+		time.Sleep(25 * time.Millisecond)
+	}
+	if httpAddr == "" {
+		t.Fatal("standalone app did not bind HTTP listener")
+	}
+
+	// Occupy the target enrollment listen port so startMemberLoops fails inside
+	// activateLiveMemberRuntime after liveReadiness has been installed.
+	blocker, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer blocker.Close()
+	blockedAddr := blocker.Addr().String()
+
+	_, bundle, err := initializeEnrollmentOnStore(ctx, a.cfg, a.store, blockedAddr, "https://"+blockedAddr, "")
+	if err != nil {
+		t.Fatalf("initializeEnrollmentOnStore: %v", err)
+	}
+	rt := a.ha.(*memberRuntime)
+	if err := a.activateLiveMemberRuntime(runCtx, rt, bundle, "", nil); err == nil {
+		t.Fatal("expected activateLiveMemberRuntime to fail when enrollment listen port is occupied")
+	}
+	if rt.liveBundle.Load() != nil || rt.liveGen.Load() != nil || a.liveEnrollment.Load() != nil {
+		t.Fatalf("failed activation left live state populated: bundle=%v gen=%v enr=%v",
+			rt.liveBundle.Load() != nil, rt.liveGen.Load() != nil, a.liveEnrollment.Load() != nil)
+	}
+	if rt.forward != nil && (rt.forward.liveReadiness.Load() != nil || rt.forward.liveEntryProof.Load() != nil) {
+		t.Fatalf("failed activation left forward live pointers populated: readiness=%v entryProof=%v",
+			rt.forward.liveReadiness.Load() != nil, rt.forward.liveEntryProof.Load() != nil)
+	}
+	resp, err := http.Get("http://" + httpAddr + "/api/v1/readyz")
+	if err != nil {
+		t.Fatalf("GET /api/v1/readyz after failed activation: %v", err)
+	}
+	_ = resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("/api/v1/readyz after failed activation = %d, want 200", resp.StatusCode)
 	}
 }
 

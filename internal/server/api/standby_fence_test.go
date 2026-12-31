@@ -380,7 +380,7 @@ func TestWriteFreezeUnderLockedBaseLimiterStillBlocksReducingAndRecoveryWrites(t
 		Extensions: api.ExtensionDeps{
 			Platform: staticPlatformLimiter{limit: api.PlatformLimit{
 				Access: featuregate.Locked,
-				Notice: messages.NewProductError("LICENSE_REQUIRED", "license required", nil),
+				Notice: messages.NewProductError(messages.ErrorPlatformLocked, "platform locked", nil),
 			}},
 		},
 	}

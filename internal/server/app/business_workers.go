@@ -239,8 +239,11 @@ func (a *App) runBatches(ctx context.Context) {
 // stop waits for them.
 func (a *App) startBusinessWorkers(ctx context.Context) *businessWorkers {
 	w := &businessWorkers{app: a}
-	if a.obs != nil && !a.standby.Fenced() {
-		a.ops.StartTokenWrites(ctx, a.localMemberID)
+	if a.obs != nil {
+		a.ops.SetMemberID(a.localMemberID)
+		if !a.standby.Fenced() {
+			a.ops.StartTokenWrites(ctx, a.localMemberID)
+		}
 	}
 	plan, err := a.businessWorkerPlan()
 	if err != nil {

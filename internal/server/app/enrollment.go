@@ -153,10 +153,7 @@ func (a *App) EnrollmentAddr() string {
 }
 
 func (a *App) stopEnrollment() {
-	enr := a.liveEnrollment.Swap(nil)
-	if enr == nil {
-		enr = a.enrollment
-	}
+	enr := a.activeEnrollment()
 	if enr == nil {
 		return
 	}

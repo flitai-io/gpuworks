@@ -20,7 +20,7 @@ import (
 func TestAppBootsFencedAndLiveActivatesWithoutRestart(t *testing.T) {
 	dir := t.TempDir()
 	dbPath := filepath.Join(dir, "gpuworks.db")
-	st, err := store.OpenWith(dbPath, bus.New(), store.OpenOptions{})
+	st, err := store.OpenRuntimeWith(t.Context(), dbPath, bus.New(), store.OpenOptions{Backend: ServingBackend()})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,5 +152,69 @@ func TestAppBootsFencedAndLiveActivatesWithoutRestart(t *testing.T) {
 	resp2.Body.Close()
 	if resp2.StatusCode != http.StatusOK {
 		t.Fatalf("post-activate /api/v1/readyz = %d %s", resp2.StatusCode, string(body2))
+	}
+}
+
+func TestFencedAppShutdownWritesNoMeteringWriters(t *testing.T) {
+	dir := t.TempDir()
+	dbPath := filepath.Join(dir, "gpuworks.db")
+	st, err := store.OpenRuntimeWith(t.Context(), dbPath, bus.New(), store.OpenOptions{Backend: ServingBackend()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetStandbyFenceOffline(t.Context(), true, "shadow-cluster", "cluster-install"); err != nil {
+		st.Close()
+		t.Fatal(err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := DefaultConfig()
+	cfg.Addr = "127.0.0.1:0"
+	cfg.DataDir = dir
+	cfg.DBPath = dbPath
+	cfg.AdminUser = "admin"
+	cfg.AdminPassword = "password123"
+	a, err := New(cfg, slog.New(slog.NewTextHandler(io.Discard, nil)))
+	if err != nil {
+		t.Fatalf("app.New: %v", err)
+	}
+	ctx, cancel := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- a.Run(ctx) }()
+
+	deadline := time.Now().Add(10 * time.Second)
+	for time.Now().Before(deadline) {
+		if addr := a.Addr(); addr != "" && !strings.HasSuffix(addr, ":0") {
+			break
+		}
+		time.Sleep(15 * time.Millisecond)
+	}
+	// Shut down and close WITHOUT ever activating standby.
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("fenced App.Run exited with error: %v", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("fenced App.Run did not stop within 10s")
+	}
+	if err := a.Close(); err != nil {
+		t.Fatalf("fenced App.Close: %v", err)
+	}
+
+	checkSt, err := store.OpenRuntimeWith(t.Context(), dbPath, bus.New(), store.OpenOptions{Backend: ServingBackend()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer checkSt.Close()
+	writers, err := checkSt.MeteringWriters(t.Context())
+	if err != nil {
+		t.Fatalf("MeteringWriters: %v", err)
+	}
+	if len(writers) != 0 {
+		t.Fatalf("fenced shutdown wrote %d phantom metering_writers rows: %+v", len(writers), writers)
 	}
 }

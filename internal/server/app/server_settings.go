@@ -11,6 +11,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/accessaddress"
@@ -49,7 +50,8 @@ type serverSettings struct {
 	// (haRuntime.clusterMember). Its listen addresses and its restart are
 	// its own, which the console cannot reach through the cluster: they are
 	// refused with SERVER_SETTING_PER_MEMBER (ADR 0120 decision 6.4).
-	clusterMember bool
+	clusterMember   bool
+	isClusterMember func() bool
 	// cluster holds the update channel, the automatic update checks, the
 	// usage report and the outbound policy of a cluster member in the
 	// replicated database instead of server.yaml (ADR 0120 decision 6);
@@ -90,7 +92,7 @@ type serverSettings struct {
 	installID string
 	// entryProof answers GET /api/v1/entry-proof; accessAddress manages
 	// checking, saving, clearing, and convergence status (ADR 0153).
-	entryProof    *accessaddress.ProofResponder
+	entryProof    atomic.Pointer[accessaddress.ProofResponder]
 	accessAddress *accessaddress.Service
 	converger     *accessaddress.Converger
 	slurm         *slurmcluster.Memory
@@ -144,16 +146,22 @@ func (s *serverSettings) LoopbackURL() string {
 	return ""
 }
 
+// isMember reports whether this server is currently a cluster member.
+func (s *serverSettings) isMember() bool {
+	return s.clusterMember || (s.isClusterMember != nil && s.isClusterMember())
+}
+
 func (s *serverSettings) Listen() dto.ServerListen {
 	s.mu.Lock()
 	saved := s.saved
 	s.mu.Unlock()
+	member := s.isMember()
 	out := dto.ServerListen{
 		Console: nonNil(saved.Console), Agent: nonNil(saved.Agent), Gateway: nonNil(saved.Gateway),
 		ConfigPath: s.cfg.ConfigPath,
-		Editable:   s.cfg.ConfigPath != "" && !s.cfg.ListenOverridden && !s.clusterMember,
+		Editable:   s.cfg.ConfigPath != "" && !s.cfg.ListenOverridden && !member,
 		Overridden: s.cfg.ListenOverridden,
-		PerMember:  s.clusterMember,
+		PerMember:  member,
 		Running:    []dto.ServerBinding{},
 	}
 	for _, b := range s.cfg.bindings() {
@@ -163,7 +171,7 @@ func (s *serverSettings) Listen() dto.ServerListen {
 		out.RestartPending = !sameBindings(serverconfig.Bindings(saved), s.cfg.bindings())
 	}
 	out.RestartMode, out.RestartCommand = "command", s.restartCommand()
-	if s.restart != nil && !s.clusterMember {
+	if s.restart != nil && !member {
 		out.RestartMode, out.RestartCommand = "self", ""
 	}
 	return out
@@ -263,7 +271,7 @@ func (s *serverSettings) restartCommand() string {
 }
 
 func (s *serverSettings) UpdateListen(update dto.ServerListenUpdate, localAddr string) (dto.ServerListen, error) {
-	if s.clusterMember {
+	if s.isMember() {
 		return dto.ServerListen{}, s.perMember("listen")
 	}
 	if s.cfg.ConfigPath == "" {
@@ -346,7 +354,7 @@ func keepsConsole(next serverconfig.Listen, localAddr string) bool {
 }
 
 func (s *serverSettings) Restart() error {
-	if s.clusterMember {
+	if s.isMember() {
 		return s.perMember("restart")
 	}
 	if s.restart == nil {

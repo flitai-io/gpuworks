@@ -139,6 +139,12 @@ func PostAdminSocketJSON(ctx context.Context, dataDir, socketName, path string, 
 }
 
 func postJSON(ctx context.Context, dataDir, path string, timeout time.Duration, reqBody, out any) error {
+	return PostJSON(ctx, dataDir, path, timeout, reqBody, out)
+}
+
+// PostJSON sends a JSON POST to <dataDir>/admin-session.sock and decodes the
+// 200 OK JSON body into out, returning *StatusError on non-200 HTTP responses.
+func PostJSON(ctx context.Context, dataDir, path string, timeout time.Duration, reqBody, out any) error {
 	status, body, _, err := PostAdminSocketJSON(ctx, dataDir, SocketName, path, timeout, reqBody)
 	if err != nil {
 		return err
@@ -152,6 +158,10 @@ func postJSON(ctx context.Context, dataDir, path string, timeout time.Duration, 
 	return nil
 }
 
+// IsSocketAbsent reports whether err indicates the admin socket is absent or
+// not listening.
+func IsSocketAbsent(err error) bool { return isSocketAbsent(err) }
+
 func isSocketAbsent(err error) bool {
 	return errors.Is(err, syscall.ENOENT) ||
 		errors.Is(err, syscall.ECONNREFUSED) ||
@@ -161,8 +171,12 @@ func isSocketAbsent(err error) bool {
 
 func parseErrorBody(status int, body []byte) error {
 	var eb ErrorBody
-	if json.Unmarshal(body, &eb) == nil && eb.Error != "" {
-		return &StatusError{Status: status, Code: eb.Code, Err: errors.New(eb.Error)}
+	if json.Unmarshal(body, &eb) == nil && (eb.Error != "" || eb.Code != "") {
+		err := errors.New(eb.Error)
+		if eb.Code == "LIVE_EXPAND_UNAVAILABLE" {
+			err = fmt.Errorf("%w: %s", ErrUnavailable, eb.Error)
+		}
+		return &StatusError{Status: status, Code: eb.Code, Params: eb.Params, Err: err}
 	}
 	return &StatusError{Status: status, Err: fmt.Errorf("admin socket returned HTTP %d", status)}
 }

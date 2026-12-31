@@ -73,20 +73,14 @@ func (f *memberForward) activeReadiness() *memberReadiness {
 	if f == nil {
 		return nil
 	}
-	if live := f.liveReadiness.Load(); live != nil {
-		return live
-	}
-	return f.readiness
+	return loadOrFallback(&f.liveReadiness, f.readiness)
 }
 
 func (f *memberForward) activeEntryProof() *accessaddress.ProofResponder {
 	if f == nil {
 		return nil
 	}
-	if ep := f.liveEntryProof.Load(); ep != nil {
-		return ep
-	}
-	return f.entryProof
+	return loadOrFallback(&f.liveEntryProof, f.entryProof)
 }
 
 // serveReadiness answers readyz on a member: 503 no_known_leader while its

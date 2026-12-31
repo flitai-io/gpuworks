@@ -222,6 +222,7 @@ func (c *Controller) GateWorkers(workers []leaderterm.Worker) []leaderterm.Worke
 // Calling ActivateStandby when already active is a no-op that preserves the
 // original record without writing or recording a mutation audit.
 func (c *Controller) ActivateStandby(ctx context.Context, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.StandbyFenceStatus, error) {
+	_ = c.standby.Refresh()
 	cur := c.StandbyStatus()
 	if !cur.Fenced {
 		return cur, nil
@@ -242,6 +243,7 @@ func (c *Controller) ActivateStandby(ctx context.Context, by string, write func(
 // preserves the original record without writing or recording a mutation audit.
 func (c *Controller) SetWriteFreeze(ctx context.Context, frozen bool, reason, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.WriteFreezeStatus, error) {
 	reason = strings.TrimSpace(reason)
+	_ = c.freeze.Refresh()
 	cur := c.WriteFreezeStatus()
 	if cur.Frozen == frozen && cur.Reason == reason {
 		return cur, nil

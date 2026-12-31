@@ -25,32 +25,35 @@ func (a *App) configureServerSettings(
 	master string,
 ) {
 	a.settings.replicated = st.RuntimeBackend().Replicated()
-	a.settings.clusterMember = ha != nil && ha.clusterMember()
+	if ha != nil {
+		a.settings.isClusterMember = ha.clusterMember
+	}
 	a.settings.cluster = memberSettings
 	a.settings.store = st
 	a.settings.markers = st.PluginMarkers
 	a.settings.dataFileTenancy = a.dataFileTenancy
 	a.settings.readPrivateHosts = readPrivateHosts
 	a.settings.installID = installIDOf(master)
-	responder, checkerDeps := buildAccessAddressResponderAndHooks(a, st, ha)
-	checkerDeps.CountHTTPSNodes = func(context.Context) int {
-		return countHTTPSNodes(st, a.hub)
-	}
-	svc := accessaddress.NewService(accessaddress.ServiceDeps{
-		Log:     a.log,
-		Checker: accessaddress.NewChecker(checkerDeps),
-		ReadSaved: func() (string, bool, error) {
-			v, ok, err := st.ReadAccessAddress()
-			return v.URL, ok, err
-		},
-		ClearURL: st.ClearAccessAddress,
+	a.settings.accessAddress = accessaddress.NewService(accessaddress.ServiceDeps{
+		Log:       a.log,
+		ReadSaved: func() (string, bool, error) { v, ok, err := st.ReadAccessAddress(); return v.URL, ok, err },
+		ClearURL:  st.ClearAccessAddress,
 	})
-	a.settings.entryProof = responder
-	a.settings.accessAddress = svc
+	a.refreshAccessAddressChecker(st, ha)
 	if a.settings.slurm == nil {
 		a.settings.slurm = slurmcluster.New()
 	}
-	a.settings.converger = a.wireAccessAddressConverger(a.termStore, provSvc, a.settings.slurm, svc)
+	a.settings.converger = a.wireAccessAddressConverger(a.termStore, provSvc, a.settings.slurm, a.settings.accessAddress)
+}
+
+func (a *App) refreshAccessAddressChecker(st *store.Store, ha haRuntime) {
+	if a == nil || a.settings == nil || a.settings.accessAddress == nil {
+		return
+	}
+	responder, checkerDeps := buildAccessAddressResponderAndHooks(a, st, ha)
+	checkerDeps.CountHTTPSNodes = func(context.Context) int { return countHTTPSNodes(st, a.hub) }
+	a.settings.entryProof.Store(responder)
+	a.settings.accessAddress.ReplaceChecker(accessaddress.NewChecker(checkerDeps))
 }
 
 func (s *serverSettings) SlurmMemory() *slurmcluster.Memory {
@@ -94,11 +97,11 @@ func countHTTPSNodes(st *store.Store, h interface{ DialedServerURL(string) strin
 }
 
 func (s *serverSettings) ServeEntryProof(w http.ResponseWriter, r *http.Request) {
-	if s.entryProof == nil {
-		http.Error(w, "entry proof unavailable", http.StatusServiceUnavailable)
+	if ep := s.entryProof.Load(); ep != nil {
+		ep.ServeHTTP(w, r)
 		return
 	}
-	s.entryProof.ServeHTTP(w, r)
+	http.Error(w, "entry proof unavailable", http.StatusServiceUnavailable)
 }
 
 func (s *serverSettings) AccessAddressStatus(ctx context.Context) (dto.AccessAddressStatus, error) {

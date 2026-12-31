@@ -47,13 +47,13 @@ var (
 	adminSessionPeerAllowed = func(uid uint32) bool { return uid == 0 }
 )
 
-type adminSessionServer struct{ srv liveexpand.PeerCredServer }
+type adminSessionServer = liveexpand.PeerCredServer
 
-func startAdminSessionServer(dataDir string, st *store.Store, memberLabel string, closure func() *messages.Refusal, log *slog.Logger) (*adminSessionServer, error) {
+func startAdminSessionServer(dataDir string, st *store.Store, memberLabel string, closure func() *messages.Refusal, log *slog.Logger) (adminSessionServer, error) {
 	return startAdminSessionServerWithExpand(dataDir, st, func() string { return memberLabel }, nil, closure, nil, log)
 }
 
-func startAdminSessionServerWithExpand(dataDir string, st *store.Store, memberLabel func() string, isMember func() bool, closure func() *messages.Refusal, hooks liveexpand.Hooks, log *slog.Logger) (*adminSessionServer, error) {
+func startAdminSessionServerWithExpand(dataDir string, st *store.Store, memberLabel func() string, isMember func() bool, closure func() *messages.Refusal, hooks liveexpand.Hooks, log *slog.Logger) (adminSessionServer, error) {
 	if strings.TrimSpace(dataDir) == "" || st == nil {
 		return nil, nil
 	}
@@ -64,18 +64,7 @@ func startAdminSessionServerWithExpand(dataDir string, st *store.Store, memberLa
 		liveexpand.RegisterHandlers(r, hooks)
 		timeout = 2 * time.Minute
 	}
-	srv, err := liveexpand.StartPeerCredServer(dataDir, adminSessionSocketName, adminSessionPeerAllowed, r, timeout, log)
-	if err != nil {
-		return nil, err
-	}
-	return &adminSessionServer{srv: srv}, nil
-}
-
-func (s *adminSessionServer) Close() error {
-	if s == nil || s.srv == nil {
-		return nil
-	}
-	return s.srv.Close()
+	return liveexpand.StartPeerCredServer(dataDir, adminSessionSocketName, adminSessionPeerAllowed, r, timeout, log)
 }
 
 func adminSessionHandler(st *store.Store, memberLabel func() string, isMember func() bool, closure func() *messages.Refusal, log *slog.Logger) http.HandlerFunc {
@@ -110,7 +99,6 @@ func adminSessionHandler(st *store.Store, memberLabel func() string, isMember fu
 		}
 		reqCtx, cancel := context.WithTimeout(r.Context(), adminSessionWriteTimeout)
 		defer cancel()
-
 		user, err := st.InTenant(store.DefaultTenantID).UserByUsernameContext(reqCtx, username)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
@@ -166,11 +154,9 @@ func writeLocalAdminAccountRefusal(w http.ResponseWriter, err error) bool {
 	}
 	return true
 }
-
 func writeLocalAdminSessionError(w http.ResponseWriter, status int, code, fallback string, params map[string]any) {
 	liveexpand.WriteJSON(w, status, liveexpand.ErrorBody{Code: code, Error: fallback, Params: params})
 }
-
 func isClusterMemberDataDir(dataDir string) bool { return liveexpand.IsClusterMemberDataDir(dataDir) }
 
 // RequestLocalAdminSession requests a short-lived platform admin session over
@@ -182,22 +168,19 @@ func RequestLocalAdminSession(ctx context.Context, dataDir, username, actor stri
 	case !isClusterMemberDataDir(dataDir):
 		return LocalAdminSessionResult{}, messages.NewProductError(messages.ErrorAdminSessionNotAMember, "data directory is not a cluster member; use gpuworks reset-password on a standalone server", nil)
 	}
-	status, body, absent, err := liveexpand.PostAdminSocketJSON(ctx, dataDir, adminSessionSocketName, "/admin-session", adminSessionWriteTimeout+5*time.Second, localAdminSessionRequest{User: username, Actor: actor})
-	if err != nil {
-		if absent {
-			return LocalAdminSessionResult{}, messages.NewProductError(messages.ErrorAdminSessionServerNotRunning, "member server is not running or admin-session socket is unavailable", nil)
-		}
-		return LocalAdminSessionResult{}, messages.WrapProductError(api.ErrorClusterUnavailable, "failed to reach local admin-session socket", nil, err)
-	}
-	if status != http.StatusOK {
-		var errBody liveexpand.ErrorBody
-		if json.Unmarshal(body, &errBody) == nil && errBody.Code != "" {
-			return LocalAdminSessionResult{}, messages.NewProductError(errBody.Code, errBody.Error, errBody.Params)
-		}
-		return LocalAdminSessionResult{}, messages.NewProductError(api.ErrorClusterUnavailable, fmt.Sprintf("local admin-session request failed: HTTP %d", status), nil)
-	}
 	var result LocalAdminSessionResult
-	if err := json.Unmarshal(body, &result); err != nil || result.Token == "" {
+	err := liveexpand.PostJSON(ctx, dataDir, "/admin-session", adminSessionWriteTimeout+5*time.Second, localAdminSessionRequest{User: username, Actor: actor}, &result)
+	var se *liveexpand.StatusError
+	switch {
+	case errors.As(err, &se) && se.Code != "":
+		return LocalAdminSessionResult{}, messages.NewProductError(se.Code, se.Error(), se.Params)
+	case errors.As(err, &se):
+		return LocalAdminSessionResult{}, messages.NewProductError(api.ErrorClusterUnavailable, fmt.Sprintf("local admin-session request failed: HTTP %d", se.Status), nil)
+	case liveexpand.IsSocketAbsent(err):
+		return LocalAdminSessionResult{}, messages.NewProductError(messages.ErrorAdminSessionServerNotRunning, "member server is not running or admin-session socket is unavailable", nil)
+	case err != nil:
+		return LocalAdminSessionResult{}, messages.WrapProductError(api.ErrorClusterUnavailable, "failed to reach local admin-session socket", nil, err)
+	case result.Token == "":
 		return LocalAdminSessionResult{}, messages.NewProductError(api.ErrorClusterUnavailable, "invalid admin-session response", nil)
 	}
 	return result, nil

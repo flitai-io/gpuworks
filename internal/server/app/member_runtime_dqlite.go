@@ -387,7 +387,7 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	if err != nil {
 		return nil, err
 	}
-	var adminSock *adminSessionServer
+	var adminSock adminSessionServer
 	if a.cfg.DataDir != "" && (a.activeEnrollment() != nil || a.store.SingleMemberDatabaseState().Present) {
 		memberLabel := func() string {
 			if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {

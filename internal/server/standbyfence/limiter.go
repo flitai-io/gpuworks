@@ -22,7 +22,7 @@ func Wire(group *replicated.Group, rows replicated.Rows, standbyKey, freezeKey s
 }
 
 // composedLimiter enforces standby fencing and maintenance write-freeze ahead
-// of any underlying platform limiter (such as licensing). Both checks are pure
+// of any underlying platform limiter. Both checks are pure
 // atomic loads with no locks, I/O, or allocations.
 type composedLimiter struct {
 	base    api.PlatformLimiter

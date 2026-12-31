@@ -83,14 +83,20 @@ type memberState struct {
 
 type memberMaterialPointers = materials.MemberPointers
 
-func (a *App) materialPointers() memberMaterialPointers         { return a.materials.Pointers() }
-func (a *App) currentMaterialCompletion() *materials.Completion { return a.materials.CurrentCompletion() }
+func (a *App) materialPointers() memberMaterialPointers { return a.materials.Pointers() }
+func (a *App) currentMaterialCompletion() *materials.Completion {
+	return a.materials.CurrentCompletion()
+}
 func (a *App) activeEnrollment() *enrollmentServer {
-	if e := a.liveEnrollment.Load(); e != nil {
-		return e
-	}
-	return a.enrollment
+	return loadOrFallback(&a.liveEnrollment, a.enrollment)
 }
 func (m *memberState) markListenersClosing()  { m.lnsClosing = true }
 func (m *memberState) resetListenersClosing() { m.lnsClosing = false }
 func (m *memberState) waitLiveListeners()     { m.liveLnsWG.Wait() }
+
+func loadOrFallback[T any](live *atomic.Pointer[T], fallback *T) *T {
+	if v := live.Load(); v != nil {
+		return v
+	}
+	return fallback
+}

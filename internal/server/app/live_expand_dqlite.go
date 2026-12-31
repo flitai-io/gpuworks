@@ -21,20 +21,13 @@ func (r *memberRuntime) activeBundle() *enrollmentBundle {
 	if r == nil {
 		return nil
 	}
-	if b := r.liveBundle.Load(); b != nil {
-		return b
-	}
-	return r.bundle
+	return loadOrFallback(&r.liveBundle, r.bundle)
 }
-
 func (r *memberRuntime) activeClusterGeneration() *clustergeneration.Watch {
 	if r == nil {
 		return nil
 	}
-	if g := r.liveGen.Load(); g != nil {
-		return g
-	}
-	return r.clusterGeneration
+	return loadOrFallback(&r.liveGen, r.clusterGeneration)
 }
 
 func (a *App) liveExpandHooks(runCtx context.Context, r *memberRuntime, failed chan<- error) liveexpand.Hooks {
@@ -81,7 +74,7 @@ func (a *App) liveExpandHooks(runCtx context.Context, r *memberRuntime, failed c
 	})
 }
 
-func (a *App) activateLiveMemberRuntime(runCtx context.Context, r *memberRuntime, bundle *enrollmentBundle, tier storagetier.Tier, failed chan<- error) error {
+func (a *App) activateLiveMemberRuntime(runCtx context.Context, r *memberRuntime, bundle *enrollmentBundle, tier storagetier.Tier, failed chan<- error) (retErr error) {
 	if tier != "" {
 		cluster.UseStorageTier(tier)
 	}
@@ -94,10 +87,20 @@ func (a *App) activateLiveMemberRuntime(runCtx context.Context, r *memberRuntime
 	)
 	r.liveBundle.Store(bundle)
 	r.liveGen.Store(newMemberGenerationWatch(bundle, a.log))
-	clearLive := func() { a.liveEnrollment.Store(nil); r.liveBundle.Store(nil); r.liveGen.Store(nil) }
+	defer func() {
+		if retErr == nil {
+			return
+		}
+		a.liveEnrollment.Store(nil)
+		r.liveBundle.Store(nil)
+		r.liveGen.Store(nil)
+		if r.forward != nil {
+			r.forward.liveReadiness.Store(nil)
+			r.forward.liveEntryProof.Store(nil)
+		}
+	}()
 	enr, err := prepareEnrollmentServerWithClosure(bundle, a.store, r.signer, a.log, r.catalog, nil, a.singleMemberObservation(r), r.managementClosure, r.clusterClock, a.proxyTrust)
 	if err != nil {
-		clearLive()
 		return err
 	}
 	a.liveEnrollment.Store(enr)
@@ -106,28 +109,30 @@ func (a *App) activateLiveMemberRuntime(runCtx context.Context, r *memberRuntime
 	}
 	if a.singleMemberTrust.Load() == nil {
 		if err := a.installSingleMemberTrustClosure(); err != nil {
-			clearLive()
 			return err
 		}
 	}
-	if a.hub != nil {
-		a.hub.SetClusterMember()
-	}
 	if r.forward != nil {
 		r.forward.liveReadiness.Store(newMemberReadiness(a.store, a.log))
-		if ep := r.ensureEntryProofResponder(r.gate, a.proxyTrust); ep != nil {
-			r.forward.liveEntryProof.Store(ep)
-		}
-		if a.hub != nil {
-			a.hub.SetReconnectGrace(memberReconnectGrace(r.forward, a.store.DatabaseLocalLeadership))
-		}
 	}
 	stopLoops, err := r.startMemberLoops(runCtx, a, failed)
 	if err != nil {
-		clearLive()
 		return err
 	}
 	r.liveStops.Add(stopLoops)
+	if a.hub != nil {
+		a.hub.SetClusterMember()
+		if r.forward != nil {
+			a.hub.SetReconnectGrace(memberReconnectGrace(r.forward, a.store.DatabaseLocalLeadership))
+		}
+	}
+	if r.forward != nil {
+		if ep := r.ensureEntryProofResponder(r.gate, a.proxyTrust); ep != nil {
+			r.forward.liveEntryProof.Store(ep)
+		}
+	}
+	_ = a.store.RefreshConfirmedClusterMembership(runCtx)
+	a.refreshAccessAddressChecker(a.store, a.ha)
 	return nil
 }
 
@@ -146,6 +151,9 @@ func (a *App) promoteLiveMemberRuntime(ctx, runCtx context.Context, r *memberRun
 	r.liveStops.AddOnce("confirmed_membership", func() func() {
 		return liveexpand.StartPeriodicLoop(runCtx, 5*time.Second, func(ctx context.Context) { _ = a.store.RefreshConfirmedClusterMembership(ctx) })
 	})
+	if rep := a.buildObsReplicator(); rep != nil {
+		r.liveStops.AddOnce("obs_replication", func() func() { return rep.Start(runCtx) })
+	}
 	return len(members), nil
 }
 
@@ -155,8 +163,7 @@ func (a *App) bindLiveConsoleListener(ctx context.Context, addr string, failed c
 	a.lnMu.Unlock()
 	if closing {
 		return "", fmt.Errorf("server is stopping")
-	}
-	if covered {
+	} else if covered {
 		return "", nil
 	}
 	entries, err := a.cfg.proxyEntries()
@@ -167,18 +174,19 @@ func (a *App) bindLiveConsoleListener(ctx context.Context, addr string, failed c
 	if !a.cfg.Listen.Empty() {
 		fns = []string{serverconfig.FunctionConsole}
 	}
-	wrap := func(raw net.Listener) net.Listener {
-		return newTrackingListener(proxyListener(raw, entries, newProxyRefusalLog(a.log)), fns)
-	}
-	attach := func(ln net.Listener) (func(), bool) {
-		a.lnMu.Lock()
-		defer a.lnMu.Unlock()
-		if a.lns == nil || a.lnsClosing {
-			return nil, false
-		}
-		a.lns = append(a.lns, ln.(*trackingListener))
-		a.liveLnsWG.Add(1)
-		return a.liveLnsWG.Done, true
-	}
-	return liveexpand.ServeLiveListener(ctx, addr, srv, wrap, attach, func(ln net.Listener) bool { return publicTLSListener(ln.(*trackingListener)) }, failed, a.log)
+	return liveexpand.ServeLiveListener(ctx, addr, srv,
+		func(raw net.Listener) net.Listener {
+			return newTrackingListener(proxyListener(raw, entries, newProxyRefusalLog(a.log)), fns)
+		},
+		func(ln net.Listener) (func(), bool) {
+			a.lnMu.Lock()
+			defer a.lnMu.Unlock()
+			if a.lns == nil || a.lnsClosing {
+				return nil, false
+			}
+			a.lns = append(a.lns, ln.(*trackingListener))
+			a.liveLnsWG.Add(1)
+			return a.liveLnsWG.Done, true
+		},
+		func(ln net.Listener) bool { return publicTLSListener(ln.(*trackingListener)) }, failed, a.log)
 }

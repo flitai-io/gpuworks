@@ -61,6 +61,12 @@ func TestStandbyFenceBlocksWorkersUntilLiveActivateAndPropagatesToPeer(t *testin
 	}
 
 	var infraRan, activeRan, extRan atomic.Bool
+	var onActivateCalled, fencedDuringOnActivate, activeDuringOnActivate atomic.Bool
+	c1.SetOnActivate(func() {
+		onActivateCalled.Store(true)
+		fencedDuringOnActivate.Store(c1.Fenced())
+		activeDuringOnActivate.Store(activeRan.Load())
+	})
 	activeStarted := make(chan struct{})
 	workers := c1.GateWorkers([]leaderterm.Worker{
 		leaderterm.Every("replicated_settings_follow", "follows replicated settings", func(context.Context) {
@@ -101,6 +107,10 @@ func TestStandbyFenceBlocksWorkersUntilLiveActivateAndPropagatesToPeer(t *testin
 	if st.Fenced || c1.Fenced() {
 		t.Fatalf("expected member 1 unfenced after activate, got %+v", st)
 	}
+	if !onActivateCalled.Load() || !fencedDuringOnActivate.Load() || activeDuringOnActivate.Load() {
+		t.Fatalf("onActivate must run before clearing fence and unblocking workers: called=%v fencedDuring=%v activeDuring=%v",
+			onActivateCalled.Load(), fencedDuringOnActivate.Load(), activeDuringOnActivate.Load())
+	}
 	select {
 	case <-activeStarted:
 	case <-time.After(2 * time.Second):
@@ -128,7 +138,7 @@ func TestPlatformLimiterPrecedence(t *testing.T) {
 	baseFull := stubLimiter{limit: api.PlatformLimit{Access: featuregate.Full}}
 	baseLocked := stubLimiter{limit: api.PlatformLimit{
 		Access: featuregate.Locked,
-		Notice: messages.NewProductError(messages.ErrorPlatformLocked, "locked by license", nil),
+		Notice: messages.NewProductError(messages.ErrorPlatformLocked, "platform locked", nil),
 	}}
 	limFull := standbyfence.WrapPlatformLimiter(baseFull, c)
 	limLocked := standbyfence.WrapPlatformLimiter(baseLocked, c)
@@ -137,7 +147,7 @@ func TestPlatformLimiterPrecedence(t *testing.T) {
 		t.Fatalf("normal state = %+v, want Full", got)
 	}
 
-	// Enable write-freeze: Full becomes ReadOnly, but an already-Locked license stays Locked.
+	// Enable write-freeze: Full becomes ReadOnly, but an already-Locked base stays Locked.
 	if _, err := c.SetWriteFreeze(t.Context(), true, "pre-cutover", "admin", nil); err != nil {
 		t.Fatal(err)
 	}
@@ -145,7 +155,7 @@ func TestPlatformLimiterPrecedence(t *testing.T) {
 		t.Fatalf("frozen over Full = %+v, want ReadOnly MAINTENANCE_WRITE_FROZEN", got)
 	}
 	if got := limLocked.PlatformLimit(); got.Access != featuregate.Locked || got.Notice.Code() != messages.ErrorPlatformLocked {
-		t.Fatalf("frozen over Locked = %+v, must keep stricter license Locked", got)
+		t.Fatalf("frozen over Locked = %+v, must keep stricter base Locked", got)
 	}
 
 	// Enable standby fence: takes precedence over everything with CLUSTER_STANDBY_FENCED.
