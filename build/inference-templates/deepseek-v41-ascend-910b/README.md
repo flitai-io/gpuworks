@@ -7,7 +7,9 @@
 ## Target Model & Specs
 
 - Model: `deepseek-ai/deepseek-v4.1-flash-1214`
-- Specs: `w4a8-vllm-ascend-910b-tp8-dspark`, `w4a8-vllm-ascend-910b-dp8-dspark`
+- Specs: `w4a8-vllm-ascend-910b-tp8-dspark`, `w4a8-vllm-ascend-910b-dp8-dspark`,
+  `w4a8-vllm-ascend-910c-dp2-tp4-dspark` (A2-specific hooks disabled; uses
+  `GPUWORKS_ASCEND_A2_SYSV_SHM=1` only)
 
 The archive contains a single `sitecustomize.py` unpacked to
 `/opt/gpuworks/dsv41-ascend-910b` and prepended to `PYTHONPATH` in the spec's

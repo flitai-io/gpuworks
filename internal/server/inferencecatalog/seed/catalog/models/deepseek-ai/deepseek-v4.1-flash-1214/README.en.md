@@ -504,7 +504,7 @@ Accuracy (thinking off, greedy): GSM8K first 200 97.5–98.5%, HumanEval 164 97.
 
 ### Measured (2026-12-28–30, 8 × Ascend 910C, Linux 5.10.0-285.0.0.188.oe2203sp4.aarch64, HDK 25.2.3, CANN 9.3.0.P257)
 
-Measured directly from the published `cann9.3-a3-vllm0.34.0rc1-r4` image (`gpuworks-agent bench random 1024/256` no-cache: `2×4` `1,568/1,568` `0` errors + `multiturn` `761/761` `0` errors; `1×8` `709/709` `0` errors):
+Measured directly from the published `cann9.3-a3-vllm0.34.0rc1-r4` image (`gpuworks-agent bench random 1024/256` no-cache: `2×4` `1,568/1,568` `0` errors + `multiturn` `761/761` `0` errors, also verified via GPUWorks Gateway E2E; `1×8` standalone `709/709` `0` errors across `N=5/64/128/256/256` requests at `C=1/32/64/128/256`):
 
 | Cluster `C` (`bs/DP`) | `2×4` Output (`out/s`) | `1×8` Output (`out/s`) | `1×8` Per-User / TPOT P50 | `2×4` TTFT P50 / `1×8` TTFT P50 (`ms`) | `2×4` `multiturn` (`out/s` / `tok/s/u`) | Target Tier |
 | --- | ---: | ---: | ---: | ---: | ---: | --- |

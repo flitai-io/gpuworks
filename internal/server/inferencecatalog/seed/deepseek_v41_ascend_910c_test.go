@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
@@ -36,9 +37,9 @@ func TestDeepSeekV41Ascend910C2NodeDPLaunchAndAdmission(t *testing.T) {
 		t.Fatalf("pre_start_script must add /opt/gpuworks/dsv41-ascend-910b to PYTHONPATH")
 	}
 	for k, want := range map[string]string{
-		"GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE":    "0",
+		"GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE":     "0",
 		"GPUWORKS_ASCEND_A2_HYBRID_ALLTOALL_PREFILL": "0",
-		"GPUWORKS_ASCEND_A2_SYSV_SHM":               "1",
+		"GPUWORKS_ASCEND_A2_SYSV_SHM":                "1",
 	} {
 		if got := spec.Env[k]; got != want {
 			t.Fatalf("env[%q] = %q, want %q", k, got, want)
@@ -119,13 +120,23 @@ func TestDeepSeekV41Ascend910C2NodeDPLaunchAndAdmission(t *testing.T) {
 		t.Fatalf("Materialize: %v", err)
 	}
 
+	var runtimeAssets []proto.RuntimeAsset
+	for _, a := range spec.Assets {
+		runtimeAssets = append(runtimeAssets, proto.RuntimeAsset{
+			File: a.File, SHA256: a.SHA256, SizeBytes: a.SizeBytes, UnpackTo: a.UnpackTo,
+		})
+	}
+
 	// Verify single-host 1x8 launch assembly (no --nnodes, no --headless, DP=2 TP=4).
 	launch1x8, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
-		Engine:                  eng,
-		Image:                   spec.Image,
-		PreStartScript:          spec.PreStartScript,
-		TemplateStartTimeoutSec: spec.StartTimeoutSec,
-		PlacementVariables:      res1x8.Variables,
+		Engine:                   eng,
+		Image:                    spec.Image,
+		PreStartScript:           spec.PreStartScript,
+		TemplateShmBytes:         spec.ShmBytes,
+		TemplateMemlockUnlimited: spec.MemlockUnlimited,
+		TemplateStartTimeoutSec:  spec.StartTimeoutSec,
+		RuntimeAssets:            runtimeAssets,
+		PlacementVariables:       res1x8.Variables,
 		Params: deploy.Params{
 			ModelPath:        "/model",
 			ServedName:       "deepseek-v4.1-flash-1214",
@@ -150,6 +161,24 @@ func TestDeepSeekV41Ascend910C2NodeDPLaunchAndAdmission(t *testing.T) {
 	assertSeedFlagValue(t, 0, launch1x8.Argv, "--port", "30000")
 	if slices.Contains(launch1x8.Argv, "--nnodes") || slices.Contains(launch1x8.Argv, "--headless") {
 		t.Errorf("1x8 single-node launch must omit --nnodes/--headless: %v", launch1x8.Argv)
+	}
+	if launch1x8.ShmBytes != 256<<30 {
+		t.Errorf("1x8 launch.ShmBytes = %d, want 256 GiB", launch1x8.ShmBytes)
+	}
+	if !containsArgumentPair(launch1x8.DockerArgs, "--ulimit", "memlock=-1:-1") {
+		t.Errorf("1x8 launch.DockerArgs = %v, want --ulimit memlock=-1:-1", launch1x8.DockerArgs)
+	}
+	if len(launch1x8.RuntimeAssets) != 1 || launch1x8.RuntimeAssets[0].File != "assets/dsv41-ascend-910b.tar.gz" {
+		t.Errorf("1x8 launch.RuntimeAssets = %+v, want bundled SysV SHM THP asset", launch1x8.RuntimeAssets)
+	}
+	for k, want := range map[string]string{
+		"GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE":     "0",
+		"GPUWORKS_ASCEND_A2_HYBRID_ALLTOALL_PREFILL": "0",
+		"GPUWORKS_ASCEND_A2_SYSV_SHM":                "1",
+	} {
+		if got := launch1x8.Env[k]; got != want {
+			t.Errorf("1x8 launch.Env[%q] = %q, want %q", k, got, want)
+		}
 	}
 
 	forbiddenExplicitDP := []string{
