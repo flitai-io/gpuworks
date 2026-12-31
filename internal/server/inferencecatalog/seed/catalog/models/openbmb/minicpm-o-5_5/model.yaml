@@ -1,0 +1,370 @@
+model_id: openbmb/minicpm-o-5_5
+source: upstream
+display_title: MiniCPM-o 5.5
+parameter_count: 35B-A3B
+architecture: moe
+context_length: 262144
+release_date: '2026-12-29'
+readme_en: README.en.md
+readme_zh_cn: README.zh-CN.md
+model_config: {model_type: minicpmo, num_hidden_layers: 40, hidden_size: 2048, num_attention_heads: 16, num_key_value_heads: 2, head_dim: 256, max_position_embeddings: 262144, layer_types: [linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention, linear_attention, linear_attention, linear_attention, full_attention], vision_config: {patch_size: 14}, audio_config: {model_type: whisper}}
+kv_bytes_per_token:
+  vllm: 20480
+  sglang: 20480
+specs:
+- name: bf16-vllm-nvidia-general
+  display_name_zh_cn: Ampere 及以上 · BF16 · 对话 (Chat)
+  display_name_en: Ampere+ · BF16 · Chat
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:cuda13.2-vllm0.35.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: openbmb/MiniCPM-o-5_5
+        revision: 360ce87c6f5b6d88a0744d1cf1c5e267f2ca91be
+    - modelscope:
+        repo_id: OpenBMB/MiniCPM-o-5_5
+        revision: 384451faeb99da68c1fb375f9115c779769e4261
+  weight_bytes: 73247188525
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  assets:
+  - file: assets/minicpmo55-vllm-patch.tar.gz
+    sha256: 95da9aff2d4ee495df426974ea467e63538e32e624fb6955b83167e5136ef438
+    size_bytes: 58491
+    unpack_to: /opt/gpuworks/minicpmo55-vllm-patch
+  pre_start_script: python3 /opt/gpuworks/minicpmo55-vllm-patch/apply_patch.py
+  args:
+  - --trust-remote-code
+  - --chat-template-content-format
+  - string
+  - --default-chat-template-kwargs
+  - '{"enable_thinking": false}'
+  - --mm-processor-kwargs
+  - '{"downsample_mode": "4x"}'
+  - --limit-mm-per-prompt
+  - '{"image": 2, "audio": 1, "video": 1}'
+  - --max-model-len
+  - '16384'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.90'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.nnodes != 1:
+              return reject("this profile runs on a single node")
+          if gpu.count not in (1, 2, 4, 8):
+              return reject("tensor parallel size must divide attention heads (1, 2, 4, or 8)")
+          if gpu.count * (gpu.min_memory_gib * 0.90 - 2) < 70:
+              return reject("BF16 weights and KV pool require at least 70 GiB of usable VRAM across selected GPUs")
+          return {"GPU_COUNT": gpu.count, "TP_SIZE": gpu.count}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-flagos-nvidia-realtime-1x
+  display_name_zh_cn: Ampere+ (80G+) · BF16 · 1 卡 · 全双工实时语音
+  display_name_en: Ampere+ (80G+) · BF16 · 1 GPU · Full-Duplex Realtime
+  scenario: latency
+  engine: callable
+  image: harbor.baai.ac.cn/flagrelease-public/flagrelease-nvidia-release-model_minicpm-o5.5-tree_none-gems_5.3.6.dev0.g8ea5925-cx_none-python_3.12.16-torch_cu130-2.14.1-pcp_13.0.3-gpu_nvidia004-arc_amd64-driver_580.126.20:202612292131@sha256:8e88897eb28095960dcedc32ca66f0cf7c82ee62d7f740357439f544d7b0f0b7
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: openbmb/MiniCPM-o-5_5
+        revision: 360ce87c6f5b6d88a0744d1cf1c5e267f2ca91be
+    - modelscope:
+        repo_id: OpenBMB/MiniCPM-o-5_5
+        revision: 384451faeb99da68c1fb375f9115c779769e4261
+  weight_bytes: 73247188525
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  start_timeout_sec: 1200
+  assets:
+  - file: assets/minicpmo55-nvidia-realtime-shim.tar.gz
+    sha256: 3a40a6603f2269538cd7f970b350851f6891180d5314ca7b70d8848117fc1eb9
+    size_bytes: 2957
+    unpack_to: /opt/gpuworks/minicpmo55-nvidia-duplex
+  entrypoint:
+  - /bin/bash
+  - /opt/gpuworks/minicpmo55-nvidia-duplex/launch_nvidia_duplex.sh
+  args:
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  env:
+    FL_DUPLEX_MAX_SESSIONS: '4'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("full-duplex realtime profile runs on exactly 1 GPU")
+          if gpu.min_memory_gib < 78:
+              return reject("single-card full-duplex requires an 80 GiB+ GPU (74.5 GiB measured peak at C4)")
+          return accept(
+              gpu_memory_mib_per_device = 76800,
+              variables = {"GPU_COUNT": 1},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.realtime
+      endpoint: /v1/realtime
+      mode: realtime
+- name: bf16-vllm-ppu-810e
+  display_name_zh_cn: PPU 810E · BF16 · 对话 · PLA 加速
+  display_name_en: PPU 810E · BF16 · Chat · PLA Decode
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r2
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: openbmb/MiniCPM-o-5_5
+        revision: 360ce87c6f5b6d88a0744d1cf1c5e267f2ca91be
+    - modelscope:
+        repo_id: OpenBMB/MiniCPM-o-5_5
+        revision: 384451faeb99da68c1fb375f9115c779769e4261
+  weight_bytes: 73247188525
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  assets:
+  - file: assets/minicpmo55-vllm-patch.tar.gz
+    sha256: 95da9aff2d4ee495df426974ea467e63538e32e624fb6955b83167e5136ef438
+    size_bytes: 58491
+    unpack_to: /opt/gpuworks/minicpmo55-vllm-patch
+  pre_start_script: python3 /opt/gpuworks/minicpmo55-vllm-patch/apply_patch.py
+  args:
+  - --trust-remote-code
+  - --chat-template-content-format
+  - string
+  - --mamba-ssm-cache-dtype
+  - float32
+  - --default-chat-template-kwargs
+  - '{"enable_thinking": false}'
+  - --mm-processor-kwargs
+  - '{"downsample_mode": "4x"}'
+  - --limit-mm-per-prompt
+  - '{"image": 2, "audio": 1, "video": 1}'
+  - --max-model-len
+  - '16384'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.92'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.nnodes != 1:
+              return reject("this profile runs on a single node")
+          if gpu.count not in (1, 2):
+              return reject("verified on 1 or 2 PPU-ZW810E cards (TP1 or TP2)")
+          if gpu.min_memory_gib < 90:
+              return reject("each PPU-ZW810E requires at least 96 GiB HBM")
+          return {"GPU_COUNT": gpu.count, "TP_SIZE": gpu.count}
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-flagos-ppu-810e-realtime-1x
+  display_name_zh_cn: PPU 810E · BF16 · 1 卡 · 全双工实时语音 (Realtime)
+  display_name_en: PPU 810E · BF16 · 1 GPU · Full-Duplex Realtime
+  scenario: latency
+  engine: callable
+  image: harbor.baai.ac.cn/flagrelease-public/sglang-plugin-fl:minicpm-o-5.5-zhenwu-20261230
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: openbmb/MiniCPM-o-5_5
+        revision: 360ce87c6f5b6d88a0744d1cf1c5e267f2ca91be
+    - modelscope:
+        repo_id: OpenBMB/MiniCPM-o-5_5
+        revision: 384451faeb99da68c1fb375f9115c779769e4261
+  weight_bytes: 73247188525
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  start_timeout_sec: 1200
+  assets:
+  - file: assets/minicpmo55-ppu-realtime-bridge.tar.gz
+    sha256: ceda043ef5eafadc99a74f52f83f915892f6d80ed119e6bf573de38f960b324b
+    size_bytes: 3284
+    unpack_to: /opt/gpuworks/minicpmo55-ppu-duplex
+  entrypoint:
+  - /bin/bash
+  - /opt/gpuworks/minicpmo55-ppu-duplex/launch_ppu_duplex.sh
+  args:
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-model-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("full-duplex realtime profile runs on exactly 1 PPU-ZW810E card")
+          if gpu.min_memory_gib < 90:
+              return reject("single-card full-duplex requires at least 96 GiB HBM (70.2 GiB peak)")
+          return accept(
+              gpu_memory_mib_per_device = 81920,
+              variables = {"GPU_COUNT": 1},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.realtime
+      endpoint: /v1/realtime
+      mode: realtime
+- name: bf16-vllm-ascend-910b-4x
+  display_name_zh_cn: 910B (A2) · BF16 · 4 卡 · TP4+EP4
+  display_name_en: Ascend 910B (A2) · BF16 · 4 NPUs · TP4+EP4
+  scenario: balanced
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
+  - quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.35.0.dev2-r2@sha256:d96a88f99f8f9ad85316cfd612a47f010040331106693a6f9ca1ae64739b3ba3
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: openbmb/MiniCPM-o-5_5
+        revision: 360ce87c6f5b6d88a0744d1cf1c5e267f2ca91be
+    - modelscope:
+        repo_id: OpenBMB/MiniCPM-o-5_5
+        revision: 384451faeb99da68c1fb375f9115c779769e4261
+  weight_bytes: 73247188525
+  gpus:
+    vendor: ascend
+    name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
+  assets:
+  - file: assets/minicpmo55-vllm-patch.tar.gz
+    sha256: 95da9aff2d4ee495df426974ea467e63538e32e624fb6955b83167e5136ef438
+    size_bytes: 58491
+    unpack_to: /opt/gpuworks/minicpmo55-vllm-patch
+  pre_start_script: python3 /opt/gpuworks/minicpmo55-vllm-patch/apply_patch.py
+  args:
+  - --trust-remote-code
+  - --enable-expert-parallel
+  - --chat-template-content-format
+  - string
+  - --default-chat-template-kwargs
+  - '{"enable_thinking": false}'
+  - --mm-processor-kwargs
+  - '{"downsample_mode": "4x"}'
+  - --limit-mm-per-prompt
+  - '{"image": 2, "audio": 1, "video": 1}'
+  - --max-model-len
+  - '16384'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --compilation-config
+  - '{"mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY"}'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count != 4 or gpu.nnodes != 1:
+              return reject("this profile is measured on 4 Ascend 910B NPUs (TP4+EP4)")
+          if gpu.min_memory_gib < 32:
+              return reject("each Ascend 910B NPU requires at least 32 GiB HBM")
+          return accept(
+              gpu_memory_mib_per_device = 29491,
+              variables = {"GPU_COUNT": 4, "TP_SIZE": 4},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+- name: bf16-vllm-hygon-k100-2x
+  display_name_zh_cn: 海光 DCU · BF16 · 2 卡 · TP2
+  display_name_en: Hygon DCU · BF16 · 2 DCUs · TP2
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r4
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: openbmb/MiniCPM-o-5_5
+        revision: 360ce87c6f5b6d88a0744d1cf1c5e267f2ca91be
+    - modelscope:
+        repo_id: OpenBMB/MiniCPM-o-5_5
+        revision: 384451faeb99da68c1fb375f9115c779769e4261
+  weight_bytes: 73247188525
+  gpus:
+    vendor: hygon
+    name: (^|[^A-Za-z0-9])(?:K100(?:[_ -]?AI)?|BW(?:[_ -]?[0-9]+)?)([^A-Za-z0-9_-]|$)
+  assets:
+  - file: assets/minicpmo55-vllm-patch.tar.gz
+    sha256: 95da9aff2d4ee495df426974ea467e63538e32e624fb6955b83167e5136ef438
+    size_bytes: 58491
+    unpack_to: /opt/gpuworks/minicpmo55-vllm-patch
+  pre_start_script: python3 /opt/gpuworks/minicpmo55-vllm-patch/apply_patch.py
+  args:
+  - --trust-remote-code
+  - --disable-custom-all-reduce
+  - --chat-template-content-format
+  - string
+  - --default-chat-template-kwargs
+  - '{"enable_thinking": false}'
+  - --mm-processor-kwargs
+  - '{"downsample_mode": "4x"}'
+  - --limit-mm-per-prompt
+  - '{"image": 2, "audio": 1, "video": 1}'
+  - --max-model-len
+  - '16384'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.90'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count != 2 or gpu.nnodes != 1:
+              return reject("this profile runs on 2 Hygon K100_AI DCUs (TP2)")
+          if gpu.min_memory_gib < 60:
+              return reject("each Hygon K100_AI DCU requires at least 64 GiB HBM")
+          return accept(
+              gpu_memory_mib_per_device = 58982,
+              variables = {"GPU_COUNT": 2, "TP_SIZE": 2},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+input_modalities: [text, image, audio, video]

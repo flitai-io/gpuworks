@@ -1,0 +1,1126 @@
+model_id: sand-ai/magi-2
+source: upstream
+display_title: MAGI-2
+parameter_count: 482B-A27B
+architecture: moe
+release_date: '2026-12-29'
+readme_en: README.en.md
+readme_zh_cn: README.zh-CN.md
+model_config: {kv_cache: false}
+specs:
+- name: nvfp4-sglang-nvidia-blackwell-dmd2-2x
+  display_name_zh_cn: Blackwell · NVFP4 · 2 卡 · DMD2 6 步极速
+  display_name_en: Blackwell · NVFP4 · 2 GPUs · DMD2 6-Step Fast
+  scenario: latency
+  engine: sglang
+  image: lmsysorg/sglang:dev-magi2
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: mesmertech/MAGI-2-NVFP4
+        revision: 95c0f349df0df9356a58e0f1babaa47ace4782fa
+  weight_bytes: 272268882442
+  gpus:
+    vendor: nvidia
+    cc: '>=10.0'
+  shm_bytes: 34359738368
+  start_timeout_sec: 1800
+  assets:
+  - file: assets/magi2-sglang-patch.tar.gz
+    sha256: f3eeb65349e099eee7b462114320b30307afcf28cc7a4dca1612f76f3663bc11
+    size_bytes: 3375
+    unpack_to: /opt/gpuworks/magi2-sglang
+  components:
+  - name: magi2-base-nvfp4
+    role: primary
+    weights:
+      quantization: nvfp4
+      sources:
+      - huggingface:
+          repo_id: mesmertech/MAGI-2-NVFP4
+          revision: 95c0f349df0df9356a58e0f1babaa47ace4782fa
+    weight_bytes: 272268882442
+    mount_path: /models/MAGI-2-Base
+  - name: text-encoder
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 81a287ca484a5e71148f5beb7f367bb5286d70f9
+      - modelscope:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 9d78f631aa062786c0b6d7891ee5985cd7f4f0c4
+    weight_bytes: 55586169557
+    mount_path: /models/MAGI-2-TextEncoder
+  - name: turbo-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: e71461270f40d2d3f0105961213ba959e06d668b
+      - modelscope:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: ab5fef051de20e2af16163b87b88728eaa328fc6
+    weight_bytes: 428541114
+    mount_path: /models/MAGI-2-TurboVAE
+  - name: wan-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: 921dbaf3f1674a56f47e83fb80a34bac8a8f203e
+          subfolder: Wan2.2_VAE.pth
+      - modelscope:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: d85a629fe7c710f90851baa4b7a53c1b5c4d7f69
+          subfolder: Wan2.2_VAE.pth
+    weight_bytes: 2818839170
+    mount_path: /models/MAGI-2-WanVAE
+  - name: ear-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: earlab/EAR_VAE
+          revision: 5950873f1bca6d105fb873af8b68f43b05380093
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+      - modelscope:
+          repo_id: earlab/EAR_VAE
+          revision: b739332d512a2d55fea649367475eff7db0d0bb3
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+    weight_bytes: 591453838
+    mount_path: /models/MAGI-2-EarVAE
+  - name: dmd2-lora
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Alissonerdx/MAGI-2-ComfyUI
+          revision: 5f01759a886fd50ac3a2fc9cffba4ea8b6f70659
+          subfolder: loras/magi2_dmd2_v3_4-6step_WIP_g0042.safetensors
+    weight_bytes: 113280072
+    mount_path: /models/MAGI-2-LoRA
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/magi2-sglang/patch_magi2.py \
+      --patch-sglang \
+      --prepare-dir /tmp/magi2-workspace \
+      --base /models/MAGI-2-Base \
+      --text-encoder /models/MAGI-2-TextEncoder \
+      --turbo-vae /models/MAGI-2-TurboVAE \
+      --vae /models/MAGI-2-WanVAE \
+      --ear-vae /models/MAGI-2-EarVAE
+    PURELIB="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    printf '%s\n' "import sys; sys.argv[:] = ['/tmp/magi2-workspace' if a == '/models/MAGI-2-Base' else a for a in sys.argv]" > "${PURELIB}/z_gpuworks_magi2_redirect.pth"
+  entrypoint:
+  - sglang
+  - serve
+  args:
+  - --model-type
+  - diffusion
+  - --pipeline-class-name
+  - Magi2BasePipeline
+  - --num-gpus
+  - ${GPU_COUNT}
+  - --tp-size
+  - '1'
+  - --ulysses-degree
+  - ${SP_DEGREE}
+  - --attention-backend
+  - sol_attn
+  - --attention-backend-config
+  - '{"tau":1.0,"dense_steps":1,"kv_splits":1}'
+  - --use-fsdp-inference
+  - 'false'
+  - --warmup-mode
+  - 'off'
+  - --component-residency
+  - all=component-offload
+  - text_encoder=layerwise-offload
+  - dit=resident
+  - --layerwise-prefetch-size
+  - experts=1
+  - --pin-cpu-memory
+  - 'false'
+  - --disable-conditioning-cache
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    SGLANG_MAGI2_BASE_TIER: nvfp4_cost
+    SGLANG_MAGI2_LORA_PATH: /models/MAGI-2-LoRA/loras/magi2_dmd2_v3_4-6step_WIP_g0042.safetensors
+    SGLANG_MAGI2_LORA_SCALE: '1.0'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.nnodes != 1:
+              return reject("this profile runs on a single node")
+          if gpu.count not in (2, 4, 8):
+              return reject("Ulysses/EP requires 2, 4, or 8 Blackwell GPUs")
+          if gpu.count == 2 and gpu.min_memory_gib < 80:
+              return reject("2-GPU NVFP4 DMD2 requires at least 80 GiB per GPU (61.7 GiB measured peak)")
+          if gpu.count >= 4 and gpu.min_memory_gib < 48:
+              return reject("4+ GPU NVFP4 DMD2 requires at least 48 GiB per GPU")
+          return accept(
+              gpu_memory_mib_per_device = 65536 if gpu.count == 2 else 40960,
+              variables = {"GPU_COUNT": gpu.count, "TP_SIZE": 1, "SP_DEGREE": gpu.count},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.video.generate
+      endpoint: /v1/videos
+      mode: async
+      request_encoding: multipart
+      request_defaults:
+        num_inference_steps: 6
+        guidance_scale: 1.0
+        quality: high
+      inputs:
+      - name: seconds
+        kind: number
+      - name: size
+        kind: select
+        options:
+        - 1280x720
+        - 720x1280
+      - name: seed
+        kind: number
+      - name: input_reference
+        kind: image
+        encoding: data_url
+- name: nvfp4-sglang-nvidia-blackwell-s7-2x
+  display_name_zh_cn: Blackwell · NVFP4 · 2 卡 · 16 步 + Cache-DiT S7
+  display_name_en: Blackwell · NVFP4 · 2 GPUs · 16-Step + Cache-DiT S7
+  scenario: balanced
+  engine: sglang
+  image: lmsysorg/sglang:dev-magi2
+  weights:
+    quantization: nvfp4
+    sources:
+    - huggingface:
+        repo_id: mesmertech/MAGI-2-NVFP4
+        revision: 95c0f349df0df9356a58e0f1babaa47ace4782fa
+  weight_bytes: 272268882442
+  gpus:
+    vendor: nvidia
+    cc: '>=10.0'
+  shm_bytes: 34359738368
+  start_timeout_sec: 1800
+  assets:
+  - file: assets/magi2-sglang-patch.tar.gz
+    sha256: f3eeb65349e099eee7b462114320b30307afcf28cc7a4dca1612f76f3663bc11
+    size_bytes: 3375
+    unpack_to: /opt/gpuworks/magi2-sglang
+  components:
+  - name: magi2-base-nvfp4
+    role: primary
+    weights:
+      quantization: nvfp4
+      sources:
+      - huggingface:
+          repo_id: mesmertech/MAGI-2-NVFP4
+          revision: 95c0f349df0df9356a58e0f1babaa47ace4782fa
+    weight_bytes: 272268882442
+    mount_path: /models/MAGI-2-Base
+  - name: text-encoder
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 81a287ca484a5e71148f5beb7f367bb5286d70f9
+      - modelscope:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 9d78f631aa062786c0b6d7891ee5985cd7f4f0c4
+    weight_bytes: 55586169557
+    mount_path: /models/MAGI-2-TextEncoder
+  - name: turbo-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: e71461270f40d2d3f0105961213ba959e06d668b
+      - modelscope:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: ab5fef051de20e2af16163b87b88728eaa328fc6
+    weight_bytes: 428541114
+    mount_path: /models/MAGI-2-TurboVAE
+  - name: wan-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: 921dbaf3f1674a56f47e83fb80a34bac8a8f203e
+          subfolder: Wan2.2_VAE.pth
+      - modelscope:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: d85a629fe7c710f90851baa4b7a53c1b5c4d7f69
+          subfolder: Wan2.2_VAE.pth
+    weight_bytes: 2818839170
+    mount_path: /models/MAGI-2-WanVAE
+  - name: ear-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: earlab/EAR_VAE
+          revision: 5950873f1bca6d105fb873af8b68f43b05380093
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+      - modelscope:
+          repo_id: earlab/EAR_VAE
+          revision: b739332d512a2d55fea649367475eff7db0d0bb3
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+    weight_bytes: 591453838
+    mount_path: /models/MAGI-2-EarVAE
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/magi2-sglang/patch_magi2.py \
+      --prepare-dir /tmp/magi2-workspace \
+      --base /models/MAGI-2-Base \
+      --text-encoder /models/MAGI-2-TextEncoder \
+      --turbo-vae /models/MAGI-2-TurboVAE \
+      --vae /models/MAGI-2-WanVAE \
+      --ear-vae /models/MAGI-2-EarVAE
+    PURELIB="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    printf '%s\n' "import sys; sys.argv[:] = ['/tmp/magi2-workspace' if a == '/models/MAGI-2-Base' else a for a in sys.argv]" > "${PURELIB}/z_gpuworks_magi2_redirect.pth"
+  entrypoint:
+  - sglang
+  - serve
+  args:
+  - --model-type
+  - diffusion
+  - --pipeline-class-name
+  - Magi2BasePipeline
+  - --num-gpus
+  - ${GPU_COUNT}
+  - --tp-size
+  - '1'
+  - --ulysses-degree
+  - ${SP_DEGREE}
+  - --attention-backend
+  - sol_attn
+  - --attention-backend-config
+  - '{"tau":1.0,"dense_steps":2,"kv_splits":1}'
+  - --use-fsdp-inference
+  - 'false'
+  - --warmup-mode
+  - 'off'
+  - --component-residency
+  - all=component-offload
+  - text_encoder=layerwise-offload
+  - dit=resident
+  - --layerwise-prefetch-size
+  - experts=1
+  - --pin-cpu-memory
+  - 'false'
+  - --disable-conditioning-cache
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    SGLANG_CACHE_DIT_ENABLED: 'true'
+    SGLANG_CACHE_DIT_SCM_PRESET: magi2_s7
+    SGLANG_CACHE_DIT_TS_ORDER: '1'
+    SGLANG_MAGI2_BASE_TIER: nvfp4_cost
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.nnodes != 1:
+              return reject("this profile runs on a single node")
+          if gpu.count not in (2, 4, 8):
+              return reject("Ulysses/EP requires 2, 4, or 8 Blackwell GPUs")
+          if gpu.count == 2 and gpu.min_memory_gib < 90:
+              return reject("2-GPU NVFP4 Cache-DiT S7 requires at least 96 GiB per GPU (84.4 GiB measured peak)")
+          if gpu.count >= 4 and gpu.min_memory_gib < 64:
+              return reject("4+ GPU NVFP4 Cache-DiT S7 requires at least 64 GiB per GPU")
+          return accept(
+              gpu_memory_mib_per_device = 88064 if gpu.count == 2 else 57344,
+              variables = {"GPU_COUNT": gpu.count, "TP_SIZE": 1, "SP_DEGREE": gpu.count},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.video.generate
+      endpoint: /v1/videos
+      mode: async
+      request_encoding: multipart
+      request_defaults:
+        quality: high
+      inputs:
+      - name: seconds
+        kind: number
+      - name: size
+        kind: select
+        options:
+        - 1280x720
+        - 720x1280
+      - name: seed
+        kind: number
+      - name: input_reference
+        kind: image
+        encoding: data_url
+- name: int4-sglang-nvidia-dmd2-2x
+  display_name_zh_cn: Ampere+ · GPTQ INT4 · 2 卡 · DMD2 6 步极速
+  display_name_en: Ampere+ · GPTQ INT4 · 2 GPUs · DMD2 6-Step Fast
+  scenario: latency
+  engine: sglang
+  image: lmsysorg/sglang:dev-magi2
+  weights:
+    quantization: int4
+    sources:
+    - huggingface:
+        repo_id: RadixArk/MAGI-2-INT4
+        revision: c41208cfacf5453332f4a6c69519de0a54e5c0fd
+        subfolder: v1/MAGI-2-int4
+    - modelscope:
+        repo_id: RadixArk/MAGI-2-INT4
+        revision: fc59f580601cce28ca85f99706a85389f229f271
+        subfolder: v1/MAGI-2-int4
+  weight_bytes: 291044877609
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  shm_bytes: 34359738368
+  start_timeout_sec: 1800
+  assets:
+  - file: assets/magi2-sglang-patch.tar.gz
+    sha256: f3eeb65349e099eee7b462114320b30307afcf28cc7a4dca1612f76f3663bc11
+    size_bytes: 3375
+    unpack_to: /opt/gpuworks/magi2-sglang
+  components:
+  - name: magi2-base-int4
+    role: primary
+    weights:
+      quantization: int4
+      sources:
+      - huggingface:
+          repo_id: RadixArk/MAGI-2-INT4
+          revision: c41208cfacf5453332f4a6c69519de0a54e5c0fd
+          subfolder: v1/MAGI-2-int4
+      - modelscope:
+          repo_id: RadixArk/MAGI-2-INT4
+          revision: fc59f580601cce28ca85f99706a85389f229f271
+          subfolder: v1/MAGI-2-int4
+    weight_bytes: 291044877609
+    mount_path: /models/MAGI-2-Base
+  - name: text-encoder
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 81a287ca484a5e71148f5beb7f367bb5286d70f9
+      - modelscope:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 9d78f631aa062786c0b6d7891ee5985cd7f4f0c4
+    weight_bytes: 55586169557
+    mount_path: /models/MAGI-2-TextEncoder
+  - name: turbo-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: e71461270f40d2d3f0105961213ba959e06d668b
+      - modelscope:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: ab5fef051de20e2af16163b87b88728eaa328fc6
+    weight_bytes: 428541114
+    mount_path: /models/MAGI-2-TurboVAE
+  - name: wan-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: 921dbaf3f1674a56f47e83fb80a34bac8a8f203e
+          subfolder: Wan2.2_VAE.pth
+      - modelscope:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: d85a629fe7c710f90851baa4b7a53c1b5c4d7f69
+          subfolder: Wan2.2_VAE.pth
+    weight_bytes: 2818839170
+    mount_path: /models/MAGI-2-WanVAE
+  - name: ear-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: earlab/EAR_VAE
+          revision: 5950873f1bca6d105fb873af8b68f43b05380093
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+      - modelscope:
+          repo_id: earlab/EAR_VAE
+          revision: b739332d512a2d55fea649367475eff7db0d0bb3
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+    weight_bytes: 591453838
+    mount_path: /models/MAGI-2-EarVAE
+  - name: dmd2-lora
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Alissonerdx/MAGI-2-ComfyUI
+          revision: 5f01759a886fd50ac3a2fc9cffba4ea8b6f70659
+          subfolder: loras/magi2_dmd2_v3_4-6step_WIP_g0042.safetensors
+    weight_bytes: 113280072
+    mount_path: /models/MAGI-2-LoRA
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/magi2-sglang/patch_magi2.py \
+      --patch-sglang \
+      --prepare-dir /tmp/magi2-workspace \
+      --base /models/MAGI-2-Base \
+      --text-encoder /models/MAGI-2-TextEncoder \
+      --turbo-vae /models/MAGI-2-TurboVAE \
+      --vae /models/MAGI-2-WanVAE \
+      --ear-vae /models/MAGI-2-EarVAE
+    PURELIB="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    printf '%s\n' "import sys; sys.argv[:] = ['/tmp/magi2-workspace' if a == '/models/MAGI-2-Base' else a for a in sys.argv]" > "${PURELIB}/z_gpuworks_magi2_redirect.pth"
+  entrypoint:
+  - sglang
+  - serve
+  args:
+  - --model-type
+  - diffusion
+  - --pipeline-class-name
+  - Magi2BasePipeline
+  - --num-gpus
+  - ${GPU_COUNT}
+  - --tp-size
+  - '1'
+  - --ulysses-degree
+  - ${SP_DEGREE}
+  - --use-fsdp-inference
+  - 'false'
+  - --warmup-mode
+  - 'off'
+  - --component-residency
+  - all=component-offload
+  - text_encoder=layerwise-offload
+  - dit=resident
+  - --layerwise-prefetch-size
+  - experts=1
+  - --pin-cpu-memory
+  - 'false'
+  - --disable-conditioning-cache
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    SGLANG_MAGI2_BASE_TIER: gptq_int4
+    SGLANG_MAGI2_LORA_PATH: /models/MAGI-2-LoRA/loras/magi2_dmd2_v3_4-6step_WIP_g0042.safetensors
+    SGLANG_MAGI2_LORA_SCALE: '1.0'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.nnodes != 1:
+              return reject("this profile runs on a single node")
+          if gpu.count not in (2, 4, 8):
+              return reject("Ulysses/EP requires 2, 4, or 8 GPUs")
+          if gpu.count == 2 and gpu.min_memory_gib < 80:
+              return reject("2-GPU GPTQ INT4 DMD2 requires at least 80 GiB per GPU (59.5 GiB measured peak)")
+          if gpu.count >= 4 and gpu.min_memory_gib < 48:
+              return reject("4+ GPU GPTQ INT4 DMD2 requires at least 48 GiB per GPU")
+          return accept(
+              gpu_memory_mib_per_device = 65536 if gpu.count == 2 else 40960,
+              variables = {"GPU_COUNT": gpu.count, "TP_SIZE": 1, "SP_DEGREE": gpu.count},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.video.generate
+      endpoint: /v1/videos
+      mode: async
+      request_encoding: multipart
+      request_defaults:
+        num_inference_steps: 6
+        guidance_scale: 1.0
+        quality: high
+      inputs:
+      - name: seconds
+        kind: number
+      - name: size
+        kind: select
+        options:
+        - 1280x720
+        - 720x1280
+      - name: seed
+        kind: number
+      - name: input_reference
+        kind: image
+        encoding: data_url
+- name: int4-sglang-nvidia-2x
+  display_name_zh_cn: Ampere+ · GPTQ INT4 · 2 卡 · 16 步标准
+  display_name_en: Ampere+ · GPTQ INT4 · 2 GPUs · 16-Step Standard
+  scenario: balanced
+  engine: sglang
+  image: lmsysorg/sglang:dev-magi2
+  weights:
+    quantization: int4
+    sources:
+    - huggingface:
+        repo_id: RadixArk/MAGI-2-INT4
+        revision: c41208cfacf5453332f4a6c69519de0a54e5c0fd
+        subfolder: v1/MAGI-2-int4
+    - modelscope:
+        repo_id: RadixArk/MAGI-2-INT4
+        revision: fc59f580601cce28ca85f99706a85389f229f271
+        subfolder: v1/MAGI-2-int4
+  weight_bytes: 291044877609
+  gpus:
+    vendor: nvidia
+    cc: '>=8.0'
+  shm_bytes: 34359738368
+  start_timeout_sec: 1800
+  assets:
+  - file: assets/magi2-sglang-patch.tar.gz
+    sha256: f3eeb65349e099eee7b462114320b30307afcf28cc7a4dca1612f76f3663bc11
+    size_bytes: 3375
+    unpack_to: /opt/gpuworks/magi2-sglang
+  components:
+  - name: magi2-base-int4
+    role: primary
+    weights:
+      quantization: int4
+      sources:
+      - huggingface:
+          repo_id: RadixArk/MAGI-2-INT4
+          revision: c41208cfacf5453332f4a6c69519de0a54e5c0fd
+          subfolder: v1/MAGI-2-int4
+      - modelscope:
+          repo_id: RadixArk/MAGI-2-INT4
+          revision: fc59f580601cce28ca85f99706a85389f229f271
+          subfolder: v1/MAGI-2-int4
+    weight_bytes: 291044877609
+    mount_path: /models/MAGI-2-Base
+  - name: text-encoder
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 81a287ca484a5e71148f5beb7f367bb5286d70f9
+      - modelscope:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 9d78f631aa062786c0b6d7891ee5985cd7f4f0c4
+    weight_bytes: 55586169557
+    mount_path: /models/MAGI-2-TextEncoder
+  - name: turbo-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: e71461270f40d2d3f0105961213ba959e06d668b
+      - modelscope:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: ab5fef051de20e2af16163b87b88728eaa328fc6
+    weight_bytes: 428541114
+    mount_path: /models/MAGI-2-TurboVAE
+  - name: wan-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: 921dbaf3f1674a56f47e83fb80a34bac8a8f203e
+          subfolder: Wan2.2_VAE.pth
+      - modelscope:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: d85a629fe7c710f90851baa4b7a53c1b5c4d7f69
+          subfolder: Wan2.2_VAE.pth
+    weight_bytes: 2818839170
+    mount_path: /models/MAGI-2-WanVAE
+  - name: ear-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: earlab/EAR_VAE
+          revision: 5950873f1bca6d105fb873af8b68f43b05380093
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+      - modelscope:
+          repo_id: earlab/EAR_VAE
+          revision: b739332d512a2d55fea649367475eff7db0d0bb3
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+    weight_bytes: 591453838
+    mount_path: /models/MAGI-2-EarVAE
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/magi2-sglang/patch_magi2.py \
+      --prepare-dir /tmp/magi2-workspace \
+      --base /models/MAGI-2-Base \
+      --text-encoder /models/MAGI-2-TextEncoder \
+      --turbo-vae /models/MAGI-2-TurboVAE \
+      --vae /models/MAGI-2-WanVAE \
+      --ear-vae /models/MAGI-2-EarVAE
+    PURELIB="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    printf '%s\n' "import sys; sys.argv[:] = ['/tmp/magi2-workspace' if a == '/models/MAGI-2-Base' else a for a in sys.argv]" > "${PURELIB}/z_gpuworks_magi2_redirect.pth"
+  entrypoint:
+  - sglang
+  - serve
+  args:
+  - --model-type
+  - diffusion
+  - --pipeline-class-name
+  - Magi2BasePipeline
+  - --num-gpus
+  - ${GPU_COUNT}
+  - --tp-size
+  - '1'
+  - --ulysses-degree
+  - ${SP_DEGREE}
+  - --use-fsdp-inference
+  - 'false'
+  - --warmup-mode
+  - 'off'
+  - --component-residency
+  - all=component-offload
+  - text_encoder=layerwise-offload
+  - dit=resident
+  - --layerwise-prefetch-size
+  - experts=1
+  - --pin-cpu-memory
+  - 'false'
+  - --disable-conditioning-cache
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    SGLANG_MAGI2_BASE_TIER: gptq_int4
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.nnodes != 1:
+              return reject("this profile runs on a single node")
+          if gpu.count not in (2, 4, 8):
+              return reject("Ulysses/EP requires 2, 4, or 8 GPUs")
+          if gpu.count == 2 and gpu.min_memory_gib < 80:
+              return reject("2-GPU GPTQ INT4 requires at least 80 GiB per GPU (59.5 GiB measured peak)")
+          if gpu.count >= 4 and gpu.min_memory_gib < 48:
+              return reject("4+ GPU GPTQ INT4 requires at least 48 GiB per GPU")
+          return accept(
+              gpu_memory_mib_per_device = 65536 if gpu.count == 2 else 40960,
+              variables = {"GPU_COUNT": gpu.count, "TP_SIZE": 1, "SP_DEGREE": gpu.count},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.video.generate
+      endpoint: /v1/videos
+      mode: async
+      request_encoding: multipart
+      request_defaults:
+        quality: high
+      inputs:
+      - name: seconds
+        kind: number
+      - name: size
+        kind: select
+        options:
+        - 1280x720
+        - 720x1280
+      - name: seed
+        kind: number
+      - name: input_reference
+        kind: image
+        encoding: data_url
+- name: int4-sglang-ppu-810e-dmd2-8x
+  display_name_zh_cn: PPU 810E · GPTQ INT4 · 8 卡 · DMD2 6 步极速
+  display_name_en: PPU 810E · GPTQ INT4 · 8 GPUs · DMD2 6-Step Fast
+  scenario: latency
+  engine: sglang
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r3@sha256:8a260bf5f3fc06532a61ea467462e4b7edc0182e18bc12c4d911db44cf606bba
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r3@sha256:8a260bf5f3fc06532a61ea467462e4b7edc0182e18bc12c4d911db44cf606bba
+  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r3@sha256:8a260bf5f3fc06532a61ea467462e4b7edc0182e18bc12c4d911db44cf606bba
+  weights:
+    quantization: int4
+    sources:
+    - huggingface:
+        repo_id: RadixArk/MAGI-2-INT4
+        revision: c41208cfacf5453332f4a6c69519de0a54e5c0fd
+        subfolder: v1/MAGI-2-int4
+    - modelscope:
+        repo_id: RadixArk/MAGI-2-INT4
+        revision: fc59f580601cce28ca85f99706a85389f229f271
+        subfolder: v1/MAGI-2-int4
+  weight_bytes: 291044877609
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  start_timeout_sec: 1800
+  assets:
+  - file: assets/magi2-sglang-patch.tar.gz
+    sha256: f3eeb65349e099eee7b462114320b30307afcf28cc7a4dca1612f76f3663bc11
+    size_bytes: 3375
+    unpack_to: /opt/gpuworks/magi2-sglang
+  components:
+  - name: magi2-base-int4
+    role: primary
+    weights:
+      quantization: int4
+      sources:
+      - huggingface:
+          repo_id: RadixArk/MAGI-2-INT4
+          revision: c41208cfacf5453332f4a6c69519de0a54e5c0fd
+          subfolder: v1/MAGI-2-int4
+      - modelscope:
+          repo_id: RadixArk/MAGI-2-INT4
+          revision: fc59f580601cce28ca85f99706a85389f229f271
+          subfolder: v1/MAGI-2-int4
+    weight_bytes: 291044877609
+    mount_path: /models/MAGI-2-Base
+  - name: text-encoder
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 81a287ca484a5e71148f5beb7f367bb5286d70f9
+      - modelscope:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 9d78f631aa062786c0b6d7891ee5985cd7f4f0c4
+    weight_bytes: 55586169557
+    mount_path: /models/MAGI-2-TextEncoder
+  - name: turbo-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: e71461270f40d2d3f0105961213ba959e06d668b
+      - modelscope:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: ab5fef051de20e2af16163b87b88728eaa328fc6
+    weight_bytes: 428541114
+    mount_path: /models/MAGI-2-TurboVAE
+  - name: wan-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: 921dbaf3f1674a56f47e83fb80a34bac8a8f203e
+          subfolder: Wan2.2_VAE.pth
+      - modelscope:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: d85a629fe7c710f90851baa4b7a53c1b5c4d7f69
+          subfolder: Wan2.2_VAE.pth
+    weight_bytes: 2818839170
+    mount_path: /models/MAGI-2-WanVAE
+  - name: ear-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: earlab/EAR_VAE
+          revision: 5950873f1bca6d105fb873af8b68f43b05380093
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+      - modelscope:
+          repo_id: earlab/EAR_VAE
+          revision: b739332d512a2d55fea649367475eff7db0d0bb3
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+    weight_bytes: 591453838
+    mount_path: /models/MAGI-2-EarVAE
+  - name: dmd2-lora
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Alissonerdx/MAGI-2-ComfyUI
+          revision: 5f01759a886fd50ac3a2fc9cffba4ea8b6f70659
+          subfolder: loras/magi2_dmd2_v3_4-6step_WIP_g0042.safetensors
+    weight_bytes: 113280072
+    mount_path: /models/MAGI-2-LoRA
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/magi2-sglang/patch_magi2.py \
+      --prepare-dir /tmp/magi2-workspace \
+      --base /models/MAGI-2-Base \
+      --text-encoder /models/MAGI-2-TextEncoder \
+      --turbo-vae /models/MAGI-2-TurboVAE \
+      --vae /models/MAGI-2-WanVAE \
+      --ear-vae /models/MAGI-2-EarVAE
+    PURELIB="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    printf '%s\n' "import sys; sys.argv[:] = ['/tmp/magi2-workspace' if a == '/models/MAGI-2-Base' else a for a in sys.argv]" > "${PURELIB}/z_gpuworks_magi2_redirect.pth"
+  entrypoint:
+  - sglang
+  - serve
+  args:
+  - --model-type
+  - diffusion
+  - --pipeline-class-name
+  - Magi2BasePipeline
+  - --num-gpus
+  - ${GPU_COUNT}
+  - --tp-size
+  - '1'
+  - --ulysses-degree
+  - ${SP_DEGREE}
+  - --attention-backend
+  - fa
+  - --use-fsdp-inference
+  - 'false'
+  - --warmup-mode
+  - 'off'
+  - --component-residency
+  - all=component-offload
+  - text_encoder=layerwise-offload
+  - dit=resident
+  - --pin-cpu-memory
+  - 'false'
+  - --disable-conditioning-cache
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    SGLANG_MAGI2_BASE_TIER: gptq_int4
+    SGLANG_MAGI2_LORA_PATH: /models/MAGI-2-LoRA/loras/magi2_dmd2_v3_4-6step_WIP_g0042.safetensors
+    SGLANG_MAGI2_LORA_SCALE: '1.0'
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.nnodes != 1:
+              return reject("this profile runs on a single node within one ICN domain")
+          if gpu.count not in (4, 8):
+              return reject("PPU-ZW810E MAGI-2 runs on 8 cards (HBM-resident, recommended) or 4 cards (CPU-streamed)")
+          if gpu.min_memory_gib < 90:
+              return reject("each PPU-ZW810E requires 96 GiB HBM")
+          return accept(
+              gpu_memory_mib_per_device = 84992 if gpu.count == 8 else 57344,
+              variables = {"GPU_COUNT": gpu.count, "TP_SIZE": 1, "SP_DEGREE": gpu.count},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.video.generate
+      endpoint: /v1/videos
+      mode: async
+      request_encoding: multipart
+      request_defaults:
+        num_inference_steps: 6
+        guidance_scale: 1.0
+        quality: high
+      inputs:
+      - name: seconds
+        kind: number
+      - name: size
+        kind: select
+        options:
+        - 1280x720
+        - 720x1280
+      - name: seed
+        kind: number
+      - name: input_reference
+        kind: image
+        encoding: data_url
+- name: int4-sglang-ppu-810e-s7-8x
+  display_name_zh_cn: PPU 810E · GPTQ INT4 · 8 卡 · 16 步 + Cache-DiT S7
+  display_name_en: PPU 810E · GPTQ INT4 · 8 GPUs · 16-Step + Cache-DiT S7
+  scenario: balanced
+  engine: sglang
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r3@sha256:8a260bf5f3fc06532a61ea467462e4b7edc0182e18bc12c4d911db44cf606bba
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r3@sha256:8a260bf5f3fc06532a61ea467462e4b7edc0182e18bc12c4d911db44cf606bba
+  - docker.io/gpuworks/gpuworks-runner:hggc13.3-sglang1.0.0-r3@sha256:8a260bf5f3fc06532a61ea467462e4b7edc0182e18bc12c4d911db44cf606bba
+  weights:
+    quantization: int4
+    sources:
+    - huggingface:
+        repo_id: RadixArk/MAGI-2-INT4
+        revision: c41208cfacf5453332f4a6c69519de0a54e5c0fd
+        subfolder: v1/MAGI-2-int4
+    - modelscope:
+        repo_id: RadixArk/MAGI-2-INT4
+        revision: fc59f580601cce28ca85f99706a85389f229f271
+        subfolder: v1/MAGI-2-int4
+  weight_bytes: 291044877609
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  start_timeout_sec: 1800
+  assets:
+  - file: assets/magi2-sglang-patch.tar.gz
+    sha256: f3eeb65349e099eee7b462114320b30307afcf28cc7a4dca1612f76f3663bc11
+    size_bytes: 3375
+    unpack_to: /opt/gpuworks/magi2-sglang
+  components:
+  - name: magi2-base-int4
+    role: primary
+    weights:
+      quantization: int4
+      sources:
+      - huggingface:
+          repo_id: RadixArk/MAGI-2-INT4
+          revision: c41208cfacf5453332f4a6c69519de0a54e5c0fd
+          subfolder: v1/MAGI-2-int4
+      - modelscope:
+          repo_id: RadixArk/MAGI-2-INT4
+          revision: fc59f580601cce28ca85f99706a85389f229f271
+          subfolder: v1/MAGI-2-int4
+    weight_bytes: 291044877609
+    mount_path: /models/MAGI-2-Base
+  - name: text-encoder
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 81a287ca484a5e71148f5beb7f367bb5286d70f9
+      - modelscope:
+          repo_id: Qwen/Qwen3.5-27B
+          revision: 9d78f631aa062786c0b6d7891ee5985cd7f4f0c4
+    weight_bytes: 55586169557
+    mount_path: /models/MAGI-2-TextEncoder
+  - name: turbo-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: e71461270f40d2d3f0105961213ba959e06d668b
+      - modelscope:
+          repo_id: sand-ai/MAGI-2-TurboVAED
+          revision: ab5fef051de20e2af16163b87b88728eaa328fc6
+    weight_bytes: 428541114
+    mount_path: /models/MAGI-2-TurboVAE
+  - name: wan-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: 921dbaf3f1674a56f47e83fb80a34bac8a8f203e
+          subfolder: Wan2.2_VAE.pth
+      - modelscope:
+          repo_id: Wan-AI/Wan2.2-TI2V-5B
+          revision: d85a629fe7c710f90851baa4b7a53c1b5c4d7f69
+          subfolder: Wan2.2_VAE.pth
+    weight_bytes: 2818839170
+    mount_path: /models/MAGI-2-WanVAE
+  - name: ear-vae
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: earlab/EAR_VAE
+          revision: 5950873f1bca6d105fb873af8b68f43b05380093
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+      - modelscope:
+          repo_id: earlab/EAR_VAE
+          revision: b739332d512a2d55fea649367475eff7db0d0bb3
+          subfolder: pretrained_weight/ear_vae_44k.pyt
+    weight_bytes: 591453838
+    mount_path: /models/MAGI-2-EarVAE
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/magi2-sglang/patch_magi2.py \
+      --prepare-dir /tmp/magi2-workspace \
+      --base /models/MAGI-2-Base \
+      --text-encoder /models/MAGI-2-TextEncoder \
+      --turbo-vae /models/MAGI-2-TurboVAE \
+      --vae /models/MAGI-2-WanVAE \
+      --ear-vae /models/MAGI-2-EarVAE
+    PURELIB="$(python3 -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    printf '%s\n' "import sys; sys.argv[:] = ['/tmp/magi2-workspace' if a == '/models/MAGI-2-Base' else a for a in sys.argv]" > "${PURELIB}/z_gpuworks_magi2_redirect.pth"
+  entrypoint:
+  - sglang
+  - serve
+  args:
+  - --model-type
+  - diffusion
+  - --pipeline-class-name
+  - Magi2BasePipeline
+  - --num-gpus
+  - ${GPU_COUNT}
+  - --tp-size
+  - '1'
+  - --ulysses-degree
+  - ${SP_DEGREE}
+  - --attention-backend
+  - fa
+  - --use-fsdp-inference
+  - 'false'
+  - --warmup-mode
+  - 'off'
+  - --component-residency
+  - all=component-offload
+  - text_encoder=layerwise-offload
+  - dit=resident
+  - --pin-cpu-memory
+  - 'false'
+  - --disable-conditioning-cache
+  env:
+    PYTORCH_CUDA_ALLOC_CONF: expandable_segments:True
+    SGLANG_CACHE_DIT_ENABLED: 'true'
+    SGLANG_CACHE_DIT_SCM_PRESET: magi2_s7
+    SGLANG_CACHE_DIT_TS_ORDER: '1'
+    SGLANG_MAGI2_BASE_TIER: gptq_int4
+  placement:
+    language: starlark
+    resolver: |-
+      def resolve(gpu):
+          if gpu.count != 8 or gpu.nnodes != 1:
+              return reject("HBM-resident 16-step Cache-DiT S7 requires 8 ICN-linked PPU-ZW810E cards")
+          if gpu.min_memory_gib < 90:
+              return reject("each PPU-ZW810E requires 96 GiB HBM (89.4 GiB measured peak)")
+          return accept(
+              gpu_memory_mib_per_device = 92160,
+              variables = {"GPU_COUNT": 8, "TP_SIZE": 1, "SP_DEGREE": 8},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.video.generate
+      endpoint: /v1/videos
+      mode: async
+      request_encoding: multipart
+      request_defaults:
+        quality: high
+      inputs:
+      - name: seconds
+        kind: number
+      - name: size
+        kind: select
+        options:
+        - 1280x720
+        - 720x1280
+      - name: seed
+        kind: number
+      - name: input_reference
+        kind: image
+        encoding: data_url
+input_modalities: [text, image]

@@ -358,6 +358,14 @@ test-inference-template-assets:
 	python3 -B build/inference-templates/ovis2.5-tokenizer-overlay/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/yolox-s -p 'test_*.py'
 	python3 -B build/inference-templates/yolox-s/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/magi-2-sglang -p 'test_*.py'
+	python3 -B build/inference-templates/magi-2-sglang/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/minicpm-o-5_5-vllm -p 'test_*.py'
+	python3 -B build/inference-templates/minicpm-o-5_5-vllm/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/minicpm-o-5_5-ppu-duplex -p 'test_*.py'
+	python3 -B build/inference-templates/minicpm-o-5_5-ppu-duplex/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/minicpm-o-5_5-nvidia-duplex -p 'test_*.py'
+	python3 -B build/inference-templates/minicpm-o-5_5-nvidia-duplex/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/kunlun-oam-docker-vf -p 'test_*.py'
 	python3 -B -m unittest discover -s test/runtime-wrapper-assets -p '*_test.py'
 
