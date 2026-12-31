@@ -85,7 +85,7 @@
 | `users.grant_admin`、`users.revoke_admin` | 设为、撤销租户管理员。已经是这样时不记 |
 | `users.reset_password` | 重设了账号的密码 |
 | `users.reset_mfa` | 清除了账号的第二因素。没有第二因素时不记 |
-| `users.revoke_api_keys` | 吊销了账号的全部 API key，不论几个都是一条。没有可吊销的时不记 |
+| `users.revoke_api_keys` | 批量吊销或收回账号自行重新启用的权限。只要有变化就记一条，即使新增吊销数为 0 |
 | `users.set_display_name` | 改了账号的显示名。和原来相同时不记 |
 | `users.link_identity`、`users.unlink_identity` | 关联、解除外部身份 |
 | `users.set_compute_container_quota`、`users.reset_compute_container_quota` | 给账号单独设置算力容器配额、恢复为站点默认 |
@@ -141,10 +141,13 @@
 |---|---|---|
 | `platform_token` | `platform_tokens.manage` | 创建或吊销平台令牌。对象标识是令牌 id，名字是令牌名；令牌本身、哈希与前缀都不写进任何一列 |
 | `api_key` | `apikeys.manage` | 创建（含同时指定优先级绑定）、修改作用范围或吊销 API key。对象标识是 key 前缀，名字是 key 名；完整 key 与哈希不写进任何一列 |
+| `api_key` | `apikeys.rename` | 修改令牌名称。名称不变时不记 |
+| `api_key` | `apikeys.enable` | 重新启用当前凭据。已启用时不记 |
+| `api_key` | `apikeys.rotate` | 同一请求先记旧前缀，再记新前缀。按 `request_id` 关联两条记录，可追溯同名令牌的每次轮换 |
 | `api_key` | `priority_classes.assign` | 修改 API key 的优先级绑定 |
 
 - 创建带优先级绑定的 API key 在同一个事务里完成：优先级无效时不创建 key，只留一条拒绝事件；有效时只留一条 `apikeys.manage` 的 `ok` 事件。
-- 修改作用范围或优先级与现有值相同、重复吊销已吊销的 API key，或并发删除已经不存在的平台令牌时不记事件。
+- 修改作用范围或优先级与现有值相同、重复吊销且未改变恢复权限，或并发删除已经不存在的平台令牌时不记事件。
 - 被拒绝或失败的请求按[上文](#被拒绝与失败的请求)记在操作者自己的租户里；把完整 API key 贴进路径的请求不带对象。
 
 ## 系统来源

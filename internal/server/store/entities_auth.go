@@ -194,8 +194,8 @@ func (SignInTicket) TableName() string { return "sign_in_tickets" }
 
 // APIKey authenticates data-plane (/v1) and API access. The prefix is stored in
 // clear for O(1) lookup; the full key is verified against an argon2id hash.
-// A revoked key stays, so its usage keeps a name; it never authenticates
-// again and its prefix is never reused.
+// Revocation suspends authentication. Rotation replaces the prefix and hash
+// on this same row so grants and historical usage keep their key ID.
 //
 // Restricted false lets the key reach every deployment. True limits it to the
 // deployments granted in api_key_deployments; a restricted key whose grants
@@ -226,6 +226,11 @@ type APIKey struct {
 	PriorityClassID        *uint  `gorm:"index"`
 	PriorityCeilingClassID *uint  `gorm:"index"`
 	PriorityPolicy         string `gorm:"size:16;not null;default:''"`
+	// Historical and administrative revocations require an administrator.
+	RevokedByOwner bool `gorm:"not null;default:false"`
+	// SecretVersion counts issued credentials, starting with the current
+	// value on upgrade. It is metadata, never an authentication input.
+	SecretVersion uint `gorm:"not null;default:1"`
 }
 
 // APIKeyDeployment grants a restricted API key one deployment. Rows go with

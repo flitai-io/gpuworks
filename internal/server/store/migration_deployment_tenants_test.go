@@ -2,8 +2,10 @@ package store
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 
 	"gorm.io/gorm"
@@ -21,11 +23,29 @@ import (
 var resourceTables = []string{"deployments", "deleted_deployments", "instances"}
 
 // databaseThrough is a file database migrated through every migration up to
-// and including last: the database a release at that schema leaves.
+// and including last: the database a release at that schema leaves. The files
+// of earlier calls are kept, so a call runs only the migrations after the
+// nearest one, and each still runs once in a process.
 func databaseThrough(t *testing.T, last int) (string, *gorm.DB) {
 	t.Helper()
 	path := filepath.Join(t.TempDir(), "gpuworks.db")
+	migratedFiles.Lock()
+	defer migratedFiles.Unlock()
+	nearest := 0
+	for v := range migratedFiles.through {
+		if v <= last {
+			nearest = max(nearest, v)
+		}
+	}
+	if nearest > 0 {
+		if err := os.WriteFile(path, migratedFiles.through[nearest], 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
 	db := openTestSQLiteFile(t, path, &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if nearest == last {
+		return path, db
+	}
 	var through []migration
 	for _, m := range plainMigrations {
 		if m.Version <= last {
@@ -35,8 +55,24 @@ func databaseThrough(t *testing.T, last int) (string, *gorm.DB) {
 	if err := migrateDB(db, through); err != nil {
 		t.Fatalf("migrating to %d: %v", last, err)
 	}
+	// Outside WAL a committed database is all in its one file.
+	var mode string
+	if err := db.Raw("PRAGMA journal_mode").Scan(&mode).Error; err != nil || mode != "delete" {
+		t.Fatalf("journal mode %q, %v; want delete", mode, err)
+	}
+	file, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	migratedFiles.through[last] = file
 	return path, db
 }
+
+// migratedFiles holds the database file databaseThrough left at each version.
+var migratedFiles = struct {
+	sync.Mutex
+	through map[int][]byte
+}{through: map[int][]byte{}}
 
 // seedResourceRows writes, into a database before migration 265, two
 // deployments (7 and 9, with 8 given out and deleted so the sequence is

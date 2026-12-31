@@ -101,7 +101,7 @@ func TestInferenceKeyManagementUsesTheAuthenticatedOwner(t *testing.T) {
 			}
 			for field := range item {
 				switch field {
-				case "id", "user_id", "name", "prefix", "last_used", "created_at", "revoked_at", "all_deployments", "deployments", "priority":
+				case "id", "user_id", "name", "prefix", "last_used", "created_at", "revoked_at", "can_enable", "can_rotate", "secret_version", "all_deployments", "deployments", "priority":
 				default:
 					t.Errorf("unexpected key metadata field %q", field)
 				}

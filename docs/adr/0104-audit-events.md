@@ -32,6 +32,7 @@ ADR 0071 已经承诺了审计：限制覆盖「持久化、审计」（决策 1
    - `action`：ADR 0101 的动作码（`deployments.delete`），或扩展路由声明的 `<扩展>.<动词>`。
    - `object_kind`（核心事件取 `store` 里 lower_snake 的封闭集合，如 `deployment`、`api_key`、`node`；扩展事件为 `<扩展>.<类型>`，决策 5）、`object_id`（稳定 id 的文本：数字 id、节点 UUID、key 前缀、优先级类名）、`object_name`（当时的名字）。
    - `result`：`ok`、`refused`、`failed`；`code`：结果不是 `ok` 时的 UPPER_SNAKE 产品码（ADR 0067），参数不存。
+   - 推理令牌的公开前缀标识一代凭据。每次成功轮换在同一事务中依次为旧前缀、新前缀各记一条 `apikeys.rotate` 事件，两条共用 `request_id`。由此前后追溯同一令牌，不按名称推断，也不修改历史事件。
    - `request_id`：`chi` 的请求 id（`middleware.GetReqID`），与日志及插件主体的 `request_id` 相同；`system` 事件为空。今天这个 id 由访问日志生成（`app/accesslog.go` 的 `"r"+middleware.NextRequestID()`），每次进程启动从 `r1` 数起，集群里每个成员各数各的，所以重启或换主之后会与旧的重复。实施时改成跨重启与成员唯一：前面加每个进程启动时随机生成的前缀（如 `r<8 个十六进制字符>-<序号>`），长度仍在 128 之内。被暂扣的写入（ADR 0105）靠它把挂起、批准与执行连起来（决策 4），而批准常在重启之后。
    - 来源与凭证：
      - `client_addr`：客户端地址，由 `auth.ProxyTrust.ClientAddr` 解析（上一节「代码事实」），与登录限流和访问日志是同一个函数。hub 的 `agentRemote` 不并进来：它记的是带端口的 agent 连接地址，并入会改变节点的 `last_remote_addr`。终端会话的 `ClientIP` 不改，仍记 socket 对端；打开终端的 `nodes.terminal` 事件（决策 4）另带 `client_addr` 与 `peer_addr`，所以经可信代理来的会话两个地址都有。只有列出的代理送来的转发头被采信，客户端自己伪造的转发头改变不了 `client_addr`；

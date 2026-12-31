@@ -31,22 +31,22 @@ func openBeforeDrainDeadlines(t *testing.T, name string) *gorm.DB {
 	return db
 }
 
-// Migration 354 adds drain_started_at and drain_deadline to instances
-// idempotently, keeps existing rows NULL, upgrades cleanly from schema 353,
+// Migration 356 adds drain_started_at and drain_deadline to instances
+// idempotently, keeps existing rows NULL, upgrades cleanly from schema 355,
 // and rolls back cleanly on failure (ADR 0159).
-func TestMigration354InstanceDrainDeadlines(t *testing.T) {
+func TestMigration356InstanceDrainDeadlines(t *testing.T) {
 	m := migrationByName(t, "instance_drain_deadlines")
-	if m.Version != 354 || LatestMigration(false) < m.Version {
-		t.Fatalf("instance_drain_deadlines is migration %d, want 354 at or before head (%d)", m.Version, LatestMigration(false))
+	if m.Version != 356 || LatestMigration(false) < m.Version {
+		t.Fatalf("instance_drain_deadlines is migration %d, want 356 at or before head (%d)", m.Version, LatestMigration(false))
 	}
 
-	db := openBeforeDrainDeadlines(t, "drain-deadlines-354")
+	db := openBeforeDrainDeadlines(t, "drain-deadlines-356")
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)
 	}
 	for _, col := range []string{"DrainStartedAt", "DrainDeadline"} {
 		if !db.Migrator().HasColumn(&Instance{}, col) {
-			t.Fatalf("instances.%s missing after migration 354", col)
+			t.Fatalf("instances.%s missing after migration 356", col)
 		}
 	}
 	var row struct {
@@ -64,26 +64,26 @@ func TestMigration354InstanceDrainDeadlines(t *testing.T) {
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatalf("rerun with marker: %v", err)
 	}
-	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 354").Error; err != nil {
+	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 356").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatalf("rerun without marker: %v", err)
 	}
 
-	// Upgrade from a real schema-353 database applies migration 354 cleanly.
-	_, upDB := databaseThrough(t, 353)
+	// Upgrade from a real schema-355 database applies migration 356 cleanly.
+	_, upDB := databaseThrough(t, 355)
 	if err := migrateDB(upDB, []migration{m}); err != nil {
-		t.Fatalf("upgrade 353 -> 354: %v", err)
+		t.Fatalf("upgrade 355 -> 356: %v", err)
 	}
 	for _, col := range []string{"DrainStartedAt", "DrainDeadline"} {
 		if !upDB.Migrator().HasColumn(&Instance{}, col) {
-			t.Fatalf("upgrade 353 -> 354: instances.%s missing", col)
+			t.Fatalf("upgrade 355 -> 356: instances.%s missing", col)
 		}
 	}
 
-	// Failure inside migration 354 leaves neither column nor marker.
-	rollback := openBeforeDrainDeadlines(t, "drain-deadlines-354-rollback")
+	// Failure inside migration 356 leaves neither column nor marker.
+	rollback := openBeforeDrainDeadlines(t, "drain-deadlines-356-rollback")
 	want := errors.New("injected drain_deadlines failure")
 	failing := migration{Version: m.Version, Name: m.Name, Apply: func(tx *gorm.DB) error {
 		if err := m.Apply(tx); err != nil {
@@ -96,7 +96,7 @@ func TestMigration354InstanceDrainDeadlines(t *testing.T) {
 	}
 	for _, col := range []string{"DrainStartedAt", "DrainDeadline"} {
 		if rollback.Migrator().HasColumn(&Instance{}, col) {
-			t.Fatalf("instances.%s survived failed migration 354", col)
+			t.Fatalf("instances.%s survived failed migration 356", col)
 		}
 	}
 	var count int64

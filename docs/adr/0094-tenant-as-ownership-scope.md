@@ -99,6 +99,7 @@ GPUWorks 跑在 SQLite 与 dqlite 上，没有行级安全，隔离只能做在 
      - 调度策略与整台安装的设置：`PriorityClass`、`Setting`、`AIConfig`；
      - 插件信任、版本标记与推送状态：`PluginFloor`、`PluginMarker`、`PluginRevocation`、`PluginTrustRoot`、`PluginTrustSerial`，以及 `pstate.Models()` 列出的全部推送状态表（扩展推的表种类，如 `node_holds`、`availability`）；
      - 租户本身：`Tenant`（`tenants` 表，第 1 步建立；一行就是一个租户，不属于任何租户）；
+     - 推理令牌退役前缀摘要 `RetiredAPIKeyPrefix`。全平台永久去重，不记录令牌、用户或租户的对应关系。
      - 迁移记录与已退役的表：`SchemaMigration`、`DataStep`（一次性数据步骤的记录）、`NamespaceMigration`、`Profile`；
      - 复制库里的平台级统计汇总与簿记：`GPUHourly`、`GPUDaily`、`GPUNodeHourly`、`GPUNodeDaily`、`GPUModelHourly`、`GPUModelDaily`、`SchedReasonHourly`、`SchedReasonDaily`、`SchedCardHourly`、`SchedCardDaily`、`StatsRolledDay`、`StatsRollupState`、`StatsLocalImport`（[ADR 0120](0120-member-local-data-in-a-cluster.md) 决策 4.3）。
    - **第 2 步分类，在那之前按租户数据对待**：`Deployment`、`DeploymentNodeRequirement`、`DeletedDeployment`、`Instance`、`InstanceEvent`、`InstanceModelFile`、`LifecycleSchedule`、`Model`、`ModelFile`、`InferenceModel`、`InferenceSpecRow`、`Image`、`ImageNode`、`ImageSeries`、`PullSourceRule`、`PullSourceRuleEndpoint`、`PullSourceRuleRequirement`、`PullProxy`、`PullProxyRequirement`、`SyncGroup`、`SyncGroupRequirement`、`SourceCredential`、`Batch`、`BatchFile`、`BatchMetadata`、`BatchResultSegment`、`BenchmarkRun`、`BenchmarkPoint`、`UsageHourly`、`UsageDaily`、`UsageRolledDay`、`UsageRollupState`、`NoticeRead`、`ClientRequestClaim`、`TerminalSession`（每行记着打开终端的用户，第 2 步决定它跟着用户归租户、还是作为平台的审计记录留在平台、再按调用方限定范围）。

@@ -88,7 +88,7 @@
    | `PATCH /api/v1/storages/settings` | 存储设置（本控制面的名字、保留的空闲空间） |
    | `POST`、`PUT /order`、`PUT /{id}`、`DELETE /{id}` 于 `/api/v1/pull/source-rules`，及 `POST /api/v1/pull/source-rules/test` | 拉取的站点规则，及编辑时对节点可达性的测试 |
    | `POST`、`PUT /order`、`PUT /{id}`、`DELETE /{id}` 于 `/api/v1/pull/proxies` | 拉取的代理 |
-   | `POST /api/v1/apikeys`、`DELETE /api/v1/apikeys/{prefix}`、`PUT /api/v1/apikeys/{prefix}/scope`、`PUT /api/v1/apikeys/{prefix}/priority` | API key 的创建、删除、范围与优先级 |
+   | `POST /api/v1/apikeys`、`DELETE /api/v1/apikeys/{prefix}`、`PUT /api/v1/apikeys/{prefix}/scope`、`PUT /api/v1/apikeys/{prefix}/priority`、`PUT /api/v1/apikeys/{prefix}/name`、`POST /api/v1/apikeys/{prefix}/enable`、`POST /api/v1/apikeys/{prefix}/rotate` | API key 的创建、吊销、改名、重新启用、轮换、范围与优先级 |
 
    只读之外的限制不变：锁定时只放行恢复面、读与缩减写入，维护写入照旧按改动拒绝（锁定时数据面本来就拒绝，新的 key 没有用处，唤醒的副本也答不了请求）。同一资源上增长的写入照旧是改动：创建、启动、重启部署，扩容，添加与安装节点，恢复调度。
 

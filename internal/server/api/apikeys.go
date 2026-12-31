@@ -42,14 +42,16 @@ func (req apiKeyScopeRequest) scope(w http.ResponseWriter) (store.APIKeyScope, b
 	return store.APIKeyScope{Restricted: !all, DeploymentIDs: req.DeploymentIDs}, true
 }
 
-// writeAPIKeyScopeError maps a store refusal of a scope.
-func writeAPIKeyScopeError(w http.ResponseWriter, err error) {
+// writeAPIKeyError maps errors from key management, including deployment grants.
+func writeAPIKeyError(w http.ResponseWriter, err error) {
 	var unknown *store.UnknownDeploymentsError
 	switch {
 	case errors.As(err, &unknown):
 		writeProductError(w, http.StatusBadRequest, ErrorAPIKeyDeploymentUnknown, err.Error(), map[string]any{"ids": unknown.IDs})
 	case errors.Is(err, store.ErrAPIKeyScopeEmpty):
 		writeProductError(w, http.StatusBadRequest, ErrorAPIKeyScopeInvalid, err.Error(), nil)
+	case errors.Is(err, store.ErrAPIKeyStateChanged):
+		writeProductError(w, http.StatusConflict, ErrorAPIKeyStateChanged, err.Error(), nil)
 	case errors.Is(err, store.ErrNotFound):
 		writeProductError(w, http.StatusNotFound, ErrorAPIKeyNotFound, "no live API key has this prefix", nil)
 	default:
@@ -57,7 +59,7 @@ func writeAPIKeyScopeError(w http.ResponseWriter, err error) {
 	}
 }
 
-func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
+func (a *apiHandlers) listAPIKeys(w http.ResponseWriter, r *http.Request) {
 	claims, _ := a.claimsFromRequest(r)
 	var keys []store.APIKey
 	var err error
@@ -67,43 +69,58 @@ func (a *apiHandlers) apiKeyDTOs(r *http.Request) ([]dto.APIKey, error) {
 		keys, err = a.inTenant(r).UserAPIKeys(claims.UserID)
 	}
 	if err != nil {
-		return nil, err
+		writeErr(w, http.StatusInternalServerError, err)
+		return
 	}
-	grants, err := a.inTenant(r).APIKeyGrants()
-	if err != nil {
-		return nil, err
-	}
-	classes, err := a.d.Store.PriorityClasses()
-	if err != nil {
-		return nil, err
-	}
-	names := make(map[uint]string, len(classes))
-	for _, c := range classes {
-		names[c.ID] = c.Name
-	}
-	out := make([]dto.APIKey, 0, len(keys))
-	for _, k := range keys {
-		deployments := make([]dto.APIKeyDeployment, 0, len(grants[k.ID]))
-		for _, g := range grants[k.ID] {
-			deployments = append(deployments, dto.APIKeyDeployment{ID: g.DeploymentID, Name: g.Name, ServedName: g.ServedName})
-		}
-		out = append(out, dto.APIKey{
-			ID:     k.ID,
-			UserID: k.UserID,
-			Name:   k.Name, Prefix: k.Prefix, LastUsed: utcTimePtr(k.LastUsed), Created: utcTime(k.CreatedAt), Revoked: utcTimePtr(k.RevokedAt),
-			AllDeployments: !k.Restricted, Deployments: deployments, Priority: apiKeyPriorityDTO(k, names),
-		})
-	}
-	return out, nil
-}
-
-func (a *apiHandlers) listAPIKeys(w http.ResponseWriter, r *http.Request) {
-	out, err := a.apiKeyDTOs(r)
+	out, err := a.apiKeyDTOs(r, keys)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, dto.NewList(out))
+}
+
+// apiKeyDTOs projects the same metadata and permissions for lists and writes.
+func (a *apiHandlers) apiKeyDTOs(r *http.Request, keys []store.APIKey) ([]dto.APIKey, error) {
+	claims, _ := a.claimsFromRequest(r)
+	manage := canRequest(r, auth.ActionAPIKeysManage)
+	manageAll := claims.May(auth.ActionAPIKeysManageAll)
+	var keyIDs []uint
+	if len(keys) == 1 {
+		keyIDs = []uint{keys[0].ID}
+	}
+	grants, err := a.inTenant(r).APIKeyGrants(keyIDs...)
+	if err != nil {
+		return nil, err
+	}
+	var names map[uint]string
+	out := make([]dto.APIKey, 0, len(keys))
+	for _, k := range keys {
+		if names == nil && (k.PriorityClassID != nil || k.PriorityCeilingClassID != nil) {
+			classes, err := a.d.Store.PriorityClasses()
+			if err != nil {
+				return nil, err
+			}
+			names = make(map[uint]string, len(classes))
+			for _, c := range classes {
+				names[c.ID] = c.Name
+			}
+		}
+		deployments := make([]dto.APIKeyDeployment, 0, len(grants[k.ID]))
+		for _, g := range grants[k.ID] {
+			deployments = append(deployments, dto.APIKeyDeployment{ID: g.DeploymentID, Name: g.Name, ServedName: g.ServedName})
+		}
+		out = append(out, dto.APIKey{
+			ID:        k.ID,
+			UserID:    k.UserID,
+			CanRotate: manage && k.CanRotate(claims.UserID),
+			CanEnable: manage && k.CanEnable(claims.UserID, manageAll),
+			Name:      k.Name, Prefix: k.Prefix, LastUsed: utcTimePtr(k.LastUsed), Created: utcTime(k.CreatedAt), Revoked: utcTimePtr(k.RevokedAt),
+			AllDeployments: !k.Restricted, Deployments: deployments, Priority: apiKeyPriorityDTO(k, names),
+			SecretVersion: k.SecretVersion,
+		})
+	}
+	return out, nil
 }
 
 func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
@@ -118,11 +135,7 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	req.Name = strings.TrimSpace(req.Name)
-	if req.Name == "" {
-		writeProductError(w, http.StatusBadRequest, ErrorAPIKeyNameRequired, "API key name is required", nil)
-		return
-	}
-	if !validateName(w, req.Name) {
+	if !validateAPIKeyName(w, req.Name) {
 		return
 	}
 	scope, ok := req.scope(w)
@@ -170,7 +183,7 @@ func (a *apiHandlers) createAPIKey(w http.ResponseWriter, r *http.Request) {
 			writeAPIKeyPriorityError(w, err)
 			return
 		}
-		writeAPIKeyScopeError(w, err)
+		writeAPIKeyError(w, err)
 		return
 	}
 	// The full key is returned exactly once.
@@ -197,21 +210,29 @@ func (a *apiHandlers) setAPIKeyScope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if err := a.inTenant(r).SetAPIKeyScope(a.audit(r), prefix, scope); err != nil {
-		writeAPIKeyScopeError(w, err)
+		writeAPIKeyError(w, err)
 		return
 	}
-	keys, err := a.apiKeyDTOs(r)
+	a.writeAPIKey(w, r, prefix)
+}
+
+func (a *apiHandlers) writeAPIKey(w http.ResponseWriter, r *http.Request, prefix string) {
+	k, err := a.inTenant(r).APIKeyByPrefix(prefix)
+	if err != nil {
+		writeAPIKeyError(w, err)
+		return
+	}
+	claims, _ := a.claimsFromRequest(r)
+	if !claims.May(auth.ActionAPIKeysManageAll) && (k.UserID == 0 || k.UserID != claims.UserID) {
+		writeAPIKeyError(w, store.ErrNotFound)
+		return
+	}
+	out, err := a.apiKeyDTOs(r, []store.APIKey{k})
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	for _, k := range keys {
-		if k.Prefix == prefix {
-			writeJSON(w, http.StatusOK, k)
-			return
-		}
-	}
-	writeAPIKeyScopeError(w, store.ErrNotFound)
+	writeJSON(w, http.StatusOK, out[0])
 }
 
 func (a *apiHandlers) deleteAPIKey(w http.ResponseWriter, r *http.Request) {
@@ -242,7 +263,7 @@ func (a *apiHandlers) requireAPIKeyOwner(w http.ResponseWriter, r *http.Request,
 		err = store.ErrNotFound
 	}
 	if err != nil {
-		writeAPIKeyScopeError(w, err)
+		writeAPIKeyError(w, err)
 		return false
 	}
 	return true

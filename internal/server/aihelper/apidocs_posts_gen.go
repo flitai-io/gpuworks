@@ -25,6 +25,10 @@ var postRouteDocs = map[string]string{
 
 	"POST /api/v1/apikeys": "创建 API key；`name` 去除首尾空白后不能为空，否则返回 400 `API_KEY_NAME_REQUIRED`；明文仅创建响应中返回一次。可选 `all_deployments` 与 `deployment_ids` 限定可调用的部署：省略 `all_deployments` 时，`deployment_ids` 为空即全部部署、非空即仅这些部署；`all_deployments` 与 `deployment_ids` 矛盾（true 且非空，或 false 且为空）返回 400 `API_KEY_SCOPE_INVALID`，不存在的部署（别的租户的部署同样算不存在）返回 400 `API_KEY_DEPLOYMENT_UNKNOWN`（`params.ids`）。可选 `priority`（形状同列表项）同时绑定请求优先级，优先级是平台数据，只有默认租户的管理员可以带，其他用户带上返回 403（成员 `ADMINISTRATOR_REQUIRED`，默认租户之外的账号 `ACTION_NOT_ALLOWED`）；优先级不存在返回 400 `PRIORITY_CLASS_INVALID`，策略未知返回 400 `PRIORITY_POLICY_INVALID`，此时不创建 key",
 
+	"POST /api/v1/apikeys/{}/enable": "在 JSON 请求体中传列表中的 `revoked_at`。缺少时间回 400 `API_KEY_REVOCATION_REQUIRED`，吊销时间已变化回 409 `API_KEY_STATE_CHANGED`。成功或已启用均返回当前列表项。所有持有当前密钥的人恢复访问。本人可恢复自己吊销的 key，管理员吊销、批量吊销及来源未知的历史吊销需本租户管理员恢复",
+
+	"POST /api/v1/apikeys/{}/rotate": "仅有归属的本人可轮换有效 key。请求体可为空。返回 `{id,prefix,key}`，新密钥只显示一次，调用方需更新配置。已吊销回 409 `API_KEY_STATE_CHANGED`。响应丢失先按 ID 刷新核对，再按需手动轮换",
+
 	"POST /api/v1/auth/activity": "报告真实操作并延长空闲期限；无请求体，成功返回 204",
 
 	"POST /api/v1/auth/login": "用户名密码登录，创建持久化会话；返回绑定会话的 JWT 并写不透明 Cookie。账号绑定了[两步验证](#两步验证)时不建会话，返回下一步与登录票据",
@@ -365,7 +369,7 @@ var postRouteDocs = map[string]string{
 
 	"POST /api/v1/users/{}/revoke-admin": "让账号成为成员，不带请求体；已是成员原样返回。返回更新后的账号",
 
-	"POST /api/v1/users/{}/revoke-api-keys": "在一个事务里吊销该账号全部未吊销的 API key：`{revoked, user}`，`revoked` 是吊销的个数，`user` 是更新后的账号",
+	"POST /api/v1/users/{}/revoke-api-keys": "吊销该账号所有有效 API key，同时收回自行重新启用已吊销 key 的权限。返回 `{revoked, user}`。`revoked` 只计新增吊销，返回 0 也可能已收回权限。`user` 是更新后的账号",
 
 	"POST /api/v1/users/{}/unlock": "解锁账号；没有锁定的账号原样返回，停用不受影响。返回更新后的账号",
 }

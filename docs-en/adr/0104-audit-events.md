@@ -32,6 +32,7 @@ Adding audit after the fact fails the way adding tenants after the fact does: ea
    - `action`: the ADR 0101 action code (`deployments.delete`), or the `<extension>.<verb>` an extension route declares.
    - `object_kind` (for core events a lower_snake value from a closed set in `store`, such as `deployment`, `api_key`, `node`; for extension events `<extension>.<kind>`, decision 5), `object_id` (the stable id as text: a numeric id, a node UUID, a key prefix, a priority class name), `object_name` (the name at the time).
    - `result`: `ok`, `refused` or `failed`; `code`: the UPPER_SNAKE product code (ADR 0067) when the result is not `ok`; parameters are not stored.
+   - The public prefix identifies one generation of an inference token. A successful rotation records two `apikeys.rotate` events in one transaction, first for the retired prefix and then for its replacement. The shared `request_id` links generations without relying on names or rewriting history.
    - `request_id`: the `chi` request id (`middleware.GetReqID`), the same as in logs and in the `request_id` of a plugin principal; empty for `system` events. Today the access log generates it (`"r"+middleware.NextRequestID()` in `app/accesslog.go`), counting from `r1` at every process start and separately on each cluster member, so after a restart or a leader change it repeats earlier ids. The implementation makes it unique across restarts and members: a prefix generated at random when the process starts (such as `r<8 hex characters>-<sequence>`), still within 128 characters. Held writes (ADR 0105) rely on it to link the hold, the approval and the execution (decision 4), and an approval often comes after a restart.
    - Source and credential:
      - `client_addr`: the client address, resolved by `auth.ProxyTrust.ClientAddr` (the code facts above), the same function login throttling and the access log use. The hub's `agentRemote` is not merged into it: it records the agent connection's address with its port, and merging would change a node's `last_remote_addr`. Terminal sessions' `ClientIP` is unchanged and keeps the socket peer; the `nodes.terminal` event for opening a terminal (decision 4) also carries `client_addr` and `peer_addr`, so a session that came through a trusted proxy has both addresses. Only forwarded headers sent by a listed proxy are believed, so a client forging its own cannot change `client_addr`;
@@ -300,7 +301,7 @@ Under the 2026-12-20 product boundary decision, this ADR keeps every core mechan
 
 <!-- translation-source-sha256: b043a787c9444dbd9644d490ef261a41983a979dbc801b47c4db9671ea3890f8 ## Background -->
 
-<!-- translation-source-sha256: a0e5817b982f0b9ad918589f7b6e23cdfaaec57e9482188f761c57c1ba0c7219 ## Decision -->
+<!-- translation-source-sha256: 01c07ad3326be7c1058c4881fe22d46a0f4ec57dbea2a08214f069003f61e6cb ## Decision -->
 
 <!-- translation-source-sha256: 42e56fbe8c7d7b0dcdda73ba9b4c390817724f0657f5170aea2d8e31a66b0d24 ## Extension level -->
 

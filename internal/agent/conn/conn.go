@@ -5,6 +5,7 @@
 package conn
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -155,7 +156,8 @@ type Conn struct {
 	ctrl                io.ReadWriteCloser
 	dec                 *json.Decoder
 	writeMu             sync.Mutex
-	imageStatusRevision uint64 // guarded by writeMu
+	imageStatusRevision uint64        // guarded by writeMu
+	statusEvery         time.Duration // 0: statusInterval
 	statusMu            sync.Mutex
 	statusRunning       bool
 	statusTrailing      bool
@@ -228,6 +230,13 @@ func New(creds Credentials, onReg OnRegistered, handlers Handlers, prober gpu.Pr
 
 // SetRollingDebug attaches the local DEBUG log before the connection starts.
 func (c *Conn) SetRollingDebug(r *debuglog.Rolling) { c.rollingDebug = r }
+
+// SetStatusInterval replaces statusInterval before the connection starts;
+// zero keeps it.
+func (c *Conn) SetStatusInterval(every time.Duration) { c.statusEvery = every }
+
+// statusInterval is how often a connected agent reports its node's status.
+const statusInterval = 60 * time.Second
 
 func (c *Conn) serverDialAgentAuth(netConn net.Conn) error {
 	secret := ""
@@ -410,7 +419,7 @@ func (c *Conn) heartbeatLoop(ctx context.Context) {
 }
 
 func (c *Conn) statusLoop(ctx context.Context) {
-	t := time.NewTicker(60 * time.Second)
+	t := time.NewTicker(cmp.Or(c.statusEvery, statusInterval))
 	defer t.Stop()
 	for {
 		select {

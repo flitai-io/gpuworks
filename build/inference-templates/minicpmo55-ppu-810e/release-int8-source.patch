@@ -1,0 +1,16 @@
+--- a/vllm_sail/model_executor/layers/quantization/online_conversion/moe.py
++++ b/vllm_sail/model_executor/layers/quantization/online_conversion/moe.py
+@@ -184,6 +184,13 @@
+                         target_scales[expert].chunk(shards, 0)[shard][:rows].copy_(s)
+                     else:
+                         dest.copy_(decoded)
++            # Retaining the BF16 backing allocation doubles expert storage.
++            # Direct reload relies on its original capacity and addresses.
++            if to_int8 and source.dtype == torch.bfloat16:
++                from vllm.model_executor.model_loader.reload.direct import direct_reload_enabled
++
++                if not direct_reload_enabled():
++                    source.requantization_source = True
+             replace_parameter(layer, f"{name}_weight", target)
+             if target_scales is not None:
+                 layer.register_parameter(

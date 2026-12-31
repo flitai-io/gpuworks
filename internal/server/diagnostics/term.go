@@ -28,13 +28,21 @@ func (m *Manager) RunTerm(ctx context.Context, finalWrite time.Duration) {
 	m.mu.Unlock()
 	if m.records != nil {
 		m.recordsMu.Lock()
-		keep := ""
+		// keep is the record left open; own is the session this process
+		// holds, which writes its own session.json as it ends.
+		keep, own := "", ""
 		m.mu.Lock()
-		if m.current != nil && m.current.term.Err() == nil && !m.current.closed.Load() {
-			keep = m.current.session.ID
+		if m.current != nil {
+			own = m.current.session.ID
+			if m.current.term.Err() == nil && !m.current.closed.Load() {
+				keep = own
+			}
 		}
 		m.mu.Unlock()
 		endedAt := m.now()
+		// The files before the records: a stop in between leaves a record
+		// open, which the next term ends.
+		m.repairSessionManifests(own, reason, endedAt)
 		ended, err := m.records.EndOpenDebugSessions(ctx, keep, reason, endedAt)
 		m.recordsMu.Unlock()
 		if err != nil {
@@ -42,9 +50,6 @@ func (m *Manager) RunTerm(ctx context.Context, finalWrite time.Duration) {
 				m.log.Warn("debug sessions an earlier term left open not ended", "err", err)
 			}
 		} else if len(ended) > 0 {
-			for _, id := range ended {
-				m.repairSessionManifest(id, reason, endedAt)
-			}
 			m.log.Warn("debug sessions an earlier term left open ended", "sessions", strings.Join(ended, ","), "reason", reason)
 		}
 	}

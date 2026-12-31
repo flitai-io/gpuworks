@@ -32,7 +32,7 @@ const recoveryBudget = 10 * time.Second
 // gate, which holds up only that package.
 func TestContractLocalAdminDuringCrashloop(t *testing.T) {
 	s := newSite(t)
-	s.upgradeGate = 30 * time.Second
+	s.upgradeGate = 15 * time.Second
 	sv := s.boot()
 	st := sv.a.Store()
 	a, b := node(t, st, "a", 2), node(t, st, "b", 2)

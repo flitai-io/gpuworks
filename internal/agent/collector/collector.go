@@ -145,7 +145,12 @@ func (c *Collector) SetDCGMProbe(p *gpu.DCGMProbe) {
 // Run collects every 10s (a simulated node at its own interval) until ctx
 // is cancelled.
 func (c *Collector) Run(ctx context.Context) {
-	t := time.NewTicker(c.host.CollectInterval(10 * time.Second))
+	c.RunEvery(ctx, c.host.CollectInterval(10*time.Second))
+}
+
+// RunEvery is Run at another interval.
+func (c *Collector) RunEvery(ctx context.Context, every time.Duration) {
+	t := time.NewTicker(every)
 	defer t.Stop()
 	for {
 		select {

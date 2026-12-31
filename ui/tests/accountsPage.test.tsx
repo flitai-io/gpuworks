@@ -184,6 +184,31 @@ test("lists accounts, grants and revokes tenant administrator role with confirma
   assert.ok(await screen.findByText(accountsText.revokedAdmin.replace("{{username}}", "alice")));
 });
 
+test("an administrator can withdraw recovery when no API keys are active", async () => {
+  allow(["users.read", "users.manage"]);
+  // AccountViews offers this action for a self-revoked key. The response
+  // counts only newly revoked keys, even when recovery rights changed.
+  let current = makeUser({ api_keys_active: 0 });
+  const calls: number[] = [];
+  api.userPage = async () => listOf([current]);
+  api.revokeUserAPIKeys = async (id) => {
+    calls.push(id);
+    current = { ...current, actions: { ...current.actions, can_revoke_api_keys: false } };
+    return { revoked: 0, user: current };
+  };
+  const user = mount("/accounts", 2);
+  const menu = accountsText.moreActions.replace("{{username}}", "alice");
+  await user.click(await screen.findByRole("button", { name: menu }));
+  await user.click(await screen.findByRole("menuitem", { name: accountsText.action.revokeAPIKeys }));
+  await screen.findByText(/only an administrator can re-enable/i);
+  await user.click(await screen.findByRole("button", { name: accountsText.action.revokeAPIKeys }));
+  await screen.findByText(/0 newly revoked/i);
+  assert.deepEqual(calls, [2]);
+  await user.click(await screen.findByRole("button", { name: menu }));
+  await screen.findByRole("menuitem", { name: accountsText.action.identities });
+  assert.equal(screen.queryAllByRole("menuitem", { name: accountsText.action.revokeAPIKeys }).length, 0);
+});
+
 test("platform administrator switches tenants via ?tenant_id= and passes it on account reads and writes", async () => {
   allow(["users.read", "users.manage", "tenants.manage"], true);
   api.tenants = async () => ({ items: tenants, total: tenants.length });

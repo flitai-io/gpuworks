@@ -101,6 +101,11 @@ func TestAdministrationDoesNotDependOnTheAuditStorage(t *testing.T) {
 				if c.objectID != nil {
 					want[0].ObjectID = c.objectID(t, rec)
 				}
+				if c.alsoIDs != nil {
+					for i, id := range c.alsoIDs(t, st, rec) {
+						want[i+1].ObjectID = id
+					}
+				}
 				changed := false
 				for table, rows := range auditedTables(t, st) {
 					changed = changed || rows != before[table]

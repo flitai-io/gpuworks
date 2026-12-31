@@ -3,7 +3,7 @@ package store
 import "gorm.io/gorm"
 
 // addPDGPUReservations creates the pd_gpu_reservations table and indexes
-// (migration 355, ADR 0159). Raw frozen DDL so future struct changes never
+// (migration 357, ADR 0159). Raw frozen DDL so future struct changes never
 // retroactively mutate this migration.
 func addPDGPUReservations(db *gorm.DB) error {
 	stmts := []string{

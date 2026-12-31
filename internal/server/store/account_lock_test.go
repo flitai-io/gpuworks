@@ -486,7 +486,7 @@ func TestAccountViewsCountKeysWithOneGroupedQuery(t *testing.T) {
 	}
 
 	var plan []struct{ Detail string }
-	if err := st.DB().Raw(`EXPLAIN QUERY PLAN SELECT user_id, COUNT(*) AS n FROM api_keys WHERE user_id IN (?, ?) AND revoked_at IS NULL GROUP BY user_id`,
+	if err := st.DB().Raw(`EXPLAIN QUERY PLAN SELECT user_id, SUM(revoked_at IS NULL) AS n FROM api_keys WHERE user_id IN (?, ?) AND (revoked_at IS NULL OR revoked_by_owner) GROUP BY user_id`,
 		1, u.ID).Scan(&plan).Error; err != nil {
 		t.Fatal(err)
 	}

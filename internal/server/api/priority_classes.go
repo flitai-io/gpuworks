@@ -186,18 +186,7 @@ func (a *apiHandlers) setAPIKeyPriority(w http.ResponseWriter, r *http.Request) 
 		writeAPIKeyPriorityError(w, err)
 		return
 	}
-	keys, err := a.apiKeyDTOs(r)
-	if err != nil {
-		writeErr(w, http.StatusInternalServerError, err)
-		return
-	}
-	for _, k := range keys {
-		if k.Prefix == prefix {
-			writeJSON(w, http.StatusOK, k)
-			return
-		}
-	}
-	writeAPIKeyPriorityError(w, store.ErrNotFound)
+	a.writeAPIKey(w, r, prefix)
 }
 
 // apiKeyPriorityDTO is a key's binding by class name; a class id no longer

@@ -416,6 +416,7 @@ type KeyUsage struct {
 	Prefix    string      `json:"prefix"`
 	Today     UsageCounts `json:"today"`
 	Last7Days UsageCounts `json:"last_7_days"`
+	APIKeyID  uint        `json:"api_key_id,omitempty"`
 }
 
 // KeyUsageList is every key with usage in the last 7 days.

@@ -57,7 +57,14 @@ func TestTenantAPIKeysStayInTheirTenant(t *testing.T) {
 		if err != nil || len(grants) != 1 || len(grants[keys[0].ID]) != 1 || grants[keys[0].ID][0].DeploymentID != c.grant {
 			t.Fatalf("tenant %d grants = %+v (%v), want its key's one grant of %d", c.h.Tenant(), grants, err, c.grant)
 		}
+		key, err := c.h.APIKeyByPrefix(auth.PrefixOf(c.own))
+		if err != nil || key.ID != keys[0].ID || key.Hash != "" || !key.Restricted {
+			t.Fatalf("tenant %d: missing or unsafe key metadata: %v", c.h.Tenant(), err)
+		}
 		other := auth.PrefixOf(c.other)
+		if _, err := c.h.APIKeyByPrefix(other); !errors.Is(err, ErrNotFound) {
+			t.Fatalf("tenant %d reads the other tenant's key: %v", c.h.Tenant(), err)
+		}
 		if _, err := c.h.APIKeyOwner(other); !errors.Is(err, ErrNotFound) {
 			t.Fatalf("tenant %d reads the other tenant's key's owner: %v", c.h.Tenant(), err)
 		}
@@ -99,5 +106,27 @@ func TestTenantAPIKeysStayInTheirTenant(t *testing.T) {
 	all, err := st.ListAPIKeysAcrossTenants()
 	if err != nil || len(all) != 2 {
 		t.Fatalf("keys across tenants = %+v (%v), want both", all, err)
+	}
+}
+
+func TestTenantAPIKeysFilterGrants(t *testing.T) {
+	st := openAPIKeyStore(t)
+	in := st.InTenant(DefaultTenantID)
+	dep := scopeTestDeployment(t, st, "shared")
+	var target APIKey
+	for _, name := range []string{"other", "target"} {
+		full, err := in.CreateScopedAPIKey(SystemAudit(AuditSourceSeed, "tests.prepare"), name, 0,
+			APIKeyScope{Restricted: true, DeploymentIDs: []uint{dep}}, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		target, err = in.APIKeyByPrefix(auth.PrefixOf(full))
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	grants, err := in.APIKeyGrants(target.ID)
+	if err != nil || len(grants) != 1 || len(grants[target.ID]) != 1 || grants[target.ID][0].DeploymentID != dep {
+		t.Fatalf("want only the target key's grant: %v, %v", grants, err)
 	}
 }

@@ -85,7 +85,7 @@ The actor is the administrator and the object is the account that was changed. T
 | `users.grant_admin`, `users.revoke_admin` | The account was made an administrator of its tenant, or no longer is one. Nothing is recorded when it already was so |
 | `users.reset_password` | The password of the account was reset |
 | `users.reset_mfa` | The second factors of the account were removed. Nothing is recorded when it had none |
-| `users.revoke_api_keys` | All API keys of the account were revoked: one event, however many there were. Nothing is recorded when there was none to revoke |
+| `users.revoke_api_keys` | One event if any active key was revoked or the account lost self-service recovery, even when the newly revoked count is zero |
 | `users.set_display_name` | The display name of the account changed. Nothing is recorded when it is the same as before |
 | `users.link_identity`, `users.unlink_identity` | An external identity was linked or unlinked |
 | `users.set_compute_container_quota`, `users.reset_compute_container_quota` | The account was given a compute container quota of its own, or went back to the site default |
@@ -141,10 +141,13 @@ The event is filed in the credential's tenant:
 |---|---|---|
 | `platform_token` | `platform_tokens.manage` | A platform token was created or revoked. The object identifier is the token id and the name is the token name; the token value, its hash and its prefix are not written to any column |
 | `api_key` | `apikeys.manage` | An API key was created (including with a priority binding), its scope changed, or it was revoked. The object identifier is the key prefix and the name is the key name; the full key and its hash are not written to any column |
+| `api_key` | `apikeys.rename` | Renamed the token. No event for an unchanged name |
+| `api_key` | `apikeys.enable` | Re-enabled the current credential. No event if already enabled |
+| `api_key` | `apikeys.rotate` | Two events share one `request_id`, first for the retired prefix and then for the new one. Follow the pair to trace a rotation even when names match |
 | `api_key` | `priority_classes.assign` | The priority binding of an API key changed |
 
 - Creating an API key with a priority binding runs in one transaction: an invalid priority creates no key and leaves one refused event; a valid one leaves one `ok` event of `apikeys.manage`.
-- Setting the same scope or priority again, revoking an already revoked API key, or a concurrent delete of a platform token that is already gone leaves no event.
+- Setting the same scope or priority again, repeating a revocation without changing recovery rights, or a concurrent delete of a platform token that is already gone leaves no event.
 - A refused or failed request is filed in the actor's own tenant, as described [above](#被拒绝与失败的请求); a request with a full API key pasted into the path has no object.
 
 ## System sources
@@ -294,13 +297,13 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 6007dd12469639c5f5836e1aaf26f0d9f0e21cfd31d838dc2c54f672f8936db0 ## What users change of their own account -->
 
-<!-- translation-source-sha256: c7e1ac62e8e8a1db88b51b98cf0c610a7adf927fad433d76be3aff011f9e8bfc ## What administrators change of accounts -->
+<!-- translation-source-sha256: d4e6adc8c4b9d93e991a244c85e72738a8c93e98ff90ddb53553faf0174894ea ## What administrators change of accounts -->
 
 <!-- translation-source-sha256: 8cd8f6f191cbda5231f4c4498b9f3aa0808e397263dffc80403de3a9889943fc ## External identities and directory sync -->
 
 <!-- translation-source-sha256: d464bd6ce5a4c5f3cddd5b295975d159ce1c499c5c624143cd757e166b61ab96 ## What platform administrators change of tenants -->
 
-<!-- translation-source-sha256: 6a21739f8c6611e0b3008651a6168602ba711ce749e56766fa304b21d2e4b0f5 ## Platform tokens and API keys -->
+<!-- translation-source-sha256: 2b4cb795dc2bb899ba7e42be346158065be0c37889fe9e6061294f92033e1ce0 ## Platform tokens and API keys -->
 
 <!-- translation-source-sha256: a747c116e457bb34c0ec44882c1c7026ab542ca20065f1eb03c7261dd4972817 ## System sources -->
 

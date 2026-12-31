@@ -20,7 +20,7 @@ Object.defineProperty(globalThis, "ResizeObserver", { value: ResizeObserverStub,
 const locale = JSON.parse(fs.readFileSync(new URL("../src/i18n/locales/en/deploy.json", import.meta.url), "utf8"));
 const i18n = createInstance();
 await i18n.use(initReactI18next).init({ lng: "en", fallbackLng: "en", resources: { en: { deploy: locale } }, defaultNS: "deploy", interpolation: { escapeValue: false } });
-const { cleanup, render, screen } = await import("@testing-library/react");
+const { cleanup, fireEvent, render, screen } = await import("@testing-library/react");
 import type { DeployFormInstance } from "../src/ui-kit/form/DeployForm.tsx";
 const { useDeployForm, DeployForm: DeploymentForm } = await import("../src/ui-kit/form/DeployForm.tsx");
 const { buildPayload } = await import("../src/pages/deploy/deployHelpers.ts");
@@ -49,8 +49,11 @@ function ReviewForm({children}: {children: React.ReactNode}) {
   currentForm = form;
   return <DeploymentForm form={form}>{children}</DeploymentForm>;
 }
+function preview(result: EvaluateResponse | null, loading = false, error: string | null = null) {
+  return <I18nextProvider i18n={i18n}><ReviewForm><DeployRuntimeCommand result={result} loading={loading} error={error} /></ReviewForm></I18nextProvider>;
+}
 function show(result: EvaluateResponse | null, loading = false, error: string | null = null) {
-  return render(<I18nextProvider i18n={i18n}><ReviewForm><DeployRuntimeCommand result={result} loading={loading} error={error} /></ReviewForm></I18nextProvider>);
+  return render(preview(result, loading, error));
 }
 
 after(() => { closeChannels(); dom.window.close(); });
@@ -237,6 +240,78 @@ test("PD runtime commands display and copy each rank of every role unit, followe
   assert.equal(edit.disabled, true, "a PD draft cannot enter manual mode from the first decode instance's command");
   const copyAll = screen.getByRole("button", { name: locale.runtimeCommand.copyAria }) as HTMLButtonElement;
   assert.equal(copyAll.disabled, true, "no single command stands for every PD rank");
+});
+
+// TestEvaluatePDRefusesShmBelowThePrefillTier returns only the decode
+// command, also projected onto the top-level launch fields.
+const decode = { node_uuid: "d1", node_name: "Node 1", fits: true, command: ["vllm", "serve", "/model", "--role", "decode"] };
+const pdResult = {
+  ok: false, image: "vllm:test", argv: [], command: decode.command, warnings: [], template_deviated: false,
+  pd: {
+    mode: "vllm-nixl-ucx", fallback: "decode", kv_load_failure: "fail",
+    roles: [{ role: "decode", tp: 1, units: [decode] }],
+  },
+} satisfies EvaluateResponse;
+
+test("a refusal while planning prefill leaves decode copyable only as a PD rank", async () => {
+  const user = userEvent.setup();
+  let copied = "";
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
+  show({ ...pdResult, errors: [{ field: "container_shm_gib", code: "SHM_BELOW_KV_CPU_TIER" }] });
+  for (const name of [locale.runtimeCommand.edit, locale.runtimeCommand.copyAria]) {
+    assert.equal((screen.getByRole("button", { name }) as HTMLButtonElement).disabled, true, name);
+  }
+  const name = locale.catalog.copyRank.replace("{{rank}}", "Decode #1 · Node 1");
+  screen.getByRole("button", { name }).focus();
+  await user.keyboard("{Enter}");
+  assert.equal(copied, "set -eu\nexec " + decode.command.join(" "));
+});
+
+test("unresolved PD ranks have no script to copy and do not renumber later instances", () => {
+  const refused = { node_uuid: "d0", fits: false, argv: [], reason: "image unsupported" };
+  const result = (units: EvaluatePdUnit[]) => ({
+    ...pdResult, pd: { ...pdResult.pd, roles: [{ ...pdResult.pd.roles[0], units }] },
+  });
+  const view = show({ ...result([refused]), manual_command_draft: "echo from-template" });
+  assert.equal(view.container.querySelectorAll(".deploy-rank-launch").length, 0, "no set -eu stub");
+  assert.equal(screen.queryAllByText(locale.runtimeCommand.afterChecks).length, 1);
+  assert.equal((screen.getByRole("button", { name: locale.runtimeCommand.copyAria }) as HTMLButtonElement).disabled, true);
+  view.rerender(preview(result([refused, decode])));
+  assert.equal(view.container.querySelectorAll(".deploy-rank-launch").length, 1);
+  const name = locale.catalog.copyRank.replace("{{rank}}", "Decode #2 · Node 1");
+  assert.equal(screen.queryAllByRole("button", { name }).length, 1);
+});
+
+test("PD uses the shared draft and keeps the user's manual text through re-evaluation", async () => {
+  const user = userEvent.setup();
+  let copied = "";
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: { writeText: async (value: string) => { copied = value; } } });
+  const draft = 'exec vllm serve /model --role "${GPUWORKS_PD_ROLE}"';
+  const prefill = { node_uuid: "p1", fits: true, command: ["vllm", "serve", "/model", "--role", "prefill"] };
+  const result: EvaluateResponse = {
+    ...pdResult, ok: true, manual_command_draft: draft,
+    pd: { ...pdResult.pd, roles: [...pdResult.pd.roles, { role: "prefill", tp: 1, units: [prefill] }] },
+  };
+  const view = show(result);
+  const copy = () => screen.getByRole("button", { name: locale.runtimeCommand.copyAria });
+  await user.click(copy());
+  assert.equal(copied, draft, "whole deployment copy");
+  await user.click(screen.getByRole("button", { name: locale.runtimeCommand.edit }));
+  await user.click(screen.getByRole("button", { name: locale.runtimeCommand.enter }));
+  const editor = () => screen.getByRole("textbox") as HTMLTextAreaElement;
+  assert.equal(editor().value, draft);
+  assert.equal(currentForm.getFieldValue("command_includes_preparation"), false);
+  const edited = draft + " --log-level debug";
+  fireEvent.change(editor(), { target: { value: edited } });
+  view.rerender(preview(result, true));
+  assert.equal(view.container.querySelectorAll(".deploy-rank-launch").length, 0, "no stale commands");
+  view.rerender(preview({ ...pdResult, pd: { ...pdResult.pd, roles: [] } }));
+  assert.equal(editor().value, edited);
+  await user.click(copy());
+  assert.equal(copied, edited);
+  view.rerender(preview(result));
+  assert.equal(editor().value, edited);
+  assert.equal(view.container.querySelectorAll(".deploy-rank-launch").length, 2);
 });
 
 // Two ranks of a multi-node draft, each with its own resolved command.

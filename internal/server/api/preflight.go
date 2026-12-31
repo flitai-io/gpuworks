@@ -111,7 +111,7 @@ func (a *apiHandlers) distributedPreflight(w http.ResponseWriter, r *http.Reques
 		nodes = append(nodes, node)
 	}
 	// The ranks probe each other on the network the group would share.
-	group, err := a.deployments().ComputeGroup(nodes)
+	group, err := a.deployments().ComputeGroupForParallel(nodes, req.PP, req.DP)
 	if err != nil {
 		writeErr(w, http.StatusBadRequest, err)
 		return

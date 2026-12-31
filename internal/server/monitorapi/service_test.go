@@ -19,8 +19,8 @@ import (
 // carries its own deadline, so the test itself can't hang even if the
 // timeout wiring were broken).
 //
-// blockFor is deliberately an order of magnitude larger than computeTimeout
-// (2s vs 100ms - see TestOverviewComputeTimeoutFailsAndDoesNotOutliveNegativeTTL),
+// blockFor is deliberately seconds longer than computeTimeout
+// (5s vs 2s - see TestOverviewComputeTimeoutFailsAndDoesNotOutliveNegativeTTL),
 // not merely "the same duration" as an earlier version of this fixture used.
 // Tying the two to the same duration and relying on blockFor's timer being
 // *created* strictly after computeTimeout's deadline was set (so it would,
@@ -30,8 +30,8 @@ import (
 // between the two timers' creation - just the time to construct one tsdb
 // query - can be microseconds, well within the jitter a busy machine
 // introduces into when each timer's callback actually runs. A same-order
-// margin can be swallowed by that jitter; an order-of-magnitude margin
-// (2s vs 100ms) cannot plausibly be, even under heavy concurrent load (see
+// margin can be swallowed by that jitter; a margin of three whole
+// seconds cannot plausibly be, even under heavy concurrent load (see
 // that test's own doc comment for how to reproduce and verify this).
 type slowFirstQueryStore struct {
 	tsdb.Store
@@ -62,8 +62,8 @@ func (s *slowFirstQueryStore) QueryRange(metric string, matchers map[string]stri
 // replay the timeout.
 func TestOverviewComputeTimeoutFailsAndDoesNotOutliveNegativeTTL(t *testing.T) {
 	original := computeTimeout
-	// computeTimeout (2s) and the fake store's blockFor (20s, below) are
-	// deliberately an order of magnitude apart - see slowFirstQueryStore's
+	// computeTimeout (2s) and the fake store's blockFor (5s, below) are
+	// deliberately seconds apart - see slowFirstQueryStore's
 	// doc comment for why a same-duration pairing was flaky under load.
 	// 100ms is still comfortably larger than any real (undelayed)
 	// BuildCluster call against this test's tiny fixture ever costs -
@@ -77,7 +77,7 @@ func TestOverviewComputeTimeoutFailsAndDoesNotOutliveNegativeTTL(t *testing.T) {
 	t.Cleanup(func() { computeTimeout = original })
 
 	real := newTestStore(t)
-	slow := &slowFirstQueryStore{Store: real, blockFor: 20 * time.Second}
+	slow := &slowFirstQueryStore{Store: real, blockFor: 5 * time.Second}
 	inv := monitor.Inventory{
 		Deployments: []monitor.DeploymentRef{{ID: 1, Name: "svc"}},
 		Instances:   []monitor.InstanceRef{{UUID: "i1", DeploymentID: 1}},

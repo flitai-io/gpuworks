@@ -149,6 +149,9 @@ func TestImageLoadPathRejectsInvalidRPCAndUnsupportedRuntime(t *testing.T) {
 }
 
 func TestImageLoadPathKeepsQueuedTransferAlive(t *testing.T) {
+	original30s := imageLoadHeartbeat
+	imageLoadHeartbeat = 200 * time.Millisecond
+	t.Cleanup(func() { imageLoadHeartbeat = original30s })
 	path, original := localArchive(t)
 	d := recording.New("")
 	n, statuses := localImportNode(t, d)

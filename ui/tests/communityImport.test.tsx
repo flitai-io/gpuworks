@@ -15,7 +15,7 @@ const { SessionUserContext } = await import("../src/components/sessionUser.ts");
 const { default: ImportPage } = await import("../src/pages/inferenceTemplates/CommunityImportPage.tsx");
 const { default: Configuration } = await import("../src/pages/inferenceTemplates/CommunityConfiguration.tsx");
 const { DeploymentStep } = await import("../src/pages/inferenceTemplates/DeploymentDialog.tsx");
-const { FeedbackHost } = await import("../src/ui-kit/feedback/index.tsx");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const { LocalRelease } = await import("../src/pages/inferenceTemplates/LocalRelease.tsx");
 const { default: Detail } = await import("../src/pages/InferenceTemplateDetailPage.tsx");
 const { CommunityCopies: Copies } = await import("../src/pages/inferenceTemplates/CommunityCopies.tsx");
@@ -28,7 +28,8 @@ test("legacy bookmarks select their original collection even with online browsin
     ["chip=H100&query=qwen", "builtin"], ["view=market", "mine"],
   ]) assert.equal(templateView(new URLSearchParams(search), false), expected);
 });
-afterEach(cleanup);
+// Toasts live in a module-wide store that outlives the unmounted Toaster.
+afterEach(() => { cleanup(); message.destroy(); });
 
 const plan = {
   hub: "flitai", plan_id: "P2", release_id: "R20", publisher_id: "tensor-notes", source: "community" as const,

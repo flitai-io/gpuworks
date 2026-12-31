@@ -124,3 +124,32 @@ func TestHostRootOfAndLegacyMountLayout(t *testing.T) {
 		}
 	}
 }
+
+type destructiveStopStandIn struct {
+	Driver
+	name string
+	stop bool
+}
+
+func (d destructiveStopStandIn) Name() string               { return d.name }
+func (d destructiveStopStandIn) StopRemovesContainer() bool { return d.stop }
+
+func TestStopRemovesContainerOf(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		driver Driver
+		want   bool
+	}{
+		{"nil", nil, false},
+		{"docker", namedOnlyDriver{name: DriverDocker}, false},
+		{"nerdctl", namedOnlyDriver{name: DriverNerdctl}, false},
+		{"udocker", namedOnlyDriver{name: DriverUdocker}, false},
+		{"kube", namedOnlyDriver{name: DriverKube}, true},
+		{"stand-in true", destructiveStopStandIn{name: "fake", stop: true}, true},
+		{"stand-in false", destructiveStopStandIn{name: "fake", stop: false}, false},
+	} {
+		if got := StopRemovesContainerOf(tc.driver); got != tc.want {
+			t.Errorf("%s: StopRemovesContainerOf = %v, want %v", tc.name, got, tc.want)
+		}
+	}
+}

@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
@@ -56,6 +57,7 @@ func TestAgentScrapesTheReservedMetricsPortAndNotTheAPIPort(t *testing.T) {
 	node := env.AddNode("metrics-port-scrape-node",
 		testenv.WithGPUs(2, testenv.GPUSpec{Model: "NVIDIA A100", Vendor: "nvidia", ComputeCapability: "8.0", VRAMMB: 81920}),
 		testenv.WithDriverName("docker"),
+		testenv.WithCadence(agentapp.Cadence{Metrics: time.Second}),
 	)
 	// The API port serves the standard fake engine, except that a /metrics on it
 	// is counted and, for the engine that has a port of its own for them,

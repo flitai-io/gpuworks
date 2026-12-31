@@ -7,6 +7,7 @@ import sys
 import tarfile
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -18,6 +19,38 @@ import build  # noqa: E402
 
 def _seed_fake_sglang(root: Path) -> None:
     fixtures = {
+        "srt/entrypoints/openai/serving_chat.py": (
+            "class Handler:\n"
+            "    def constraint(self, request, xgrammar_reasoning, glm_constraint=True):\n"
+            "        effective_tools = request.tools\n"
+            "        if glm_constraint:\n"
+            "            enable_thinking = (request.chat_template_kwargs or {}).get(\n"
+            '                "enable_thinking"\n'
+            "            )\n"
+            "            parser = FunctionCallParser(effective_tools, self.tool_call_parser)\n"
+            "            tool_call_constraint = parser.get_structure_constraint(\n"
+            "                request.tool_choice,\n"
+            "                parallel_tool_calls=request.parallel_tool_calls,\n"
+            "                thinking_mode=True\n"
+            "                if enable_thinking is None\n"
+            "                else bool(enable_thinking),\n"
+            "            )\n"
+            "            return tool_call_constraint\n"
+        ),
+        "srt/speculative/dflash_worker_v2.py": (
+            "class Worker:\n"
+            "    def verify(self, batch, draft_tokens, draft_next):\n"
+            "        draft_tokens[:, 1:].copy_(draft_next)\n"
+            "\n"
+            "        # Must stay ahead of the target verify launch below.\n"
+            "        return GrammarTree.from_linear_chain(draft_tokens) if batch.has_grammar else None\n"
+        ),
+        "srt/utils/hf_transformers/processor.py": (
+            "def get_processor():\n"
+            "    _fix_added_tokens_encoding(tokenizer)\n"
+            "    attach_additional_stop_token_ids(tokenizer)\n"
+            "    return processor\n"
+        ),
         "srt/configs/__init__.py": (
             "from sglang.srt.configs.glm5_next import (\n"
             "    Glm5NextConfig,\n"
@@ -295,9 +328,16 @@ class Glm54Bw1000PatchTest(unittest.TestCase):
         b1 = build.build_bytes()
         b2 = build.build_bytes()
         self.assertEqual(b1, b2)
+        windows_files = {
+            name: data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            for name, data in build._collect_files().items()
+        }
+        with patch.object(build, "_collect_files", return_value=windows_files):
+            self.assertEqual(build.build_bytes(), b1)
         with tarfile.open(fileobj=io.BytesIO(b1), mode="r:gz") as tar:
             names = sorted(m.name for m in tar.getmembers())
         self.assertIn("apply_patch.py", names)
+        self.assertIn("files/srt/utils/hf_transformers/glm54_image.py", names)
         self.assertIn("files/srt/models/glm_loop.py", names)
         self.assertIn("files/srt/models/glm_loop_nextn.py", names)
         self.assertIn("files/srt/layers/attention/dsa/hcu_dsa_loop.py", names)

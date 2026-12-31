@@ -25,7 +25,7 @@ func (s *Service) PrepareDistributedDeployRequest(req *dto.DeployRequest, dp int
 	if err := setNodeParallelism(req, nodes, placement, dp); err != nil {
 		return nil, err
 	}
-	if _, err := s.prepareRankNetwork(req, nodes); err != nil {
+	if _, err := s.prepareRankNetwork(req, nodes, dp); err != nil {
 		return nil, err
 	}
 	return nodes, nil
@@ -85,7 +85,7 @@ func (s *Service) prepareDistributedTemplateRequest(ctx context.Context, req *dt
 			}
 		}
 		setDistributedDegrees(req, parallel.TP, parallel.PP)
-		group, err := s.prepareRankNetwork(req, nodes)
+		group, err := s.prepareRankNetwork(req, nodes, dp)
 		if err != nil {
 			return nil, nil, err
 		}
@@ -96,7 +96,7 @@ func (s *Service) prepareDistributedTemplateRequest(ctx context.Context, req *dt
 	if err != nil {
 		return nil, nil, err
 	}
-	if _, err := s.prepareRankNetwork(req, nodes); err != nil {
+	if _, err := s.prepareRankNetwork(req, nodes, dp); err != nil {
 		return nil, nil, err
 	}
 	return nodes, variables, nil
@@ -265,17 +265,24 @@ func distributedArchWarnings(nodes []*store.Node) []messages.Warning {
 	})}
 }
 
-func (s *Service) prepareRankNetwork(req *dto.DeployRequest, nodes []*store.Node) (netplan.Group, error) {
-	group, err := s.ComputeGroup(nodes)
+func (s *Service) prepareRankNetwork(req *dto.DeployRequest, nodes []*store.Node, dp int) (netplan.Group, error) {
+	group, err := s.ComputeGroupForParallel(nodes, requestPP(req), dp)
 	if err != nil {
 		return group, err
 	}
+	if err := applyRankNetworkFields(req, nodes, group); err != nil {
+		return group, err
+	}
+	return group, nil
+}
+
+func applyRankNetworkFields(req *dto.DeployRequest, nodes []*store.Node, group netplan.Group) error {
 	if req.MasterAddr == "" {
 		req.MasterAddr = group.Ranks[nodes[0].ID].IP
 	} else {
 		host, err := MasterHost(req.MasterAddr)
 		if err != nil {
-			return group, err
+			return err
 		}
 		req.MasterAddr = host
 	}
@@ -284,7 +291,7 @@ func (s *Service) prepareRankNetwork(req *dto.DeployRequest, nodes []*store.Node
 	req.NodeUUID = req.NodeUUIDs[0]
 	req.NodeRank = 0
 	req.DistRole = "leader"
-	return group, nil
+	return nil
 }
 
 // parallelGPUsPerNode is how many GPUs each node runs for a deployment's

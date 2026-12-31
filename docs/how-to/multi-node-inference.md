@@ -9,7 +9,7 @@
 - 至少两个在线节点，已按[接入节点](connect-nodes.md)接入。
 - 所有节点需共用一个参数网络；没有共用参数网络时，只有全部节点都允许管理网承担参数同步，才能回退使用管理网。选网与 RDMA 设置见[配置节点网络](configure-networks.md)。
 - NVIDIA 使用主机 RDMA 参数网络时，通过 NCCL/UCX 通信；该网络不能用在 runveil（udocker driver）节点上。
-- 昇腾多机必须共用加速器 RDMA、HCCS 或 UB 网络。使用 UB 时，将两端节点加载到同一 SuperPod 内的 1DMESH 直连网络。
+- 昇腾跨机张量并行（TP）必须共用加速器 RDMA、HCCS 或 UB 网络（使用 UB 时，将两端节点加载到同一 SuperPod 内的 1DMESH 直连网络）。若仅做机内 TP + 跨机流水线并行（PP 为节点数的整数倍，例如 2 节点 TP=2、PP=2 或 TP=8、PP=2），也可共用主机以太网参数网络（或允许参数同步的管理网），平台会自动下发该网卡的 `HCCL_SOCKET_IFNAME` / `GLOO_SOCKET_IFNAME` / `HCCL_IF_IP`。
 - 已熟悉单机部署流程，见[部署模型、选卡与解释调度结果](deploy-models.md)。
 
 ## 部署一个多机副本
@@ -111,6 +111,114 @@
 平台按部署配置逐 rank 试算后填入列表，leader 不与其他副本的 leader 同节点。推荐只是建议，需要你确认后才保存；它与自动放置用的是同一套挑选，区别只是结果由你确认。手动部署的 `place_on` 返回 400 `REPLICAS_BODY_SHAPE`。
 
 **节点失联或被驱逐时**，自动和手动部署一样：平台会自动重调度，只换出问题的那个 rank，替换节点按同样的规则选（同计算网络、同 GPU 厂商和架构、卡空闲、试算放得下），不消耗重试次数。等待时间、选择规则和撤回见[节点失联重调度](node-failover.md)。
+
+## 示例：用手工命令部署多机 llama.cpp RPC
+
+GPUWorks 没有内建 `llama.cpp` 参数字典引擎，但多机 GGUF 推理可以直接用**手工命令模式**（或 `callable` 模板）编排 `llama.cpp` 的 RPC 后端（follower 运行 `rpc-server`，rank 0 运行 `llama-server --rpc ...`），无需 RDMA 网络，只需节点间共用主机以太网或管理网：
+
+1. 准备开启 `-DGGML_RPC=ON` 编译、包含 `llama-server` 和 `ggml-rpc-server`（旧版名为 `rpc-server`）的镜像（注意：上游官方 `server-cuda` 镜像默认未开启 `GGML_RPC`，需使用带 RPC 支持的构建），并让目标节点都能访问目标 GGUF 模型目录。
+2. 新建多机部署，按 rank 0…N-1 选择节点，设置 `placement.tp` 为所有节点使用的总卡数（需能被节点数整除，用来为每个 rank 分配对应数量的 GPU）。
+3. 将命令模式切换为**手工命令**，填入以下启动脚本（把 `<model.gguf>` 替换为实际 GGUF 文件名）。脚本按 `${GPUWORKS_HEADLESS}` 区分角色，rank 0 从平台挂载的 `${GPUWORKS_PEERS_FILE}`（`/gpuworks/peers.json`）读取所有 follower 的 `node_addr`，等待各 follower 监听 `${GPUWORKS_MASTER_PORT}`（`ggml-rpc` 首次建连不自动重试），再启动 `llama-server --rpc`：
+
+```sh
+RPC_PORT="${GPUWORKS_MASTER_PORT}"
+RPC_BIN="$(command -v ggml-rpc-server || command -v rpc-server || echo /app/ggml-rpc-server)"
+SERVER_BIN="$(command -v llama-server || echo /app/llama-server)"
+if [ "${GPUWORKS_HEADLESS}" = "1" ]; then
+  exec "${RPC_BIN}" -H "${GPUWORKS_NODE_ADDR}" -p "${RPC_PORT}"
+fi
+
+PEERS="$(
+  tr -d ' \t\r\n' < "${GPUWORKS_PEERS_FILE}" | tr '{}' '\n' | awk -v port="${RPC_PORT}" '
+    /"node_rank":[1-9]/ {
+      if (match($0, /"node_addr":"[^"]+"/)) {
+        addr = substr($0, RSTART + 13, RLENGTH - 14)
+        out = (out == "" ? addr ":" port : out "," addr ":" port)
+      }
+    }
+    END { print out }
+  '
+)"
+OLD_IFS="$IFS"; IFS=","
+for peer in $PEERS; do
+  host="${peer%:*}"; port="${peer##*:}"; i=0
+  while [ "$i" -lt 60 ]; do
+    bash -c "exec 3<>/dev/tcp/${host}/${port}" 2>/dev/null && break
+    i=$((i + 1)); sleep 1
+  done
+done
+IFS="$OLD_IFS"
+
+exec "${SERVER_BIN}" \
+  -m "${GPUWORKS_MODEL_PATH}/<model.gguf>" \
+  --alias "${GPUWORKS_SERVED_MODEL_NAME}" \
+  --host "${GPUWORKS_API_HOST}" \
+  --port "${GPUWORKS_API_PORT}" \
+  --rpc "${PEERS}" \
+  -ngl 999 -c 32768
+```
+
+注意：多机部署会按 rank 0…N-1 同步校验模型和镜像就绪状态，因此 follower 节点也需要可读取该模型路径（或共用 NFS 存储）；对外请求仍通过网关发往部署服务名，仅进入 rank 0。
+
+如果需要多次复用，也可以把同一段脚本写成自定义 `callable` 推理模板（包含 `multi_node` 与 `manual_command`），填入自己的 `-DGGML_RPC=ON` 镜像、模型仓库与 GGUF 文件名后导入：
+
+```yaml
+models:
+- model_id: example/my-model-gguf
+  source: user
+  specs:
+  - name: gguf-llamacpp-rpc-2nodes
+    engine: callable
+    image: <your-registry/llama.cpp-rpc:cuda>
+    multi_node: {nodes: 2, tp: 2}
+    gpus: {vendor: nvidia}
+    weights:
+      quantization: Q4_K
+      sources:
+      - huggingface:
+          repo_id: example/my-model-gguf
+    manual_command: |
+      set -eu
+      RPC_PORT="${GPUWORKS_MASTER_PORT}"
+      RPC_BIN="$(command -v ggml-rpc-server || command -v rpc-server || echo /app/ggml-rpc-server)"
+      SERVER_BIN="$(command -v llama-server || echo /app/llama-server)"
+      if [ "${GPUWORKS_HEADLESS}" = "1" ]; then
+        exec "${RPC_BIN}" -H "${GPUWORKS_NODE_ADDR}" -p "${RPC_PORT}"
+      fi
+      PEERS="$(
+        tr -d ' \t\r\n' < "${GPUWORKS_PEERS_FILE}" | tr '{}' '\n' | awk -v port="${RPC_PORT}" '
+          /"node_rank":[1-9]/ {
+            if (match($0, /"node_addr":"[^"]+"/)) {
+              addr = substr($0, RSTART + 13, RLENGTH - 14)
+              out = (out == "" ? addr ":" port : out "," addr ":" port)
+            }
+          }
+          END { print out }
+        '
+      )"
+      OLD_IFS="$IFS"; IFS=","
+      for peer in $PEERS; do
+        host="${peer%:*}"; port="${peer##*:}"; i=0
+        while [ "$i" -lt 60 ]; do
+          bash -c "exec 3<>/dev/tcp/${host}/${port}" 2>/dev/null && break
+          i=$((i + 1)); sleep 1
+        done
+      done
+      IFS="$OLD_IFS"
+      exec "${SERVER_BIN}" \
+        -m "${GPUWORKS_MODEL_PATH}/<model.gguf>" \
+        --alias "${GPUWORKS_SERVED_MODEL_NAME}" \
+        --host "${GPUWORKS_API_HOST}" \
+        --port "${GPUWORKS_API_PORT}" \
+        --rpc "${PEERS}" \
+        -ngl 999 -c 32768
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream
+```
 
 ## 限制
 

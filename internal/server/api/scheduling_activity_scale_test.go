@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sort"
 	"strings"
 	"testing"
@@ -94,8 +95,13 @@ func seedActivityRollups(t *testing.T, st *store.Store, deps []uint, cards []sto
 // budget, cached and not, and do not grow when the event log does: they
 // never read it.
 //
-//	go test -count=1 -run TestSchedulingActivityAtFleetScale -v ./internal/server/api
+// A fleet-scale case: the nightly l2-fleet-redeploy-churn job runs it.
+//
+//	make test-fleet-scale-in-process
 func TestSchedulingActivityAtFleetScale(t *testing.T) {
+	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
+		t.Skip("fleet-scale case; make test-fleet-scale-in-process runs it")
+	}
 	fleet := seedScaleFleet(t)
 	st := fleet.rig.st
 	db := st.DB()

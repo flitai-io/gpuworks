@@ -109,9 +109,9 @@
   "enabled": "{{username}} enabled.",
   "revokeKeysConfirm": {
     "title": "Revoke all API keys for {{username}}?",
-    "effect": "Every active inference API key for this account stops working immediately."
+    "effect": "Active keys stop working. Only an administrator can re-enable revoked keys."
   },
-  "keysRevoked": "Revoked {{count}} API key(s) for {{username}}.",
+  "keysRevoked": "{{username}} can no longer re-enable these keys. {{count}} newly revoked.",
   "identitiesDialog": {
     "title": "External identities for {{username}}",
     "description": "Links to external identity sources that can sign in to this account.",

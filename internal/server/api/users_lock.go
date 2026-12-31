@@ -68,8 +68,8 @@ func (a *apiHandlers) unlockUser(w http.ResponseWriter, r *http.Request) {
 	writeUser(w, tenant, u)
 }
 
-// revokeUserAPIKeys revokes every unrevoked API key of an account in one
-// write and answers how many, with the account.
+// revokeUserAPIKeys also takes away self-service recovery. The count only
+// includes keys that were active, so zero does not imply a no-op.
 func (a *apiHandlers) revokeUserAPIKeys(w http.ResponseWriter, r *http.Request) {
 	id, ok := a.userIDFromPath(w, r)
 	if !ok {

@@ -7,8 +7,6 @@ import (
 	"time"
 
 	"gorm.io/gorm"
-
-	"gpuworks.ai/gpuworks/internal/server/auth"
 )
 
 // The tenant handle on API keys and their grants (ADR 0099 decisions 1 and
@@ -56,38 +54,31 @@ func (t *TenantStore) CreateScopedAPIKey(a Audit, name string, userID uint, scop
 	if err != nil {
 		return "", err
 	}
-	full, prefix := auth.NewAPIKey()
-	hash, err := auth.HashPassword(full)
-	if err != nil {
-		return "", err
-	}
-	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
-		k := &APIKey{TenantID: t.id, Name: name, Prefix: prefix, Hash: hash, UserID: userID, Restricted: scope.Restricted}
-		if priority != nil {
-			bound, err := resolveAPIKeyPriorityTx(tx, *priority)
-			if err != nil {
+	return issueAPIKey(func(prefix, hash string) error {
+		return t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+			k := &APIKey{TenantID: t.id, Name: name, Prefix: prefix, Hash: hash, UserID: userID, Restricted: scope.Restricted}
+			if priority != nil {
+				bound, err := resolveAPIKeyPriorityTx(tx, *priority)
+				if err != nil {
+					return err
+				}
+				k.PriorityClassID = bound.classID
+				k.PriorityCeilingClassID = bound.ceilingID
+				k.PriorityPolicy = string(bound.policy)
+			}
+			if err := insertFreshAPIKey(t.mark(tx), k); err != nil {
 				return err
 			}
-			k.PriorityClassID = bound.classID
-			k.PriorityCeilingClassID = bound.ceilingID
-			k.PriorityPolicy = string(bound.policy)
-		}
-		if err := t.mark(tx).Create(k).Error; err != nil {
-			return err
-		}
-		if err := t.grantAPIKeyDeployments(tx, k.ID, ids); err != nil {
-			return err
-		}
-		rec.afterCommit(func() {
-			t.s.apiKeys.changed()
-			t.s.publishOwned(t.id, "apikey", prefix, "created")
+			if err := t.grantAPIKeyDeployments(tx, k.ID, ids); err != nil {
+				return err
+			}
+			rec.afterCommit(func() {
+				t.s.apiKeys.changed()
+				t.s.publishOwned(t.id, "apikey", prefix, "created")
+			})
+			return rec.ok(APIKeyAuditObject(k))
 		})
-		return rec.ok(APIKeyAuditObject(k))
 	})
-	if err != nil {
-		return "", err
-	}
-	return full, nil
 }
 
 // ListAPIKeys is the tenant's keys (never their secrets), revoked keys
@@ -120,12 +111,15 @@ func (t *TenantStore) APIKeyOwner(prefix string) (uint, error) {
 
 // RevokeAPIKey stops the tenant's key prefix authenticating, keeping its row
 // (and so its name in the usage it has). A prefix that is not a key of the
-// tenant is ErrNotFound; an already revoked key remains a no-op and leaves no
-// audit event.
+// tenant is ErrNotFound; repeating a revoke changes nothing unless an administrator
+// takes over a self-revocation, preserving the original timestamp.
 func (t *TenantStore) RevokeAPIKey(a Audit, prefix string) error {
 	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
-		result := t.keys(tx).Where("prefix = ? AND revoked_at IS NULL", prefix).
-			Update("revoked_at", time.Now().UTC())
+		result := t.keys(tx).Where("prefix = ? AND (revoked_at IS NULL OR (revoked_by_owner AND user_id <> ?))", prefix, a.ActorUserID).
+			Updates(map[string]any{
+				"revoked_at":       gorm.Expr("COALESCE(revoked_at, ?)", time.Now().UTC()),
+				"revoked_by_owner": gorm.Expr("user_id <> 0 AND user_id = ?", a.ActorUserID),
+			})
 		if result.Error != nil {
 			return result.Error
 		}
@@ -218,10 +212,15 @@ func (t *TenantStore) SetAPIKeyScope(a Audit, prefix string, scope APIKeyScope) 
 }
 
 // APIKeyGrants returns the grants of the tenant's keys by key ID, in
-// deployment ID order. Keys without grants are absent.
-func (t *TenantStore) APIKeyGrants() (map[uint][]APIKeyGrant, error) {
+// deployment ID order. Passing key IDs limits the result to those keys.
+// Keys without grants are absent.
+func (t *TenantStore) APIKeyGrants(keyIDs ...uint) (map[uint][]APIKeyGrant, error) {
+	q := t.grantsUnder(t.reader())
+	if len(keyIDs) > 0 {
+		q = q.Where("api_key_deployments.api_key_id IN ?", keyIDs)
+	}
 	var rows []APIKeyGrant
-	if err := t.grantsUnder(t.reader()).
+	if err := q.
 		Select("api_key_deployments.api_key_id, api_key_deployments.deployment_id, deployments.name, deployments.served_name").
 		Order("api_key_deployments.api_key_id, api_key_deployments.deployment_id").
 		Scan(&rows).Error; err != nil {

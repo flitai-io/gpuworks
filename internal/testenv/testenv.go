@@ -28,6 +28,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 	serverapp "gpuworks.ai/gpuworks/internal/server/app"
+	"gpuworks.ai/gpuworks/internal/server/controller"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -42,6 +43,7 @@ type GPUSpec struct {
 }
 
 type nodeOptions struct {
+	cadence                 agentapp.Cadence
 	gpus                    []GPUSpec
 	gpuIndexes              []int
 	driverName              string
@@ -502,11 +504,17 @@ func (e *Env) SetControllerRetryPolicy(backoff time.Duration, maxAttempts int) {
 // SetControllerOfflineGrace shortens how long a multi-node rank's node may
 // stay offline before its generation fails, for tests of a lost node.
 func (e *Env) SetControllerOfflineGrace(grace time.Duration) {
-	e.app.SetControllerOfflineGrace(grace)
+	e.app.ConfigureController(controller.WithOfflineGrace(grace))
+}
+
+// SetControllerPoolSettleBackoff shortens how long a deployment that found no
+// node is left out of node reports, for tests of one waiting for capacity.
+func (e *Env) SetControllerPoolSettleBackoff(d time.Duration) {
+	e.app.ConfigureController(controller.WithPoolSettleBackoff(d))
 }
 
 func (e *Env) SetControllerStartTimeout(seconds int) {
-	e.app.SetControllerStartTimeout(seconds)
+	e.app.ConfigureController(controller.WithStartTimeout(seconds))
 }
 
 // SetControllerEnginePorts overrides the controller's host-port allocator for
@@ -589,6 +597,7 @@ func (c *APIClient) Delete(path string) (*http.Response, error) {
 }
 
 type Node struct {
+	cadence  agentapp.Cadence
 	Name     string
 	UUID     string
 	Token    string
@@ -708,7 +717,7 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 	if address == "" {
 		address = "127.0.0.1"
 	}
-	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, address: address, hostSystemUUID: o.hostSystemUUID, rollingDebug: o.rollingDebug}
+	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, address: address, hostSystemUUID: o.hostSystemUUID, rollingDebug: o.rollingDebug, cadence: o.cadence}
 	if o.ownEnginePorts {
 		n.enginePorts = e.ownEnginePorts()
 	}
@@ -722,6 +731,7 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
 		EnginePorts:              n.enginePorts,
+		Cadence:                  n.cadence,
 	}, log)
 	e.runNodeAgent(n, ctx, cancel, ag, rolling)
 	if fake != nil {
@@ -909,6 +919,7 @@ func (e *Env) StartNode(t testing.TB, name string) {
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
 		EnginePorts:              n.enginePorts,
+		Cadence:                  n.cadence,
 	}, log)
 	e.runNodeAgent(n, ctx, cancel, ag, rolling)
 }

@@ -22,6 +22,8 @@ import (
 // from, and why: migration bookkeeping, and rows only their writer
 // replaces.
 var tablesNoDeletionOwns = map[string]string{
+	"retired_api_key_prefixes": "permanent digest reservations so a stale prefix never selects another key",
+
 	"audit_events":              "the record of who did what (ADR 0104): it outlives the accounts, deployments and nodes it names, and only its retention deletes rows",
 	"schema_migrations":         "migration bookkeeping, never deleted",
 	"data_steps":                "migration bookkeeping, never deleted",

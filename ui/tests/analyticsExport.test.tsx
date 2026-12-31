@@ -176,3 +176,17 @@ test("Token CSV exports the requested source, key and deployment filter without 
   assert.equal(rows[2][rows[0].indexOf(a.usage.table.input)], "20000");
   assert.equal(rows[2][rows[0].indexOf(a.usage.table.output)], "3000");
 });
+
+test("a saved key ID exports one group with the current name and prefix after rotation", async () => {
+  const usage = fx.usageToday();
+  usage.totals = fx.counts({ requests: 3, prompt_tokens: 240, completion_tokens: 60 });
+  usage.rows = [{ ...usage.rows[0], ...usage.totals, api_key_id: 11, api_key_name: "renamed", api_key_prefix: "gw-rotated00" }];
+  usage.series = usage.range.buckets.map((_, i) => i === 1 ? usage.totals : fx.counts());
+  const user = mount("/analytics/usage?key=11&range=today", { usage, usageQuery: { key: "11" } });
+  const rows = await exportRows(user);
+  assert.equal(rows.length, 3);
+  assert.deepEqual(rows[1].slice(0, 2), ["renamed", "gw-rotated00"]);
+  assert.equal(rows[1][rows[0].indexOf(a.usage.table.requests)], "3");
+  assert.equal(rows[1][rows[0].indexOf(a.usage.table.input)], "240");
+  assert.equal(rows[1][rows[0].indexOf(a.usage.table.output)], "60");
+});

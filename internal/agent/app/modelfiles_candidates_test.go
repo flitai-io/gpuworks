@@ -12,7 +12,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/modelfetch"
 	"gpuworks.ai/gpuworks/internal/agent/registryprobe"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -22,6 +24,12 @@ import (
 // so, the failed address is remembered by the node's prober, and the node's
 // URL rewrites - the old way of naming a mirror - no longer apply.
 func TestDownloadRepoWalksTheTasksCandidates(t *testing.T) {
+	// The same number of attempts at the dead candidate with shorter pauses,
+	// still longer together than statusProgressInterval, which holds back the
+	// message naming it.
+	retry := modelfetch.DefaultRetry
+	modelfetch.DefaultRetry.InitialBackoff, modelfetch.DefaultRetry.MaxBackoff = 600*time.Millisecond, 600*time.Millisecond
+	t.Cleanup(func() { modelfetch.DefaultRetry = retry })
 	config := []byte(`{"model_type":"test"}`)
 	weights := []byte("fixture-weights")
 	vocab := bytes.Repeat([]byte("vocabulary\n"), 512)

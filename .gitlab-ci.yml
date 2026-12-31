@@ -422,8 +422,10 @@ core-test-image:
 core-test:
   extends: .go-core
   stage: core
-  variables:
-    GIT_DEPTH: "0" # Find the last seed catalog commit, even on a quiet release branch.
+  # Three shards by package (scripts/go_package_shard.sh, as in ci.yml): on the
+  # slower hosts the whole suite took 32-37 min in one job. A job that needs
+  # core-test waits for all of them.
+  parallel: 3
   image: $GPUWORKS_CORE_TEST_IMAGE
   rules:
     - if: '$GPUWORKS_CORE_TEST_IMAGE'
@@ -438,33 +440,27 @@ core-test:
   # still fail the pipeline; the retry only heals one-shot flakes.
   retry: 1
   # The repository checks (time policy, architecture, CI yaml, the artifacts
-  # index, the coverage inventory) run in core-vet: they take seconds and do
-  # not need the test compile, so the longest job carries tests only.
+  # index, the coverage inventory), the seed manifest, the nested modules and
+  # the build-tag checks run in core-vet, so the longest job carries tests only.
   script:
-    - make seed-manifest
-    - SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml make test-seed-catalog-build
-    - if [ "${CHECK_CORE_IMAGE_SHELLCHECK:-}" = 1 ]; then ./scripts/test_slurmboot_shellcheck.sh; fi
+    - if [ "$CI_NODE_INDEX" = 1 ] && [ "${CHECK_CORE_IMAGE_SHELLCHECK:-}" = 1 ]; then ./scripts/test_slurmboot_shellcheck.sh; fi
     - test -f internal/server/webui/dist/index.html
-    # -timeout: the 10m default is per package binary, and a starved runner
-    # (a store package that takes 45 s alone ran 10 min on one) turns it into a
-    # panic that names whichever test happened to be running.
-    - (cd build/runtime-assets/hygon-vdev-helper && CGO_ENABLED=0 go test -v -timeout 5m ./...)
-    # pkg/extapi (the plugin wire formats) and pkg/pluginsdk are modules of
-    # their own, which go test ./... at the root does not enter.
-    - make test-extapi GO_TEST_FLAGS="-v -timeout 5m"
-    - make test-pluginsdk GO_TEST_FLAGS="-v -timeout 5m"
     # The mandatory core-plugin-sandbox job runs the strict Landlock gate
     # in the project Docker/L3 runner context; this executor may lack its ABI.
     - |
       # Keep all output as an artifact; streaming the verbose suite exceeds
       # the runner's 4 MB trace cap before the last packages report failures.
       mkdir -p .testlogs
+      packages=$(CGO_ENABLED=0 ./scripts/go_package_shard.sh "$CI_NODE_INDEX/$CI_NODE_TOTAL" ./...)
       test_status=0
       # -p bounds how many packages build and run at once. The default is one
       # per CPU, and several jobs share the host; unbound, each of them
       # competes with the other jobs for memory and makes all of them slower.
       # tenantguard compiles in the store's tenant check (ADR 0094 decision 5).
-      CGO_ENABLED=0 go test -tags tenantguard -v -timeout 30m -p 4 -coverprofile=coverage-core.out ./... > .testlogs/core-test.log 2>&1 || test_status=$?
+      # -timeout: the 10m default is per package binary, and a starved runner
+      # (a store package that takes 45 s alone ran 10 min on one) turns it into
+      # a panic that names whichever test happened to be running.
+      CGO_ENABLED=0 go test -tags tenantguard -v -timeout 30m -p 4 -coverprofile=coverage-core.out $packages > .testlogs/core-test.log 2>&1 || test_status=$?
       if [ "$test_status" -ne 0 ]; then
         grep -E '^[[:space:]]*--- FAIL:|^FAIL([[:space:]]|$)|^panic:|^fatal error:' .testlogs/core-test.log || true
         tail -n 120 .testlogs/core-test.log
@@ -475,12 +471,54 @@ core-test:
     # here as systemd runs them, and an unprivileged account checks its
     # rights on the copies; strict mode turns a skip (no root) into a
     # failure instead of a silent pass.
-    - GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 go test -count=1 -run '^TestHostIdentityDropInAsRoot$' -v ./internal/server/cli
+    - |
+      if [ "$CI_NODE_INDEX" = 1 ]; then
+        GPUWORKS_TEST_STRICT=1 CGO_ENABLED=0 go test -count=1 -run '^TestHostIdentityDropInAsRoot$' -v ./internal/server/cli
+      fi
     # Every other lane compiles the tenant check in (tenantguard); this test
     # runs only without it and proves the tenant marks cost nothing there
     # (ADR 0099 decision 2). The grep fails the job if it did not run.
     - |
-      CGO_ENABLED=0 go test -count=1 -v -run '^TestTenantMarksAreFreeWithoutTheTag$' ./internal/server/store/ | tee /dev/stderr | grep '^--- PASS: TestTenantMarksAreFreeWithoutTheTag' >/dev/null
+      if [ "$CI_NODE_INDEX" = 1 ]; then
+        CGO_ENABLED=0 go test -count=1 -v -run '^TestTenantMarksAreFreeWithoutTheTag$' ./internal/server/store/ | tee /dev/stderr | grep '^--- PASS: TestTenantMarksAreFreeWithoutTheTag' >/dev/null
+      fi
+  artifacts:
+    when: always
+    paths:
+      - coverage-core.out
+      - .testlogs/core-test.log
+    expire_in: 14 days
+
+core-vet:
+  extends: .go-core
+  stage: core
+  # vet is a whole-tree compile of its own; the repository checks ride along so
+  # core-test only runs tests, and neither job waits for the other.
+  # One retry, for the same environment hiccups as core-test: the release and
+  # L4 jobs need this one too.
+  retry: 1
+  variables:
+    # check_architecture.sh compares the budgets with the MR diff base, or with
+    # the merge base with origin/master in the other pipelines, and fails when
+    # it finds neither. The base can precede the runner's default 50-commit
+    # history, and only a full clone fetches origin/master. The seed manifest
+    # names the last commit that changed the catalog, which can be older still.
+    GIT_DEPTH: "0"
+  script:
+    - ./scripts/check_time_policy.sh
+    - GPUWORKS_TEST_STRICT=1 ./scripts/check_architecture.sh
+    - ./scripts/check_ci_yaml.sh
+    - CGO_ENABLED=0 go run ./scripts/artifactsindex
+    - make test-e2e-coverage-check
+    - CGO_ENABLED=0 go vet ./...
+    - (cd pkg/extapi && CGO_ENABLED=0 go vet ./...)
+    - make seed-manifest
+    - SEED_CATALOG_MANIFEST=bin/seed-catalog/manifest.yaml make test-seed-catalog-build
+    - (cd build/runtime-assets/hygon-vdev-helper && CGO_ENABLED=0 go test -v -timeout 5m ./...)
+    # pkg/extapi (the plugin wire formats) and pkg/pluginsdk are modules of
+    # their own, which go test ./... at the root does not enter.
+    - make test-extapi GO_TEST_FLAGS="-v -timeout 5m"
+    - make test-pluginsdk GO_TEST_FLAGS="-v -timeout 5m"
     # Build-tag suites are reported separately; compile them here so a
     # refactor cannot silently break an opt-in lane while core remains green.
     - make check-tagged-build
@@ -497,29 +535,7 @@ core-test:
     when: always
     paths:
       - bin/seed-catalog/manifest.yaml
-      - coverage-core.out
-      - .testlogs/core-test.log
     expire_in: 14 days
-
-core-vet:
-  extends: .go-core
-  stage: core
-  # vet is a whole-tree compile of its own; the repository checks ride along so
-  # core-test only runs tests, and neither job waits for the other.
-  variables:
-    # check_architecture.sh compares the budgets with the MR diff base, or with
-    # the merge base with origin/master in the other pipelines, and fails when
-    # it finds neither. The base can precede the runner's default 50-commit
-    # history, and only a full clone fetches origin/master.
-    GIT_DEPTH: "0"
-  script:
-    - ./scripts/check_time_policy.sh
-    - GPUWORKS_TEST_STRICT=1 ./scripts/check_architecture.sh
-    - ./scripts/check_ci_yaml.sh
-    - CGO_ENABLED=0 go run ./scripts/artifactsindex
-    - make test-e2e-coverage-check
-    - CGO_ENABLED=0 go vet ./...
-    - (cd pkg/extapi && CGO_ENABLED=0 go vet ./...)
 
 core-lint:
   extends: .go-core
@@ -870,6 +886,8 @@ l2-fleet-redeploy-churn:
     - cat fleet-gateway-load.log
     - make test-residency-overlap-scale > residency-overlap-scale.log 2>&1 || status=$?
     - cat residency-overlap-scale.log
+    - make test-fleet-scale-in-process > fleet-scale-in-process.log 2>&1 || status=$?
+    - cat fleet-scale-in-process.log
     - exit "$status"
   # The per-process logs are 40 files and the upload failed with 413 Request
   # Entity Too Large even on green runs, so they ship as one compressed
@@ -881,7 +899,7 @@ l2-fleet-redeploy-churn:
         find "$GPUWORKS_FLEET_WORK_DIR" -name '*.log' -print0 | tar --null -T - -czf fleet-process-logs.tar.gz || true
         rm -rf "$GPUWORKS_FLEET_WORK_DIR"
       fi
-      gzip -f fleet-redeploy-churn.log fleet-log-scale.log fleet-benchmark.log fleet-gateway-load.log residency-overlap-scale.log 2>/dev/null || true
+      gzip -f fleet-redeploy-churn.log fleet-log-scale.log fleet-benchmark.log fleet-gateway-load.log residency-overlap-scale.log fleet-scale-in-process.log 2>/dev/null || true
       true
   artifacts:
     when: always
@@ -891,6 +909,7 @@ l2-fleet-redeploy-churn:
       - fleet-benchmark.log.gz
       - fleet-gateway-load.log.gz
       - residency-overlap-scale.log.gz
+      - fleet-scale-in-process.log.gz
       - fleet-process-logs.tar.gz
     expire_in: 14 days
   rules:
@@ -1051,6 +1070,8 @@ release-publish:
   stage: publish
   needs:
     - job: core-test
+      artifacts: false
+    - job: core-vet
       artifacts: true
     - job: release-build-linux-amd64
       artifacts: true

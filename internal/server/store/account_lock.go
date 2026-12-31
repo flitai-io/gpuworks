@@ -37,8 +37,11 @@ func (t *TenantStore) UnlockUser(a Audit, id uint) (*User, error) {
 	})
 }
 
-// RevokeUserAPIKeys revokes every unrevoked API key of the tenant's account
-// id in one transaction and answers the account and how many it revoked
+// The account view and the bulk write must agree on which keys can change.
+const bulkRevocableAPIKeys = "(revoked_at IS NULL OR revoked_by_owner)"
+
+// RevokeUserAPIKeys revokes active keys and withdraws owner recovery from
+// self-revoked keys. It returns the account and only the newly revoked count
 // (ADR 0100 decision 6). After the commit each key is forgotten by this
 // process's cache and announced, as RevokeAPIKey does for one; other
 // processes stop serving them within their caches' TTL. A missing account
@@ -47,18 +50,30 @@ func (t *TenantStore) UnlockUser(a Audit, id uint) (*User, error) {
 func (t *TenantStore) RevokeUserAPIKeys(a Audit, id uint) (*User, int, error) {
 	var out User
 	var prefixes []string
+	var revoked int
 	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		if err := t.users(tx).First(&out, id).Error; err != nil {
 			return sessionLookupError(err)
 		}
-		if err := t.keys(tx).Where("user_id = ? AND revoked_at IS NULL", out.ID).Pluck("prefix", &prefixes).Error; err != nil {
+		// A bulk revocation also withdraws the right to undo an earlier
+		// self-revocation. Announce both changes, count only newly revoked keys.
+		const affected = "user_id = ? AND " + bulkRevocableAPIKeys
+		var rows []APIKey
+		if err := t.keys(tx).Where(affected, out.ID).Select("prefix", "revoked_at").Find(&rows).Error; err != nil {
 			return err
 		}
-		if len(prefixes) == 0 {
+		prefixes, revoked = nil, 0
+		if len(rows) == 0 {
 			rec.unchanged()
 			return nil
 		}
-		if err := t.keys(tx).Where("user_id = ? AND revoked_at IS NULL", out.ID).Update("revoked_at", time.Now().UTC()).Error; err != nil {
+		for _, k := range rows {
+			prefixes = append(prefixes, k.Prefix)
+			if k.RevokedAt == nil {
+				revoked++
+			}
+		}
+		if err := t.keys(tx).Where(affected, out.ID).Updates(map[string]any{"revoked_at": gorm.Expr("COALESCE(revoked_at, ?)", time.Now().UTC()), "revoked_by_owner": false}).Error; err != nil {
 			return err
 		}
 		rec.afterCommit(func() {
@@ -75,7 +90,7 @@ func (t *TenantStore) RevokeUserAPIKeys(a Audit, id uint) (*User, int, error) {
 		}
 		return nil, 0, err
 	}
-	return &out, len(prefixes), nil
+	return &out, revoked, nil
 }
 
 // sameTime reports whether a and b are the same instant, or both none.

@@ -151,6 +151,9 @@ const (
 	AuditUserRevokeAdmin    = "users.revoke_admin"
 	AuditUserResetPassword  = "users.reset_password"
 	AuditUserResetMFA       = "users.reset_mfa"
+	AuditAPIKeyRename       = "apikeys.rename"
+	AuditAPIKeyEnable       = "apikeys.enable"
+	AuditAPIKeyRotate       = "apikeys.rotate"
 	AuditUserRevokeAPIKeys  = "users.revoke_api_keys"
 	AuditUserSetDisplayName = "users.set_display_name"
 	AuditUserLinkIdentity   = "users.link_identity"
@@ -171,6 +174,7 @@ func AuditOnlyActions() []string {
 		AuditSignIn, AuditMFASignIn, AuditPasswordAccepted, AuditSignOut, AuditPassword,
 		AuditMFAEnrollStart, AuditMFAEnrollConfirm, AuditMFARemove, AuditStepUp, AuditNoticesRead, AuditTrim, AuditTrimSize, AuditRestore,
 		AuditUserCreate, AuditUserRename, AuditUserDisable, AuditUserEnable, AuditUserLock, AuditUserUnlock, AuditUserGrantAdmin, AuditUserRevokeAdmin,
+		AuditAPIKeyRename, AuditAPIKeyEnable, AuditAPIKeyRotate,
 		AuditUserResetPassword, AuditUserResetMFA, AuditUserRevokeAPIKeys, AuditUserSetDisplayName, AuditUserLinkIdentity, AuditUserUnlinkIdentity,
 		AuditUserSetQuota, AuditUserResetQuota,
 		AuditTenantCreate, AuditTenantRename, AuditTenantDisable, AuditTenantEnable,

@@ -283,7 +283,7 @@ type Instance struct {
 	// DrainStartedAt is when the instance entered draining and DrainDeadline
 	// is the hard cutoff after which remaining work is cut and the container
 	// stops (ADR 0159). Both are nil until the instance drains (and for rows
-	// that entered draining before migration 354).
+	// that entered draining before migration 356).
 	DrainStartedAt *time.Time
 	DrainDeadline  *time.Time
 

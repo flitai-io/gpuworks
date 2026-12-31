@@ -11,7 +11,7 @@ import (
 // them as they are: Lock unless the floor forbids it (a locked account can
 // be locked again with another reason or end), Unlock while a lock is in
 // force, Disable while enabled and the floor allows, Enable while disabled,
-// RevokeAPIKeys while the account has an unrevoked key. GrantAdmin and
+// RevokeAPIKeys for active or self-revoked keys. GrantAdmin and
 // RevokeAdmin (ADR 0136 decision 1) are never open in the default tenant,
 // whose role is fixed; elsewhere GrantAdmin while the account is a member
 // and RevokeAdmin while it is an administrator.
@@ -37,12 +37,12 @@ type AccountView struct {
 
 // AccountViews is the view of each of users, accounts of the tenant, in
 // order, at one time: three queries whatever the number of accounts, one
-// grouped count of their unrevoked API keys by owner (activeAPIKeys), one
-// read of their second factors (MFAMethodsOfUsers) and,
+// grouped count of active keys by owner (including zero for owners who
+// can recover a key), one read of their second factors (MFAMethodsOfUsers) and,
 // when one of them is on it, one count of the local administrators' floor.
 func (t *TenantStore) AccountViews(users []User) ([]AccountView, error) {
 	now := time.Now().UTC()
-	keys, err := t.activeAPIKeys(users)
+	keys, err := t.revocableKeyCounts(users)
 	if err != nil {
 		return nil, err
 	}
@@ -72,13 +72,14 @@ func (t *TenantStore) AccountViews(users []User) ([]AccountView, error) {
 		}
 		state := AccountStateOf(u, now)
 		methods := mfa.Ordered(factors[u.ID])
-		out[i] = AccountView{AccountStateView: state, APIKeysActive: keys[u.ID], MFAMethods: methods, Actions: AccountActions{
+		active, canRevoke := keys[u.ID]
+		out[i] = AccountView{AccountStateView: state, APIKeysActive: active, MFAMethods: methods, Actions: AccountActions{
 			ResetMFA:      len(methods) > 0 && !u.IsLocalAdmin(),
 			Lock:          keeps,
 			Unlock:        state.Lock != nil,
 			Disable:       state.DisabledSince == nil && keeps,
 			Enable:        state.DisabledSince != nil,
-			RevokeAPIKeys: keys[u.ID] > 0,
+			RevokeAPIKeys: canRevoke,
 			GrantAdmin:    t.id != DefaultTenantID && !u.IsAdmin(),
 			RevokeAdmin:   t.id != DefaultTenantID && u.IsAdmin(),
 		}}
@@ -86,10 +87,9 @@ func (t *TenantStore) AccountViews(users []User) ([]AccountView, error) {
 	return out, nil
 }
 
-// activeAPIKeys counts the unrevoked API keys of each of users, accounts of
-// the tenant, in one grouped query on the tenant's keys by
-// idx_api_keys_tenant_user, limited to their ids.
-func (t *TenantStore) activeAPIKeys(users []User) (map[uint]int, error) {
+// revocableKeyCounts maps accounts affected by a bulk revocation to the
+// number of active keys. A present zero means only recovery would change.
+func (t *TenantStore) revocableKeyCounts(users []User) (map[uint]int, error) {
 	if len(users) == 0 {
 		return map[uint]int{}, nil
 	}
@@ -101,7 +101,8 @@ func (t *TenantStore) activeAPIKeys(users []User) (map[uint]int, error) {
 		UserID uint
 		N      int
 	}
-	if err := t.keys(t.reader()).Select("user_id, COUNT(*) AS n").Where("user_id IN ? AND revoked_at IS NULL", ids).
+	if err := t.keys(t.reader()).Select("user_id, SUM(revoked_at IS NULL) AS n").
+		Where("user_id IN ? AND "+bulkRevocableAPIKeys, ids).
 		Group("user_id").Scan(&rows).Error; err != nil {
 		return nil, err
 	}

@@ -7,7 +7,6 @@ import (
 	"net"
 	"net/http"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -20,6 +19,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/recovery"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv"
+	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
 // countingProxy forwards TCP to an agent's server_dial listener and counts
@@ -195,7 +195,10 @@ func (w *world) rowSSHKey() row {
 
 			// The server_dial node: an agent listening behind the counting
 			// proxy, dialled by the server with its token.
-			listen := "127.0.0.1:" + strconv.Itoa(freePort(t))
+			// The agent binds this address only after the proxy and the
+			// node exist, so it must not come from the range the kernel
+			// hands to port 0 and to outgoing connections.
+			listen := testport.Address(t)
 			// The proxy outlives this step: the after step drops it.
 			proxy = newCountingProxy(w.t, listen)
 			var created struct {
@@ -348,7 +351,14 @@ func (w *world) startServerDialAgent(t *testing.T, token, listen string) {
 		Prober:   testenv.NewFakeProber([]proto.GPUInfo{{Index: 0, UUID: "GPU-dial-0", Name: "A100", Vendor: "nvidia", PCIeBDF: "0000:02:00.0", MemoryTotalBytes: 80 << 30, Healthy: true}}),
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	done := make(chan struct{})
-	go func() { defer close(done); _ = ag.Run(ctx) }()
+	go func() {
+		defer close(done)
+		// An agent that cannot listen says so here; whatever else holds its
+		// address would otherwise pass for it below.
+		if err := ag.Run(ctx); err != nil && ctx.Err() == nil {
+			w.t.Errorf("server_dial agent: %v", err)
+		}
+	}()
 	w.t.Cleanup(func() { cancel(); <-done; driver.CloseAll() })
 	// The listener is up when it accepts.
 	if !w.env.EventuallyNoFail(10*time.Second, func() bool {
@@ -360,14 +370,4 @@ func (w *world) startServerDialAgent(t *testing.T, token, listen string) {
 	}) {
 		t.Fatalf("the server_dial agent does not listen on %s", listen)
 	}
-}
-
-func freePort(t *testing.T) int {
-	t.Helper()
-	l, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
 }

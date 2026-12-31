@@ -24,21 +24,21 @@ func openBeforePDGPUReservations(t *testing.T, name string) *gorm.DB {
 	return db
 }
 
-// Migration 355 creates pd_gpu_reservations and its indexes idempotently,
-// matches the GORM schema, upgrades cleanly from 354, uses indexes without
+// Migration 357 creates pd_gpu_reservations and its indexes idempotently,
+// matches the GORM schema, upgrades cleanly from 356, uses indexes without
 // full scans on hot queries, and rolls back cleanly on failure (ADR 0159).
-func TestMigration355PDGPUReservations(t *testing.T) {
+func TestMigration357PDGPUReservations(t *testing.T) {
 	m := migrationByName(t, "pd_gpu_reservations")
-	if m.Version != 355 || LatestMigration(false) < m.Version {
-		t.Fatalf("pd_gpu_reservations is migration %d, want 355 at or before head (%d)", m.Version, LatestMigration(false))
+	if m.Version != 357 || LatestMigration(false) < m.Version {
+		t.Fatalf("pd_gpu_reservations is migration %d, want 357 at or before head (%d)", m.Version, LatestMigration(false))
 	}
 
-	db := openBeforePDGPUReservations(t, "pd-gpu-res-355")
+	db := openBeforePDGPUReservations(t, "pd-gpu-res-357")
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatal(err)
 	}
 	if !db.Migrator().HasTable(&PDGPUReservation{}) {
-		t.Fatal("pd_gpu_reservations table missing after migration 355")
+		t.Fatal("pd_gpu_reservations table missing after migration 357")
 	}
 	stmt := &gorm.Statement{DB: db}
 	if err := stmt.Parse(&PDGPUReservation{}); err != nil {
@@ -46,7 +46,7 @@ func TestMigration355PDGPUReservations(t *testing.T) {
 	}
 	for _, col := range stmt.Schema.DBNames {
 		if !db.Migrator().HasColumn(&PDGPUReservation{}, col) {
-			t.Fatalf("pd_gpu_reservations.%s missing after migration 355", col)
+			t.Fatalf("pd_gpu_reservations.%s missing after migration 357", col)
 		}
 	}
 
@@ -54,7 +54,7 @@ func TestMigration355PDGPUReservations(t *testing.T) {
 	if err := migrateDB(db, []migration{m}); err != nil {
 		t.Fatalf("rerun with marker: %v", err)
 	}
-	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 355").Error; err != nil {
+	if err := db.Exec("DELETE FROM schema_migrations WHERE version = 357").Error; err != nil {
 		t.Fatal(err)
 	}
 	if err := migrateDB(db, []migration{m}); err != nil {
@@ -76,17 +76,17 @@ func TestMigration355PDGPUReservations(t *testing.T) {
 		t.Fatalf("query plan did not use pd_gpu_reservations index: %s", joined)
 	}
 
-	// Upgrade from a real schema-354 database applies migration 355 cleanly.
-	_, upDB := databaseThrough(t, 354)
+	// Upgrade from a real schema-356 database applies migration 357 cleanly.
+	_, upDB := databaseThrough(t, 356)
 	if err := migrateDB(upDB, []migration{m}); err != nil {
-		t.Fatalf("upgrade 354 -> 355: %v", err)
+		t.Fatalf("upgrade 356 -> 357: %v", err)
 	}
 	if !upDB.Migrator().HasTable(&PDGPUReservation{}) {
-		t.Fatal("upgrade 354 -> 355: pd_gpu_reservations missing")
+		t.Fatal("upgrade 356 -> 357: pd_gpu_reservations missing")
 	}
 
-	// Failure inside migration 355 leaves neither table nor marker.
-	rollback := openBeforePDGPUReservations(t, "pd-gpu-res-355-rollback")
+	// Failure inside migration 357 leaves neither table nor marker.
+	rollback := openBeforePDGPUReservations(t, "pd-gpu-res-357-rollback")
 	want := errors.New("injected pd_gpu_reservations failure")
 	failing := migration{Version: m.Version, Name: m.Name, Apply: func(tx *gorm.DB) error {
 		if err := m.Apply(tx); err != nil {
@@ -98,7 +98,7 @@ func TestMigration355PDGPUReservations(t *testing.T) {
 		t.Fatalf("failing migration error = %v, want %v", err, want)
 	}
 	if rollback.Migrator().HasTable(&PDGPUReservation{}) {
-		t.Fatal("pd_gpu_reservations table survived failed migration 355")
+		t.Fatal("pd_gpu_reservations table survived failed migration 357")
 	}
 	var count int64
 	if err := rollback.Model(&SchemaMigration{}).Where("version = ?", m.Version).Count(&count).Error; err != nil || count != 0 {

@@ -88,7 +88,7 @@
       "batch": "Batch",
       "evaluation": "Evaluation"
     },
-    "keyPrefixMissing": "The API token {{prefix}} has no usage in this range, so the list is not filtered. Try a longer range.",
+    "keyPrefixMissing": "No key matches {{prefix}}, so usage is unfiltered. Reopen from API Tokens.",
     "cards": {
       "requests": "Requests",
       "withUsage": "With usage: {{count}}",

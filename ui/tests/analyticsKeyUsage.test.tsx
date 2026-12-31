@@ -29,8 +29,8 @@ function Probe() {
   return <div data-testid="loc">{location.pathname}{location.search}</div>;
 }
 
-function mount(keyUsage: () => Promise<unknown>) {
-  api.apiKeys = async () => ({ items: keys, total: keys.length });
+function mount(keyUsage: () => Promise<unknown>, items = keys) {
+  api.apiKeys = async () => ({ items, total: items.length });
   api.platformTokens = async () => ({ items: [], total: 0 });
   analyticsApi.keyUsage = keyUsage as typeof analyticsApi.keyUsage;
   render(
@@ -120,4 +120,29 @@ test("while the usage is loading, and when it fails, the keys table stays and th
   assert.ok(screen.getByText("idle-app"));
   assert.ok(screen.getByText("unused-app"));
   assert.ok(screen.queryByText(/stats unavailable/) === null, "the usage failure is not shown as the keys' error");
+});
+
+test("usage follows the ID across a prefix change and never matches another ID by prefix", async () => {
+  const updated = keys.map((item, index) => ({ ...item, id: index + 1 }));
+  updated[0].prefix = "gw-rotated00";
+  mount(async () => ({
+    ...fx.keyUsage,
+    items: [
+      { ...fx.keyUsage.items[0], api_key_id: 1 },
+      { ...fx.keyUsage.items[1], api_key_id: 99 },
+    ],
+  }), updated);
+  await screen.findByText("live-app");
+  const link = await within(cell("gw-rotated00", k.table.tokens7d)).findByRole("link");
+  assert.equal(link.textContent, compact(9_250_000));
+  assert.equal(link.getAttribute("href"), "/analytics/usage?key=1&range=7d");
+  assert.equal(cell("gw-idle00000", k.table.tokens7d).textContent, "—");
+});
+
+test("a current key list can still join a legacy prefix-only summary", async () => {
+  const current = [{ ...keys[0], id: 23 }];
+  mount(async () => fx.keyUsage, current);
+  await screen.findByText("live-app");
+  const link = await within(cell("gw-live00000", k.table.tokensToday)).findByRole("link");
+  assert.equal(link.getAttribute("href"), "/analytics/usage?key=23&range=today");
 });

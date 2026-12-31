@@ -82,6 +82,7 @@ The tests referenced by CI have Make targets. Run the others directly with `go t
 | `make test-fleet-log-scale-processes` | `TestFleetLogCenterScaleAcrossProcesses` | The same log center load, with the server and fleet in separate processes |
 | `make test-fleet-gateway-load-processes` | `TestFleetGatewayLoadAcrossProcesses` | `/v1` data plane: server process + multi-GPU fleet (streaming fake engines) + streaming clients. Reports req/s, TTFT/E2E, server CPU core usage and memory, server CPU per request, and replica distribution. The make target runs 1000 clients for 30 s by default. Use `GPUWORKS_GATEWAY_*` to adjust the workload configuration; see the baseline in `artifacts/archive/2026-09-24-gateway-load-acceptance/gateway-load-gpu2-2026-09-24/` |
 | `make test-residency-overlap-scale` | `TestTheOverlapLookOfASharingFleetAtScale` in `internal/server/app` | The residency arbiter's look, every tick, at the cards charged more than they hold, in process: 1000 nodes, 3000 deployments that share cards, 3000 instances, 120 ticks. Asserts the rows each tick reads into Go (none when nothing was written) and the budgets for the looks' CPU (20 s), the allocation of a tick with nothing written (8 MiB) and the process's peak RSS (200 MiB); the full re-read that comes every five minutes is not triggered in the case, and its cost is bounded by the first look, which reads every row too (2 s of CPU, 70 MiB) |
+| `make test-fleet-scale-in-process` | `TestSchedulingOverviewAtFleetScale`, `TestSchedulingActivityAtFleetScale`, `TestComputeContainerStoreAtScale`, `TestStorageUsersBoundsReplicaReads`, `TestNodeStatusSettleAtThreeThousandDeployments`, `TestPoolPassIsBoundedAtAThousandNodes` | In process, without agents, on a database seeded with 1000 nodes or 3000 deployments: the response times of the scheduling overview and activity, the query plans of compute container claims and storage users, and the bounds on the queries of a node status settle and the trials of a pool pass |
 
 Fleet tests use 1000 agents by default, half of which repeatedly cycle through deployment → image pulling → running → deletion. The database writes to disk
 to measure the real cost of writes; `:memory:` does not perform fsync (synchronizing data to disk), so it cannot measure this overhead. The tests assert that:
@@ -307,7 +308,7 @@ Trigger policy for the schedules (`CLOUD_FULL=1`, twice a day at 03:00 and 15:00
   `modelscope-public-download`) are **not scheduled**: that pool almost never has capacity, and the
   Aliyun cases replace them. Start them on demand from a web/api pipeline with `COMPSHARE_VM=1`, or as an
   MR manual action. The CompShare container case (`l4-compshare-server-dial-node-onboarding-container`)
-  and the offline contracts (inside `core-test`) run as before.
+  and the offline contracts (inside `core-vet`) run as before.
 
 The cloud L4 CI jobs all carry `environment: {name: cloud-test/<provider>/<lane>, action: prepare}`:
 environment-scoped variables (the credentials under `cloud-test/<provider>/*`) are injected as usual, but
@@ -321,7 +322,7 @@ use `action: prepare` too; mutual exclusion comes from `resource_group`, not fro
 
 An MR pipeline takes as long as the slowest job in the `core` stage, and the runners differ widely in core
 count (the same suite runs about 4 times slower on a 20-core machine than on the 192-core one), with a job
-landing wherever a slot is free. The two long suites therefore run as parallel shards, so a shard landing on
+landing wherever a slot is free. The three long suites therefore run as parallel shards, so a shard landing on
 a slow machine no longer sets the critical path:
 
 - `core-ui-test` uses `parallel: 3` and passes `TEST_SHARD=$CI_NODE_INDEX/$CI_NODE_TOTAL` to the same
@@ -331,6 +332,12 @@ a slow machine no longer sets the critical path:
   suite's top-level tests, sort them by name and deal them round-robin (the 1st, 4th, 7th... to shard 1), then
   passes the result to `go test` as `-run`; every test lands in exactly one shard. CI runs it with `-v`, so
   the trace carries each test's duration for checking that the shards stay balanced.
+- `core-test` uses `parallel: 3` and, as on GitHub, deals whole packages with `scripts/go_package_shard.sh`;
+  every package lands in exactly one shard. ShellCheck, the root identity test and the tenant mark test run
+  only in shard 1. The seed catalog manifest, the tests of the nested modules, `check-tagged-build`, the
+  go-dqlite client probe and the CompShare offline contracts run in `core-vet`: the manifest names the last
+  commit that changed the catalog, which needs the full history `core-vet` already fetches, while `core-test`
+  fetches only the default depth.
 
 A cost independent of the runner is opening a database: when `store.Open` opens an empty in-memory database,
 each test process runs the full migration chain for real only once, and later empty in-memory databases
@@ -575,7 +582,7 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: 3ba7708a8ba2ce5ae01ae06e412b83f612d7b50a50e05845477e247314880811 ## Fake Engine Generation Protocol -->
 
-<!-- translation-source-sha256: 660fcc5eea2219605093a75785b07f5d659a0c53ef355812b6ecfbdd022a4f91 ## Load Tests (Outside the Default Suite) -->
+<!-- translation-source-sha256: 8a958332d1ceef53d713754fe11315aa7253d8248685b42e0de23c44fe788abb ## Load Tests (Outside the Default Suite) -->
 
 <!-- translation-source-sha256: ea10648bbbf6c3fb314970aa99ad10cc447107683d3819ee90acefd36a9545c7 ### Two Configurations, One Shared Driver -->
 
@@ -591,9 +598,9 @@ This guide documents testing methods. Put one-off run logs, screenshots, image d
 
 <!-- translation-source-sha256: 0426b0c7a4ab427bc3185f1dc5d7816fb14148afee8b203704dfb8d892842c04 ## HA Matrix: Launches Refused for a Taken Host Port -->
 
-<!-- translation-source-sha256: 2358061f84042c82e51270aff833ade51dfe474ae32bf12e8f9724f462206c1f ## Architecture Gates -->
+<!-- translation-source-sha256: 76a62bd9680230672edffcb65484353c393a2a2fb589e5a45a2b1516101aa87f ## Architecture Gates -->
 
-<!-- translation-source-sha256: 7f453deca452b26014227f08ffdbd3c26237f7024b30a904a4c19e151c4c7278 ## GitLab MR Pipeline Splitting -->
+<!-- translation-source-sha256: 4f52855892d1c9ab21e78026c739be0449ccbc6dd3254f908bddf39e79c29622 ## GitLab MR Pipeline Splitting -->
 
 <!-- translation-source-sha256: a1e885b2f33b2f1d33de71e7930c0d2b39fe23850f0d26cbce26be33f892c48d ## GitHub Actions Mirror Gates -->
 

@@ -22,6 +22,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | --- | --- | --- |
 | `fp8-vllm-nvidia-tp1` | 单卡 ≥ 80 GB（H100/H200、B200/B300、RTX PRO 6000 等） | vLLM 配方原样：FP8 权重、NVFP4 KV cache、FP8 索引器缓存、MTP 3 个草稿 token、`qwen4` 推理与工具调用解析器、前缀缓存；上下文保持原生 1M |
 | `fp8-vllm-nvidia-24g-tp2` | 2 × 24 GB（RTX 4090 等），单机 | 同一份 FP8 权重，张量并行 2，不开 MTP；每卡权重 18.15 GiB，按部署默认的显存使用率 0.9 只剩 0.13 GiB KV、引擎起不来，所以模板把使用率提到 0.95、关掉视觉编码器（纯文本）、上下文限 32K，最多 16 个并发序列：KV cache 207,842 token，32K 请求可并发 6.3 个 |
+| `fp8-vllm-nvidia-rtx4090-48g` | 单张 RTX 4090 48 GB（sm89，不含 4090 D），CUDA 13.2 要求 NVIDIA 驱动 ≥ 580 | 请选择 48 GB 档。vLLM 加载官方 FP8 权重，N-gram 表放在主机内存。纯文本，单请求上限 256K，开启前缀缓存，最多调度 16 条序列。并发请求共享 KV 缓存，长请求可能排队。原 24 GB 档的 IQ4_XS 权重不能复用。 |
 | `nvfp4-sglang-nvidia-rtx5090` | 单张 RTX 5090 32 GB（消费级 / 工作站 Blackwell，sm120） | SGLang cookbook 的 RTX 5090 配置：RadixArk 的 NVFP4 权重，N-gram 表卸载到主机内存（`--ple-offload-embedding`），32K token 池与上下文，不开 MTP；Mamba 状态缓存把并发上限压到 6。首次启动要编译 FlashInfer / TileLang 内核，udocker 节点上约 19 分钟，启动超时设为 1 小时 |
 | `nvfp4-sglang-nvidia-rtx5090-tp2` | 2 × RTX 5090，单机 | 同上，张量并行 2：每卡约 11.7 GB 权重，原生 1M 上下文，KV 池 1M token（按单卡实测推算） |
 | `fp8-sglang-ppu-m890p` | PPU M890P 128 GiB 及以上 × 1–2 | 按 [SGLang 上游配方](https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B#24-zhenwu-ppu-m890--810e)收录，TP1、128K，默认单卡，手动最多两卡，与两个 KV 头对应，本平台未实测。启动预算估算为 65 GiB，含 8 GiB 额外开销。 |
@@ -92,6 +93,16 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 每个点位只跑一轮（并发 × 4 个请求），是单次观测。单用户输出速度按平台评测的口径，等于 1000 / TPOT P50，不含首 token 时间。
 
 长输入（输出 256，单路）：33.6K 输入 TTFT 1.07 s，134K 输入 TTFT 4.47 s（prefill 约 3 万 tok/s），TPOT 保持 5.7–6.0 ms。
+
+## 实测（单张 RTX 4090 48 GB，FP8，256K 纯文本）
+
+已核对 `gpuworks/gpuworks-runner:cuda13.2-vllm0.36.0-r1` 与上游 vLLM 0.36.0 镜像。两者的多架构索引摘要均为 `sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2`，amd64 清单摘要均为 `sha256:c2e25b009b8319d13555ef770547208444d6d5d8ab6eed6ef407871863a32ec1`。
+
+2026-12-31 在 x86-64 节点上，用 GPUWorks 生成的启动参数直接运行 vLLM 0.36.0 容器（驱动 580.126.09，主机内存限额 44 GiB）。模型加载占 35.43 GiB，KV 缓存可用 6.28 GiB。每两秒采样一次，最高使用 44,309 / 49,140 MiB 显存。首次启动含编译约 8 分钟。
+
+- 单条长请求设置 `temperature=0` 并关闭思考（`enable_thinking=false`），在重复文本中插入一个编号，输入 261,397 token，36.3 秒后收到首个输出 token，编号正确。
+- 另一轮同时发出 16 个短输入请求，每个生成 128 token，16 个请求均成功。引擎指标显示最多同时运行 16 个请求。KV 缓存由所有请求共享，引擎估算可容纳约 2 条满长请求。
+- 将 `--gpu-memory-utilization` 从默认的 0.90 降至 0.85，主机内存限额设为 38 GiB，引擎报告可缓存 313,433 token。同一条 261,397 token 的长请求仍能找回编号。更低的利用率未验证。
 
 ## 实测（2 × RTX 4090 24 GB，FP8，vLLM TP2）
 

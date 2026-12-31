@@ -31,6 +31,7 @@ type launchPreflight struct {
 	modelMount        string
 	componentMounts   []proto.MountSpec
 	placement         planning.Placement
+	dp                int
 	input             deploy.ResolveLaunchInput
 	imageCapabilities imageCapabilitiesResolver
 }
@@ -48,6 +49,7 @@ func (s *Service) prepareLaunchPreflight(ctx context.Context, eng deploy.Engine,
 		return out, err
 	}
 	out.placement = placement
+	out.dp = dp
 	nnodes := req.NNodes
 	if nnodes <= 0 {
 		nnodes = 1
@@ -136,7 +138,7 @@ func (s *Service) attachPreflightComputeGroup(preflight *launchPreflight, distNo
 	if len(distNodes) < 2 {
 		return nil
 	}
-	group, err := s.ComputeGroup(distNodes)
+	group, err := s.ComputeGroupForParallel(distNodes, preflight.placement.PP, preflight.dp)
 	if err != nil {
 		return err
 	}
@@ -289,7 +291,7 @@ func (c *createState) checkUnpinnedRankPlacement(imageFor rankImageResolver) err
 	preview.ExtraArgs = materialized.TemplateResidual
 	quick := materialized.Quick
 	servedName := distributedServedName(c.req, model, &quick)
-	group, err := c.s.ComputeGroup(c.distNodes)
+	group, err := c.s.ComputeGroupForParallel(c.distNodes, c.placement.PP, c.dp)
 	if err != nil {
 		return err
 	}

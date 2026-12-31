@@ -365,7 +365,8 @@ func TestCredentialWritesAddNoStatementWhenOff(t *testing.T) {
 			return err
 		})
 		var prefix string
-		check("create key", map[string]int{"create": 1}, 0, func() error {
+		// The retirement lookup is part of issuance in both modes.
+		check("create key", map[string]int{"create": 1, "query": 1}, 0, func() error {
 			full, err := in.CreateAPIKey(testAudit(), "k", u.ID)
 			prefix = auth.PrefixOf(full)
 			return err

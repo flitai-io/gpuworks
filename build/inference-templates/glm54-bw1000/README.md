@@ -21,6 +21,8 @@ python3 -B -m unittest discover -s build/inference-templates/glm54-bw1000 -p 'te
 
 容器启动前由 `pre_start_script` 执行 `python3 /opt/gpuworks/glm54-bw1000/apply_patch.py`（DFlash2 规格附加 `--prepare-dflash2 /models/draft /tmp/glm54-dflash2-tp8`），对 `dtk26.04-sglang0.5.23-r5` 容器内 Python 源码做幂等锚点补丁：
 
+- **工具调用**。GLM-5.4 在输入末尾自动开启思考。r5 的思考解析器会消费第一个结束标签，工具语法只约束其后的内容，避免重复等待结束标签。DFlash2 在构造语法树前同步八卡草稿候选，避免不同卡使用不同的候选推进同一条工具语法。无语法约束的批次不增加这次同步。
+- **图片输入**。r5 可能把模型声明的 `Glm5NextProcessor` 加载成纯文本分词器。两个 BW1000 规格都在启动时检查加载路径。仅当 `glm_loop` 返回分词器时，才用模型原有的图像归一化参数、分块网格、占位符和 token 预算构建 GLM-4V 处理器。已有完整处理器时沿用原实现。用随机编号与色块图核对识别结果，不能只看 HTTP 状态码。
 - **GLM-5.4 LoopLM、视觉与 NextN 适配**：补齐 `glm_loop` 配置注册、共享循环层权重释放与重绑定（消除 repack 峰值 +15.75 GiB OOM）、MRoPE 3D 非连续 MLA 切片原地算子、`glm_loop_nextn` 1D/2D 位置编码保护，以及视觉编码器 `swiglu_clamped` 的 `limit=None` 空值守卫与去 `@torch.compile`（消除 8 卡并发首次编译竞争 `hipErrorNoBinaryForGpu`）。
 - **Host DRAM 二层分级 KV 缓存（HiCache）兼容**：修复 `mem_cache/pool_host/dsa.py` 在 GLM-5.4 稀疏 `indexer_layer_ids` 下的主存索引池层映射，支持按需通过 `--enable-hierarchical-cache --hicache-ratio 4.0 --hicache-write-policy write_through` 挂接 200K Host DRAM 二层缓存。
 - **DFlash2 TP8 适配与双向块注意力**：启动时将 `Inferact/GLM-5.4-DFlash2` 的 12 个 KV head 无损扩展为 24 个（`repeat_interleave(2)`，整除 TP=8），启用 `sliding_window_non_causal -> AttentionType.ENCODER_ONLY`，并下调 `hcu_lmhead.py` 阈值至 `>= 8192` 命中 TP8 分片。

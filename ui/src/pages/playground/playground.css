@@ -227,6 +227,20 @@
 .playground-generated-image, .playground-generated-video { width: 100%; max-height: 430px; border-radius: 6px; background: #111; object-fit: contain; }
 .playground-realtime-page { min-height: 520px; padding: 22px; border: 1px solid var(--border); background: var(--surface-floating); }
 .playground-realtime-log { min-height: 240px; max-height: 440px; overflow: auto; margin: 0; padding: 14px; border-radius: 5px; background: #15181c; color: #e9edf2; white-space: pre-wrap; overflow-wrap: anywhere; }
+.playground-realtime-stage { display: flex; flex-direction: column; align-items: center; gap: 14px; padding: 20px 16px; border: 1px dashed var(--input-hover); border-radius: var(--radius-md); background: var(--surface-base); }
+.playground-realtime-stage.is-live { border-color: var(--brand); background: var(--brand-soft); }
+.playground-realtime-meter-row { display: flex; width: 100%; max-width: 340px; align-items: center; gap: 10px; }
+.playground-realtime-meter { flex: 1; height: 8px; overflow: hidden; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-floating); }
+.playground-realtime-meter-fill { height: 100%; background: var(--brand); transition: width 60ms linear; }
+.playground-realtime-metrics { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; color: var(--fg-muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.playground-realtime-camera { display: none; width: min(260px, 100%); border: 1px solid var(--border); border-radius: var(--radius-md); }
+.playground-realtime-camera.is-active { display: block; }
+.playground-realtime-transcript { display: flex; min-height: 360px; max-height: 480px; flex-direction: column; gap: 10px; overflow: auto; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--surface-floating); }
+.playground-realtime-entry { display: flex; flex-direction: column; gap: 4px; padding: 10px 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: var(--surface-base); }
+.playground-realtime-entry.is-assistant { border-color: var(--border); background: var(--surface-floating); }
+.playground-realtime-entry.is-user { border-color: var(--brand); background: var(--brand-soft); }
+.playground-realtime-role { color: var(--fg-subtle); font-size: 11px; font-weight: 600; }
+.playground-realtime-text { color: var(--fg-default); font-size: 13px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 
 @media (max-width: 1180px) {
   .playground-chat-grid.columns-3 { grid-template-columns: repeat(3, minmax(360px, 1fr)); overflow-x: auto; }

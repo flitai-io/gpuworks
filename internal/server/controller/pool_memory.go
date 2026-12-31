@@ -1,6 +1,7 @@
 package controller
 
 import (
+	"cmp"
 	"sync"
 	"time"
 )
@@ -11,6 +12,7 @@ import (
 // instance was created as its last pass read it. Its zero value is ready to
 // use; the caller passes the time.
 type poolMemory struct {
+	settle  time.Duration // replaces poolSettleBackoff; set before the controller runs
 	mu      sync.Mutex
 	refused map[uint]map[uint]time.Time // by deployment, then node
 	waiting map[uint]time.Time          // by deployment
@@ -104,7 +106,7 @@ func (m *poolMemory) waitingRecently(dep uint, now time.Time) bool {
 	if !ok {
 		return false
 	}
-	if now.Sub(at) >= poolSettleBackoff {
+	if now.Sub(at) >= cmp.Or(m.settle, poolSettleBackoff) {
 		delete(m.waiting, dep)
 		return false
 	}
@@ -118,4 +120,9 @@ func (m *poolMemory) forget(dep uint) {
 	delete(m.refused, dep)
 	delete(m.waiting, dep)
 	delete(m.placed, dep)
+}
+
+// WithPoolSettleBackoff replaces poolSettleBackoff.
+func WithPoolSettleBackoff(d time.Duration) Option {
+	return func(c *Controller) { c.pool.settle = d }
 }

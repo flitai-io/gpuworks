@@ -140,8 +140,12 @@ func TestServerDialReconnectHonorsCallerDeadlineDuringHandshake(t *testing.T) {
 func TestServerDialReconnectRetainsAuthenticationTimeout(t *testing.T) {
 	h, node, token := newServerDialReconnectNode(t)
 	ln := listenForReconnect(t, h, node)
-	// The peer answers after the existing 15s authentication deadline.
-	serveDelayedReconnectAgent(t, ln, node, token, "authentication", 16*time.Second)
+	// The peer answers after the authentication deadline, shortened here.
+	if h.serverDialAuthWait != 15*time.Second {
+		t.Fatalf("authentication deadline = %s, want 15s", h.serverDialAuthWait)
+	}
+	h.serverDialAuthWait = time.Second
+	serveDelayedReconnectAgent(t, ln, node, token, "authentication", 4*time.Second)
 	err := h.ReconnectServerDial(context.Background(), node.UUID)
 	var timeout net.Error
 	if !errors.As(err, &timeout) || !timeout.Timeout() {

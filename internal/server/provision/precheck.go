@@ -147,6 +147,10 @@ func (p *SSHPrechecker) PrecheckSSH(ctx context.Context, req SSHPrecheckRequest)
 	return report, nil
 }
 
+// gpuProbeTimeout bounds the GPU check alone. A variable so a test of a
+// stalled driver need not wait it out.
+var gpuProbeTimeout = 10 * time.Second
+
 func basePrecheckCommands() []precheckCommand {
 	return []precheckCommand{
 		{id: CheckIDOSArch, command: `printf '%s %s %s\n' "$(uname -s)" "$(uname -m)" "$(uname -r)"`, required: true,
@@ -156,7 +160,7 @@ func basePrecheckCommands() []precheckCommand {
 		// udocker CLI launcher (GPUWORKS_UDOCKER_LAUNCHER=udocker) does.
 		{id: CheckIDPython, command: pythonProbeCommand(), failCode: messages.CheckPythonMissing, failMessage: "python3 not found (needed only for GPUWORKS_UDOCKER_LAUNCHER=udocker)"},
 		// A stalled driver must not hold the other command results or later SSH probes.
-		{id: CheckIDGPU, command: gpuProbeCommand(), timeout: 10 * time.Second, required: true, failCode: messages.CheckGPUToolMissing, failMessage: "no supported GPU CLI found"},
+		{id: CheckIDGPU, command: gpuProbeCommand(), timeout: gpuProbeTimeout, required: true, failCode: messages.CheckGPUToolMissing, failMessage: "no supported GPU CLI found"},
 		{id: CheckIDFUSE, command: `if test -e /dev/fuse; then echo "/dev/fuse present"; else echo "/dev/fuse not present (optional unless udocker is selected)"; fi`, required: true,
 			failCode: messages.CheckCommandFailed, failMessage: "the FUSE device could not be checked"},
 		// Advisory only: Docker opens the devices as root whatever the SSH

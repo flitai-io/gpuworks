@@ -460,6 +460,19 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
     platforms: [linux/amd64]
     manual_only: true
+  # hggc13.3-sglang1.0.0-r2 plus a single ~4.5 MiB pure-Python MAGI-2 diffusion
+  # layer (Magi2BasePipeline + SM80 FA2-with-LSE-and-sink fallback + portable
+  # Triton W4A16 MoE + EP8 HBM-resident reserve + Cache-DiT S7 compatibility)
+  # for T-Head PPU-ZW810E.
+  - id: hggc13.3-sglang1.0.0
+    revision: r3
+    backend: hggc
+    builder: prebuilt
+    catalog: false
+    registry_sources: []
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:8a260bf5f3fc06532a61ea467462e4b7edc0182e18bc12c4d911db44cf606bba
+    platforms: [linux/amd64]
+    manual_only: true
   - id: xre5.37.1.0-sglang0.5.18
     revision: r2
     backend: xre

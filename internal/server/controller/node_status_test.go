@@ -2,6 +2,7 @@ package controller
 
 import (
 	"fmt"
+	"os"
 	"sort"
 	"testing"
 	"time"
@@ -84,7 +85,14 @@ func TestNodeStatusReportsReconcileOnlyUnsettledDeployments(t *testing.T) {
 // At the largest scale the product supports, a batch of reports costs two
 // queries, not a reconcile of every deployment: three thousand settled
 // deployments are left alone and the few waiting ones are queued.
+//
+// A fleet-scale case: the nightly l2-fleet-redeploy-churn job runs it.
+//
+//	make test-fleet-scale-in-process
 func TestNodeStatusSettleAtThreeThousandDeployments(t *testing.T) {
+	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
+		t.Skip("fleet-scale case; make test-fleet-scale-in-process runs it")
+	}
 	st, err := store.Open(memdb.DSN(t, "controller_node_status_scale"), bus.New())
 	if err != nil {
 		t.Fatal(err)

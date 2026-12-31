@@ -149,12 +149,14 @@ type Config struct {
 
 	ProxyMaxBodyBytes int64 // max /v1 request body spooled to disk before routing (413 beyond)
 
-	RecoveryEnabled             bool
-	RecoveryGracePeriod         time.Duration
-	RecoveryInitialInterval     time.Duration
-	RecoveryBackoffMultiplier   float64
-	RecoveryMaxInterval         time.Duration
-	RecoveryRestartWait         time.Duration
+	RecoveryEnabled           bool
+	RecoveryGracePeriod       time.Duration
+	RecoveryInitialInterval   time.Duration
+	RecoveryBackoffMultiplier float64
+	RecoveryMaxInterval       time.Duration
+	RecoveryRestartWait       time.Duration
+	// UsageFlushEvery is how often token usage is written; zero is every minute.
+	UsageFlushEvery             time.Duration
 	StaleCheckInterval          time.Duration
 	StaleAfter                  time.Duration
 	ServerDialReconnectInterval time.Duration

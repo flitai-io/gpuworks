@@ -1495,8 +1495,10 @@ var migrations = []migration{
 	{Version: 351, Name: "compute_container_networks", Apply: addComputeContainerNetworks},
 	{Version: 352, Name: "compute_container_privileged", Apply: addComputeContainerPrivileged},
 	{Version: 353, Name: "compute_container_sets", Apply: addComputeContainerSets},
-	{Version: 354, Name: "instance_drain_deadlines", Apply: addInstanceDrainDeadlines},
-	{Version: 355, Name: "pd_gpu_reservations", Apply: addPDGPUReservations},
+	{Version: 354, Name: "api_key_lifecycle", Apply: addAPIKeyLifecycle},
+	{Version: 355, Name: "api_key_secret_version", Apply: addAPIKeySecretVersion},
+	{Version: 356, Name: "instance_drain_deadlines", Apply: addInstanceDrainDeadlines},
+	{Version: 357, Name: "pd_gpu_reservations", Apply: addPDGPUReservations},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to
