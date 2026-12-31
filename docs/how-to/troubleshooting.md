@@ -1343,6 +1343,10 @@ agent 每 15 秒检查一次运行中实例的容器。被 `docker stop`、进�
 
 SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的请求，调度器忙于长 prefill 时迟迟不返回。平台为每个 SGLang 实例设置 `SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0`，让 `/health` 不经过调度器；启动阶段它仍要等引擎自身的预热生成完成才返回 200，所以就绪判断不受影响。调度器本身卡死由 SGLang 的 `--watchdog-timeout` 结束进程，再按上一节的容器退出处理。部署的环境变量可以覆盖或删除这项设置。
 
+在 Blackwell（`sm_120`）上使用旧镜像或自定义内核时，`/health` 可能返回 HTTP 200，推理请求却返回 HTTP 500。
+开启部署健康检查后，GPUWorks 会定期发送最小真实推理请求（聊天/补全类为 `max_tokens: 1`，其他模态按各自最小请求）来暴露这类错误（部署健康检查仅上报状态，不会自动重启或摘除路由）；[另存为模板](save-deployment-as-template.md)时的实时探测也能发现。
+可向 `/v1/chat/completions` 发送真实请求确认，或升级到兼容 Blackwell 的 runner 镜像。
+
 ### 修复后重试
 
 平台通过 controller 重建实例，容器使用 `--restart no`，不依赖 Docker 重启策略。
@@ -1529,6 +1533,9 @@ server 停机错过的计划只补 12 小时内最新的一次。计划的 `next
    跨架构的张量并行已知会卡在引擎初始化：vLLM 0.34 上 sm_86 的 rank 打印 `SymmMemCommunicator: Device capability 8.6 not supported`，
    sm_90 的 rank 一直等它，leader 停在 `waiting for engine health … result=connection_refused`，直到启动超时才失败。
    换成同一架构的节点，或只用流水线并行切分模型。
+8. 昇腾 910C 的节点间 RoCE 物理链路不通（`hccn_tool -i <id> -link -g` 显示 `DOWN`）：先修复 RoCE 链路，或按[配置网络](configure-networks.md)将 910C 节点接入加速器 HCCS（`accelerator_hccs`）或加速器 UB（`accelerator_ub`）参数网络。
+   GPUWorks 对昇腾多机跨机 TP/DP 强制要求共享加速器参数网络，不接受退回普通主机以太网（会返回 `COMPUTE_NETWORK_ACCELERATOR_REQUIRED`；仅机内 TP、跨机纯 PP 且 `DP=1` 时允许使用主机以太网，见[配置网络](configure-networks.md)）；
+   多机容器（含 Kubernetes 多机 Pod）统一使用 `hostNetwork: true` 看到宿主机网卡而非容器内 `eth0`，且各 rank 的引导网卡/地址（`HCCL_SOCKET_IFNAME` / `HCCL_IF_IP`）由平台按参数网络的逐节点引导配置注入，不要在部署环境变量里手写固定 `HCCL_IF_IP`（否则会覆盖到所有 rank 导致冲突）。
 
 ### 多机启动时 leader 一直等待健康检查
 
@@ -1537,13 +1544,16 @@ leader 日志每 60 秒打印一行 `shm_broadcast.py … No available shared me
 
 **说明**：follower 的「容器已启动」只表示它的容器在运行，不表示整组就绪；整组就绪看 rank 0 的健康检查。
 `shm_broadcast` 这一行是 vLLM 的 INFO 日志：rank 0 要广播下一步，而某个 rank 还在编译或捕获 CUDA graph，没读走上一块。
-它不是共享内存不够，调大 `/dev/shm` 或改 `--ipc=host` 不会改变它。
+只要各 rank 仍在推进，它本身不是共享内存不够，调大 `/dev/shm` 或改 `--ipc=host` 不会加快编译或捕获。
+
+在没有 NVLink 的 PCIe GPU（如 RTX PRO 6000、RTX 5090、RTX 5060 Ti）上，或 TP 规模较大时，
+`shm_broadcast.py`（固定 `max_chunks=10`）也可能在捕获 CUDA graph 阶段长时间卡住甚至死锁。
 
 **确认与处理**
 
 - 打开各 rank 的日志，找最慢的那个：它通常还在 `torch.compile` 或 `Capturing CUDA graphs`。多机时 CUDA graph 的每个尺寸都要跨节点通信，比单机慢得多。
 - 对比同一模型在该节点上单机启动的耗时。单机也慢时是节点本身的问题（GPU 状态异常、驱动不响应），先修节点。
-- 需要缩短启动时间时，打开 `enforce_eager` 跳过 CUDA graph 捕获。
+- 需要缩短启动时间或在 CUDA graph 捕获阶段卡住时，打开 `enforce_eager`（命令行参数 `--enforce-eager`）跳过 CUDA graph 捕获。GPUWorks 对 vLLM/SGLang 默认挂载 **16 GiB** `/dev/shm`（区别于原生 Docker/Kubernetes 容器默认的 64 MiB）；若日志同时出现 `/dev/shm` 空间不足，再检查是否被自定义参数改小，或 `--ipc=host` 指向了过小的宿主机 `/dev/shm`。
 - 在启动超时之内仍在推进就继续等；超时后整代失败，失败原因会附上其他 rank 最后的输出，按其中的报错处理。
 
 ## 反代后流式输出被攒批，或长请求被截断

@@ -1341,6 +1341,10 @@ While the container is running, the agent also requests the engine's health endp
 
 SGLang's default `/health` submits a request that generates a single token to the scheduler, and it does not return while the scheduler is busy with a long prefill. The platform sets `SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0` for every SGLang instance so that `/health` bypasses the scheduler; during startup it still returns 200 only after the engine's own warmup generation completes, so readiness is unaffected. A hung scheduler is ended by SGLang's `--watchdog-timeout`, which terminates the process; that is then handled as the container exit in the previous section. A deployment's environment variables can override or remove this setting.
 
+On Blackwell (`sm_120`) GPUs with older images or custom kernels, `/health` can return HTTP 200 while inference requests fail with HTTP 500.
+Enabling the deployment health check sends a minimal live inference request periodically (`max_tokens: 1` for chat/completions, or the corresponding minimal request for other modalities) to surface such failures (deployment health checks only report status and do not auto-restart or remove the instance from routing); the live probe in [Save as Template](save-deployment-as-template.md) catches this as well.
+Verify with a real request to `/v1/chat/completions`, or upgrade to a Blackwell-compatible runner image.
+
 ### Retry After Fixing the Cause
 
 The platform recreates instances through the controller. Containers use `--restart no` and do not rely on Docker restart policies.
@@ -1527,6 +1531,9 @@ For the rules and the undo, see [Reschedule Replicas on Node Loss](node-failover
    Tensor parallelism across architectures is known to hang during engine initialization: on vLLM 0.34 the sm_86 rank prints `SymmMemCommunicator: Device capability 8.6 not supported`,
    the sm_90 rank keeps waiting for it, and the leader stays at `waiting for engine health … result=connection_refused` until the start timeout fails it.
    Use nodes of one architecture, or split the model by pipeline parallelism only.
+8. Ascend 910C inter-node RoCE physical link is `DOWN` (`hccn_tool -i <id> -link -g`): repair the RoCE link, or connect the 910C nodes to an Accelerator HCCS (`accelerator_hccs`) or Accelerator UB (`accelerator_ub`) parameter network (see [Configure Networks](configure-networks.md)).
+   GPUWorks requires a shared accelerator parameter network for multi-node Ascend cross-host TP/DP and refuses fallback to host Ethernet (`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`; host Ethernet is only allowed when TP stays intra-node and only PP spans hosts with `DP=1`, see [Configure Networks](configure-networks.md)).
+   Multi-node containers (including Kubernetes multi-node Pods) run with `hostNetwork: true` and see host interfaces rather than container `eth0`; per-rank bootstrap settings (`HCCL_SOCKET_IFNAME` and, where applicable, `HCCL_IF_IP`) are injected from the parameter network's per-node bootstrap configuration, so do not hardcode `HCCL_IF_IP` in deployment env (which applies identically to every rank and breaks HCCL).
 
 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup
 
@@ -1535,13 +1542,16 @@ the leader's log prints `shm_broadcast.py … No available shared memory broadca
 
 **What it means**: A follower's "Container up" says only that its container is running, not that the group is ready; the group is ready when rank 0's health check passes.
 The `shm_broadcast` line is a vLLM INFO log: rank 0 wants to broadcast the next step while some rank is still compiling or capturing CUDA graphs and has not read the previous block.
-It is not a shortage of shared memory; a larger `/dev/shm` or `--ipc=host` does not change it.
+While ranks are still progressing, this line by itself is not a shortage of shared memory; a larger `/dev/shm` or `--ipc=host` does not speed up compilation or capture.
+
+On non-NVLink PCIe GPUs (such as RTX PRO 6000, RTX 5090, or RTX 5060 Ti) or at high tensor parallelism,
+`shm_broadcast.py` (fixed `max_chunks=10`) can also stall or deadlock during CUDA graph capture.
 
 **Confirm and resolve**
 
 - Open each rank's log and find the slowest one: it is usually still in `torch.compile` or `Capturing CUDA graphs`. Across nodes, every CUDA graph size communicates between nodes, which is much slower than on one node.
 - Compare with a single-node start of the same model on that node. If it is slow there too, the node itself is the problem (a GPU in a bad state, an unresponsive driver); fix the node first.
-- To shorten startup, turn on `enforce_eager` to skip CUDA graph capture.
+- To shorten startup or avoid CUDA graph capture stalls, turn on `enforce_eager` (`--enforce-eager`) to skip CUDA graph capture. GPUWorks defaults `/dev/shm` to **16 GiB** for vLLM and SGLang (unlike raw Docker/Kubernetes containers, which default to 64 MiB); if logs also show `/dev/shm` exhaustion, check whether custom overrides reduced `/dev/shm` or `--ipc=host` points to a small host `/dev/shm`.
 - While it keeps progressing within the start timeout, keep waiting. When the timeout ends the generation, its failure carries the other ranks' last output; act on the error shown there.
 
 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests
@@ -1815,7 +1825,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
 
-<!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->
+<!-- translation-source-sha256: 17a9fa962736bddd3009b298c4b99f58f809955bab2ad51982f4e3a450c5a39c ### Engine Stops Responding After Reaching Running -->
 
 <!-- translation-source-sha256: f686d1c10d0fb4cf01ae6257d53663d9b04b0be264330ef65b999e9cc91556fb ### Retry After Fixing the Cause -->
 
@@ -1829,9 +1839,9 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
 
-<!-- translation-source-sha256: ae673af7f342e0f6b108468791ff3f969cd1be88b80e873d0ee414501a74e428 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
+<!-- translation-source-sha256: 2279e853d55785bdba1d822dd56ac3b398429595be85f05fff374bed30d40520 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
 
-<!-- translation-source-sha256: e780e1f5d5637f9c0748625d7ad3f123ac3d4b4c5448750d68fc321d1bf2cea3 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
+<!-- translation-source-sha256: e1636e9fd1acb1ca4f8f1276c10ba07ef443b6cbb1d5b3bffeed3e03c72cadba ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
 
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
 
