@@ -17,18 +17,27 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
 
 func newSessionRouter(t *testing.T) (*store.Store, *auth.TokenSigner, http.Handler) {
 	t.Helper()
-	st, err := store.Open(filepath.Join(t.TempDir(), "session.db"), bus.New())
+	return newSessionRouterOn(t, memdb.DSN(t, ""))
+}
+
+func newFileSessionRouter(t *testing.T) (*store.Store, *auth.TokenSigner, http.Handler) {
+	t.Helper()
+	return newSessionRouterOn(t, filepath.Join(t.TempDir(), "session.db"))
+}
+
+func newSessionRouterOn(t *testing.T, dsn string) (*store.Store, *auth.TokenSigner, http.Handler) {
+	t.Helper()
+	st, err := store.Open(dsn, bus.New())
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = st.Close() })
-	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
-		t.Fatal(err)
-	}
+	_ = ensureTestAdmin(t, st, "admin", "gpuworks-test-password-2026")
 	signer, err := auth.NewTokenSigner("session-test-secret", 24*time.Hour)
 	if err != nil {
 		t.Fatal(err)

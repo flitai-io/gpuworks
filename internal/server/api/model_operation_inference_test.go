@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/pkg/model/modelmetadata"
 )
 
@@ -33,7 +33,7 @@ func TestDirectoryModelOperationInference(t *testing.T) {
 	}
 	for _, fixture := range fixtures {
 		t.Run(fixture.Name, func(t *testing.T) {
-			st, err := store.Open(filepath.Join(t.TempDir(), "models.db"), bus.New())
+			st, err := store.Open(memdb.DSN(t, "models"), bus.New())
 			if err != nil {
 				t.Fatal(err)
 			}

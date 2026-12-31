@@ -1761,6 +1761,13 @@ func migrateDB(db *gorm.DB, migrationList []migration) error {
 	if err := db.AutoMigrate(&SchemaMigration{}); err != nil {
 		return err
 	}
+	var recorded []SchemaMigration
+	if err := db.Select("version", "name").Find(&recorded).Error; err != nil {
+		return err
+	}
+	if allMigrationsRecorded(recorded, migrationList) {
+		return nil
+	}
 	for i, m := range migrationList {
 		moved, err := relocateCommunityFrom335(db, migrationList[i:])
 		if err != nil {
@@ -1813,6 +1820,27 @@ func migrateDB(db *gorm.DB, migrationList []migration) error {
 		}
 	}
 	return nil
+}
+
+// allMigrationsRecorded reports whether every step in list is already recorded
+// under its exact expected name and no community pilot relocation is pending.
+func allMigrationsRecorded(recorded []SchemaMigration, list []migration) bool {
+	if len(recorded) < len(list) {
+		return false
+	}
+	byVersion := make(map[int]string, len(recorded))
+	for _, r := range recorded {
+		byVersion[r.Version] = r.Name
+	}
+	if byVersion[335] == communityCatalogMarker {
+		return false
+	}
+	for _, m := range list {
+		if name, ok := byVersion[m.Version]; !ok || name != m.Name {
+			return false
+		}
+	}
+	return true
 }
 
 // applyMigration runs both the schema change and its marker insert in one

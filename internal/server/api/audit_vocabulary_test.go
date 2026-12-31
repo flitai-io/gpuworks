@@ -2,6 +2,7 @@ package api
 
 import (
 	"slices"
+	"sort"
 	"strings"
 	"testing"
 
@@ -43,21 +44,28 @@ func TestTheAuditVocabularyCoversWhatIsRecorded(t *testing.T) {
 			t.Errorf("%s %s: %s on %q is not in the vocabulary", method, pattern, action, kind)
 		}
 	}
-	for route, cases := range auditCases {
+	routes := make([]string, 0, len(auditCases))
+	for route := range auditCases {
+		routes = append(routes, route)
+	}
+	sort.Strings(routes)
+	for _, route := range routes {
 		method, pattern, _ := strings.Cut(route, " ")
-		for _, c := range cases {
+		for _, c := range auditCases[route] {
 			action := c.action
 			if action == "" {
 				action = auditRouteAction(method, pattern)
 			}
-			if object := newAuditCaseRun(t, route, c).object; !inVocabulary(v, action, object.kind) {
-				t.Errorf("%s: %s on %q is not in the vocabulary", route, action, object.kind)
-			}
-			for _, also := range c.also {
-				if !inVocabulary(v, action, also.kind) {
-					t.Errorf("%s: %s on %q is not in the vocabulary", route, action, also.kind)
+			t.Run(strings.TrimSpace(route+" "+c.storage), func(t *testing.T) {
+				if object := newAuditCaseRun(t, route, c).object; !inVocabulary(v, action, object.kind) {
+					t.Errorf("%s: %s on %q is not in the vocabulary", route, action, object.kind)
 				}
-			}
+				for _, also := range c.also {
+					if !inVocabulary(v, action, also.kind) {
+						t.Errorf("%s: %s on %q is not in the vocabulary", route, action, also.kind)
+					}
+				}
+			})
 		}
 	}
 	for _, name := range auth.AuditOnlyActions() {

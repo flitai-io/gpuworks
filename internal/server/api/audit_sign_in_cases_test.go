@@ -36,11 +36,7 @@ func signInAccount(t *testing.T, st *store.Store, slug, username string) *store.
 		}
 		tenant = created.Tenant.ID
 	}
-	hash, err := auth.HashPassword(testPassword)
-	if err != nil {
-		t.Fatal(err)
-	}
-	u := &store.User{TenantID: tenant, Username: username, Role: "user", PasswordHash: hash}
+	u := &store.User{TenantID: tenant, Username: username, Role: "user", PasswordHash: testPasswordHash(t, testPassword)}
 	if err := st.DB().Create(u).Error; err != nil {
 		t.Fatal(err)
 	}
