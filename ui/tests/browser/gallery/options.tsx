@@ -8,6 +8,8 @@ import DeployWeightSourceFields from "@/pages/deploy/DeployWeightSourceFields";
 import DeployImageRow from "@/pages/deploy/DeployImageRow";
 import ReplicaCascade from "@/pages/ReplicaCascade";
 import { deploymentReplicaGroups } from "@/pages/replicaGroups";
+import type { Column } from "@tanstack/react-table";
+import { ColumnFilter } from "@/ui-kit/ColumnFilter";
 import SettingsSearchBox from "@/pages/settings/SettingsSearchBox";
 import { SSHKeySelect } from "@/pages/computeContainers/SSHKeySelect";
 import NodeRequirementsSelect from "@/pages/settings/pull/NodeRequirementsSelect";
@@ -16,6 +18,7 @@ import "@/pages/deploy/deployWizard.css";
 import "@/pages/deploy/deployWizardResponsive.css";
 import { Sample, full, words } from "./sample";
 
+const noop = () => {};
 const ids = Array.from({ length: MODEL_PICKER_PAGE_SIZE }, (_, i) => i + 1);
 const revision = "0123456789abcdef0123456789abcdef01234567";
 const createdAt = "2026-12-01T00:00:00Z";
@@ -51,6 +54,10 @@ export function installOptionData() {
   };
 }
 
+const nodeFilter = { getFilterValue: () => ["2"], setFilterValue: noop } as unknown as Column<unknown, unknown>;
+const nodeNames = ids.map(id => ({
+  value: String(id), label: id % 3 === 0 ? `node-${id}` : id % 3 === 1 ? `${id} ${words.long}` : `gpu${id}${"productionacceleratorcluster".repeat(3)}`,
+}));
 const sshKeys = ids.map(id => ({
   id, name: id % 2 ? `laptop-${id}` : `${id}-${words.long}`, public_key: "", created_at: createdAt,
   fingerprint: `SHA256:${"uNiVztksCsDhcc0u9e8BgrJXVGDcLZ5"}${String(id).padStart(12, "0")}`,
@@ -82,7 +89,6 @@ const dep: Deployment = {
   health_checkable: false,
 };
 const replicas = deploymentReplicaGroups(dep);
-const noop = () => {};
 
 function Records() {
   return <ReplicaCascade dep={dep} replicas={replicas} replica={replicas[0]} filter="all" visible={instances}
@@ -113,5 +119,8 @@ export function OptionSamples() {
     <Sample id="options/ssh-key" open input><div style={full}>
       <SSHKeySelect aria-label={words.name} keys={sshKeys} value={[]} onChange={noop} onAdded={noop} />
     </div></Sample>
+    <Sample id="options/column-filter" open>
+      <ColumnFilter column={nodeFilter} title={words.name} options={nodeNames} clearLabel={words.stopped} search={words.name} />
+    </Sample>
   </MemoryRouter>;
 }

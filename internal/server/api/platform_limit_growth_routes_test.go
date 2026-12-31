@@ -136,6 +136,8 @@ served POST /api/v1/ai/ask
 served POST /api/v1/ai/configs
 served POST /api/v1/ai/configs/test
 served POST /api/v1/apikeys
+served POST /api/v1/apikeys/{prefix}/enable
+served POST /api/v1/apikeys/{prefix}/rotate
 served POST /api/v1/auth/activity
 served POST /api/v1/auth/login
 served POST /api/v1/auth/login/mfa
@@ -302,6 +304,7 @@ served POST /serve/*
 served POST /v1/*
 served PUT /*
 served PUT /api/v1/access-address
+served PUT /api/v1/apikeys/{prefix}/name
 served PUT /api/v1/apikeys/{prefix}/priority
 served PUT /api/v1/apikeys/{prefix}/scope
 served PUT /api/v1/compute-container-policy

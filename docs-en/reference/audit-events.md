@@ -85,7 +85,7 @@ The actor is the administrator and the object is the account that was changed. T
 | `users.grant_admin`, `users.revoke_admin` | The account was made an administrator of its tenant, or no longer is one. Nothing is recorded when it already was so |
 | `users.reset_password` | The password of the account was reset |
 | `users.reset_mfa` | The second factors of the account were removed. Nothing is recorded when it had none |
-| `users.revoke_api_keys` | All API keys of the account were revoked: one event, however many there were. Nothing is recorded when there was none to revoke |
+| `users.revoke_api_keys` | One event if any active key was revoked or the account lost self-service recovery, even when the newly revoked count is zero |
 | `users.set_display_name` | The display name of the account changed. Nothing is recorded when it is the same as before |
 | `users.link_identity`, `users.unlink_identity` | An external identity was linked or unlinked |
 | `users.set_compute_container_quota`, `users.reset_compute_container_quota` | The account was given a compute container quota of its own, or went back to the site default |
@@ -141,10 +141,13 @@ The event is filed in the credential's tenant:
 |---|---|---|
 | `platform_token` | `platform_tokens.manage` | A platform token was created or revoked. The object identifier is the token id and the name is the token name; the token value, its hash and its prefix are not written to any column |
 | `api_key` | `apikeys.manage` | An API key was created (including with a priority binding), its scope changed, or it was revoked. The object identifier is the key prefix and the name is the key name; the full key and its hash are not written to any column |
+| `api_key` | `apikeys.rename` | Renamed the token. No event for an unchanged name |
+| `api_key` | `apikeys.enable` | Re-enabled the current credential. No event if already enabled |
+| `api_key` | `apikeys.rotate` | Two events share one `request_id`, first for the retired prefix and then for the new one. Follow the pair to trace a rotation even when names match |
 | `api_key` | `priority_classes.assign` | The priority binding of an API key changed |
 
 - Creating an API key with a priority binding runs in one transaction: an invalid priority creates no key and leaves one refused event; a valid one leaves one `ok` event of `apikeys.manage`.
-- Setting the same scope or priority again, revoking an already revoked API key, or a concurrent delete of a platform token that is already gone leaves no event.
+- Setting the same scope or priority again, repeating a revocation without changing recovery rights, or a concurrent delete of a platform token that is already gone leaves no event.
 - A refused or failed request is filed in the actor's own tenant, as described [above](#被拒绝与失败的请求); a request with a full API key pasted into the path has no object.
 
 ## System sources
@@ -266,7 +269,7 @@ Audit retention days are stored in the dedicated setting key `audit_retention_da
 
 - **Age trimming**: deletes only from the oldest end in ascending `id`, at most 200 rows per transaction, stopping at the first row that has not expired. A row behind it with an earlier `at` (written after a backward clock jump) waits until the earlier row expires. The last row of the chain is never deleted. A row whose `at` is more than an hour ahead of now is deleted together with expired rows that follow it, and kept when none follow.
 - **Clock-jump guard**: on Linux the leader compares wall time against `CLOCK_BOOTTIME` (which includes suspend time). If wall time advances more than an hour ahead of elapsed boot time within a term, age trimming pauses and reports `AUDIT_TRIM_PAUSED{clock_jump_seconds}` in both retention status and logs until the skew drops within an hour, a new term begins, or 24 steady hours elapse and reset the baseline.
-- **Size trimming and warnings**: core constants `AuditMaxRows = 500,000` and `AuditWarnRows = 350,000` (measured on the real 9-index schema at ~433 B/row realistic and ~2.77 KB/row long-text so the database stays under the 1 GiB cluster offline backup limit). Reaching the warning line surfaces `AUDIT_SIZE_NEAR_LIMIT{rows, limit_rows}`. When rows still exceed the cap after age trimming (or while age trimming is paused for clock skew), full 200-row batches are deleted from the oldest end until rows are at or below the cap, writing `audit.trim_size` anchors and surfacing `AUDIT_TRIMMED_EARLY{retention_days, kept_days, last_trim_at}` for the configured retention window. Storage without `TrimBySize` omits row limits and row/byte estimates.
+- **Size trimming and warnings**: core constants `AuditMaxRows = 500,000` and `AuditWarnRows = 350,000` (measured on the real 9-index schema at ~433 B/row realistic and ~2.77 KB/row long-text so the database stays under the 3 GiB limit of a cluster backup). Reaching the warning line surfaces `AUDIT_SIZE_NEAR_LIMIT{rows, limit_rows}`. When rows still exceed the cap after age trimming (or while age trimming is paused for clock skew), full 200-row batches are deleted from the oldest end until rows are at or below the cap, writing `audit.trim_size` anchors and surfacing `AUDIT_TRIMMED_EARLY{retention_days, kept_days, last_trim_at}` for the configured retention window. Storage without `TrimBySize` omits row limits and row/byte estimates.
 - **Anchors and damage**: each batch appends one anchor in the same transaction (`system`/`retention`, action `audit.trim` or `audit.trim_size`, object set to the last deleted row, `anchor_hash` set to its `hash`). Before deleting, the batch is re-verified against the prior anchor; on mismatch, deletion proceeds but the anchor records `result = failed` and `code = AUDIT_CHAIN_BROKEN`, which verification lists separately.
 
 ## Streaming export and restore marker
@@ -294,13 +297,13 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 6007dd12469639c5f5836e1aaf26f0d9f0e21cfd31d838dc2c54f672f8936db0 ## What users change of their own account -->
 
-<!-- translation-source-sha256: c7e1ac62e8e8a1db88b51b98cf0c610a7adf927fad433d76be3aff011f9e8bfc ## What administrators change of accounts -->
+<!-- translation-source-sha256: d4e6adc8c4b9d93e991a244c85e72738a8c93e98ff90ddb53553faf0174894ea ## What administrators change of accounts -->
 
 <!-- translation-source-sha256: 8cd8f6f191cbda5231f4c4498b9f3aa0808e397263dffc80403de3a9889943fc ## External identities and directory sync -->
 
 <!-- translation-source-sha256: d464bd6ce5a4c5f3cddd5b295975d159ce1c499c5c624143cd757e166b61ab96 ## What platform administrators change of tenants -->
 
-<!-- translation-source-sha256: 6a21739f8c6611e0b3008651a6168602ba711ce749e56766fa304b21d2e4b0f5 ## Platform tokens and API keys -->
+<!-- translation-source-sha256: 2b4cb795dc2bb899ba7e42be346158065be0c37889fe9e6061294f92033e1ce0 ## Platform tokens and API keys -->
 
 <!-- translation-source-sha256: a747c116e457bb34c0ec44882c1c7026ab542ca20065f1eb03c7261dd4972817 ## System sources -->
 
@@ -314,7 +317,7 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 397a1c57775070a2da33292028741910ff363d9dfdf5bddaf62fd90959d1538d ## Rows with a wrong storage class -->
 
-<!-- translation-source-sha256: 4ca6d0b9d94316af4e4292ff3a09b6a06702ab6d2152a47b66d29f8e06432bb4 ## Pruning -->
+<!-- translation-source-sha256: cdd01858ab3bc180a54aa226f27e37e375ef9a333294286abf32b244c28179d9 ## Pruning -->
 
 <!-- translation-source-sha256: 4ecec3147f394dabeb658a7836ed27e4e170dcf5c4d85ed8db1581e5622eeb15 ## Streaming export and restore marker -->
 

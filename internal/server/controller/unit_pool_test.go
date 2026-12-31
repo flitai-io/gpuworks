@@ -3,6 +3,7 @@ package controller
 import (
 	"context"
 	"fmt"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -168,9 +169,13 @@ func TestPoolEmptySaysWhyThePinnedNodeIsExcluded(t *testing.T) {
 // poolTrialBudget candidates and says so; the next pass plans the next ones
 // instead of the same best few again; and a node with room is found in one
 // trial because the bulk ranking puts it first.
+//
+// A fleet-scale case: the nightly l2-fleet-redeploy-churn job runs it.
+//
+//	make test-fleet-scale-in-process
 func TestPoolPassIsBoundedAtAThousandNodes(t *testing.T) {
-	if testing.Short() {
-		t.Skip("seeds a thousand nodes")
+	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
+		t.Skip("fleet-scale case; make test-fleet-scale-in-process runs it")
 	}
 	const nodeCount, perNode, gpus = 1000, 3, 4
 	st, err := store.Open(memdb.DSN(t, "pool_thousand"), bus.New())

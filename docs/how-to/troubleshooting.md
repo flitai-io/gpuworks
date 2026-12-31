@@ -1421,6 +1421,8 @@ SGLang 默认的 `/health` 会向调度器提交一个只生成 1 个 token 的�
 并非固定使用 NVIDIA 后端。显式指定后端会限定该后端；给了后端却没给正数 `vram_limit_gib` 时，
 报 `partition_backend requires a positive vram_limit_gib`，应先修正配置。
 
+**NVIDIA dGPU（`libvgpu.so`）与跨节点 NCCL 触发 `DGPU_ILLEGAL_DEVICE_ID`**：在注入 `libvgpu.so` 时，跨节点 NCCL 若走 CUDA VMM（`cuMemCreate`），可能触发 `HAMI-core ERROR (...): Illegal device id` 并段错误退出。agent 在注入 `libvgpu.so` 时默认补充 `NCCL_CUMEM_ENABLE=0` 与 `NCCL_CUMEM_HOST_ENABLE=0`（整卡模式不注入，用户显式覆写的环境变量保持不变）；若部署或模板把它们显式设回 `1` 并触发 `DGPU_ILLEGAL_DEVICE_ID`，请移除覆写或改用整卡部署。
+
 ## sleep / wake 失败
 
 **现象**：点「休眠」「唤醒」报错，或实例在休眠 / 唤醒后变 `failed`。
@@ -1531,7 +1533,7 @@ server 停机错过的计划只补 12 小时内最新的一次。计划的 `next
 ### 多机启动时 leader 一直等待健康检查
 
 **现象**：follower 已显示「容器已启动」，leader 停在 `waiting for engine health … result=connection_refused` 很久；
-leader 日志每 60 秒打印一行 `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds`。
+leader 日志每 60 秒打印一行 `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds`；若实例在初始化完成前退出或启动超时且日志中没有其他具体报错，平台会将其归类为 `SHM_BROADCAST_STALL`。
 
 **说明**：follower 的「容器已启动」只表示它的容器在运行，不表示整组就绪；整组就绪看 rank 0 的健康检查。
 `shm_broadcast` 这一行是 vLLM 的 INFO 日志：rank 0 要广播下一步，而某个 rank 还在编译或捕获 CUDA graph，没读走上一块。

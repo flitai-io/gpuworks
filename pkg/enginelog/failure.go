@@ -14,6 +14,7 @@ import (
 const (
 	CodeGLIBCTooOld             = "GLIBC_TOO_OLD"
 	CodeDGPUMemoryLimit         = "DGPU_MEMORY_LIMIT_EXCEEDED"
+	CodeDGPUIllegalDeviceID     = "DGPU_ILLEGAL_DEVICE_ID"
 	CodeHygonDriverLibMissing   = "HYGON_DRIVER_LIB_MISSING"
 	CodeKVCacheInsufficient     = "KV_CACHE_INSUFFICIENT"
 	CodeKVOffloadUnsupported    = "KV_OFFLOAD_UNSUPPORTED"
@@ -21,6 +22,7 @@ const (
 	CodeKVOffloadHMAConflict    = "KV_OFFLOAD_HMA_CONFLICT"
 	CodeCUDAOOM                 = "CUDA_OOM"
 	CodeSHMInsufficient         = "SHM_INSUFFICIENT"
+	CodeSHMBroadcastStall       = "SHM_BROADCAST_STALL"
 	CodeNCCLFailure             = "NCCL_FAILURE"
 	CodeDiskFull                = "DISK_FULL"
 	CodePortInUse               = "PORT_IN_USE"
@@ -104,6 +106,10 @@ func (c Cause) Fallback() string {
 		return "failed to allocate " + allocationSize(c.NeededBytes) + " of pinned host memory (" + c.NativeCode + ")"
 	case CodeGLIBCTooOld:
 		return "container glibc too old: missing " + c.GLIBC + "; Ascend dGPU images require glibc 2.33 or newer"
+	case CodeDGPUIllegalDeviceID:
+		return "dGPU interposer (HAMi-core libvgpu.so) rejected a CUDA device ID (often NCCL cuMemCreate); set NCCL_CUMEM_ENABLE=0 and NCCL_CUMEM_HOST_ENABLE=0 or run on whole GPUs"
+	case CodeSHMBroadcastStall:
+		return "vLLM shared memory broadcast stalled while waiting for another rank during startup or CUDA graph capture; inspect all ranks' logs, pass --enforce-eager, or raise start_timeout_sec"
 	case CodeDGPUMemoryLimit:
 		text := "dGPU memory limit reached"
 		if c.Device >= 0 {
@@ -141,6 +147,13 @@ type signature struct {
 	// match fires on any line it matches unless exclude also matches it.
 	match   *regexp.Regexp
 	exclude *regexp.Regexp
+	// clearedBy suppresses this signature when any line after the newest
+	// matching line shows the engine got past the transient condition (for
+	// example, a slow-startup INFO notice followed by startup completion).
+	clearedBy *regexp.Regexp
+	// onlyIfNoOtherCause suppresses an INFO stall symptom when a concrete
+	// failure signature has already matched the same log.
+	onlyIfNoOtherCause bool
 	// params returns false when a line matches the pattern but its values
 	// do not support the diagnosis.
 	params func(match []string, c *Cause) bool
@@ -215,6 +228,14 @@ var signatures = []signature{
 			return c.NeededBytes > c.LimitBytes
 		},
 		hypothesis: "The engine ran into the instance's dGPU memory limit: the interposer refused an allocation past it, or the engine found less memory than it needs on a device the limit sizes. Compare the limit with the weights per GPU plus KV cache; fixes are a larger dGPU memory limit, a lower gpu_memory_utilization or max_model_len, or a whole GPU.",
+	},
+	{
+		// HAMi-core (libvgpu.so) aborts with "Illegal device id" followed by a
+		// segfault when cross-node NCCL allocates via CUDA VMM (cuMemCreate)
+		// under LD_PRELOAD=libvgpu.so.
+		code:       CodeDGPUIllegalDeviceID,
+		match:      regexp.MustCompile(`(?i)HAMI-core ERROR[^\n]*Illegal device id`),
+		hypothesis: "The dGPU interposer (HAMi-core libvgpu.so) rejected a CUDA device ID, typically when cross-node NCCL invokes CUDA VMM cuMemCreate under LD_PRELOAD=libvgpu.so. Check that NCCL_CUMEM_ENABLE=0 and NCCL_CUMEM_HOST_ENABLE=0 are set (and not overridden to 1), or deploy with whole GPUs instead of dGPU slicing.",
 	},
 	{
 		code:       CodeHygonDriverLibMissing,
@@ -317,6 +338,18 @@ var signatures = []signature{
 		match:      re(`Repository Not Found|GatedRepoError|gated repo|401 Client Error|403 Client Error|LocalEntryNotFoundError|couldn't connect to 'https://huggingface\.co'|huggingface\.co.*(timed out|Max retries|Connection)`),
 		hypothesis: "Downloading from the model hub failed: a wrong repository id, a gated model without an accepted license/token, or no network route to the hub. Check the repository id, token and the node's network/proxy.",
 	},
+	{
+		// vLLM's shm_broadcast prints this INFO line whenever rank 0 waits 60s
+		// for a peer rank to consume the previous broadcast slot (it is not a
+		// /dev/shm size shortage). Keep it last with onlyIfNoOtherCause so a
+		// concrete error (such as NCCL_FAILURE or CUDA_OOM) is reported as the
+		// root cause, and clear it once engine init or server startup finishes.
+		code:               CodeSHMBroadcastStall,
+		match:              re(`No available shared memory broadcast block found in 60 seconds`),
+		clearedBy:          re(`init engine \(.*\) took|Starting vLLM server on|Application startup complete\.|Uvicorn running on`),
+		onlyIfNoOtherCause: true,
+		hypothesis:         "vLLM's shared-memory broadcast queue stalled while waiting for another rank to finish compiling or capturing CUDA graphs (this is not a /dev/shm shortage). Inspect all ranks' logs to find the slowest or failed rank, pass --enforce-eager to skip CUDA graph capture, or raise start_timeout_sec if ranks are still progressing.",
+	},
 }
 
 // noOutputHypothesis is CodeNoOutput's: it has no line to match.
@@ -355,6 +388,9 @@ func Hypothesis(code string) string {
 func Match(lines []string) []Cause {
 	var out []Cause
 	for _, s := range signatures {
+		if s.onlyIfNoOtherCause && len(out) > 0 {
+			continue
+		}
 		var ev []Evidence
 		c := Cause{Code: s.code}
 		for i, line := range lines {
@@ -372,6 +408,19 @@ func Match(lines []string) []Cause {
 		}
 		if len(ev) == 0 {
 			continue
+		}
+		if s.clearedBy != nil {
+			lastIdx := ev[len(ev)-1].Index
+			cleared := false
+			for i := lastIdx + 1; i < len(lines); i++ {
+				if s.clearedBy.MatchString(lines[i]) {
+					cleared = true
+					break
+				}
+			}
+			if cleared {
+				continue
+			}
 		}
 		if len(ev) > MaxEvidence {
 			ev = ev[len(ev)-MaxEvidence:]

@@ -13,7 +13,7 @@ No node is open by default. Go to **Settings → Compute containers**:
    - **TCP port entry**: only when users have to connect to a database or the like in a container directly; off by default. Whoever reaches the address can connect.
 3. Allow these ports in the firewall.
 
-To make the images users save available on every node, enter a repository such as `registry.example.com/team/saved` under **Image registry**, and add a login with the right to push for this host under **Settings → Online pulls → Credentials**. The platform neither creates the repository nor removes images from it.
+To make the images users save available on every node, enter a repository such as `registry.example.com/team/saved` under **Image registry**, save it, choose **Add credential** and enter an account with the right to push. **Test login** then checks the user name and password, not the right to push. This is the same credential as under **Settings → Online pulls → Credentials**: a host has one, for pulls and pushes. The platform neither creates the repository nor removes images from it.
 
 See the [configuration reference](../reference/configuration.md#算力容器的-ssh-网关) for every way to write the entries.
 
@@ -169,7 +169,7 @@ With Docker on the systemd cgroup driver, `systemctl daemon-reload` can take the
 
 <!-- translation-source-sha256: 2477092d61076e9f93803ed606d99615169d399519efcadcd18843793e505aff # Use Compute Containers: Create and Connect -->
 
-<!-- translation-source-sha256: 7cd0c14f429bfad90be03b584bf6e04caaece2fe013211bb4c398342ef7d0dcc ## Open Nodes and Entries (Administrators) -->
+<!-- translation-source-sha256: 0c2d3a85edf86d592fa230d1214b97e7ef3beb26a45b211a7ffc82efff66fee8 ## Open Nodes and Entries (Administrators) -->
 
 <!-- translation-source-sha256: 317e4a058c0df7448f03cb629284a74b83986e657bc7f16b0d2a07851c145b03 ## Create a Container -->
 

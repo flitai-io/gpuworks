@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/canonical/go-dqlite/v3/client"
 	_ "github.com/glebarez/go-sqlite"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
@@ -25,12 +24,8 @@ import (
 // zero, so an image of committed writes holds pairs 0..n-1 with two rows
 // each. Anything else fails the test here. An image taken before the member
 // applied the table's creation holds no rows.
-func imageRows(t *testing.T, ctx context.Context, name string, image []byte) int64 {
+func imageRows(t *testing.T, ctx context.Context, path string) int64 {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), name)
-	if err := os.WriteFile(path, image, 0600); err != nil {
-		t.Fatal(err)
-	}
 	db, err := sql.Open("sqlite", "file:"+path+"?mode=ro&immutable=1")
 	if err != nil {
 		t.Fatal(err)
@@ -113,8 +108,9 @@ func TestReadDatabaseImageUnderWrites(t *testing.T) {
 	// before the concurrent writer starts.
 	conversionWait(t, ctx, "every member holding the first 200 transactions", func() bool {
 		for i, member := range dbs {
-			image, err := ReadDatabaseImage(ctx, member.Address, fixtures[i].config.Name, materialQuorumTLS(t, trust, policy, fixtures[i]))
-			if err != nil || imageRows(t, ctx, fixtures[i].config.Name, image) < 400 {
+			image := filepath.Join(t.TempDir(), "image.db")
+			err := ReadDatabaseImage(ctx, member.Address, fixtures[i].config.Name, materialQuorumTLS(t, trust, policy, fixtures[i]), image)
+			if err != nil || imageRows(t, ctx, image) < 400 {
 				return false
 			}
 		}
@@ -142,12 +138,13 @@ func TestReadDatabaseImageUnderWrites(t *testing.T) {
 	for i, member := range dbs {
 		dial := materialQuorumTLS(t, trust, policy, fixtures[i])
 		before := committed.Load()
-		image, err := ReadDatabaseImage(ctx, member.Address, fixtures[i].config.Name, dial)
+		image := filepath.Join(t.TempDir(), "image.db")
+		err := ReadDatabaseImage(ctx, member.Address, fixtures[i].config.Name, dial, image)
 		after := committed.Load()
 		if err != nil {
 			t.Fatalf("member %d: %v", i, err)
 		}
-		rows := imageRows(t, ctx, fixtures[i].config.Name, image)
+		rows := imageRows(t, ctx, image)
 		if rows%2 != 0 {
 			t.Fatalf("member %d image holds %d rows: half a transaction", i, rows)
 		}
@@ -183,19 +180,30 @@ func TestReadDatabaseImageRefusals(t *testing.T) {
 		t.Fatal(err)
 	}
 	dial := materialQuorumTLS(t, trust, policy, member)
-	if _, err := ReadDatabaseImage(ctx, db.Address, member.config.Name, nil); err == nil {
+	path := filepath.Join(t.TempDir(), "image.db")
+	absent := func(when string) {
+		t.Helper()
+		if _, err := os.Lstat(path); !os.IsNotExist(err) {
+			t.Fatalf("%s: a file was left: %v", when, err)
+		}
+	}
+	if err := ReadDatabaseImage(ctx, db.Address, member.config.Name, nil, path); err == nil {
 		t.Fatal("an image was read without an authenticated dialer")
 	}
-	if image, err := ReadDatabaseImage(ctx, db.Address, "absent.db", dial); err == nil || image != nil {
-		t.Fatalf("a database that does not exist returned %d bytes, %v", len(image), err)
+	if err := ReadDatabaseImage(ctx, db.Address, "absent.db", dial, path); err == nil {
+		t.Fatal("a database that does not exist was read")
 	}
+	absent("a database that does not exist")
 	// Only the named member is dialed, whatever the client library asks for.
 	var targets []string
 	recording := func(ctx context.Context, target string) (net.Conn, error) {
 		targets = append(targets, target)
 		return dial(ctx, target)
 	}
-	if _, err := ReadDatabaseImage(ctx, db.Address, member.config.Name, recording); err != nil {
+	if err := ReadDatabaseImage(ctx, db.Address, member.config.Name, recording, path); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}
 	for _, target := range targets {
@@ -208,17 +216,8 @@ func TestReadDatabaseImageRefusals(t *testing.T) {
 	}
 	// A key of another authority is refused by the member's transport.
 	foreignTrust, foreignPolicy, foreign := authorizedDatabaseFixtures(t, 1)
-	if image, err := ReadDatabaseImage(ctx, db.Address, member.config.Name, materialQuorumTLS(t, foreignTrust, foreignPolicy, foreign[0])); err == nil || image != nil {
-		t.Fatalf("a key outside the cluster read %d bytes, %v", len(image), err)
+	if err := ReadDatabaseImage(ctx, db.Address, member.config.Name, materialQuorumTLS(t, foreignTrust, foreignPolicy, foreign[0]), path); err == nil {
+		t.Fatal("a key outside the cluster read the database")
 	}
-	for name, files := range map[string][]client.File{
-		"no files":            nil,
-		"frames beside image": {{Name: "a.db", Data: append([]byte("SQLite format 3\x00"), make([]byte, 100)...)}, {Name: "a.db-wal", Data: []byte("frame")}},
-		"not SQLite":          {{Name: "a.db", Data: make([]byte, 200)}, {Name: "a.db-wal"}},
-		"another name":        {{Name: "b.db", Data: append([]byte("SQLite format 3\x00"), make([]byte, 100)...)}, {Name: "a.db-wal"}},
-	} {
-		if image, err := databaseImage("a.db", files); err == nil || image != nil {
-			t.Errorf("%s: accepted as a database image", name)
-		}
-	}
+	absent("a key outside the cluster")
 }

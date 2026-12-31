@@ -1419,6 +1419,8 @@ When a GPU memory quota is set without specifying `partition_backend`, the platf
 it does not always use the NVIDIA backend. Explicitly specifying a backend restricts selection to that backend. Specifying a backend without a positive `vram_limit_gib`
 returns `partition_backend requires a positive vram_limit_gib`; correct the configuration first.
 
+**NVIDIA dGPU (`libvgpu.so`) and cross-node NCCL hitting `DGPU_ILLEGAL_DEVICE_ID`**: When `libvgpu.so` is injected, cross-node NCCL using CUDA VMM (`cuMemCreate`) can abort with `HAMI-core ERROR (...): Illegal device id` and a segmentation fault. The agent defaults `NCCL_CUMEM_ENABLE=0` and `NCCL_CUMEM_HOST_ENABLE=0` whenever `libvgpu.so` is injected (whole-GPU mode is untouched, and explicit user/template overrides are preserved); if a deployment explicitly overrides them to `1` and fails with `DGPU_ILLEGAL_DEVICE_ID`, remove the override or deploy on whole GPUs.
+
 ## Sleep / Wake Failure
 
 **Symptoms**: Clicking Sleep or Wake reports an error, or an instance becomes `failed` after sleeping / waking.
@@ -1529,7 +1531,7 @@ For the rules and the undo, see [Reschedule Replicas on Node Loss](node-failover
 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup
 
 **Symptoms**: The follower shows "Container up", while the leader stays at `waiting for engine health … result=connection_refused` for a long time;
-the leader's log prints `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds` every 60 seconds.
+the leader's log prints `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds` every 60 seconds. If the instance exits or times out before initialization finishes with no other concrete error in the log, the platform classifies the failure as `SHM_BROADCAST_STALL`.
 
 **What it means**: A follower's "Container up" says only that its container is running, not that the group is ready; the group is ready when rank 0's health check passes.
 The `shm_broadcast` line is a vLLM INFO log: rank 0 wants to broadcast the next step while some rank is still compiling or capturing CUDA graphs and has not read the previous block.
@@ -1819,7 +1821,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 22f7f70f63481f927988f9f7c77223eecfedc38a0a9daaec0d72e2dd6cd4afd3 ## Gateway Returns 401, 404, or 503 -->
 
-<!-- translation-source-sha256: 2c0e5a7c9e97b4735744c0fee373cf39d0326a987466dd32c03c0357bb55abe1 ## dGPU Capability Unavailable -->
+<!-- translation-source-sha256: d691cfedb9a2ba8142853cae41dfa950a35c0b8379b64ac37e0af1eb2cc8aa29 ## dGPU Capability Unavailable -->
 
 <!-- translation-source-sha256: 79b6acfd5d9eb634cc6d6168f544e13cfe405e323db80bce64897f2e7fe198ef ## Sleep / Wake Failure -->
 
@@ -1829,7 +1831,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: ae673af7f342e0f6b108468791ff3f969cd1be88b80e873d0ee414501a74e428 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
 
-<!-- translation-source-sha256: 81701fc8d27605089f58b9aaad7a4f413fdd4918b551235f82604ad3f9fe0dc1 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
+<!-- translation-source-sha256: e780e1f5d5637f9c0748625d7ad3f123ac3d4b4c5448750d68fc321d1bf2cea3 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
 
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
 

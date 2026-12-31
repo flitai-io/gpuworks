@@ -35,6 +35,10 @@
       "title_allocation": "dGPU allocation of {{request}} rejected: {{available}} available under the {{quota}} quota (short by {{shortfall}})",
       "fix": "Raise the dGPU memory limit, or lower the GPU memory utilization or --max-model-len."
     },
+    "DGPU_ILLEGAL_DEVICE_ID": {
+      "title": "dGPU interposer rejected CUDA device ID",
+      "fix": "Keep NCCL_CUMEM_ENABLE=0 and NCCL_CUMEM_HOST_ENABLE=0 when running with a dGPU limit, or deploy with whole GPUs."
+    },
     "KV_CACHE_INSUFFICIENT": {
       "title": "KV cache does not fit",
       "fix": "Lower --max-model-len, raise the GPU memory utilization, or use a larger tensor-parallel size."
@@ -58,6 +62,10 @@
     "SHM_INSUFFICIENT": {
       "title": "Shared memory (/dev/shm) too small",
       "fix": "Give the container a larger shared memory size (or ipc=host)."
+    },
+    "SHM_BROADCAST_STALL": {
+      "title": "vLLM shared memory broadcast stalled during startup",
+      "fix": "Check all ranks' logs to find the stalled or failing rank, pass --enforce-eager to skip CUDA graph capture, or raise start_timeout_sec if ranks are still progressing."
     },
     "NCCL_FAILURE": {
       "title": "Collective communication failed (NCCL/HCCL)",

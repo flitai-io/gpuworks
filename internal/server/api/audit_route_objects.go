@@ -16,6 +16,9 @@ import (
 // several things an audit must tell apart. They name events only: the action
 // still decides who is allowed.
 var auditRouteNames = map[string]string{
+	"PUT /api/v1/apikeys/{prefix}/name":     auth.AuditAPIKeyRename,
+	"POST /api/v1/apikeys/{prefix}/enable":  auth.AuditAPIKeyEnable,
+	"POST /api/v1/apikeys/{prefix}/rotate":  auth.AuditAPIKeyRotate,
 	"POST /api/v1/auth/password":            auth.AuditPassword,
 	"POST /api/v1/auth/mfa/totp/enrollment": auth.AuditMFAEnrollStart,
 	"POST /api/v1/auth/mfa/totp":            auth.AuditMFAEnrollConfirm,

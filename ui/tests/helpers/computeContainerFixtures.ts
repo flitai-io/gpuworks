@@ -57,5 +57,6 @@ export const policy = (overrides: Partial<ComputeContainerPolicy> = {}): Compute
   max_volumes: 10, max_saved_images: 10, image_repository: "", volume_limit_bytes: 200 * 1024 ** 3, volume_hard_limit: true, image_limit_bytes: 50 * 1024 ** 3, volume_trash_hours: 72, public_ports: true, network_mode: "open", allow_networks: [], deny_networks: [], container_network: "100.96.0.0/16", env: {},
   entry: { ssh_listen: [], ssh_address: "", http_listen: "", http_address: "", tcp_listen: "", tcp_address: "" },
   entry_state: { from_file: false, ssh: null, http: null, tcp: null, http_on_console_host: false, suggested_ssh_listen: "0.0.0.0:2222", suggested_http_listen: "0.0.0.0:20000-20099", suggested_tcp_listen: "0.0.0.0:21000-21099" },
+  image_repository_login_host: "",
   ...overrides,
 });

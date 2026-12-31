@@ -41,14 +41,17 @@ interface CredentialDraft {
  * chooses its type; an edit derives it from the stored user name and keeps it. The password is
  * write-only: the server never returns it, so an edit starts with the field
  * empty and an empty value keeps the stored one. "Save and test" stores the
- * login and then tries it against the registry from the server.
+ * login and then tries it against the registry from the server. With
+ * registryHost it is the login of that registry and of no other host.
  */
 export default function CredentialDrawer({
   credential,
+  registryHost,
   onClose,
   onChanged,
 }: {
   credential: Credential | null;
+  registryHost?: string;
   onClose: () => void;
   onChanged: () => void;
 }) {
@@ -61,7 +64,7 @@ export default function CredentialDrawer({
     shouldFocusError: false,
     defaultValues: {
       kind: credential && isSiteToken(credential) ? "site" : "registry",
-      host: credential?.host ?? "",
+      host: credential?.host ?? registryHost ?? "",
       username: credential?.username ?? "",
       secret: "",
     },
@@ -125,7 +128,7 @@ export default function CredentialDrawer({
         <FormField control={form.control} name="kind" label={t("pull.credentials.type")} description={site
           ? <>{t("pull.credentials.typeSiteHint")} <HelpTip content={t("pull.credentials.typeSiteHelp")} /></>
           : t("pull.credentials.typeRegistryHint")}>
-          {(field) => (credential ? (
+          {(field) => (credential || registryHost ? (
             <span className="text-body text-fg-default">{t(site ? "pull.credentials.typeSite" : "pull.credentials.typeRegistry")}</span>
           ) : (
             <RadioGroup aria-label={t("pull.credentials.type")} aria-describedby={field["aria-describedby"]} value={field.value} onValueChange={field.onChange} className="flex flex-wrap gap-x-6 gap-y-2">
@@ -145,7 +148,8 @@ export default function CredentialDrawer({
           {(field) => (
             <Input
               {...field}
-              autoFocus
+              autoFocus={!registryHost}
+              readOnly={!!registryHost}
               autoComplete="off"
               placeholder={t(site ? "pull.credentials.hostPlaceholderSite" : "pull.credentials.hostPlaceholderRegistry")}
               onKeyDown={save}
@@ -160,7 +164,7 @@ export default function CredentialDrawer({
             label={t("pull.credentials.username")}
             rules={{ validate: (name, draft) => draft.kind === "site" || name.trim() !== "" || t("pull.credentials.usernameRequired") }}
           >
-            {(field) => <Input {...field} autoComplete="off" onKeyDown={save} />}
+            {(field) => <Input {...field} autoFocus={!!registryHost} autoComplete="off" onKeyDown={save} />}
           </FormField>
         )}
         <FormField

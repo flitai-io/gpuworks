@@ -146,7 +146,7 @@ func (i *Installer) unpackBackupMembers(archive, scratch string) ([]backupEntry,
 		if err != nil {
 			return nil, err
 		}
-		if _, err := io.Copy(f, io.LimitReader(reader, maxExtractedBinaryBytes)); err != nil {
+		if err := copyArchiveMember(f, reader, header); err != nil {
 			f.Close()
 			return nil, err
 		}

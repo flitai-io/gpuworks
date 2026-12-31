@@ -3,6 +3,9 @@
     "cancel": "Cancel",
     "close": "Close",
     "create": "Create",
+    "rename": "Rename",
+    "enable": "Re-enable",
+    "rotate": "Rotate",
     "revoke": "Revoke",
     "save": "Save"
   },
@@ -33,6 +36,7 @@
     "lastUsed": "Last used",
     "name": "Name",
     "prefix": "Prefix",
+    "secretVersion": "Credential version",
     "status": "Status",
     "tokensToday": "Tokens today",
     "tokens7d": "Tokens, last 7 days",
@@ -70,8 +74,21 @@
     "empty": "No platform API tokens",
     "nameTooLong": "Name must not exceed 128 UTF-8 bytes (Chinese characters usually use 3 bytes each)"
   },
+  "rename": {
+    "title": "Rename inference token"
+  },
+  "enable": {
+    "confirm": "Re-enable “{{name}}”?",
+    "warning": "Everyone who still has this token will regain access. Keep it revoked if it may have leaked.",
+    "success": "Token re-enabled"
+  },
+  "rotate": {
+    "confirm": "Rotate “{{name}}”?",
+    "warning": "The old token stops working. Save the new token and update your apps.",
+    "failed": "{{detail}} Check the current prefix before rotating again."
+  },
   "revoke": {
-    "confirm": "Revoke “{{name}}”? Programs using it lose access at once; its past usage stays in Usage analytics. If no active tokens remain, the gateway refuses every /v1 request until another token is created, unless an administrator turned on keyless access under Settings > Security.",
+    "confirm": "Revoke “{{name}}”? Programs using it lose access at once; its past usage stays in Usage analytics. If no active tokens remain, the gateway refuses every /v1 request until a token is created or re-enabled, unless an administrator turned on keyless access under Settings > Security.",
     "failed": "Failed to revoke token: {{detail}}",
     "success": "Token revoked"
   },

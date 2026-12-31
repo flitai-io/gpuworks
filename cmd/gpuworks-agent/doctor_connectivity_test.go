@@ -261,6 +261,7 @@ func TestDoctorConnectivityTransportBudgetAndCLIRejectExit(t *testing.T) {
 func TestDoctorConnectivityTimeoutExitCodes(t *testing.T) {
 	for _, subcommand := range []string{"doctor", "smoke"} {
 		t.Run(subcommand, func(t *testing.T) {
+			t.Parallel() // each waits out the connection timeout in a process of its own
 			released := make(chan struct{})
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { <-r.Context().Done(); close(released) }))
 			defer server.Close()

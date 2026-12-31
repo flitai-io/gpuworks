@@ -186,8 +186,8 @@ confirm intended changes.
 
 The walk opens dropdowns and menus in the page or the topmost dialog, and
 checks the header and sidebar once per theme, language and width. It checks
-one reachable sort menu per table and skips triggers already checked on that
-page. On `/deploy` the walk must find a popup with at least one row. It scrolls
+one reachable sort menu per table and every column filter, and skips triggers
+already checked on that page. On `/deploy` the walk must find a popup with at least one row. It scrolls
 the list to check the rows, then closes it with Escape without choosing an
 item. A popup outside the viewport, text extending beyond a row or overlapping
 other text in the same or a different row, clipped lines and a hidden label or badge fail the check.

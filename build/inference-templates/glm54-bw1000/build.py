@@ -37,6 +37,8 @@ def build_bytes() -> bytes:
     with gzip.GzipFile(filename="", mode="wb", fileobj=buf, mtime=0) as gz:
         with tarfile.open(fileobj=gz, mode="w", format=tarfile.USTAR_FORMAT) as tar:
             for name, content in sorted(files.items()):
+                # A Windows checkout must produce the same package as CI.
+                content = content.replace(b"\r\n", b"\n")
                 info = tarfile.TarInfo(name)
                 info.size = len(content)
                 info.mode = 0o755 if name == "apply_patch.py" else 0o644

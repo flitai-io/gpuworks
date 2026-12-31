@@ -15,6 +15,10 @@ internal/proto/check_compat.go legacyCardCheckPending
 internal/proto/check_compat.go legacyCardCheckSkips
 internal/proto/check_compat.go legacyDoctorLevels
 
+# A backup reads the database of a member whose database process answers with
+# the whole image in one message.
+internal/server/cluster/database_image.go wholeDatabaseImageOnly
+
 # The server reads failures of agents that predate coded failures.
 internal/server/store/instance_runtime_failure.go legacyPortRefusalPrefix
 internal/server/store/instance_runtime_failure.go legacyPortRefusal

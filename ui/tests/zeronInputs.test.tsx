@@ -432,3 +432,26 @@ test("only cinnabar destructive buttons get the outline, including held buttons 
     fireEvent.mouseOut(action);
   }
 });
+
+test("the growing row and wrapping label rules in layers.css still match Zeron's checkbox and radio rows", async () => {
+  const { CheckboxGroup, CheckboxItem } = await import("../src/components/ui/checkbox-group.tsx");
+  const { RadioGroup, RadioItem } = await import("../src/components/ui/radio-group.tsx");
+  const css = readFileSync(new URL("../src/theme/layers.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  const selector = (body: RegExp) => {
+    const at = css.search(body);
+    assert.ok(at > 0, `layers.css has ${body}`);
+    return css.slice(css.lastIndexOf("}", at) + 1, at).trim();
+  };
+  const row = selector(/\{\s*height: auto;\s*padding-block: var\(--spacing\);/);
+  const label = selector(/\{\s*min-width: 0;\s*overflow-wrap: anywhere;/);
+  render(<>
+    <CheckboxGroup aria-label="Nodes" checkedIndices={new Set()}><CheckboxItem index={0} checked={false} label="gpu-node-1" onToggle={() => {}} /></CheckboxGroup>
+    <RadioGroup aria-label="Mode" value="a" onValueChange={() => {}}><RadioItem index={0} value="a" label="Automatic" /></RadioGroup>
+  </>);
+  for (const [role, name] of [["checkbox", "gpu-node-1"], ["radio", "Automatic"]]) {
+    const item = screen.getAllByRole(role, { name }).find((one) => one.matches("[data-slot]") && one.querySelector("[data-label]"));
+    assert.ok(item, `${role} row`);
+    assert.equal(item.matches(row), true, `${role} row grows with its text`);
+    assert.equal(item.querySelector("[data-label]")!.matches(label), true, `${role} label wraps`);
+  }
+});

@@ -1,0 +1,4 @@
+(Worker_TP0 pid=401) INFO 12-26 14:01:10 [gpu_model_runner.py:1602] Capturing CUDA graphs (mixed prefill-decode, PIECEWISE):  14%|█▍        | 5/35 [00:12<01:12, 2.40s/it]
+(EngineCore pid=380) INFO 12-26 14:02:10 [shm_broadcast.py:74] No available shared memory broadcast block found in 60 seconds. This typically happens when the writer is too fast and the reader is too slow.
+(EngineCore pid=380) INFO 12-26 14:03:10 [shm_broadcast.py:74] No available shared memory broadcast block found in 60 seconds. This typically happens when the writer is too fast and the reader is too slow.
+(EngineCore pid=380) INFO 12-26 14:04:10 [shm_broadcast.py:74] No available shared memory broadcast block found in 60 seconds. This typically happens when the writer is too fast and the reader is too slow.

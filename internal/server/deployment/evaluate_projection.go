@@ -74,7 +74,7 @@ func preflightRequestCheck(code string) string {
 // an earlier failure kept from running is skip with blocked_by. Deep network
 // probing - listeners and bandwidth measurements over agent RPCs - stays with
 // the preflight RPC, which the CLI keeps calling.
-func (s *Service) evaluateInlinePreflight(req *dto.DeployRequest) *dto.PreflightSummary {
+func (s *Service) evaluateInlinePreflight(req *dto.DeployRequest, dp int) *dto.PreflightSummary {
 	summary := &dto.PreflightSummary{OK: true}
 	add := func(check dto.PreflightCheck) {
 		if check.Status == proto.CheckFail {
@@ -153,7 +153,7 @@ func (s *Service) evaluateInlinePreflight(req *dto.DeployRequest) *dto.Preflight
 		return summary
 	}
 	// The ranks must share a network before they can be probed on it.
-	group, err := s.ComputeGroup(nodes)
+	group, err := s.ComputeGroupForParallel(nodes, requestPP(req), dp)
 	var productErr *messages.ProductError
 	switch {
 	case err == nil:

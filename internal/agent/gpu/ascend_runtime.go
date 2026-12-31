@@ -13,6 +13,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
@@ -112,6 +113,52 @@ func (p *AscendProber) detectDockerAscendRuntime(ctx context.Context) (bool, err
 	return detectDockerAscendRuntime(ctx)
 }
 
+// ascendRuncOwner returns the UID that owns the runc executable Docker will
+// run. It checks both the resolved file and the path entry: statTool follows
+// symlinks, while lstatTool sees the link itself, and a non-root owner of
+// either fails the Ascend runtime prerequisite. It is a variable so tests can
+// replace the host lookup without root-owned fixtures.
+var ascendRuncOwner = func(path string) (uint32, error) {
+	info, err := statTool(path)
+	if err != nil {
+		return 0, err
+	}
+	uid, err := statOwnerUID(info)
+	if err != nil || uid != 0 {
+		return uid, err
+	}
+	link, err := lstatTool(path)
+	if err != nil {
+		return 0, err
+	}
+	return statOwnerUID(link)
+}
+
+// statOwnerUID reads the Unix owner of a file or symlink entry.
+func statOwnerUID(info os.FileInfo) (uint32, error) {
+	stat, ok := info.Sys().(*syscall.Stat_t)
+	if !ok {
+		return 0, errors.New("file ownership is unavailable")
+	}
+	return stat.Uid, nil
+}
+
+// ascendRuncOwnedByNonRoot resolves path and reports a confirmed non-root
+// owner. A path or owner that cannot be resolved is left to Docker's own
+// lookup; the optional Ascend runtime is disabled only when the ownership is
+// known to violate its prerequisite.
+func ascendRuncOwnedByNonRoot(path string) (resolved string, uid uint32, nonRoot bool) {
+	resolved, err := lookCLI(path)
+	if err != nil {
+		return "", 0, false
+	}
+	uid, err = ascendRuncOwner(resolved)
+	if err != nil {
+		return "", 0, false
+	}
+	return resolved, uid, uid != 0
+}
+
 func detectDockerAscendRuntime(ctx context.Context) (bool, error) {
 	if ctx == nil {
 		ctx = context.Background()
@@ -141,6 +188,14 @@ func detectDockerAscendRuntime(ctx context.Context) (bool, error) {
 		if _, err := lookCLI(entry.Path); err != nil && !errors.Is(err, os.ErrPermission) {
 			return false, nil
 		}
+	}
+	runcPath := strings.TrimSpace(runtimes["runc"].Path)
+	if runcPath == "" {
+		runcPath = "runc"
+	}
+	if resolved, uid, nonRoot := ascendRuncOwnedByNonRoot(runcPath); nonRoot {
+		slog.Warn("ascend docker runtime disabled", "runc", resolved, "uid", uid)
+		return false, nil
 	}
 	return true, nil
 }

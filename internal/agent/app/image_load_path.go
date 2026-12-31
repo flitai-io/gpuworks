@@ -12,6 +12,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
+// imageLoadHeartbeat is how often a load that has nothing new to say tells the
+// server it is still alive, well inside the server's transfer watchdog. A
+// variable so a test of the report need not wait for it.
+var imageLoadHeartbeat = 30 * time.Second
+
 func (i *nodeImages) rpcImageLoadPath(ctx context.Context, raw json.RawMessage) (any, error) {
 	var p proto.ImageLoadPathParams
 	if err := json.Unmarshal(raw, &p); err != nil {
@@ -51,6 +56,7 @@ func (i *nodeImages) rpcImageLoadPath(ctx context.Context, raw json.RawMessage) 
 		unregister()
 		return nil, nodeArchiveLoadError(reason)
 	}
+	heartbeat := imageLoadHeartbeat
 	go func() {
 		defer cancel()
 		defer unregister()
@@ -60,7 +66,7 @@ func (i *nodeImages) rpcImageLoadPath(ctx context.Context, raw json.RawMessage) 
 		heartbeatDone := make(chan struct{})
 		go func() {
 			defer close(heartbeatDone)
-			ticker := time.NewTicker(30 * time.Second)
+			ticker := time.NewTicker(heartbeat)
 			defer ticker.Stop()
 			for {
 				select {

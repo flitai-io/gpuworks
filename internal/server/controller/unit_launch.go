@@ -157,7 +157,20 @@ func (c *Controller) launchGeneration(ctx context.Context, deployment *unitDeplo
 		if err != nil {
 			return false, fmt.Errorf("deployment %d compute network: %w", dep.ID, err)
 		}
-		if err := planning.CheckGroupNetwork(members, resolved); err != nil {
+		pp, dp := 1, 1
+		if p, err := planning.ParsePlacement(dep.Placement); err == nil {
+			if spec, err := planning.DeploymentParallelism(dep, p); err == nil {
+				if spec.PP > 0 {
+					pp = spec.PP
+				}
+				if spec.DP > 0 {
+					dp = spec.DP
+				}
+			} else if p.PP > 0 {
+				pp = p.PP
+			}
+		}
+		if err := planning.CheckGroupNetworkForParallel(members, resolved, pp, dp); err != nil {
 			return false, fmt.Errorf("deployment %d compute network: %w", dep.ID, err)
 		}
 		group = resolved

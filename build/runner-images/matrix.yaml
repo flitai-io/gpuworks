@@ -158,6 +158,8 @@ download_sizes:
   cuda13.0-vllm0.33.0-r1: {linux/amd64: 10059978449}
   cuda13.0-vllm0.34.0-r1: {linux/amd64: 10358123871}
   cuda13.2-vllm0.35.0-r1: {linux/amd64: 9998252547}
+  cuda13.2-vllm0.35.0-r2: {linux/amd64: 9998252547, linux/arm64: 11513885988}
+  cuda13.2-vllm0.36.0-r1: {linux/amd64: 10151030484, linux/arm64: 11710261272}
   dtk26.04-sglang0.5.12-r2: {linux/amd64: 9129075661}
   dtk26.04-vllm0.18.1-r2: {linux/amd64: 32486666812}
   dtk26.04-vllm0.21.0-r4: {linux/amd64: 8474247684}
@@ -257,6 +259,17 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:51fd9f521af10b970890524991d9e2fbb7e622668de7dae656082225d433341f
     platforms: [linux/amd64]
     manual_only: true
+  # ALDRISE Engine (Aldrise/aldrise-qwen4-spark, Apache-2.0): the unmodified v8.3.2
+  # source compiled for sm_121 on the CUDA 13.0 runtime, with a launcher that runs
+  # the engine and its HTTP front end in one container (build/aldrise-runner).
+  # Serves Qwen4-35B-A3B on one GB10 only, so it stays out of the system catalog.
+  - id: cuda13.0-aldrise8.3.2
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    catalog: false
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:83119e953fed05f1961eee0e13a247d3f3e877121b19faedc267ce3864dabb6a
+    platforms: [linux/arm64]
   # qwen4_fast (chenwainuo/qwen4_fast, Apache-2.0): the official v0.4.0 linux
   # release binaries on the CUDA 12.8 runtime they are built against, with the
   # project's OpenAI-compatible server (build/qwen4fast-runner). Single-card
@@ -445,6 +458,19 @@ items:
     catalog: false
     registry_sources: []
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:4db785756b3dfea5b40aaa12e80a8c64b931fb6b3c1a1a2652195bc04dce6d4c
+    platforms: [linux/amd64]
+    manual_only: true
+  # hggc13.3-sglang1.0.0-r2 plus a single ~4.5 MiB pure-Python MAGI-2 diffusion
+  # layer (Magi2BasePipeline + SM80 FA2-with-LSE-and-sink fallback + portable
+  # Triton W4A16 MoE + EP8 HBM-resident reserve + Cache-DiT S7 compatibility)
+  # for T-Head PPU-ZW810E.
+  - id: hggc13.3-sglang1.0.0
+    revision: r3
+    backend: hggc
+    builder: prebuilt
+    catalog: false
+    registry_sources: []
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:8a260bf5f3fc06532a61ea467462e4b7edc0182e18bc12c4d911db44cf606bba
     platforms: [linux/amd64]
     manual_only: true
   - id: xre5.37.1.0-sglang0.5.18
@@ -933,6 +959,43 @@ items:
       真机证据：2026-12-22 在 8 × A100-SXM4-80GB（NV12 全互联，驱动 620.70.10）上原生运行同一镜像里的 vLLM，
       TP8 + DSpark，GSM8K 全量 1277/1319，思考与并行工具调用正常。2026-12-28 在 8 × H200 SXM（驱动 595.112.07）
       上同样原生运行，TP8 + DSpark 自适应验证，GSM8K 98/100，思考、工具调用与图片输入正常。
+
+  - id: cuda13.2-vllm0.35.0
+    revision: r2
+    capabilities:
+      vllm_omni: false  # 上游 vllm/vllm-openai:v0.35.0 原样发布，不含 vllm-omni。
+    backend: cuda
+    builder: prebuilt
+    engine: vllm
+    catalog: false
+    platforms: [linux/amd64, linux/arm64]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    args: {ENGINE_VERSION: "0.35.0", FRAMEWORK_VERSION: "13.2"}
+    note: >-
+      上游 vllm/vllm-openai:v0.35.0 的双架构索引原样发布（索引与平台清单摘要都相同），没有补丁和附加包。
+      amd64 与 r1 是同一份清单（sha256:2bc6605f…），r2 只为补上 arm64（sha256:4f8ede68…）。
+      CUDA 13.2，torch 2.14.0，Python 3.14，驱动需 ≥ 580。
+      vLLM 0.35.0 不认识 qwen4_moe（Qwen4-35B-A3B），也没有 qwen4 工具与思考解析器。
+      arm64 尚无真机验证，跑通之前不进系统镜像目录。
+
+  - id: cuda13.2-vllm0.36.0
+    revision: r1
+    capabilities:
+      vllm_omni: false  # 上游 vllm/vllm-openai:v0.36.0 原样发布，不含 vllm-omni。
+    backend: cuda
+    builder: prebuilt
+    engine: vllm
+    catalog: false
+    platforms: [linux/amd64, linux/arm64]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
+    args: {ENGINE_VERSION: "0.36.0", FRAMEWORK_VERSION: "13.2"}
+    note: >-
+      上游 vllm/vllm-openai:v0.36.0 的双架构索引原样发布（索引与平台清单摘要都相同），没有补丁和附加包，
+      不含 0.33.0、0.34.0 两档加装的 decord2 与 moviepy。CUDA 13.2，torch 2.14.0，Python 3.14，驱动需 ≥ 580。
+      vLLM 0.36.0 支持 qwen4_moe（Qwen4-35B-A3B）及 qwen4 工具与思考解析器。
+      arm64 真机：2026-12-30，DGX Spark（GB10，SM121，128 GB 统一内存），内核 6.17.0-1029-nvidia，驱动 580.173.02，官方 FP8 权重、BF16 KV、
+      1M 上下文，996K token 单请求 5/5 成功，温度 1 的 4 路混合负载 10 分钟 142 请求无错误。
+      amd64 尚无真机验证，跑通之前不进系统镜像目录。
 
   - id: cuda13.0-vllm-omni0.30.0
     revision: r4

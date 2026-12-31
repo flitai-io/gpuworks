@@ -387,6 +387,9 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/apikeys", a.listAPIKeys)
 			r.Post("/apikeys", a.createAPIKey)
 			r.Delete("/apikeys/{prefix}", a.deleteAPIKey)
+			r.Put("/apikeys/{prefix}/name", a.renameAPIKey)
+			r.Post("/apikeys/{prefix}/enable", a.enableAPIKey)
+			r.Post("/apikeys/{prefix}/rotate", a.rotateAPIKey)
 			r.Put("/apikeys/{prefix}/scope", a.setAPIKeyScope)
 			r.Put("/apikeys/{prefix}/priority", a.setAPIKeyPriority)
 

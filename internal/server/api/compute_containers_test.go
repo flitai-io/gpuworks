@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -392,6 +393,16 @@ func TestAPolicyChangeNamesOnlyItsFields(t *testing.T) {
 	const state = `{"from_file":true,"ssh":null,"http":{"host":"*.apps.example.com","port":"","listening":true,"failures":[]},"tcp":null,"http_on_console_host":false,"suggested_ssh_listen":"0.0.0.0:2222","suggested_http_listen":"0.0.0.0:20000-20099","suggested_tcp_listen":"0.0.0.0:21000-21099"}`
 	if string(got["entry_state"]) != state {
 		t.Fatalf("entry_state = %s, want %s", got["entry_state"], state)
+	}
+	for repository, host := range map[string]string{
+		"registry.example.com:5000/team/saved": "registry.example.com:5000",
+		"index.docker.io/team/saved":           "docker.io", // as logins are keyed
+		"":                                     "",
+	} {
+		got := put(fmt.Sprintf(`{"image_repository":%q}`, repository), http.StatusOK)
+		if string(got["image_repository_login_host"]) != strconv.Quote(host) {
+			t.Errorf("the login host of %q = %s, want %q", repository, got["image_repository_login_host"], host)
+		}
 	}
 	if got := put(`{"entry":{"ssh_listen":["nonsense"]}}`, http.StatusBadRequest); string(got["code"]) != `"COMPUTE_CONTAINER_POLICY_INVALID"` {
 		t.Fatalf("refusal = %v", got)

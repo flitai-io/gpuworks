@@ -111,12 +111,23 @@ func (a *apiHandlers) computeContainerPolicy(w http.ResponseWriter, r *http.Requ
 	a.writeComputeContainerPolicy(w, r)
 }
 
-// writeComputeContainerPolicy answers the policy and what became of its entry.
+// writeComputeContainerPolicy answers the policy, what became of its entry and
+// the host whose stored login pushes to its image repository.
 func (a *apiHandlers) writeComputeContainerPolicy(w http.ResponseWriter, r *http.Request) {
+	policy := a.d.ComputeContainers.Policy()
+	loginHost := ""
+	if registry := policy.ImageRegistry(); registry != "" {
+		var err error
+		if loginHost, err = store.NormalizeCredentialHost(registry); err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+	}
 	writeJSON(w, http.StatusOK, struct {
 		computecontainer.Policy
-		EntryState dto.ComputeContainerEntryState `json:"entry_state"`
-	}{a.d.ComputeContainers.Policy(), a.d.ComputeContainers.EntryState(a.managementRequestOrigin(r))})
+		EntryState               dto.ComputeContainerEntryState `json:"entry_state"`
+		ImageRepositoryLoginHost string                         `json:"image_repository_login_host"`
+	}{policy, a.d.ComputeContainers.EntryState(a.managementRequestOrigin(r)), loginHost})
 }
 
 // setComputeContainerPolicy replaces the policy. The body is laid over the present

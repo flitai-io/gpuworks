@@ -7,7 +7,10 @@
       "configure": "Configure the AI assistant"
     },
     "apikeys": {
-      "manage": "Manage inference tokens"
+      "manage": "Manage inference tokens",
+      "rename": "Rename inference token",
+      "enable": "Re-enable inference token",
+      "rotate": "Rotate inference token"
     },
     "audit": {
       "read": "Export audit events",

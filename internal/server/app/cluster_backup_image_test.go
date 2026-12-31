@@ -26,6 +26,9 @@ type backupDatabase struct {
 	// second barrier is its own, in a later term.
 	reelected       bool
 	attempts, reads int
+	// file is the backup's file: the image it holds, empty for none. A read
+	// refuses a file that is there, as the real one does.
+	file string
 }
 
 func (d *backupDatabase) read() clusterBackupRead {
@@ -43,12 +46,23 @@ func (d *backupDatabase) read() clusterBackupRead {
 			}
 			return proof(), d.leader, nil
 		},
-		image: func(ctx context.Context, leader string) ([]byte, error) {
+		discard: func() error {
+			if d.file == "" {
+				return errors.New("there is no image to discard")
+			}
+			d.file = ""
+			return nil
+		},
+		image: func(ctx context.Context, leader string) error {
 			d.reads++
+			if d.file != "" { // as ReadDatabaseImage, which replaces no file
+				return errors.New("the file exists")
+			}
 			if d.moveDuringRead[d.attempts] {
 				d.term++
 				if d.reelected {
-					return []byte("image read from " + leader), nil
+					d.file = "image read from " + leader
+					return nil
 				}
 				if d.leader == "a:9001" {
 					d.leader = "b:9001"
@@ -56,10 +70,11 @@ func (d *backupDatabase) read() clusterBackupRead {
 					d.leader = "a:9001"
 				}
 				if d.readFails {
-					return nil, errors.New("read tcp: connection reset by peer")
+					return errors.New("read tcp: connection reset by peer")
 				}
 			}
-			return []byte("image read from " + leader), nil
+			d.file = "image read from " + leader
+			return nil
 		},
 		proof: func(ctx context.Context, leader string) (cluster.QuorumProof, error) {
 			if leader != d.leader {
@@ -92,14 +107,14 @@ func TestClusterBackupReadsAgainWhenTheLeadershipMoves(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			db := c.db
 			db.term, db.leader = 7, "a:9001"
-			image, before, after, err := clusterBackupImage(t.Context(), db.read())
+			before, after, err := clusterBackupImage(t.Context(), db.read())
 			if c.wantFailure != "" {
-				if err == nil || !errors.Is(err, ErrClusterBackupUnavailable) || !strings.Contains(err.Error(), c.wantFailure) || !strings.Contains(err.Error(), "3 attempts") || image != nil {
-					t.Fatalf("backup = %q, %v; want no image and a failure naming %q after three attempts", image, err, c.wantFailure)
+				if err == nil || !errors.Is(err, ErrClusterBackupUnavailable) || !strings.Contains(err.Error(), c.wantFailure) || !strings.Contains(err.Error(), "3 attempts") || db.file != "" {
+					t.Fatalf("backup = %q, %v; want no image and a failure naming %q after three attempts", db.file, err, c.wantFailure)
 				}
 			} else {
-				if err != nil || string(image) != "image read from "+c.wantFrom {
-					t.Fatalf("backup = %q, %v; want the image read from %s", image, err, c.wantFrom)
+				if err != nil || db.file != "image read from "+c.wantFrom {
+					t.Fatalf("backup = %q, %v; want the image read from %s", db.file, err, c.wantFrom)
 				}
 				if before.Term != after.Term || before.LeaderID != after.LeaderID || after.Index < before.Index {
 					t.Fatalf("the image is not between two barriers of one leader in one term: %+v, %+v", before, after)
@@ -120,11 +135,11 @@ func TestClusterBackupStopsWhenTheCallerGivesUp(t *testing.T) {
 	read := db.read()
 	read.pause = time.Hour
 	inner := read.image
-	read.image = func(ctx context.Context, leader string) ([]byte, error) {
+	read.image = func(ctx context.Context, leader string) error {
 		defer cancel()
 		return inner(ctx, leader)
 	}
-	_, _, _, err := clusterBackupImage(ctx, read)
+	_, _, err := clusterBackupImage(ctx, read)
 	if !errors.Is(err, context.Canceled) || !strings.Contains(err.Error(), "connection reset by peer") || db.reads != 1 {
 		t.Fatalf("backup = %v after %d reads; want the caller's end and the first failure", err, db.reads)
 	}

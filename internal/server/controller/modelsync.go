@@ -479,9 +479,8 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		}
 		message := boundedModelSyncError(err)
 		c.log.Warn("peer model sync failed", modelSyncDiagnosticAttrs(key, run, src, dstNode, path, err)...)
-		code := messages.PeerTransferFailureCode(err)
 		if run.automatic {
-			c.peerCool.coolModel(src.node.ID, dstNode.ID, c.now(), run.localRank, code)
+			c.peerCool.coolModel(src.node.ID, dstNode.ID, c.now(), run.localRank, messages.PeerTransferFailureCode(err))
 		}
 		if run.automatic && !run.localRank && c.automaticSyncFallback(dstNode, dstMF, run.transferID) {
 			return
@@ -490,7 +489,7 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		// session ended, a direct dial that failed, a source or target gone
 		// between relay-busy retries), PEER_TRANSFER_FAILED when it does not;
 		// message is its English fallback and evidence.
-		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), run.transferID, message, code)
+		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), run.transferID, message, messages.PeerTransferFailureCode(err))
 		return
 	}
 	if result.InProgress {

@@ -501,6 +501,8 @@
     "PLATFORM_TOKEN_SCOPE_INVALID": "令牌范围只能是 read、recoverable 或 write，不能是“{{scope}}”。",
     "PLATFORM_TOKEN_RECOVERABLE_ONLY": "该令牌的权限范围（{{scope}}）只允许可撤销的修改，而这项修改无法撤销。请换用「所有操作」范围的令牌，或登录后操作。",
     "PLATFORM_TOKEN_NAME_INVALID": "令牌名称去除首尾空白后须为 1 到 {{max}} 个 UTF-8 字节。",
+    "API_KEY_STATE_CHANGED": "令牌状态已变化，请刷新列表后核对",
+    "API_KEY_REVOCATION_REQUIRED": "请提供吊销时间",
     "API_KEY_NAME_REQUIRED": "请填写 API Key 名称",
     "API_KEY_SCOPE_INVALID": "请选择“全部模型服务”，或至少选择一个模型服务。",
     "API_KEY_DEPLOYMENT_UNKNOWN": "所选的模型服务已不存在（ID {{ids}}），请刷新后重新选择。",

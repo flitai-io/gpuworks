@@ -391,6 +391,8 @@ POST /api/v1/ai/ask [action=ai.ask]
 POST /api/v1/ai/configs [action=ai.configure]
 POST /api/v1/ai/configs/test [action=ai.configure]
 POST /api/v1/apikeys [action=apikeys.manage]
+POST /api/v1/apikeys/{prefix}/enable [action=apikeys.manage]
+POST /api/v1/apikeys/{prefix}/rotate [action=apikeys.manage]
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/login/mfa
@@ -575,6 +577,7 @@ POST /serve/*
 POST /v1/*
 PUT /*
 PUT /api/v1/access-address [action=server.configure]
+PUT /api/v1/apikeys/{prefix}/name [action=apikeys.manage]
 PUT /api/v1/apikeys/{prefix}/priority [action=priority_classes.assign]
 PUT /api/v1/apikeys/{prefix}/scope [action=apikeys.manage]
 PUT /api/v1/compute-container-policy [action=compute_containers.configure]

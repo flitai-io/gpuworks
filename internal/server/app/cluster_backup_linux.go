@@ -284,20 +284,6 @@ func BackupCluster(ctx context.Context, cfg Config, options ClusterBackupOptions
 		}
 	}
 	name := filepath.Base(cfg.DBPath)
-	image, before, after, err := clusterBackupImage(callCtx, clusterBackupRead{
-		leader: func(ctx context.Context) (cluster.QuorumProof, string, error) {
-			return clusterBackupLeader(ctx, addresses, dial)
-		},
-		image: func(ctx context.Context, leader string) ([]byte, error) {
-			return cluster.ReadDatabaseImage(ctx, leader, name, dial)
-		},
-		proof: func(ctx context.Context, leader string) (cluster.QuorumProof, error) {
-			return cluster.ReadQuorumProof(ctx, leader, dial)
-		},
-	})
-	if err != nil {
-		return backup, err
-	}
 	dir := options.Dir
 	if dir == "" {
 		dir = ClusterBackupDirectory(cfg)
@@ -318,7 +304,19 @@ func BackupCluster(ctx context.Context, cfg Config, options ClusterBackupOptions
 	}
 	defer func() { resultErr = errors.Join(resultErr, os.RemoveAll(scratch)) }()
 	imagePath := filepath.Join(scratch, name)
-	if err := os.WriteFile(imagePath, image, 0600); err != nil {
+	before, after, err := clusterBackupImage(callCtx, clusterBackupRead{
+		leader: func(ctx context.Context) (cluster.QuorumProof, string, error) {
+			return clusterBackupLeader(ctx, addresses, dial)
+		},
+		image: func(ctx context.Context, leader string) error {
+			return cluster.ReadDatabaseImage(ctx, leader, name, dial, imagePath)
+		},
+		discard: func() error { return os.Remove(imagePath) },
+		proof: func(ctx context.Context, leader string) (cluster.QuorumProof, error) {
+			return cluster.ReadQuorumProof(ctx, leader, dial)
+		},
+	})
+	if err != nil {
 		return backup, err
 	}
 	migrations, err := store.ImageMigrationVersions(callCtx, imagePath)

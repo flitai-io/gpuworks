@@ -591,6 +591,7 @@ test("the detail drawer lists the node labels where the resource group used to b
   api.node = async () => labeled as never;
   renderPage();
   await waitFor(() => assert.ok(screen.getByText("gpu-a100-node-01")));
+  assert.equal(screen.getByRole("search").closest('[data-slot="card"]') === null, true);
   screen.getByRole("button", { name: "gpu-a100-node-01" }).click();
   await waitFor(() => assert.ok(screen.queryByRole("dialog")));
   const drawer = within(screen.queryByRole("dialog") as HTMLElement);

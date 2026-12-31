@@ -300,7 +300,7 @@ func (s *Service) KeyUsage(ctx context.Context, tenant store.TenantID) (dto.KeyU
 		if !ok {
 			continue
 		}
-		out.Items = append(out.Items, dto.KeyUsage{Prefix: k.Prefix, Today: countsDTO(todayCounts[k.ID]), Last7Days: countsDTO(w)})
+		out.Items = append(out.Items, dto.KeyUsage{APIKeyID: k.ID, Prefix: k.Prefix, Today: countsDTO(todayCounts[k.ID]), Last7Days: countsDTO(w)})
 	}
 	return out, nil
 }

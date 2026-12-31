@@ -612,6 +612,19 @@ func TestGenerateRejectsRevisionOutsideTheGrammar(t *testing.T) {
 	}
 }
 
+// ALDRISE runners stay out of the catalog, so only the grammar names them.
+func TestAldriseRunnerTagIsACallableServer(t *testing.T) {
+	match := releaseTagPattern.FindStringSubmatch("cuda13.0-aldrise8.3.2-r1")
+	if match == nil {
+		t.Fatal("cuda13.0-aldrise8.3.2-r1 is outside the runner tag grammar")
+	}
+	engine := match[releaseTagPattern.SubexpIndex("engine")]
+	version := match[releaseTagPattern.SubexpIndex("engver")]
+	if engine != "aldrise" || version != "8.3.2" || catalogEngine(engine) != "callable" {
+		t.Fatalf("engine %q version %q catalog engine %q", engine, version, catalogEngine(engine))
+	}
+}
+
 // The publishing scripts read the grammar from this file; it is the
 // generator's own expression, never a second copy.
 func TestExportedGrammarIsTheGenerators(t *testing.T) {

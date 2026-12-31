@@ -227,6 +227,7 @@ export interface GPUTimeAnalytics {
 }
 
 export interface KeyUsage {
+  api_key_id?: number;
   prefix: string;
   today: UsageCounts;
   last_7_days: UsageCounts;

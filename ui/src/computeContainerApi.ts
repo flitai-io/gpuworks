@@ -315,6 +315,8 @@ export interface ComputeContainerPolicy {
   env: Record<string, string>;
   entry: ComputeContainerEntry;
   readonly entry_state: ComputeContainerEntryState;
+  /** The host whose stored credential pushes to image_repository, spelled as credentials are; "" without one. */
+  readonly image_repository_login_host: string;
 }
 
 /** The ways in from outside, as an administrator sets them. */

@@ -26,9 +26,15 @@
   z-index: 0;
 }
 
-/* Keep the dialog cap outside the layers so it wins over height utilities. */
+/* Keep the dialog cap outside the layers so it wins over height utilities,
+   and track the dialog's own surface so the sticky footer matches nested
+   dialogs that elevate from surface-overlay to surface-top. */
 :is([role="dialog"], [role="alertdialog"])[data-placement="center"] {
+  --dialog-surface: var(--surface-overlay);
   max-height: 80vh;
+}
+:is([role="dialog"], [role="alertdialog"])[data-placement="center"].bg-surface-top {
+  --dialog-surface: var(--surface-top);
 }
 
 /* Break unbroken tokens (SSH keys, hashes, URLs, paths) inside tooltip popups
@@ -53,7 +59,7 @@
   margin-top: 0.75rem;
   margin-bottom: -1.5rem;
   padding-block: 0.75rem 1.5rem;
-  background: var(--surface-overlay);
+  background: var(--dialog-surface);
 }
 
 /* A closed dialog or drawer remains mounted for its exit animation. Once the
@@ -231,7 +237,9 @@ pre,
 :is(
   [data-slot="combobox-item"],
   [role="option"][data-proximity-index],
-  :is([role="menuitem"], [role="menuitemradio"])[data-proximity-index]
+  :is([role="menuitem"], [role="menuitemradio"])[data-proximity-index],
+  [data-slot="checkbox-group-item"],
+  [data-slot="radio-item"]
 ):is(.h-control-md, .h-control-lg, .h-control-xl) {
   height: auto;
   padding-block: var(--spacing);
@@ -239,6 +247,12 @@ pre,
   &.h-control-md { min-height: var(--control-height-md); }
   &.h-control-lg { min-height: var(--control-height-lg); }
   &.h-control-xl { min-height: var(--control-height-xl); }
+}
+
+/* Long names, such as node names in a column filter, break inside the row. */
+:is([data-slot="checkbox-group-label"], [data-slot="radio-item-label"]) {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 @layer base {

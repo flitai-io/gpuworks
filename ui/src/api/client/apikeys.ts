@@ -7,6 +7,12 @@ export const apikeysApi = {
     sendJSON<{ key: string; name: string }>("POST", "/api/v1/apikeys", { name, ...scope }),
   setApiKeyScope: (prefix: string, scope: ApiKeyScope) =>
     sendJSON<ApiKey>("PUT", `/api/v1/apikeys/${prefix}/scope`, scope),
+  renameApiKey: (prefix: string, name: string) =>
+    sendJSON<ApiKey>("PUT", `/api/v1/apikeys/${prefix}/name`, { name }),
+  enableApiKey: (prefix: string, revokedAt: string) =>
+    sendJSON<ApiKey>("POST", `/api/v1/apikeys/${prefix}/enable`, { revoked_at: revokedAt }),
+  rotateApiKey: (prefix: string) =>
+    sendJSON<{ id: number; prefix: string; key: string }>("POST", `/api/v1/apikeys/${prefix}/rotate`),
   revokeApiKey: (prefix: string) =>
     sendJSON<void>("DELETE", `/api/v1/apikeys/${prefix}`),
   setApiKeyPriority: (prefix: string, priority: ApiKeyPriority) =>

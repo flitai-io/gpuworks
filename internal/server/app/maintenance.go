@@ -8,7 +8,8 @@ import (
 // eventRetentionLoop bounds the deployment event timeline. Events are history
 // and are deliberately kept when their deployment is deleted, so this is what
 // stops the table growing for the life of the installation. The bounds (180
-// days / 50 GiB by default) are operator-tunable in settings.
+// days / 50 GiB by default) are operator-tunable in settings; while they are
+// the default, at most 700,000 events are kept as well.
 //
 // It runs only on the scheduling leader (business_workers.go), sweeps once
 // when the term begins and then every six hours by a monotonic ticker. The

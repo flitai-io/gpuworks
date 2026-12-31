@@ -72,12 +72,13 @@ func RequiresCollectiveInterface(p Params) bool {
 // a target whose single-node multi-device collective needs a real interface.
 // Host RDMA networks force the IB transport so a container that cannot see
 // the verbs devices fails at startup instead of silently falling back to TCP
-// sockets at a fraction of the bandwidth. An accelerator network names
-// the host address and interface the vendor's collective library builds its
+// sockets at a fraction of the bandwidth. An accelerator network (or a host
+// Ethernet network carrying Ascend inter-node PP traffic) names the host
+// address and interface the vendor's collective library builds its
 // communicator over (accelerator.CardNetworkOf says in which variables): left
 // to pick among a host's interfaces HCCL picks wrong and no rank reaches the
-// root (docs/adr/0024-network-objects.md); the data itself moves on the
-// cards' ports. Template and user environment layers still override every key.
+// root (docs/adr/0024-network-objects.md). Template and user environment
+// layers still override every key.
 func ComputeNetworkEnv(p Params) map[string]string {
 	n := p.ComputeNetwork
 	if n.Type == "" {
@@ -92,27 +93,25 @@ func ComputeNetworkEnv(p Params) map[string]string {
 	env := map[string]string{}
 	if n.Accelerator() {
 		cards, _ := accelerator.CardNetworkOf(p.Vendor)
-		if n.Interface != "" {
-			env["GLOO_SOCKET_IFNAME"] = n.Interface
-			for _, key := range cards.InterfaceEnv {
-				env[key] = n.Interface
-			}
-		}
-		if p.NodeAddress != "" && !n.AcceleratorHCCS() {
-			for _, key := range cards.AddressEnv {
-				env[key] = p.NodeAddress
-			}
-		}
+		applyCardNetworkSocketEnv(env, cards, n.Interface, p.NodeAddress, !n.AcceleratorHCCS())
 		cards.ApplyCardTransport(env, netplan.CardProtocol(n.Type))
+		return env
+	}
+	if !n.HostRDMA() {
+		if cards, ok := accelerator.CardNetworkOf(p.Vendor); ok {
+			applyCardNetworkSocketEnv(env, cards, n.Interface, p.NodeAddress, true)
+			return env
+		}
+		if n.Interface != "" {
+			env["NCCL_SOCKET_IFNAME"] = n.Interface
+			env["GLOO_SOCKET_IFNAME"] = n.Interface
+		}
+		env["NCCL_IB_DISABLE"] = "1"
 		return env
 	}
 	if n.Interface != "" {
 		env["NCCL_SOCKET_IFNAME"] = n.Interface
 		env["GLOO_SOCKET_IFNAME"] = n.Interface
-	}
-	if !n.HostRDMA() {
-		env["NCCL_IB_DISABLE"] = "1"
-		return env
 	}
 	if transport, ok := accelerator.CrossHostTransportOf(p.Vendor); ok && transport.NICsEnv != "" && len(n.RailNetDevs) > 0 {
 		env[transport.NICsEnv] = strings.Join(n.RailNetDevs, ",")
@@ -219,6 +218,22 @@ func computeNetworkMounts(p Params) []Mount {
 		out = append(out, Mount{Source: file, Target: file, ReadOnly: true, Purpose: proto.MountPurposeComputeNetwork})
 	}
 	return out
+}
+
+// applyCardNetworkSocketEnv sets GLOO and card-network host socket interface
+// and address variables without setting NVIDIA NCCL variables.
+func applyCardNetworkSocketEnv(env map[string]string, cards accelerator.CardNetwork, iface, addr string, setAddr bool) {
+	if iface != "" {
+		env["GLOO_SOCKET_IFNAME"] = iface
+		for _, key := range cards.InterfaceEnv {
+			env[key] = iface
+		}
+	}
+	if setAddr && addr != "" {
+		for _, key := range cards.AddressEnv {
+			env[key] = addr
+		}
+	}
 }
 
 // hasDockerArgValue matches "--flag value" and "--flag=value" forms.

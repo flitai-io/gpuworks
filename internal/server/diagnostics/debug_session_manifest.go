@@ -47,6 +47,18 @@ func (m *Manager) sessionFromRecord(rec SessionRecord) DebugSession {
 	return out
 }
 
+// repairSessionManifests closes every local session.json left open but
+// own's, whether or not its record is still open: another member's term may
+// have ended the record.
+func (m *Manager) repairSessionManifests(own string, reason EndReason, endedAt time.Time) {
+	dirs, _ := os.ReadDir(m.DebugDir())
+	for _, d := range dirs {
+		if d.Name() != own {
+			m.repairSessionManifest(d.Name(), reason, endedAt)
+		}
+	}
+}
+
 // repairSessionManifest closes a local session.json left open by a process
 // that stopped before it could write its final manifest, refreshing its
 // counters from the files on disk.

@@ -313,6 +313,7 @@ func TestAssistantRefusesPathsThatAreNotPlain(t *testing.T) {
 // and images go are irreversible and kept from the assistant.
 func TestCredentialAndTrafficWritesAreIrreversibleAndKept(t *testing.T) {
 	for _, route := range []string{
+		"PUT /api/v1/apikeys/{prefix}/name", "POST /api/v1/apikeys/{prefix}/enable", "POST /api/v1/apikeys/{prefix}/rotate",
 		"POST /api/v1/nodes", "POST /api/v1/kube/clusters", "POST /api/v1/slurm/clusters",
 		"POST /api/v1/pull/proxies", "PUT /api/v1/pull/proxies/{id}", "PUT /api/v1/pull/proxies/order", "DELETE /api/v1/pull/proxies/{id}",
 		"POST /api/v1/pull/source-rules", "PUT /api/v1/pull/source-rules/{id}", "PUT /api/v1/pull/source-rules/order", "DELETE /api/v1/pull/source-rules/{id}",

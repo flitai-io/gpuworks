@@ -14,12 +14,14 @@ import (
 var ErrClusterBackupUnavailable = errors.New("cluster backup could not read a consistent database image")
 
 // clusterBackupRead is how a backup reads the database: who leads, with a
-// barrier of that member; the database image from a member; and another
-// barrier of that member.
+// barrier of that member; the database image from a member, written to the
+// file of the backup; and another barrier of that member.
 type clusterBackupRead struct {
 	leader func(context.Context) (cluster.QuorumProof, string, error)
-	image  func(ctx context.Context, leader string) ([]byte, error)
-	proof  func(ctx context.Context, leader string) (cluster.QuorumProof, error)
+	image  func(ctx context.Context, leader string) error
+	// discard removes the image that was read.
+	discard func() error
+	proof   func(ctx context.Context, leader string) (cluster.QuorumProof, error)
 	// pause is the wait before the second attempt, doubled before the
 	// third; zero means half a second.
 	pause time.Duration
@@ -38,8 +40,10 @@ const clusterBackupAttempts = 3
 // a member is replaced. Then no member answers as the leader for a moment,
 // the read from the former leader fails, or the second barrier names another
 // term or leader. Each of these is one attempt; the image is read again,
-// three times in all, and the error of the last attempt is returned.
-func clusterBackupImage(ctx context.Context, read clusterBackupRead) ([]byte, cluster.QuorumProof, cluster.QuorumProof, error) {
+// three times in all, and the error of the last attempt is returned. An image
+// that turned out not to be between the barriers is removed with discard
+// before the next attempt, and when there is none.
+func clusterBackupImage(ctx context.Context, read clusterBackupRead) (cluster.QuorumProof, cluster.QuorumProof, error) {
 	pause := read.pause
 	if pause <= 0 {
 		pause = 500 * time.Millisecond
@@ -51,7 +55,7 @@ func clusterBackupImage(ctx context.Context, read clusterBackupRead) ([]byte, cl
 			select {
 			case <-ctx.Done():
 				timer.Stop()
-				return nil, cluster.QuorumProof{}, cluster.QuorumProof{}, errors.Join(ctx.Err(), last)
+				return cluster.QuorumProof{}, cluster.QuorumProof{}, errors.Join(ctx.Err(), last)
 			case <-timer.C:
 			}
 			pause *= 2
@@ -61,23 +65,25 @@ func clusterBackupImage(ctx context.Context, read clusterBackupRead) ([]byte, cl
 			last = err
 			continue
 		}
-		image, err := read.image(ctx, leader)
-		if err != nil {
+		if err := read.image(ctx, leader); err != nil {
 			last = fmt.Errorf("%w: %s: %w", ErrClusterBackupUnavailable, leader, err)
 			continue
 		}
 		after, err := read.proof(ctx, leader)
 		if err == nil && after.Term == before.Term && after.LeaderID == before.LeaderID && after.Index >= before.Index {
-			return image, before, after, nil
+			return before, after, nil
 		}
 		if err != nil {
 			last = fmt.Errorf("%w: %s: %w", ErrClusterBackupUnavailable, leader, err)
 		} else {
 			last = fmt.Errorf("%w: the leadership moved while the database was read from %s", ErrClusterBackupUnavailable, leader)
 		}
+		if err := read.discard(); err != nil {
+			return cluster.QuorumProof{}, cluster.QuorumProof{}, errors.Join(err, last)
+		}
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, cluster.QuorumProof{}, cluster.QuorumProof{}, errors.Join(err, last)
+		return cluster.QuorumProof{}, cluster.QuorumProof{}, errors.Join(err, last)
 	}
-	return nil, cluster.QuorumProof{}, cluster.QuorumProof{}, fmt.Errorf("%w (%d attempts)", last, clusterBackupAttempts)
+	return cluster.QuorumProof{}, cluster.QuorumProof{}, fmt.Errorf("%w (%d attempts)", last, clusterBackupAttempts)
 }

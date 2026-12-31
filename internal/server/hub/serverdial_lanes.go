@@ -160,7 +160,7 @@ func (h *Hub) dialServerDialDataLane(ctx context.Context, s *Session, addr, secr
 	defer raw.Close()
 	stop := context.AfterFunc(ctx, func() { _ = raw.Close() })
 	defer stop()
-	if err := raw.SetDeadline(h.now().Add(15 * time.Second)); err != nil {
+	if err := raw.SetDeadline(h.now().Add(h.serverDialAuthWait)); err != nil {
 		return false, err
 	}
 	auth, err := h.serverDialAuthenticate(raw, secret, proto.LaneData, s.sessionID, s.NodeUUID)

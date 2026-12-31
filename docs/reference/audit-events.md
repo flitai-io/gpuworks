@@ -85,7 +85,7 @@
 | `users.grant_admin`、`users.revoke_admin` | 设为、撤销租户管理员。已经是这样时不记 |
 | `users.reset_password` | 重设了账号的密码 |
 | `users.reset_mfa` | 清除了账号的第二因素。没有第二因素时不记 |
-| `users.revoke_api_keys` | 吊销了账号的全部 API key，不论几个都是一条。没有可吊销的时不记 |
+| `users.revoke_api_keys` | 批量吊销或收回账号自行重新启用的权限。只要有变化就记一条，即使新增吊销数为 0 |
 | `users.set_display_name` | 改了账号的显示名。和原来相同时不记 |
 | `users.link_identity`、`users.unlink_identity` | 关联、解除外部身份 |
 | `users.set_compute_container_quota`、`users.reset_compute_container_quota` | 给账号单独设置算力容器配额、恢复为站点默认 |
@@ -141,10 +141,13 @@
 |---|---|---|
 | `platform_token` | `platform_tokens.manage` | 创建或吊销平台令牌。对象标识是令牌 id，名字是令牌名；令牌本身、哈希与前缀都不写进任何一列 |
 | `api_key` | `apikeys.manage` | 创建（含同时指定优先级绑定）、修改作用范围或吊销 API key。对象标识是 key 前缀，名字是 key 名；完整 key 与哈希不写进任何一列 |
+| `api_key` | `apikeys.rename` | 修改令牌名称。名称不变时不记 |
+| `api_key` | `apikeys.enable` | 重新启用当前凭据。已启用时不记 |
+| `api_key` | `apikeys.rotate` | 同一请求先记旧前缀，再记新前缀。按 `request_id` 关联两条记录，可追溯同名令牌的每次轮换 |
 | `api_key` | `priority_classes.assign` | 修改 API key 的优先级绑定 |
 
 - 创建带优先级绑定的 API key 在同一个事务里完成：优先级无效时不创建 key，只留一条拒绝事件；有效时只留一条 `apikeys.manage` 的 `ok` 事件。
-- 修改作用范围或优先级与现有值相同、重复吊销已吊销的 API key，或并发删除已经不存在的平台令牌时不记事件。
+- 修改作用范围或优先级与现有值相同、重复吊销且未改变恢复权限，或并发删除已经不存在的平台令牌时不记事件。
 - 被拒绝或失败的请求按[上文](#被拒绝与失败的请求)记在操作者自己的租户里；把完整 API key 贴进路径的请求不带对象。
 
 ## 系统来源
@@ -266,7 +269,7 @@
 
 - **按天数修剪**：只从最早的一端删除，按 `id` 递增，每个事务最多 200 行，遇到第一条未过期的行就停下。它后面即使有 `at` 更早的行（写入时系统时钟回拨过），也要等它过期后才删。链上的最后一行从不删除。`at` 比当前时间晚一小时以上的行是时钟超前时写下的：它后面有过期的行时随那些行一起删除，没有时保留。
 - **时钟跳变保护**：Linux 上主节点用 `CLOCK_BOOTTIME`（计入休眠/挂起时间）与墙钟对照。若任期内墙钟比实际经过时间超前一小时以上，则暂停按天数修剪并在保留状态与日志里报告 `AUDIT_TRIM_PAUSED{clock_jump_seconds}`，直至差值回到一小时以内、换届，或经过 24 小时稳定时间后重置基准继续。
-- **按大小修剪与告警**：核心常量 `AuditMaxRows = 500,000`、`AuditWarnRows = 350,000`（实测真实 schema 含 9 个索引常规约 433 B/行、极端长文本约 2.77 KB/行，保证主库连同其他表留在集群 1 GiB 离线备份上限内）。行数达到告警线时报告 `AUDIT_SIZE_NEAR_LIMIT{rows, limit_rows}`；按天数修剪完成（或因时钟暂停跳过）后行数仍超过上限时，按满批 200 行从最旧端删除直至不超过上限，写入动作 `audit.trim_size` 的锚点，并在保留期内报告 `AUDIT_TRIMMED_EARLY{retention_days, kept_days, last_trim_at}`。缺少 `TrimBySize` 能力的存储不设行数上限且不输出行数/字节估算。
+- **按大小修剪与告警**：核心常量 `AuditMaxRows = 500,000`、`AuditWarnRows = 350,000`（实测真实 schema 含 9 个索引常规约 433 B/行、极端长文本约 2.77 KB/行，保证主库连同其他表留在集群备份 3 GiB 的上限内）。行数达到告警线时报告 `AUDIT_SIZE_NEAR_LIMIT{rows, limit_rows}`；按天数修剪完成（或因时钟暂停跳过）后行数仍超过上限时，按满批 200 行从最旧端删除直至不超过上限，写入动作 `audit.trim_size` 的锚点，并在保留期内报告 `AUDIT_TRIMMED_EARLY{retention_days, kept_days, last_trim_at}`。缺少 `TrimBySize` 能力的存储不设行数上限且不输出行数/字节估算。
 - **锚点与损坏**：每批在同一个事务里追加一行锚点（操作者 `system`/`retention`，动作 `audit.trim` 或 `audit.trim_size`，对象是被删的最后一行，`anchor_hash` 是那一行的 `hash`）。删除之前先按上面的规则重算这一批；对不上时照样删除，但锚点的 `result` 是 `failed`、`code` 是 `AUDIT_CHAIN_BROKEN`，校验会单独列出这样的锚点。
 
 ## 流式导出与恢复标记

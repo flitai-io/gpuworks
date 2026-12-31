@@ -64,7 +64,7 @@ test("a refused terminal shows why and opens no socket", async () => {
       </MemoryRouter>
     </I18nextProvider>,
   );
-  await screen.findByText(locale.common.apiError.COMPUTE_CONTAINER_NOT_RUNNING, {}, { timeout: 5000 });
+  await screen.findByText(locale.common.apiError.COMPUTE_CONTAINER_NOT_RUNNING);
   assert.deepEqual(asked.filter((url) => url !== "/api/v1/branding"), ["/api/v1/compute-containers/cc-1/terminal"]);
 });
 
@@ -87,6 +87,6 @@ test("an allowed terminal opens a socket whose address carries only its size", a
       </MemoryRouter>
     </I18nextProvider>,
   );
-  await waitFor(() => assert.equal(opened.length, 1), { timeout: 5000 });
+  await waitFor(() => assert.equal(opened.length, 1));
   assert.match(opened[0], /^ws:\/\/localhost\/api\/v1\/compute-containers\/cc-1\/terminal\?rows=\d+&cols=\d+$/);
 });

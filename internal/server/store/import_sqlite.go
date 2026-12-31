@@ -215,45 +215,103 @@ func copySQLiteImportTable(ctx context.Context, source *sql.DB, tx *gorm.DB, tab
 		return fmt.Errorf("read import table %q: %w", table.name, err)
 	}
 	defer rows.Close()
+	batch := sqliteImportBatch{
+		insert: "INSERT INTO " + quoteSQLiteImportName(table.name) + " (" + strings.Join(quoted, ",") + ") VALUES ",
+		tx:     tx,
+	}
+	values := make([]any, len(table.columns)*2)
+	pointers := make([]any, len(values))
+	for i := range pointers {
+		pointers[i] = &values[i]
+	}
 	for rows.Next() {
-		values := make([]any, len(table.columns)*2)
-		pointers := make([]any, len(values))
-		for i := range pointers {
-			pointers[i] = &values[i]
-		}
 		if err := rows.Scan(pointers...); err != nil {
 			return fmt.Errorf("scan import table %q: %w", table.name, err)
 		}
-		args := make([]any, len(table.columns))
-		placeholders := make([]string, len(table.columns))
-		for i := range args {
-			args[i] = values[2*i+1]
-			placeholders[i] = "?"
-			if values[2*i] == "text" || values[2*i] == "blob" {
-				if bytes, ok := args[i].([]byte); ok && len(bytes) == 0 {
-					// The source driver returns a nil slice for an empty blob;
-					// binding that nil slice would turn empty text/blob into NULL.
-					args[i] = []byte{}
-				}
-			}
-			if values[2*i] == "text" {
-				// dqlite string parameters are NUL-terminated. Bind a blob and
-				// cast in SQLite so arbitrary text bytes survive the protocol.
-				placeholders[i] = "CAST(? AS TEXT)"
-			}
-		}
-		query := "INSERT INTO " + quoteSQLiteImportName(table.name) + " (" + strings.Join(quoted, ",") + ") VALUES (" + strings.Join(placeholders, ",") + ")"
-		// Use the current transaction directly: GORM's raw-expression parser
-		// treats ? inside quoted identifiers as placeholders and can expand
-		// byte slices in CAST(? AS TEXT) into a list instead of a single blob.
-		if _, err := tx.Statement.ConnPool.ExecContext(ctx, query, args...); err != nil {
+		if err := batch.add(ctx, values); err != nil {
 			return fmt.Errorf("copy import table %q: %w", table.name, err)
 		}
 	}
 	if err := rows.Err(); err != nil {
 		return fmt.Errorf("read import table %q: %w", table.name, err)
 	}
+	if err := batch.flush(ctx); err != nil {
+		return fmt.Errorf("copy import table %q: %w", table.name, err)
+	}
 	return nil
+}
+
+// One statement of an import carries at most so many values and so many bytes
+// of text and blobs. In a cluster every statement is a round trip to the
+// database process, which took nine tenths of the time with a row in each; the
+// parameter count stays within one byte, the oldest encoding of the protocol.
+const (
+	sqliteImportBatchValues = 240
+	sqliteImportBatchBytes  = 1 << 20
+)
+
+// sqliteImportBatch collects rows for one INSERT.
+type sqliteImportBatch struct {
+	insert string
+	tx     *gorm.DB
+	args   []any
+	rows   strings.Builder
+	bytes  int
+}
+
+// add takes a row as pairs of a value's SQLite type and the value.
+func (b *sqliteImportBatch) add(ctx context.Context, values []any) error {
+	if len(b.args) > 0 && len(b.args)+len(values)/2 > sqliteImportBatchValues {
+		if err := b.flush(ctx); err != nil {
+			return err
+		}
+	}
+	separator := "("
+	if len(b.args) > 0 {
+		separator = ",("
+	}
+	for i := 0; i < len(values); i += 2 {
+		kind, arg := values[i], values[i+1]
+		if kind == "text" || kind == "blob" {
+			if bytes, ok := arg.([]byte); ok {
+				if len(bytes) == 0 {
+					// The source driver returns a nil slice for an empty blob;
+					// binding that nil slice would turn empty text/blob into NULL.
+					arg = []byte{}
+				}
+				b.bytes += len(bytes)
+			}
+		}
+		b.args = append(b.args, arg)
+		b.rows.WriteString(separator)
+		separator = ","
+		if kind == "text" {
+			// dqlite string parameters are NUL-terminated. Bind a blob and
+			// cast in SQLite so arbitrary text bytes survive the protocol.
+			b.rows.WriteString("CAST(? AS TEXT)")
+		} else {
+			b.rows.WriteString("?")
+		}
+	}
+	b.rows.WriteString(")")
+	if b.bytes >= sqliteImportBatchBytes {
+		return b.flush(ctx)
+	}
+	return nil
+}
+
+// flush writes the rows collected since the last one, if any.
+func (b *sqliteImportBatch) flush(ctx context.Context) error {
+	if len(b.args) == 0 {
+		return nil
+	}
+	// Use the current transaction directly: GORM's raw-expression parser
+	// treats ? inside quoted identifiers as placeholders and can expand
+	// byte slices in CAST(? AS TEXT) into a list instead of a single blob.
+	_, err := b.tx.Statement.ConnPool.ExecContext(ctx, b.insert+b.rows.String(), b.args...)
+	b.args, b.bytes = b.args[:0], 0
+	b.rows.Reset()
+	return err
 }
 
 func quoteSQLiteImportName(name string) string {

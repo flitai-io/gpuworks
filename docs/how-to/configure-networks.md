@@ -64,7 +64,7 @@ RoCE 地址也可以配置在网桥、bond 或 VLAN 上。agent 将每个端口�
 
 ### 加速器 RDMA 网络：加速卡自带的网口
 
-昇腾 910 每张卡自带一个 RoCE 口，主机内核看不到它（不在网卡清单的网卡和 RDMA 端口里），只能用 `hccn_tool` 访问。使用 RoCE 的 HCCL 跨机集合通信走这些口：没有开关能让它改走主机网卡，也不会自动回退，所以**昇腾多机部署必须共用加速器网络**，否则被拒绝（`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`）。
+昇腾 910 每张卡自带一个 RoCE 口，主机内核看不到它（不在网卡清单的网卡和 RDMA 端口里），只能用 `hccn_tool` 访问。使用 RoCE 的 HCCL 跨机张量并行（TP）走这些口：没有开关能让它改走主机网卡，也不会自动回退，所以**昇腾跨机 TP 多机部署必须共用加速器网络**，否则被拒绝（`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`）。仅当张量并行完全留在单机内、只跨机切分流水线并行（PP 为节点数的整数倍，例如 2 节点 PP=2）时，才允许使用主机以太网参数网络（或允许参数同步的管理网）。
 
 加速器 RDMA 网络上每个节点同样用两样东西：
 
@@ -160,7 +160,7 @@ A3/910C 的灵衢 HCCS 是独立于加速器 RoCE 的 HIXL 传输路径。节点
 
 - **主机以太网**：设置 `NCCL_IB_DISABLE=1`，使用 TCP。
 - **主机 RDMA**：设置 `NCCL_NET=IB`，给 NCCL 提供全部 HCA、给 UCX 提供第一张 HCA，并向容器暴露 `/dev/infiniband` 和所需锁定内存权限。容器看不到 verbs 设备时启动失败，不会静默退回 TCP；模板或用户设置的同名环境变量仍优先。runveil（运行时标识 `udocker`）无法向容器暴露 RDMA 设备，不能使用此类参数网络（`COMPUTE_NETWORK_RUNTIME`）。
-- **加速器 RDMA**：为 HCCL 提供 bootstrap IP 和网卡，并只读挂载主机 `/etc/hccn.conf`；使用加速卡网口，不注入 `/dev/infiniband`。昇腾多机部署必须共用加速器网络（`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`），每个节点至少有一张可用的卡（`COMPUTE_NETWORK_NO_CARDS`）。
+- **加速器 RDMA**：为 HCCL 提供 bootstrap IP 和网卡，并只读挂载主机 `/etc/hccn.conf`；使用加速卡网口，不注入 `/dev/infiniband`。昇腾跨机 TP 多机部署必须共用加速器网络（`COMPUTE_NETWORK_ACCELERATOR_REQUIRED`），每个节点至少有一张可用的卡（`COMPUTE_NETWORK_NO_CARDS`）；机内 TP + 跨机 PP（PP 为节点数整数倍）可使用主机以太网并自动下发 `HCCL_SOCKET_IFNAME` / `GLOO_SOCKET_IFNAME` / `HCCL_IF_IP`。
 - **加速器 HCCS**：为 A3/910C 的 Mooncake/HIXL PD 路径选择 `hccs:device`，并自动启用 HCCS 所需的初始化和 Fabric Memory 参数；仍只读挂载 `/etc/hccn.conf`，但不把 RoCE 端口当作实际 KV 传输路径。
 - **加速器 UB** 为 HCCL 只读挂载 `/etc/hccl_rootinfo.json` 和 `/usr/local/Ascend/driver/topo`，使用直连优先级 `PEER2PEER`。不会生成或替换镜像所需的 HiXLEP 配置。
 

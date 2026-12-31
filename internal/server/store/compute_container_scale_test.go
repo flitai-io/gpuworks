@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"runtime"
 	"strings"
 	"testing"
@@ -99,10 +100,12 @@ func seedComputeContainerFleet(t *testing.T) (ccFixture, []ccrow.Candidate) {
 // The paths that run per claim, node, container or sweep at the largest site
 // read no table whole. The times are logged, not judged.
 //
-//	go test -count=1 -v -run '^TestComputeContainerStoreAtScale$' ./internal/server/store/
+// A fleet-scale case: the nightly l2-fleet-redeploy-churn job runs it.
+//
+//	make test-fleet-scale-in-process
 func TestComputeContainerStoreAtScale(t *testing.T) {
-	if testing.Short() {
-		t.Skip("seeds a thousand nodes")
+	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
+		t.Skip("fleet-scale case; make test-fleet-scale-in-process runs it")
 	}
 	f, candidates := seedComputeContainerFleet(t)
 	ten := f.tenant(DefaultTenantID)

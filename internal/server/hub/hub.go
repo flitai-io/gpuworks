@@ -34,11 +34,13 @@ import (
 
 // Hub manages all agent sessions.
 type Hub struct {
-	debugPolicy        func() (proto.AgentDebugPolicy, bool)
-	store              *store.Store
-	networks           Networks
-	log                *slog.Logger
-	now                func() time.Time
+	debugPolicy func() (proto.AgentDebugPolicy, bool)
+	store       *store.Store
+	networks    Networks
+	log         *slog.Logger
+	now         func() time.Time
+	// serverDialAuthWait bounds the authentication of a dialled agent.
+	serverDialAuthWait time.Duration
 	clusterClock       func() time.Time
 	proxies            *auth.ProxyTrust
 	runtimeAssetLoader func(packageDigest, modelID, file string) ([]byte, error)
@@ -181,16 +183,17 @@ func New(st *store.Store, log *slog.Logger) *Hub {
 		st.SetTopologyParser(ParseTopologyJSON)
 	}
 	h := &Hub{
-		store:       st,
-		networks:    network.New(st, network.StoreCatalog{Store: st}),
-		log:         log,
-		now:         time.Now,
-		sessions:    make(map[string]*Session),
-		reconnect:   make(map[string]reconnectState),
-		touchQ:      newTouchQueue(log, st),
-		pushLimiter: make(chan struct{}, initialPushConcurrency),
-		copies:      prepobs.NewCopies(),
-		retries:     prepobs.NewRetries(),
+		store:              st,
+		networks:           network.New(st, network.StoreCatalog{Store: st}),
+		log:                log,
+		now:                time.Now,
+		serverDialAuthWait: 15 * time.Second,
+		sessions:           make(map[string]*Session),
+		reconnect:          make(map[string]reconnectState),
+		touchQ:             newTouchQueue(log, st),
+		pushLimiter:        make(chan struct{}, initialPushConcurrency),
+		copies:             prepobs.NewCopies(),
+		retries:            prepobs.NewRetries(),
 	}
 	h.statusQ = newStatusQueue(h)
 	h.storageQ = newStorageQueue(h)
@@ -311,7 +314,7 @@ func (h *Hub) dialAgentWithSecret(parentCtx context.Context, addr, secret string
 		close(closed)
 	})
 	defer stopClose()
-	if err := netConn.SetDeadline(time.Now().Add(15 * time.Second)); err != nil {
+	if err := netConn.SetDeadline(time.Now().Add(h.serverDialAuthWait)); err != nil {
 		_ = netConn.Close()
 		return err
 	}

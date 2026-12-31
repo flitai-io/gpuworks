@@ -2,7 +2,7 @@
 
 通义千问 2026-12-03 开源的 Qwen4 系列首个开放权重模型：35B 总参数、每 token 激活约 3B 的 MoE，另有 20B 参数的 N-gram 嵌入表（vLLM 叫 Engram，SGLang 叫 PLE）和 2B 的 MTP 层。40 层按「3 层 Gated DeltaNet 线性注意力 + 1 层 Qwen 稀疏注意力（带索引器，每 token 只看 2048 个 token）」排布，256 个路由专家每 token 选 8 个，外加 1 个共享专家。原生上下文 1M token，支持图像和视频输入，默认先思考再回答（`reasoning_effort` 可选 `xhigh` / `high` / `low` / `off`）。许可证 Apache-2.0。
 
-镜像用上游随模型发布的 `vllm/vllm-openai:qwen4` 与 `lmsysorg/sglang:qwen4`：vLLM 与 SGLang 的正式版都还不支持 `qwen4_moe` 架构。
+多数档位的镜像用上游随模型发布的 `vllm/vllm-openai:qwen4` 与 `lmsysorg/sglang:qwen4`。vLLM 从正式版 0.36.0 起支持 `qwen4_moe` 架构，0.35.x 及更早版本不支持。
 
 ## 为什么占显存少
 
@@ -22,6 +22,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | --- | --- | --- |
 | `fp8-vllm-nvidia-tp1` | 单卡 ≥ 80 GB（H100/H200、B200/B300、RTX PRO 6000 等） | vLLM 配方原样：FP8 权重、NVFP4 KV cache、FP8 索引器缓存、MTP 3 个草稿 token、`qwen4` 推理与工具调用解析器、前缀缓存；上下文保持原生 1M |
 | `fp8-vllm-nvidia-24g-tp2` | 2 × 24 GB（RTX 4090 等），单机 | 同一份 FP8 权重，张量并行 2，不开 MTP；每卡权重 18.15 GiB，按部署默认的显存使用率 0.9 只剩 0.13 GiB KV、引擎起不来，所以模板把使用率提到 0.95、关掉视觉编码器（纯文本）、上下文限 32K，最多 16 个并发序列：KV cache 207,842 token，32K 请求可并发 6.3 个 |
+| `fp8-vllm-nvidia-rtx4090-48g` | 单张 RTX 4090 48 GB（sm89，不含 4090 D），CUDA 13.2 要求 NVIDIA 驱动 ≥ 580 | 请选择 48 GB 档。vLLM 加载官方 FP8 权重，N-gram 表放在主机内存。纯文本，单请求上限 256K，开启前缀缓存，最多调度 16 条序列。并发请求共享 KV 缓存，长请求可能排队。原 24 GB 档的 IQ4_XS 权重不能复用。 |
 | `nvfp4-sglang-nvidia-rtx5090` | 单张 RTX 5090 32 GB（消费级 / 工作站 Blackwell，sm120） | SGLang cookbook 的 RTX 5090 配置：RadixArk 的 NVFP4 权重，N-gram 表卸载到主机内存（`--ple-offload-embedding`），32K token 池与上下文，不开 MTP；Mamba 状态缓存把并发上限压到 6。首次启动要编译 FlashInfer / TileLang 内核，udocker 节点上约 19 分钟，启动超时设为 1 小时 |
 | `nvfp4-sglang-nvidia-rtx5090-tp2` | 2 × RTX 5090，单机 | 同上，张量并行 2：每卡约 11.7 GB 权重，原生 1M 上下文，KV 池 1M token（按单卡实测推算） |
 | `fp8-sglang-ppu-m890p` | PPU M890P 128 GiB 及以上 × 1–2 | 按 [SGLang 上游配方](https://docs.sglang.io/cookbook/autoregressive/Qwen/Qwen4-35B-A3B#24-zhenwu-ppu-m890--810e)收录，TP1、128K，默认单卡，手动最多两卡，与两个 KV 头对应，本平台未实测。启动预算估算为 65 GiB，含 8 GiB 额外开销。 |
@@ -66,7 +67,8 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `iq4xs-qwen4fast-nvidia-24g` | 单张 24 GB 的 Ampere / Ada 卡（RTX 3090、RTX 4090、A10、L4 等，sm86 / sm89） | 同一个 qwen4_fast 发行包里的 `qwen4_fast_iq` 引擎，读作者预打包的 4 bit GGUF I-quant `ud_iq4_xs/`（19.2 GiB，全部专家常驻显存），N-gram 表用 `iq3_xxs/` 里的 IQ4_NL 版放锁页主机内存（11.5 GB），DFlash2 草稿量化为 Q4，INT8 KV，上下文 128K（RTX 4090 上占 21.5 / 23.5 GiB）。四份文件在仓库的不同目录，各作为一个组件挂载，引擎命令经 `--engine-cmd` 整体给出。同样一次只服务一个请求 |
 | `nvfp4-atlas-nvidia-gb10-dflash2` | 单台 NVIDIA DGX Spark / RTX Spark（GB10，128 GB 统一内存，arm64） | [Atlas](https://github.com/Atlas-Inf/atlas)（`sha-9952656`，AGPL-3.0-only）：约 75 MB 纯 Rust + CUDA 引擎，零 Python 依赖（`ghcr.io/atlas-inf/atlas-gb10:sha-9952656@sha256:339657e5eda715b54eea7ae8067ba2579b66b0cc48453da4124a97ae291440ea`）。运行 `RadixArk/Qwen4-35B-A3B-NVFP4` 与挂在 `/models/draft` 的 `RadixArk/Qwen4-35B-A3B-Dflash2`，纯 BF16 KV cache、128K 上下文、最多 32 路并发，零环境变量自动启用 GB10 优化配置（分片预填让渡、CUDA graph、PLE 常驻）；冷启动约 20 秒 |
 | `nvfp4-atlas-nvidia-gb10` | 同上 | 同上 GB10 零环境变量配置，改用 Qwen4 原生 MTP 头（`--speculative --num-drafts 2`）：无需下载额外草稿权重，最多 32 路并发 |
-| `nvfp4-aldrise-nvidia-gb10` | 单台 NVIDIA DGX Spark / RTX Spark（GB10，128 GB 统一内存，arm64） | **有损加速**，单台 Spark 上最快的公开方案：[ALDRISE Engine V8.1](https://github.com/Aldrise/aldrise-qwen4-spark)（`c8e2537f`，Apache-2.0）C++/CUDA 引擎加上游的 Python HTTP 前端（OpenAI 与 Anthropic 接口、图像、工具调用），同一容器、经 Unix socket 通信（镜像 `gpuworks/aldrise-qwen4-spark:c8e2537f-r1`，Docker Hub / 华为 SWR）。预填用 `RadixArk/Qwen4-35B-A3B-NVFP4`；解码改用 ALDRISE 的侧车权重（挂在 `/cal`，ModelScope 镜像 `gpuworks/Qwen4-35B-A3B-ALDRISE-SM121` 只含本配方用到的 36 个文件、34.3 GiB）：OSAQ-295 QTIP 专家、K7 dense、4-bit PLE、PCA-32 lm-head 证书，思考阶段 Top-12 路由（预填与回答仍是 Top-8），FP8 KV，4 个 DSpark-24 草稿模型加 SAM/Spancast 投机。1M 上下文、8 路并发；启动约 100–220 秒，启动后常驻约 68 GB |
+| `fp8-vllm-nvidia-gb10` | 单台 NVIDIA DGX Spark / RTX Spark（GB10，128 GB 统一内存，arm64） | **不改权重**：官方 FP8 权重、BF16 KV、BF16 稀疏注意力索引，单请求最长 1M token，支持图片与工具调用。vLLM 0.36.0 正式版（镜像 `gpuworks/gpuworks-runner:cuda13.2-vllm0.36.0-r1`，Docker Hub / quay.io / 华为 SWR），marlin MoE 后端，MTP 1，n-gram 表留在磁盘上按需读取。批大小固定 2,048：调大后，长输入旁边正在输出的回复会停顿更久（约 3 秒，2,048 时约 1 秒），1M 首字也没有稳定变快。满 1M 输入的首字要等约 7–9 分钟，适合要求原精度、能接受长文档等待的场景。模型偶尔漏写工具参数的结束标签时，vLLM 0.36.0 流式返回的参数会缺结尾、不是合法 JSON（[vLLM #57699](https://github.com/vllm-project/vllm/issues/57699)），客户端应校验参数并在解析失败时重试 |
+| `nvfp4-aldrise-nvidia-gb10` | 单台 NVIDIA DGX Spark / RTX Spark（GB10，128 GB 统一内存，arm64） | **有损加速**，本模板里长输入和单流写代码最快的 GB10 档位：[ALDRISE Engine 8.3.2](https://github.com/Aldrise/aldrise-qwen4-spark)（Apache-2.0，源码未改动）C++/CUDA 引擎加它自带的原生 HTTP 前端（OpenAI 接口、图像、工具调用），同一容器、经 Unix socket 通信（镜像 `gpuworks/gpuworks-runner:cuda13.0-aldrise8.3.2-r1`，Docker Hub / quay.io / 华为 SWR）。预填用 `RadixArk/Qwen4-35B-A3B-NVFP4`；解码改用 ALDRISE 的 sidecar 权重（挂在 `/cal`，ModelScope 镜像 `gpuworks/Qwen4-35B-A3B-ALDRISE-SM121` 只含本配方用到的 36 个文件、34.3 GiB）：OSAQ-295 QTIP 专家、K7 dense、4-bit PLE、PCA-32 lm-head 证书，思考阶段 Top-12 路由（预填与回答仍是 Top-8），FP8 KV，4 个 DSpark-24 草稿模型加 SAM/Spancast 投机。1M 上下文、8 路并发，更多请求排队；前缀缓存放宽到 16 GB。`BATCH_ECAP=0` 关掉上游对每步解码专家数的限制，不关的话并发时会答错。不要退回 8.3.1：并发长输入且温度大于 0 时引擎会退出。启动约 100–220 秒，启动后常驻约 68 GB |
 | `nvfp4-atlas-amd-ryzen-ai-max-dflash2` | 单台 AMD Ryzen AI Max（Strix Halo，`gfx1151`，64 GB 或 128 GB 统一内存，x86-64） | Atlas 自己发布的原生 HIP 镜像（`ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656@sha256:e6663ac07d21066478ff8d43d1f6b178068927b634e1992b7191f5253d5d6940`，压缩约 497 MB，零 Python 依赖）。按需分页读取 20B N-gram 表（`ATLAS_PLE_CACHE_GB=2`）并启用内存中性 MoE 布局，使 NVFP4 主干 + DFlash2 草稿（`/models/draft`）+ 40K BF16 KV cache 在 64 GB 与 128 GB 主机上均可运行；冷启动到 `/health` 约 19 秒 |
 | `nvfp4-atlas-amd-ryzen-ai-max` | 同上 | 同上原生 HIP 镜像，改用 Qwen4 原生 MTP 头（K=2，`--num-drafts 1`）、BF16 `lm_head`、FP8 GDN 解码并开启前缀缓存：最高精度档（BFCL ST-995 85.53），无需下载草稿模型；冷启动到 `/health` 约 18 秒 |
 | `int4-vllm-amd-gfx1100-w7900` | 单卡 AMD Radeon PRO W7900 / W7900D（RDNA3 `gfx1100`，48 GB，x86-64）；主机约需 25 GiB 可用内存 | vLLM 0.33.0（`gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2`）：`Brian6145/Qwen4-35B-A3B-AWQ-INT4`（W4A16；RDNA3 没有 FP8/FP4 矩阵运算），20.5 GB 的 n-gram 表放在主机内存（`--engram-config cpu_offload`，透明大页），卡上约 23.5 GiB 权重，MTP 投机 1 个 token，使用检查点自带的 fast tokenizer（`tokenizer-compat`），32K 上下文，最多 16 路并发。vLLM 0.33 没有 `qwen4` 解析器，档位用 `qwen3_coder` 与 `qwen3` |
@@ -91,6 +93,16 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 每个点位只跑一轮（并发 × 4 个请求），是单次观测。单用户输出速度按平台评测的口径，等于 1000 / TPOT P50，不含首 token 时间。
 
 长输入（输出 256，单路）：33.6K 输入 TTFT 1.07 s，134K 输入 TTFT 4.47 s（prefill 约 3 万 tok/s），TPOT 保持 5.7–6.0 ms。
+
+## 实测（单张 RTX 4090 48 GB，FP8，256K 纯文本）
+
+已核对 `gpuworks/gpuworks-runner:cuda13.2-vllm0.36.0-r1` 与上游 vLLM 0.36.0 镜像。两者的多架构索引摘要均为 `sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2`，amd64 清单摘要均为 `sha256:c2e25b009b8319d13555ef770547208444d6d5d8ab6eed6ef407871863a32ec1`。
+
+2026-12-31 在 x86-64 节点上，用 GPUWorks 生成的启动参数直接运行 vLLM 0.36.0 容器（驱动 580.126.09，主机内存限额 44 GiB）。模型加载占 35.43 GiB，KV 缓存可用 6.28 GiB。每两秒采样一次，最高使用 44,309 / 49,140 MiB 显存。首次启动含编译约 8 分钟。
+
+- 单条长请求设置 `temperature=0` 并关闭思考（`enable_thinking=false`），在重复文本中插入一个编号，输入 261,397 token，36.3 秒后收到首个输出 token，编号正确。
+- 另一轮同时发出 16 个短输入请求，每个生成 128 token，16 个请求均成功。引擎指标显示最多同时运行 16 个请求。KV 缓存由所有请求共享，引擎估算可容纳约 2 条满长请求。
+- 将 `--gpu-memory-utilization` 从默认的 0.90 降至 0.85，主机内存限额设为 38 GiB，引擎报告可缓存 313,433 token。同一条 261,397 token 的长请求仍能找回编号。更低的利用率未验证。
 
 ## 实测（2 × RTX 4090 24 GB，FP8，vLLM TP2）
 
@@ -402,9 +414,31 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 不要给这套栈换 int8 权重：同一镜像、同一两卡，W8A8（`Apsara-Stack/Qwen4-35B-A3B-INT8`）每卡权重从 34.2 GiB 降到 18.7 GiB、KV 池从 150 万涨到 274 万，但单流只有 27.1 tok/s、并发 256 只有 1,209 tok/s —— 比 BF16 慢一倍。这张卡是算力受限，量化省下的显存换不来速度，而且这条路还要补四处精确匹配的补丁（Dynamo 与 FlagGems 的 Triton 启动器冲突两处、int8 kernel 候选列表与平台守卫各一处）才跑得起来。海光的 SGLang 档位里 int8 快于 BF16，是因为那套栈的 BF16 底子差，不是这张卡偏爱 int8。
 - 预填吞吐偏低有已定位的原因：插件每次 QSA 预填的计时显示 `pack` 与 `post+scatter` 各约 1 s，真正的 flash-attention 调用只有 2 ms —— 开销在稀疏索引的打包与散回，不在注意力计算。
 
+## 实测（DGX Spark GB10，无损 vLLM 与 ALDRISE 8.3.2，经网关）
+
+2026-12-30，一台 DGX Spark（GB10，128 GB 统一内存，驱动 580.173.02）。两个档位都用本模板在 GPUWorks 界面部署，各自独占整机，请求全部经 GPUWorks 网关：流式、关思考，除注明外温度 0，token 数取自服务端 usage。吞吐各测 1 次。
+
+| | `fp8-vllm-nvidia-gb10` | `nvfp4-aldrise-nvidia-gb10` |
+| --- | ---: | ---: |
+| GSM8K 前 200 题，4 并发 | 198/200 | 195/200 |
+| GSM8K 全部 1,319 题，8 并发 | 1,273（96.5%） | 1,271（96.4%），同一镜像与参数，不经平台直接运行 |
+| 单流解码：代码 / 中文 / JSON | 53.5 / 48.8 / 54.9 tok/s | 248 / 83 / 264 tok/s |
+| 1 / 2 / 4 / 8 / 16 并发聚合 | 46.6 / 78 / 120 / 176 / 248 tok/s | 86 / 110 / 157 / 248 / 255 tok/s（同时运行 8 路，其余排队） |
+| 131K 输入首 token | 35.4 s，直连引擎端口 | 7.2 s |
+| 996K 输入首 token | 401 s | 65 s |
+| 996K 输入里埋的 3 条事实 | 3/3 | 3/3 |
+| 2 小时混合负载，温度 1 | 4 并发：1,703 个请求，0 报错 | 8 并发：4,623 个请求，0 报错，1 个空回答 |
+| 该负载下首 token p50 / p95 / 最长 | 0.3 / 8.5 / 16.8 s | 0.16 / 1.94 / 4.77 s |
+| 该负载下单条回复里最长的停顿 | 1.25 s | 2.14 s |
+| 该负载下可用内存最低值 | 21.7 GB | 37 GiB |
+
+- 混合负载包括短问答、需要从中找事实的长文档，以及带工具的 agent 轮次。最长的文档会推迟其他请求的首 token。
+- ALDRISE 档位里的 `BATCH_ECAP=0` 是为了答案正确。8.3.0–8.3.2 的启动脚本在同时有 2 个请求时就会限制每步解码可用的专家数；用默认值 36，同样的 1,319 道 GSM8K 题在 8 并发下只有 48.4%，而且不报错。单个请求不受影响。已反馈上游：[issue 48](https://github.com/Aldrise/aldrise-qwen4-spark/issues/48)。
+- 下面 V8.1 一节用的是另一套客户端和提示词，吞吐不能和本表直接比较。
+
 ## 实测（DGX Spark GB10，ALDRISE V8.1 与 Atlas 同机对比）
 
-2026-12-16，同一台 DGX Spark（GB10，128 GB 统一内存，驱动 580.173.02），同一份 `RadixArk/Qwen4-35B-A3B-NVFP4` 权重，先后各自独占整机运行：`nvfp4-aldrise-nvidia-gb10`（本模板镜像 `c8e2537f-r1`，参数与档位一致）和 `nvfp4-atlas-nvidia-gb10-dflash2`（`atlas-gb10:sha-9952656`，参数与档位一致）。客户端在节点本机直连引擎端口，流式请求、`temperature=0`、关思考，`completion_tokens` 取自服务端 usage；解码 tok/s =（输出 token − 1）/（最后一个 chunk − 第一个正文 chunk）。
+2026-12-16，同一台 DGX Spark（GB10，128 GB 统一内存，驱动 580.173.02），同一份 `RadixArk/Qwen4-35B-A3B-NVFP4` 权重，先后各自独占整机运行：`nvfp4-aldrise-nvidia-gb10`（升级到 8.3.2 之前的 V8.1 镜像 `gpuworks/aldrise-qwen4-spark:c8e2537f-r1`，参数与当时的档位一致）和 `nvfp4-atlas-nvidia-gb10-dflash2`（`atlas-gb10:sha-9952656`，参数与档位一致）。客户端在节点本机直连引擎端口，流式请求、`temperature=0`、关思考，`completion_tokens` 取自服务端 usage；解码 tok/s =（输出 token − 1）/（最后一个 chunk − 第一个正文 chunk）。
 
 | 负载 | ALDRISE V8.1 | Atlas DFlash2 | 倍数 |
 | --- | ---: | ---: | ---: |

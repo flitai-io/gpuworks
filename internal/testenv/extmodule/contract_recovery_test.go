@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -87,7 +88,7 @@ func TestAHeldNodeRecoversItsReplicasInPlace(t *testing.T) {
 	e.SetControllerRetryPolicy(100*time.Millisecond, 3)
 	agents := map[string]*testenv.Node{}
 	for _, name := range []string{"recover-a", "recover-b"} {
-		agents[name] = e.AddNode(name, testenv.WithGPUs(2, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"))
+		agents[name] = e.AddNode(name, testenv.WithGPUs(2, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"), testenv.WithCadence(agentapp.Cadence{Liveness: 500 * time.Millisecond}))
 		e.WaitNodeOnline(t, name)
 		e.WaitNodeGPUs(t, name, 2)
 	}

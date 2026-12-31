@@ -1,5 +1,5 @@
 import { TableAction } from "@/components/resourceTable/TableAction";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { useTranslation } from "react-i18next";
 import { api, usePolling, type Credential } from "../../../api";
 import type { ResourceColumn } from "../../../components/resourceTable/ResourceTable";
@@ -9,11 +9,8 @@ import { HelpTip } from "../../../ui-kit/HelpTip";
 import { ConsoleIcon } from "../../../ui-kit/consoleIcons";
 import { message } from "../../../ui-kit/feedback";
 import { EntryActions, PullList, WRAP_CELL } from "./PullList";
-import CredentialDrawer, { credentialLoginHost, isSiteToken } from "./CredentialDrawer";
-import CredentialLoginAccess from "./CredentialLoginAccess";
-import { outboundPolicyApi } from "../../../outboundPolicyApi";
-import { outboundHostName } from "../../../components/OutboundHostAccess";
-import { useLoginTests } from "./loginTest";
+import CredentialDrawer, { isSiteToken } from "./CredentialDrawer";
+import { useStoredLoginTest } from "./useStoredLoginTest";
 import { pullErrorText } from "./pullFormat";
 
 /**
@@ -28,44 +25,7 @@ export default function Credentials() {
   const credentialsQuery = usePolling(() => api.credentials(), 0, []);
   const [editing, setEditing] = useState<Credential | "new" | null>(null);
   const [actionError, setActionError] = useState("");
-  const [checkingId, setCheckingId] = useState<number | null>(null);
-  const [authorizing, setAuthorizing] = useState<Credential | null>(null);
-  const { results, test } = useLoginTests();
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    return () => { mounted.current = false; };
-  }, []);
-
-  const testLogin = async (credential: Credential) => {
-    setCheckingId(credential.id);
-    setActionError("");
-    try {
-      // A policy read must not turn an existing login test into a credential edit.
-      // The test endpoint always enforces the current server-side policy itself.
-      const policy = await outboundPolicyApi.get().catch(() => null);
-      if (!mounted.current) return;
-      if (policy?.restrict_private_hosts) {
-        const host = outboundHostName(credentialLoginHost(credential.host, isSiteToken(credential)));
-        try {
-          const checks = await outboundPolicyApi.checkHosts([host]);
-          if (!mounted.current) return;
-          if (checks.length === 1 && checks[0].status === "allowed") {
-            await test(credential.id);
-            return;
-          }
-        } catch {
-          // The selected target's dialog can retry an unavailable host check.
-        }
-        if (!mounted.current) return;
-        setAuthorizing(credential);
-        return;
-      }
-      await test(credential.id);
-    } finally {
-      if (mounted.current) setCheckingId(null);
-    }
-  };
+  const { results, busy: testBusy, testLogin, access } = useStoredLoginTest();
 
   const remove = async (credential: Credential) => {
     setActionError("");
@@ -104,13 +64,13 @@ export default function Credentials() {
     {
       key: "actions", role: "actions", title: t("pull.rules.actions"), width: 130,
       render: (_: unknown, credential) => {
-        const busy = checkingId !== null || authorizing !== null || results[credential.id]?.state === "testing";
+        const busy = testBusy || results[credential.id]?.state === "testing";
         return <EntryActions
           before={(
             <TableAction icon="networks" label={t("pull.credentials.testFor", { host: credential.host })}
               disabled={!credential.has_secret || busy}
               hint={!credential.has_secret ? t("pull.credentials.secretMissing") : busy ? t("rowBusy") : undefined}
-              onClick={() => void testLogin(credential)} />
+              onClick={() => { setActionError(""); void testLogin(credential); }} />
           )}
           onEdit={() => setEditing(credential)}
           deleteLabel={t("pull.credentials.deleteFor", { host: credential.host })}
@@ -145,11 +105,7 @@ export default function Credentials() {
           onChanged={() => void credentialsQuery.refetch()}
         />
       )}
-      {authorizing && <CredentialLoginAccess
-        credential={authorizing}
-        onClose={() => setAuthorizing(null)}
-        onTest={async () => { await test(authorizing.id); }}
-      />}
+      {access}
     </div>
   );
 }

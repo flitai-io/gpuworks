@@ -27,6 +27,8 @@ Standard CUDA vLLM keeps the upstream driver ABI. CUDA SGLang inherits Diffusion
 | `cuda13.0-vllm0.30.0-r4` | amd64, arm64 | `vllm/vllm-openai:v0.30.0` | Preserves upstream CUDA, Torch and Mooncake. Adds diagnostics, DP/Ray port and Mooncake metrics patches, plus `decord2==3.4.0` and `moviepy==2.2.1` for ERNIE video input. |
 | `cuda13.0-vllm0.33.0-r1` | amd64 | `vllm/vllm-openai:v0.33.0` | Prebuilt amd64. Preserves base Mooncake and adds decord2 and MoviePy. |
 | `cuda13.0-vllm0.34.0-r1` | amd64 | `vllm/vllm-openai:v0.34.0` | Prebuilt amd64. Preserves base Mooncake CUDA 13 and adds decord2 and MoviePy. See the separately published arm64 artifact below. |
+| `cuda13.2-vllm0.35.0-r2` | amd64, arm64 | `vllm/vllm-openai:v0.35.0` | Prebuilt for both architectures. The upstream index published unchanged, digest `sha256:626d4b15…`, with no patches or added packages; amd64 is the same manifest as r1. `catalog: false`, so the default image catalog omits it. |
+| `cuda13.2-vllm0.36.0-r1` | amd64, arm64 | `vllm/vllm-openai:v0.36.0` | Prebuilt for both architectures. The upstream index published unchanged, digest `sha256:690e6f53…`, with no patches or added packages. `catalog: false`, so the default image catalog omits it. |
 | `cuda13.0-vllm-omni0.30.0-r4` | amd64, arm64 | `vllm/vllm-openai:v0.30.0` | Installs Omni 0.30.0, constrains Transformers `<5.15` and Accelerate `1.12.0`, adds the IndexTTS frontend and VoxCPM, and fixes reference-audio device placement. The ARM frontend omits `tn`. |
 | `cuda13.0-vllm-omni0.32.0-r2` | amd64, arm64 | `vllm/vllm-omni:v0.32.0` | Prebuilt for both architectures. Starts from the complete upstream Omni image, adds the runner contract, IndexTTS frontend and VoxCPM, and sanitizes historical build files in r2. |
 | `cuda13.0-vllm-omni0.34.0-r1` | amd64 | `vllm/vllm-openai:v0.34.0` | Matrix builds amd64. Installs Omni 0.34 with Accelerate, Transformers and Diffusers constraints, aligns OpenTelemetry at 1.45.2 and the two OpenCV distributions, and applies the compatible patches. The separate two-platform artifact uses a different recipe. |
@@ -42,6 +44,7 @@ Standard CUDA vLLM keeps the upstream driver ABI. CUDA SGLang inherits Diffusion
 | `cuda13.2-flare0.5.3-r1` | amd64 | `ubuntu:24.04` + `NVIDIA/hyperflare-inference` v0.5.3 | Prebuilt amd64 release packaging the official binary via `build/flare-runner`; the matrix pins artifact digest `sha256:89be3f30…`. Manual selection only. |
 | `cuda13.0-basalt0.7.0-r1` | amd64 | `nvidia/cuda:13.0.3-runtime-ubuntu24.04` + `jesdga95/basalt` v0.7.0 | Prebuilt amd64 release packaging the official archive via `build/basalt-runner`; the matrix pins artifact digest `sha256:51fd9f52…`. Manual selection only. |
 | `cuda12.8-qwen4fast0.4.0-r1` | amd64 | `nvidia/cuda:12.8.1-runtime-ubuntu24.04` + `chenwainuo/qwen4_fast` v0.4.0 | Prebuilt amd64 release packaging the official archive via `build/qwen4fast-runner`; the matrix pins artifact digest `sha256:0cdb8b09…`. Manual selection only. |
+| `cuda13.0-aldrise8.3.2-r1` | arm64 | `nvidia/cuda:13.0.3-runtime-ubuntu24.04` + `Aldrise/aldrise-qwen4-spark` v8.3.2 | Prebuilt arm64 release compiled for GB10 (sm_121) from the unmodified upstream source via `build/aldrise-runner`; the matrix pins artifact digest `sha256:83119e95…`. `catalog: false`: not in the default image catalog. |
 | `cuda12.8-sglang0.5.9-r1` | amd64, arm64 | Historical artifact, parent unverified | The matrix pins the two-platform SWR artifact and preserves its published layers. |
 | `cuda12.8-vllm0.17.1-r1` | amd64, arm64 | Historical artifact, parent unverified | The matrix pins the two-platform SWR artifact and preserves its published layers. |
 | `cuda12.9-sglang0.5.19-r1` | amd64, arm64 | Historical artifact, parent unverified | The matrix pins the two-platform SWR artifact and preserves its published layers. |
@@ -234,7 +237,7 @@ These are the publicly reproducible acceptance constraints. Concrete hardware re
 
 <!-- translation-source-sha256: c8de4a29e9fcb515542e96c768fe950f7e9b7e55f41bcf4798e72c29f066b887 ## Reading the sources -->
 
-<!-- translation-source-sha256: b503f3cd90bdde93fbd2b68fd15561996a12840c8010681906a726201210fd44 ## NVIDIA CUDA -->
+<!-- translation-source-sha256: c9cfc095a1943bc8d8015653aad3be2d5a5b5efce455d89217cd84d5bf62a99d ## NVIDIA CUDA -->
 
 <!-- translation-source-sha256: 220dc82a0cf1af47ba1a6b7573ad9f5e7d0581ad09538752bfec8cd9d75668a6 ## Huawei Ascend CANN -->
 

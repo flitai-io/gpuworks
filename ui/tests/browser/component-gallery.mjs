@@ -87,7 +87,7 @@ async function walk(browser, origin, side, language, width) {
     input: "galleryInput" in dataset, label: dataset.galleryLabel, query: dataset.galleryQuery,
   })));
   // A sample declared in a file can still be missing from the mounted gallery.
-  const lists = new Set(["select/open", "menu/open", "combobox/open", "options/ssh-key", ...Object.values(optionSamples)]);
+  const lists = new Set(["select/open", "menu/open", "combobox/open", "options/ssh-key", "options/column-filter", ...Object.values(optionSamples)]);
   if (!compare) for (const id of lists) {
     if (!ids.some(sample => sample.id === id && sample.open)) {
       problems.push(`${side} ${locale} ${id}: missing open sample`);
@@ -115,7 +115,7 @@ async function walk(browser, origin, side, language, width) {
         await popup.waitFor({ timeout: 5000 }).catch(() => problems.push(`${side} ${locale} ${id}: nothing opened`));
       }
       if (lists.has(id)) {
-        const rows = page.locator(":is([role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]):visible");
+        const rows = page.locator(":is([role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [data-slot=checkbox-group-item]):visible");
         await rows.first().waitFor({ timeout: 5000 })
           .catch(() => problems.push(`${side} ${locale} ${id}: no visible popup row`));
       }

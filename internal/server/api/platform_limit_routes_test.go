@@ -325,6 +325,8 @@ upkeep PATCH /api/v1/branding
 upkeep PATCH /api/v1/security/settings
 upkeep PATCH /api/v1/storages/settings
 upkeep POST /api/v1/apikeys
+upkeep POST /api/v1/apikeys/{prefix}/enable
+upkeep POST /api/v1/apikeys/{prefix}/rotate
 upkeep POST /api/v1/deployments/{id}/wake
 upkeep POST /api/v1/deployments/{id}/wake-on-request
 upkeep POST /api/v1/instances/{uuid}/wake
@@ -332,6 +334,7 @@ upkeep POST /api/v1/pull/proxies
 upkeep POST /api/v1/pull/source-rules
 upkeep POST /api/v1/pull/source-rules/test
 upkeep POST /api/v1/telemetry/export/test
+upkeep PUT /api/v1/apikeys/{prefix}/name
 upkeep PUT /api/v1/apikeys/{prefix}/priority
 upkeep PUT /api/v1/apikeys/{prefix}/scope
 upkeep PUT /api/v1/data-retention

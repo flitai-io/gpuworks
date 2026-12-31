@@ -35,6 +35,7 @@ func TestEveryHubFieldIsClassified(t *testing.T) {
 		"log":                "a dependency",
 		"now":                "the clock",
 		"clusterClock":       "the leader-adjusted clock",
+		"serverDialAuthWait": "configuration",
 		"proxies":            "configuration",
 		"clusterMember":      "configuration",
 		"runtimeAssetLoader": "a dependency",

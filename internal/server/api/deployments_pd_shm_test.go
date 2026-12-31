@@ -79,4 +79,16 @@ func TestEvaluatePDRefusesShmBelowThePrefillTier(t *testing.T) {
 	if fmt.Sprint(errs[0].Params["shm_gib"]) != "8" || fmt.Sprint(errs[0].Params["tier_gib"]) != "19" {
 		t.Fatalf("params = %+v", errs[0].Params)
 	}
+	// Decode already has a command. It remains previewable, but it cannot
+	// stand in for the script shared by both roles.
+	var pd dto.EvaluatePD
+	if err := json.Unmarshal(raw["pd"], &pd); err != nil {
+		t.Fatal(err)
+	}
+	if len(pd.Roles) != 1 || pd.Roles[0].Role != "decode" || len(pd.Roles[0].Units) != 1 || len(pd.Roles[0].Units[0].Command) == 0 {
+		t.Fatal("expected only the completed decode preview")
+	}
+	if _, present := raw["manual_command_draft"]; present {
+		t.Fatal("incomplete PD preview supplied a shared script")
+	}
 }

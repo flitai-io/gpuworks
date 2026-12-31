@@ -88,7 +88,7 @@
       "batch": "批处理",
       "evaluation": "评测"
     },
-    "keyPrefixMissing": "API 令牌 {{prefix}} 在所选时间段内没有用量，列表未做筛选；可以换更长的时间段。",
+    "keyPrefixMissing": "找不到前缀为 {{prefix}} 的令牌，列表未做筛选。请从 API 令牌页重新打开用量。",
     "cards": {
       "requests": "请求数",
       "withUsage": "有 usage：{{count}}",

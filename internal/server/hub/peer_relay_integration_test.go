@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -14,6 +15,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -149,20 +151,25 @@ func settledTempDir(t *testing.T) string {
 	return dir
 }
 
-// unreachableEndpoint is a loopback address nothing listens on: a port that was
-// bound and released. It is taken only after the target's receiver has bound
-// its own port, because a port released earlier can be handed to that receiver
-// and the "unreachable" direct dial would then reach it and succeed (the
-// failing CI runs show a send that never saw a refused dial).
+// unreachableEndpoint is a loopback address nothing listens on: a port bound
+// for the length of the test and never listened on, so a dial is refused. A
+// port bound and released can be handed to any other listener on the machine,
+// and the "unreachable" direct dial would then reach that.
 func unreachableEndpoint(t *testing.T) string {
 	t.Helper()
-	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	fd, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	addr := listener.Addr().String()
-	listener.Close()
-	return addr
+	t.Cleanup(func() { _ = syscall.Close(fd) })
+	if err := syscall.Bind(fd, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}); err != nil {
+		t.Fatal(err)
+	}
+	bound, err := syscall.Getsockname(fd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return fmt.Sprintf("127.0.0.1:%d", bound.(*syscall.SockaddrInet4).Port)
 }
 
 func (r *peerRelayRig) prepare(t *testing.T, kind, id string) (string, any) {

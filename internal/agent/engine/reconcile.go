@@ -2,6 +2,7 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"sort"
 	"strings"
 	"time"
@@ -160,6 +161,11 @@ func (e *Engine) cancelEnsureLocked(uuid string) {
 	}
 }
 
+func newLaunchAttemptContext(parent context.Context) (context.Context, context.CancelFunc) {
+	attemptCtx, cancel := context.WithCancelCause(parent)
+	return attemptCtx, func() { cancel(runtime.ErrLaunchCancelled) }
+}
+
 func (e *Engine) ensure(ctx context.Context, spec proto.InstanceDesiredState) {
 	e.mu.Lock()
 	current, desired := e.desiredLocked(spec.UUID)
@@ -185,7 +191,7 @@ func (e *Engine) ensure(ctx context.Context, spec proto.InstanceDesiredState) {
 	e.nextRuntimeEpoch++
 	epoch := e.nextRuntimeEpoch
 	e.runtimeEpoch[spec.UUID] = epoch
-	attemptCtx, cancel := context.WithCancel(ctx)
+	attemptCtx, cancel := newLaunchAttemptContext(ctx)
 	r.inFlightCancel = cancel
 	e.mu.Unlock()
 	e.runEnsure(attemptCtx, spec, epoch)
@@ -314,7 +320,7 @@ func (e *Engine) finishEnsure(spec proto.InstanceDesiredState) {
 	e.nextRuntimeEpoch++
 	epoch := e.nextRuntimeEpoch
 	e.runtimeEpoch[uuid] = epoch
-	attemptCtx, cancel := context.WithCancel(pending.ctx)
+	attemptCtx, cancel := newLaunchAttemptContext(pending.ctx)
 	e.instanceLocked(uuid).inFlightCancel = cancel
 	e.mu.Unlock()
 	e.runEnsure(attemptCtx, current, epoch)
@@ -522,6 +528,13 @@ func (e *Engine) startOrAdoptEpoch(ctx context.Context, spec proto.InstanceDesir
 	e.reportStateProgress(spec, proto.InstStarting, name, "", "preparing container", proto.PhaseContainerPrepare, 0, 0, 0, 0)
 	id, err := e.runContainerWithFallback(ctx, driver, spec, name, &ws)
 	if err != nil {
+		// Intentional stop/delete is reclaimed cleanly by defer finishEnsure
+		// (emitting InstStopped), and agent shutdown/disconnect leaves the
+		// workload in place for adoption; neither should emit InstFailed.
+		// DeadlineExceeded still reports InstFailed via failRun.
+		if errors.Is(ctx.Err(), context.Canceled) {
+			return
+		}
 		e.failRun(ctx, spec, err)
 		return
 	}

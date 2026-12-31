@@ -16,7 +16,8 @@ test("a replica's instance offers Restart (draining by default) and Remove; rest
   fireEvent.click(within(modal).getByRole("button", { name: locale.replica.restart }));
   await waitFor(() => assert.deepEqual(restarts, [{ uuid: "inst-b", drain: true }]));
 
-  fireEvent.click(within(panel).getByRole("button", { name: locale.replica.restart }));
+  // The page behind stays out of reach until the dialog has closed.
+  fireEvent.click(await within(panel).findByRole("button", { name: locale.replica.restart }));
   modal = await screen.findByRole("dialog", { name: i18n.t("replica.restartNamed", {label: i18n.t("replica.unitLabel", {index: 2})}) });
   await userEvent.click(within(modal).getByRole("checkbox", { name: locale.replica.drain }));
   fireEvent.click(within(modal).getByText(locale.replica.restart).closest("button")!);

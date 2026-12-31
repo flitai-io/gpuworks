@@ -25,8 +25,8 @@ import (
 //
 // AuditMaxRows = 500,000 keeps realistic traffic at ~217 MB (~270 MiB with
 // page reuse after repeated size-trim cycles) and even heavy 1.5 KiB/row
-// traffic at ~750 MB, safely under the 1 GiB offline cluster backup cap
-// (maxOfflineDatabaseBytes) with headroom for other tables and between-pass
+// traffic at ~750 MB, under the 3 GiB a cluster backup reads
+// (maxDatabaseImageBytes) with headroom for other tables and between-pass
 // writes. AuditWarnRows = 350,000 leaves 150,000 rows of warning runway
 // (36 hours at 100k rows/day, 15 days at 10k rows/day).
 const (

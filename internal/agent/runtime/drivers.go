@@ -28,6 +28,13 @@ const PlainRuntimeClass = "runc"
 // with a direct plain-runtime fallback inspect it via errors.Is.
 var ErrRuntimeClassLaunchFailed = errors.New("requested OCI runtime class failed during container creation")
 
+// ErrLaunchCancelled is the context cancellation cause used when an instance's
+// launch is intentionally canceled (stop, delete, or superseded desired state).
+// Drivers check context.Cause(ctx) against it so intentional teardown reclaims
+// unstarted workloads while an agent shutdown or connection drop leaves them
+// in place for adoption on reconnect.
+var ErrLaunchCancelled = errors.New("instance launch canceled")
+
 // DeviceView is which accelerator devices a container of a runtime sees,
 // and so how the vendor's library inside it counts them. A device backend
 // that grants cards differently per runtime reads it from the Target it is
@@ -68,6 +75,11 @@ type DriverInfo struct {
 	// LegacyMountLayout reports whether the driver keeps its historical
 	// stateDir/catalog-assets host bind-mount root instead of stateDir/runtime-mounts.
 	LegacyMountLayout bool
+	// StopRemovesContainer reports whether Stop deletes the container object
+	// (and its logs) rather than leaving a stopped container behind for Remove.
+	// Kubernetes pods cannot be stopped and kept, so logs must be drained
+	// before Stop deletes the pod.
+	StopRemovesContainer bool
 	// Note is appended to the driver's name in the log line that says
 	// automatic detection chose it.
 	Note string
@@ -100,7 +112,7 @@ var drivers = []DriverInfo{
 	},
 	// Never detected automatically: an agent is a Kubernetes node's because
 	// it was deployed as one.
-	{Name: DriverKube, View: ViewGranted, ResourceLimits: true, HostRoot: "/proc/1/root"},
+	{Name: DriverKube, View: ViewGranted, ResourceLimits: true, HostRoot: "/proc/1/root", StopRemovesContainer: true},
 }
 
 // Drivers lists every runtime driver. Automatic detection tries them in
@@ -150,6 +162,27 @@ type ImageStoreRooter interface {
 // entry's.
 type HostRooter interface {
 	HostRoot() string
+}
+
+// DestructiveStopper is a stand-in driver reporting that Stop removes the
+// container object and its logs. A registered driver's behavior is its entry's.
+type DestructiveStopper interface {
+	StopRemovesContainer() bool
+}
+
+// StopRemovesContainerOf reports whether d's Stop deletes the container
+// object and its logs rather than keeping a stopped container until Remove.
+func StopRemovesContainerOf(d Driver) bool {
+	if d == nil {
+		return false
+	}
+	if DriverInfoOf(d).StopRemovesContainer {
+		return true
+	}
+	if ds, ok := d.(DestructiveStopper); ok {
+		return ds.StopRemovesContainer()
+	}
+	return false
 }
 
 // DriverInfoOf returns the registered DriverInfo for d, or the zero value

@@ -7,7 +7,10 @@
       "configure": "配置 AI 助手"
     },
     "apikeys": {
-      "manage": "管理推理令牌"
+      "manage": "管理推理令牌",
+      "rename": "修改推理令牌名称",
+      "enable": "重新启用推理令牌",
+      "rotate": "轮换推理令牌"
     },
     "audit": {
       "read": "导出审计事件",

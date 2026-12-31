@@ -382,6 +382,9 @@ var coreRouteActions = map[string]auth.Action{
 	"GET /api/v1/apikeys":                   auth.ActionAPIKeysRead,
 	"POST /api/v1/apikeys":                  auth.ActionAPIKeysManage,
 	"DELETE /api/v1/apikeys/{prefix}":       auth.ActionAPIKeysManage,
+	"PUT /api/v1/apikeys/{prefix}/name":     auth.ActionAPIKeysManage,
+	"POST /api/v1/apikeys/{prefix}/enable":  auth.ActionAPIKeysManage,
+	"POST /api/v1/apikeys/{prefix}/rotate":  auth.ActionAPIKeysManage,
 	"PUT /api/v1/apikeys/{prefix}/scope":    auth.ActionAPIKeysManage,
 	"PUT /api/v1/apikeys/{prefix}/priority": auth.ActionPriorityClassesAssign,
 

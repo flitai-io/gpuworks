@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
@@ -81,7 +82,7 @@ func TestAnAgeSweepDeletesInBatchesAndLetsWritesThroughBetween(t *testing.T) {
 		// loaded runner, far under a whole-backlog delete.
 		writeErrs = append(writeErrs, writeWithin(st, 10*time.Second))
 	}
-	n, err := st.DeleteEventsBefore(context.Background(), now.Add(-24*time.Hour), 0)
+	n, err := st.DeleteEventsBefore(context.Background(), now.Add(-24*time.Hour), 0, 0)
 	if err != nil || n != 10 {
 		t.Fatalf("deleted %d err=%v, want the 10 old events", n, err)
 	}
@@ -99,6 +100,119 @@ func TestAnAgeSweepDeletesInBatchesAndLetsWritesThroughBetween(t *testing.T) {
 	}
 	if len(left) != 2 || left[0].InstanceUUID != "fresh" || left[1].InstanceUUID != "fresh" {
 		t.Fatalf("left %d events %+v, want the 2 fresh ones", len(left), left)
+	}
+}
+
+// The row bound removes exactly the oldest events beyond it, in batches that
+// let other writes through, and never one that was written meanwhile.
+func TestARowSweepDeletesTheOldestInBatches(t *testing.T) {
+	st := openRetentionStore(t)
+	now := time.Now().UTC()
+	for i := 0; i < 12; i++ {
+		uuid := "kept"
+		if i < 7 {
+			uuid = "oldest"
+		}
+		addRetentionEvent(t, st, uuid, "x", now)
+	}
+	setRetentionBatch(t, 3)
+	var batches []int64
+	st.eventRetentionBatchHook = func(n int64) {
+		batches = append(batches, n)
+		if len(batches) == 1 {
+			addRetentionEvent(t, st, "meanwhile", "x", now)
+		}
+		if err := writeWithin(st, 10*time.Second); err != nil {
+			t.Errorf("a write after batch %d did not get the write connection: %v", len(batches), err)
+		}
+	}
+	n, err := st.DeleteEventsBefore(context.Background(), time.Time{}, 5, 0)
+	if err != nil || n != 7 || len(batches) != 3 || batches[2] != 1 {
+		t.Fatalf("deleted %d in batches %v, err=%v; want the 7 oldest in 3,3,1", n, batches, err)
+	}
+	counts := func() map[string]int {
+		var left []InstanceEvent
+		if err := st.DB().Find(&left).Error; err != nil {
+			t.Fatal(err)
+		}
+		byUUID := map[string]int{}
+		for _, e := range left {
+			byUUID[e.InstanceUUID]++
+		}
+		return byUUID
+	}
+	if got := counts(); got["oldest"] != 0 || got["kept"] != 5 || got["meanwhile"] != 1 {
+		t.Fatalf("left %v, want the 5 newest and the one written meanwhile", got)
+	}
+
+	// The next sweep takes the one over; at the bound nothing is deleted.
+	st.eventRetentionBatchHook = nil
+	for _, want := range []int64{1, 0} {
+		if n, err := st.DeleteEventsBefore(context.Background(), time.Time{}, 5, 0); err != nil || n != want {
+			t.Fatalf("deleted %d, err=%v; want %d", n, err, want)
+		}
+	}
+
+	// It stops with its context between batches.
+	ctx, cancel := context.WithCancel(context.Background())
+	st.eventRetentionBatchHook = func(int64) { cancel() }
+	if n, err := st.DeleteEventsBefore(ctx, time.Time{}, 1, 0); !errors.Is(err, context.Canceled) || n != 3 {
+		t.Fatalf("deleted %d, err=%v; want one batch and the caller's end", n, err)
+	}
+}
+
+// The sweep the server runs applies the row bound under the shipped retention,
+// and not once an operator has changed it.
+func TestTheRetentionSweepBoundsTheRows(t *testing.T) {
+	st := openRetentionStore(t)
+	const over = 3
+	if err := st.DB().Exec(`INSERT INTO instance_events(kind, instance_uuid, created_at)
+		WITH RECURSIVE c(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM c WHERE x < ?)
+		SELECT 'instance', 'e', ? FROM c`, defaultEventRetentionRows+over, time.Now().UTC()).Error; err != nil {
+		t.Fatal(err)
+	}
+	keep := func(policy DeploymentPolicy) {
+		t.Helper()
+		raw, err := json.Marshal(policy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := st.SetSetting(SettingDeploymentPolicy, string(raw)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	policy := DefaultDeploymentPolicy()
+	policy.EventRetentionDays--
+	keep(policy)
+	if n, err := st.SweepEventRetention(t.Context(), time.Now()); err != nil || n != 0 {
+		t.Fatalf("deleted %d under a changed retention, err=%v; want none", n, err)
+	}
+	keep(DefaultDeploymentPolicy())
+	if n, err := st.SweepEventRetention(t.Context(), time.Now()); err != nil || n != over {
+		t.Fatalf("deleted %d under the shipped retention, err=%v; want %d", n, err, over)
+	}
+}
+
+// Both statements of the row bound use an index: the table is read neither
+// whole to count it nor sorted to find the oldest.
+func TestTheRowSweepUsesIndexes(t *testing.T) {
+	st := openRetentionStore(t)
+	for _, q := range []string{
+		"SELECT count(*) FROM instance_events",
+		"DELETE FROM instance_events WHERE id IN (SELECT id FROM instance_events ORDER BY id LIMIT 200)",
+	} {
+		var plan []struct{ Detail string }
+		if err := st.DB().Raw("EXPLAIN QUERY PLAN " + q).Scan(&plan).Error; err != nil {
+			t.Fatal(err)
+		}
+		if len(plan) == 0 {
+			t.Fatalf("%s: no plan", q)
+		}
+		for _, step := range plan {
+			if strings.Contains(step.Detail, "TEMP B-TREE") || step.Detail == "SCAN instance_events" && strings.HasPrefix(q, "SELECT") {
+				t.Errorf("%s: %s", q, step.Detail)
+			}
+		}
 	}
 }
 
@@ -121,7 +235,7 @@ func TestTheByteEstimateDoesNotNeedTheWriteConnection(t *testing.T) {
 	// its error, rather than running on after the test.
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	if _, err := st.DeleteEventsBefore(ctx, time.Time{}, 1<<40); err != nil {
+	if _, err := st.DeleteEventsBefore(ctx, time.Time{}, 0, 1<<40); err != nil {
 		t.Fatalf("the byte estimate waited for the write connection: %v", err)
 	}
 }
@@ -144,7 +258,7 @@ func TestAByteTrimStopsOnceTheTableFits(t *testing.T) {
 	var batches int
 	st.eventRetentionBatchHook = func(int64) { batches++ }
 
-	n, err := st.DeleteEventsBefore(context.Background(), time.Time{}, budget)
+	n, err := st.DeleteEventsBefore(context.Background(), time.Time{}, 0, budget)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -183,7 +297,7 @@ func TestALegacyEventWithNullColumnsCountsTowardTheBudget(t *testing.T) {
 	if got := eventsSize(t, st); got != 10*1000 {
 		t.Fatalf("legacy events count %d toward the budget, want their 10000 characters of message", got)
 	}
-	n, err := st.DeleteEventsBefore(context.Background(), time.Time{}, 5000)
+	n, err := st.DeleteEventsBefore(context.Background(), time.Time{}, 0, 5000)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -205,12 +319,12 @@ func TestASweepStopsBetweenBatchesWhenItsContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	st.eventRetentionBatchHook = func(int64) { cancel() }
-	n, err := st.DeleteEventsBefore(ctx, time.Now().Add(-24*time.Hour), 0)
+	n, err := st.DeleteEventsBefore(ctx, time.Now().Add(-24*time.Hour), 0, 0)
 	if !errors.Is(err, context.Canceled) || n != 3 {
 		t.Fatalf("deleted %d err=%v, want 3 deleted (one batch) and context.Canceled", n, err)
 	}
 	st.eventRetentionBatchHook = nil
-	n, err = st.DeleteEventsBefore(context.Background(), time.Now().Add(-24*time.Hour), 0)
+	n, err = st.DeleteEventsBefore(context.Background(), time.Now().Add(-24*time.Hour), 0, 0)
 	if err != nil || n != 7 {
 		t.Fatalf("the next sweep deleted %d err=%v, want the remaining 7", n, err)
 	}
@@ -222,7 +336,7 @@ func TestASweepStopsBetweenBatchesWhenItsContextEnds(t *testing.T) {
 	ctx2, cancel2 := context.WithCancel(context.Background())
 	defer cancel2()
 	st.eventRetentionBatchHook = func(int64) { cancel2() }
-	n, err = st.DeleteEventsBefore(ctx2, time.Time{}, 1000)
+	n, err = st.DeleteEventsBefore(ctx2, time.Time{}, 0, 1000)
 	if !errors.Is(err, context.Canceled) || n != 3 {
 		t.Fatalf("byte trim deleted %d err=%v, want 3 (one batch) and context.Canceled", n, err)
 	}

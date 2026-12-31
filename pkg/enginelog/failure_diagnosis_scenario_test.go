@@ -117,3 +117,53 @@ func TestRemoteCodeRefusalIsDiagnosedBesideTheArgumentEcho(t *testing.T) {
 		t.Fatalf("root cause = %q", root)
 	}
 }
+
+// HAMi-core (libvgpu.so) rejects cuMemCreate under cross-node NCCL with
+// "HAMI-core ERROR (...): Illegal device id" followed by a segfault.
+func TestClassifyHAMiCoreIllegalDeviceIDFixture(t *testing.T) {
+	log := readFixture(t, "hami-core-illegal-device-id.txt")
+	causes := enginelog.Classify(log)
+	if len(causes) != 1 || causes[0].Code != enginelog.CodeDGPUIllegalDeviceID {
+		t.Fatalf("causes = %+v, want only %s", causes, enginelog.CodeDGPUIllegalDeviceID)
+	}
+	if len(causes[0].Evidence) != 1 || !strings.Contains(causes[0].Evidence[0].Line, "Illegal device id") {
+		t.Fatalf("evidence = %+v", causes[0].Evidence)
+	}
+}
+
+// vLLM's shm_broadcast 60s wait message is classified on a startup that
+// deadlocked without ever completing initialization, and must NOT false-positive
+// on a healthy slow startup that printed the same INFO line and later came up.
+func TestClassifySHMBroadcastStallSeparatesDeadlockFromHealthyStart(t *testing.T) {
+	deadlock := readFixture(t, "vllm-shm-broadcast-deadlock.txt")
+	causes := enginelog.Classify(deadlock)
+	if len(causes) != 1 || causes[0].Code != enginelog.CodeSHMBroadcastStall {
+		t.Fatalf("deadlock causes = %+v, want only %s", causes, enginelog.CodeSHMBroadcastStall)
+	}
+	if len(causes[0].Evidence) == 0 || len(causes[0].Evidence) > enginelog.MaxEvidence {
+		t.Fatalf("deadlock evidence = %+v", causes[0].Evidence)
+	}
+
+	// Real field capture of a slow-but-healthy Ascend TP2 vLLM start that
+	// emitted two "No available shared memory broadcast block found in 60 seconds"
+	// INFO lines before finishing engine init and serving 200 OK.
+	healthy := readFixture(t, "field/vllm_ascend_udocker_tp2_healthy.txt")
+	if !strings.Contains(healthy, "No available shared memory broadcast block found in 60 seconds") {
+		t.Fatal("healthy control fixture no longer contains the shm_broadcast INFO line")
+	}
+	if got := enginelog.Classify(healthy); len(got) != 0 {
+		t.Fatalf("healthy slow start false-positived: causes = %+v, want none", got)
+	}
+
+	// If a slow startup emits the shm_broadcast INFO notice and then fails on
+	// a concrete error before initialization completes, report the real cause
+	// rather than flagging SHM_BROADCAST_STALL.
+	mixedNCCL := deadlock + "\nRuntimeError: NCCL error in: /pytorch/torch/csrc/distributed/c10d/ProcessGroupNCCL.cpp, unhandled system error\n"
+	if got := enginelog.Classify(mixedNCCL); len(got) != 1 || got[0].Code != enginelog.CodeNCCLFailure {
+		t.Fatalf("mixed shm_broadcast + NCCL causes = %+v, want only %s", got, enginelog.CodeNCCLFailure)
+	}
+	mixedOOM := deadlock + "\ntorch.OutOfMemoryError: CUDA out of memory.\n"
+	if got := enginelog.Classify(mixedOOM); len(got) != 1 || got[0].Code != enginelog.CodeCUDAOOM {
+		t.Fatalf("mixed shm_broadcast + CUDA OOM causes = %+v, want only %s", got, enginelog.CodeCUDAOOM)
+	}
+}

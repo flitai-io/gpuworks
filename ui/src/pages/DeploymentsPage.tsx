@@ -7,7 +7,6 @@ import { message } from "../ui-kit/feedback";
 import { Tooltip } from "../components/ui/tooltip";
 import { Button } from "../components/ui/button";
 import { Badge } from "./DeploymentControls";
-import { Card } from "../components/ui/card";
 import { DropdownContent, DropdownMenu, DropdownSeparator, DropdownTrigger } from "../components/ui/dropdown";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { api, useEventPayload, useEvents, usePolling, type ChangeEvent, type Deployment, type DeploymentListItem, type DeploymentRuntimeNode, type Instance } from "../api";
@@ -315,36 +314,34 @@ export default function DeploymentsPage() {
           </div>
         }
       />
-      <Card>
-        <ResourceTable<DeploymentListItem>
-          tableId={DEPLOYMENT_TABLE_ID}
-          rowKey="id"
-          columns={columns}
-          data={data?.items ?? []}
-          loading={loading}
-          error={error}
-          onRefresh={refetch}
-          updatedAt={updatedAt}
-          pagination={pagination}
-          sort={sort}
-          onSortChange={setSort}
-          onFiltersChange={setFilters}
-          toolbarExtra={<DeploymentBatchActions selected={selected} rows={data?.items ?? []} onClear={() => setSelected([])} onDone={() => { setSelected([]); refetch(); }} />}
-          rowSelection={{
-            selectedRowKeys: selected.map((d) => d.id),
-            onChange: (keys, rows) => setSelected((previous) => {
-              const byId = new Map(previous.map((target) => [target.id, target]));
-              for (const { id, name, served_name } of rows) byId.set(id, { id, name, served_name });
-              return keys.flatMap((key) => byId.get(Number(key)) ?? []);
-            }),
-            getCheckboxProps: (d) => ({ "aria-label": t("batch.selectDeployment", { name: d.name }) }),
-          }}
-          search={{ label: t("page.search"), value: search, onChange: setSearch, emptyDescription: t("page.emptyFiltered") }}
-          emptyDescription={t(filtered ? "page.emptyFiltered" : "page.empty")}
-          emptyKind="deployments"
-          emptyAction={filtered ? undefined : <Button variant="primary" onClick={() => navigate("/deploy")}>{t("page.create")}</Button>}
-        />
-      </Card>
+      <ResourceTable<DeploymentListItem>
+        tableId={DEPLOYMENT_TABLE_ID}
+        rowKey="id"
+        columns={columns}
+        data={data?.items ?? []}
+        loading={loading}
+        error={error}
+        onRefresh={refetch}
+        updatedAt={updatedAt}
+        pagination={pagination}
+        sort={sort}
+        onSortChange={setSort}
+        onFiltersChange={setFilters}
+        toolbarExtra={<DeploymentBatchActions selected={selected} rows={data?.items ?? []} onClear={() => setSelected([])} onDone={() => { setSelected([]); refetch(); }} />}
+        rowSelection={{
+          selectedRowKeys: selected.map((d) => d.id),
+          onChange: (keys, rows) => setSelected((previous) => {
+            const byId = new Map(previous.map((target) => [target.id, target]));
+            for (const { id, name, served_name } of rows) byId.set(id, { id, name, served_name });
+            return keys.flatMap((key) => byId.get(Number(key)) ?? []);
+          }),
+          getCheckboxProps: (d) => ({ "aria-label": t("batch.selectDeployment", { name: d.name }) }),
+        }}
+        search={{ label: t("page.search"), value: search, onChange: setSearch, emptyDescription: t("page.emptyFiltered") }}
+        emptyDescription={t(filtered ? "page.emptyFiltered" : "page.empty")}
+        emptyKind="deployments"
+        emptyAction={filtered ? undefined : <Button variant="primary" onClick={() => navigate("/deploy")}>{t("page.create")}</Button>}
+      />
       {deleting && <DeleteDeploymentDialog dep={deleting} onClose={() => setDeleting(null)} onDeleted={deploymentDeleted} />}
       {templating != null && <DeploymentCatalogTemplateModal deploymentID={templating} onClose={() => setTemplating(null)} />}
       <DeploymentDetail

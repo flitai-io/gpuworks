@@ -120,10 +120,13 @@ var auditCases = map[string][]auditCase{
 		_, err := st.DisableTenant(context.Background(), fixtureAudit(), 2, store.LockReasonAdmin)
 		return err
 	}),
-	"POST /api/v1/platform-tokens":        platformTokenCases(false),
-	"DELETE /api/v1/platform-tokens/{id}": platformTokenCases(true),
-	"POST /api/v1/apikeys":                createAPIKeyCases(),
-	"DELETE /api/v1/apikeys/{prefix}":     apiKeyCases("", func(*testing.T, *tokenRig, store.TenantID) string { return "" }),
+	"POST /api/v1/platform-tokens":         platformTokenCases(false),
+	"DELETE /api/v1/platform-tokens/{id}":  platformTokenCases(true),
+	"PUT /api/v1/apikeys/{prefix}/name":    apiKeyCases("/name", nil),
+	"POST /api/v1/apikeys/{prefix}/enable": apiKeyCases("/enable", nil),
+	"POST /api/v1/apikeys/{prefix}/rotate": apiKeyCases("/rotate", nil),
+	"POST /api/v1/apikeys":                 createAPIKeyCases(),
+	"DELETE /api/v1/apikeys/{prefix}":      apiKeyCases("", func(*testing.T, *tokenRig, store.TenantID) string { return "" }),
 	"PUT /api/v1/apikeys/{prefix}/scope": apiKeyCases("/scope", func(t *testing.T, rig *tokenRig, tenant store.TenantID) string {
 		dep := &store.Deployment{TenantID: tenant, Name: "d", ServedName: "d", Engine: "vllm", State: store.DeployActive}
 		prepared(t, "", rig.st.DB().Create(dep).Error)

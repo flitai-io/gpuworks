@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -186,6 +187,41 @@ func TestAnEmptyInMemoryStoreMatchesTheRealMigrationChain(t *testing.T) {
 	}
 	if v, err := s.CurrentMigration(); err != nil || v != plainMigrations[len(plainMigrations)-1].Version {
 		t.Fatalf("CurrentMigration = %d, %v; want %d", v, err, plainMigrations[len(plainMigrations)-1].Version)
+	}
+}
+
+// The real chain on a new file, as a server's first start runs it, leaves what
+// a store on a new file starts with here, whichever way this build fills it.
+func TestAnEmptyFileStoreMatchesTheRealMigrationChainOnAFile(t *testing.T) {
+	dir := t.TempDir()
+	beforeReal := time.Now().UTC()
+	real := openTestSQLiteFile(t, filepath.Join(dir, "real.db"), &gorm.Config{Logger: logger.Default.LogMode(logger.Silent)})
+	if err := migrateDB(real, plainMigrations); err != nil {
+		t.Fatalf("real migration chain: %v", err)
+	}
+	afterReal := time.Now().UTC()
+
+	path := filepath.Join(dir, "store.db")
+	beforeOpen := time.Now().UTC()
+	s, err := Open(path, bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterOpen := time.Now().UTC()
+	if err := compareEmptyStoreWithRealMigration(real, beforeReal, afterReal, s.db, beforeOpen, afterOpen); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatal(err)
+	}
+	// The next open finds the tables and takes the real path.
+	s, err = Open(path, bus.New())
+	if err != nil {
+		t.Fatalf("reopen: %v", err)
+	}
+	t.Cleanup(func() { _ = s.Close() })
+	if v, err := s.CurrentMigration(); err != nil || v != plainMigrations[len(plainMigrations)-1].Version {
+		t.Fatalf("CurrentMigration = %d, %v", v, err)
 	}
 }
 

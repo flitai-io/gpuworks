@@ -116,16 +116,21 @@ class CIGateTests(unittest.TestCase):
         job = re.search(r"(?ms)^core-test:\n(.*?)(?=^[A-Za-z0-9_.-]+:|\Z)", text).group(1)
         script = re.search(r"(?ms)^  script:\n(.*?)(?=^  [a-z_]+:|\Z)", job).group(1)
         for item in re.findall(r"(?ms)^    - (.*?)(?=^    - |\Z)", script):
-            if "-coverprofile=coverage-core.out ./..." in item:
+            if "-coverprofile=coverage-core.out $packages" in item:
                 return textwrap.dedent(item[2:] if item.startswith("|\n") else item)
         self.fail("core-test Go command not found")
 
-    def run_noisy_core_test(self, status):
+    def run_noisy_core_test(self, status, list_status=0):
         with tempfile.TemporaryDirectory(prefix="gpuworks-ci-test-log-") as directory:
             root = pathlib.Path(directory)
             binary = root / "go"
             binary.write_text("#!" + sys.executable + "\n" + textwrap.dedent("""\
                 import os, sys
+                if sys.argv[1] == 'list':
+                    for name in 'abcde':
+                        print('gpuworks.fixture/' + name)
+                    sys.exit(int(os.environ['GPUWORKS_FIXTURE_LIST_EXIT']))
+                open('tested', 'w').write(' '.join(a for a in sys.argv if a.startswith('gpuworks.fixture/')))
                 status = int(os.environ['GPUWORKS_FIXTURE_GO_EXIT'])
                 if status:
                     print('--- FAIL: TestEarlyFailure (0.00s)')
@@ -139,12 +144,21 @@ class CIGateTests(unittest.TestCase):
                 sys.exit(status)
                 """))
             binary.chmod(0o755)
+            (root / "scripts").symlink_to(ROOT / "scripts")
             env = {**os.environ, "PATH": str(root) + os.pathsep + os.environ["PATH"],
-                   "GPUWORKS_FIXTURE_GO_EXIT": str(status)}
+                   "CI_NODE_INDEX": "2", "CI_NODE_TOTAL": "3",
+                   "GPUWORKS_FIXTURE_GO_EXIT": str(status), "GPUWORKS_FIXTURE_LIST_EXIT": str(list_status)}
+            env.pop("GO", None)
             command = self.core_test_command() + "\nprintf ready > next-step\n"
             result = subprocess.run(["sh", "-e", "-c", command], cwd=root,
                                     env=env, capture_output=True, text=True, check=False)
+            if list_status:
+                self.assertNotEqual(result.returncode, 0, "a failed package list must fail the job")
+                self.assertFalse((root / "tested").exists(), "nothing may be tested without a package list")
+                return result.stdout, ""
             self.assertEqual(result.returncode, status, result.stderr)
+            self.assertEqual((root / "tested").read_text(), "gpuworks.fixture/b gpuworks.fixture/e",
+                             "shard 2 of 3 must test its own packages only")
             self.assertEqual((root / "next-step").exists(), status == 0,
                              "a successful test must continue to the build-tag checks; a failure must stop")
             self.assertLess(len(result.stdout.encode()), 65536, "console output must fit below the runner's 4 MB cap")
@@ -157,6 +171,9 @@ class CIGateTests(unittest.TestCase):
         for name in ("TestEarlyFailure", "TestLateFailure"):
             self.assertIn(name, output)
             self.assertIn(name, log)
+
+    def test_core_test_fails_when_its_packages_cannot_be_listed(self):
+        self.run_noisy_core_test(0, list_status=1)
 
     def test_noisy_core_success_keeps_the_full_log_without_flooding_the_console(self):
         output, _ = self.run_noisy_core_test(0)

@@ -193,6 +193,27 @@ func TestSweepEventRetentionAppliesBothBounds(t *testing.T) {
 	})
 }
 
+// The row bound comes with the shipped retention, also for an installation
+// that stored it before there was one. Once the days or the bytes are set to
+// something else, only those apply.
+func TestEventRowBoundBelongsToTheShippedRetention(t *testing.T) {
+	for _, c := range []struct {
+		name, stored string
+		want         int64
+	}{
+		{"nothing stored", ``, 700_000},
+		{"stored by an earlier release", `{"pending_timeout_sec":600,"event_retention_days":180,"event_retention_bytes":53687091200}`, 700_000},
+		{"another setting changed", `{"pending_timeout_sec":120,"start_timeout_sec":900,"event_retention_days":180,"event_retention_bytes":53687091200,"foreign_headroom_pct":0}`, 700_000},
+		{"longer", `{"pending_timeout_sec":600,"event_retention_days":365,"event_retention_bytes":53687091200}`, 0},
+		{"shorter", `{"pending_timeout_sec":600,"event_retention_days":90,"event_retention_bytes":53687091200}`, 0},
+		{"another size", `{"pending_timeout_sec":600,"event_retention_days":180,"event_retention_bytes":1099511627776}`, 0},
+	} {
+		if got := DeploymentPolicyFromSetting(c.stored).EventRetentionRows(); got != c.want {
+			t.Errorf("%s: %d rows, want %d", c.name, got, c.want)
+		}
+	}
+}
+
 // A policy stored before start_timeout_sec (or the foreign headroom) existed
 // has no such key. It must keep its own values and read the shipped ones for
 // the keys it lacks, not fall back to the defaults wholesale because a

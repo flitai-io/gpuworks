@@ -40,7 +40,7 @@ func meteringAnchorMS(now time.Time) int64 {
 }
 
 // restampMeteringAnchor moves the anchor of a database just replayed from the
-// migrated-schema record (migrateInMemory) to the hour the migration would
+// migrated-schema record (migrateFromRecord) to the hour the migration would
 // pick now. The record is made once per process; replayed after an hour
 // boundary, its anchor would lie in the past, unlike any real migration's.
 // A freshly migrated database holds the anchor as its only period.

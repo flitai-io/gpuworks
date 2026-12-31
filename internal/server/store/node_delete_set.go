@@ -227,10 +227,10 @@ func (s *Store) nodeRefusals(tx *gorm.DB, ids []uint, opt nodeDeleteOptions) (ma
 // refusal to that node so an unrelated node can still be deleted.
 func (s *Store) rankSourceNodeRefusals(tx *gorm.DB, nodes []uint) (map[uint]error, error) {
 	var sources []struct{ NodeID, RankModelID uint }
-	if err := tx.Model(&ModelFile{}).Select("DISTINCT model_files.node_id, ranks.rank_model_id").
+	if err := nodeRowsOf(tx, nodes).Model(&ModelFile{}).Select("DISTINCT model_files.node_id, ranks.rank_model_id").
 		Joins("JOIN local_rank_links AS source ON source.source_file_id = model_files.id").
 		Joins("JOIN local_rank_links AS ranks ON ranks.root_model_id = source.root_model_id").
-		Where("model_files.node_id IN ?", nodes).Scan(&sources).Error; err != nil {
+		Scan(&sources).Error; err != nil {
 		return nil, err
 	}
 	ids := make([]uint, len(sources))

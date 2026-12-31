@@ -19,9 +19,10 @@ import (
 // runs it for real on a private template and records the result as SQL; later
 // empty in-memory opens replay that record instead. The metering anchor is the
 // one seed that depends on the time the chain ran, so the replay re-stamps it
-// (restampMeteringAnchor). File databases, and
-// in-memory ones that already hold tables, always take the real migration
-// path, so upgrade behaviour is never served from the record.
+// (restampMeteringAnchor). A database that already holds tables always takes
+// the real migration path, so upgrade behaviour is never served from the
+// record, and so does a server's empty file database; a test process opens
+// those from the record too (replayEmptyFiles).
 //
 // A build that keeps audit events can have steps another build leaves out, so
 // the two never share a record.
@@ -67,8 +68,9 @@ func (r *schemaRecords) load(audit bool) *schemaRecord {
 	return record
 }
 
-// migrateInMemory brings an in-memory database up to the current schema.
-func (s *Store) migrateInMemory() error {
+// migrateFromRecord brings a database up to the current schema, from the
+// record when it is empty.
+func (s *Store) migrateFromRecord() error {
 	empty, err := databaseIsEmpty(s.db)
 	if err != nil {
 		return err

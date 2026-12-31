@@ -53,6 +53,9 @@ func TestOutboundPolicyCheckRejectsAnyPermanentlyBlockedDNSAnswer(t *testing.T) 
 }
 
 func TestOutboundPolicyCheckBoundsAnUnresponsiveDNSBatch(t *testing.T) {
+	original := outboundPolicyCheckTimeout
+	outboundPolicyCheckTimeout = 2 * time.Second
+	t.Cleanup(func() { outboundPolicyCheckTimeout = original })
 	queries := outboundDNSFixture(t, nil)
 	router, admin, _, _ := outboundCheckRouter(t)
 	server := httptest.NewServer(router)
@@ -75,7 +78,7 @@ func TestOutboundPolicyCheckBoundsAnUnresponsiveDNSBatch(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := `{"items":[{"host":"silent.gwks.test","status":"unresolved"},{"host":"silent-two.gwks.test","status":"unresolved"}],"total":2}`
-	if response.StatusCode != 200 || strings.TrimSpace(string(body)) != want || time.Since(started) > 15*time.Second || queries.Load() == 0 {
+	if response.StatusCode != 200 || strings.TrimSpace(string(body)) != want || time.Since(started) > 7*time.Second || queries.Load() == 0 {
 		t.Fatalf("DNS batch status=%d body=%s elapsed=%s questions=%d", response.StatusCode, body, time.Since(started), queries.Load())
 	}
 }

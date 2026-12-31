@@ -69,6 +69,8 @@ func TestADGPUInstanceRunsUnderThePlatformsLimitsOnly(t *testing.T) {
 		"CUDA_DEVICE_MEMORY_LIMIT_0":      memory,
 		"CUDA_DEVICE_MEMORY_LIMIT_1":      memory,
 		"CUDA_DEVICE_SM_LIMIT":            "50",
+		"NCCL_CUMEM_ENABLE":               "0",
+		"NCCL_CUMEM_HOST_ENABLE":          "0",
 		"OTHER":                           "kept",
 	}
 	if runtime.GOARCH == "amd64" {

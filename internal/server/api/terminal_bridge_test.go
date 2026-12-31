@@ -3,6 +3,7 @@ package api
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"net/http"
@@ -160,14 +161,23 @@ func TestTerminalShellExitCarriesNoCause(t *testing.T) {
 // exit and never the cut cause (the agent pump sees that stream end too).
 // Repeated because the pump and the close race.
 func TestTerminalServerEndedSessionsGiveNoCutCause(t *testing.T) {
-	for i := 0; i < 20; i++ {
+	// The runs are independent and mostly wait, so they wait together.
+	repeat := func(name string, run func(t *testing.T, i int)) {
+		for i := 0; i < 20; i++ {
+			t.Run(fmt.Sprintf("%s-%d", name, i), func(t *testing.T) {
+				t.Parallel()
+				run(t, i)
+			})
+		}
+	}
+	repeat("idle", func(t *testing.T, i int) {
 		reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}, webterm.WithIdleTimeout(50*time.Millisecond)), always, holdOpen)
 		exits := exitMessages(t, payloads)
 		if reason != webterm.ReasonIdleTimeout || len(exits) != 1 || exits[0]["reason"] != "idle timeout" || exits[0]["cause"] != nil {
 			t.Fatalf("idle run %d: reason %q, exits %v", i, reason, exits)
 		}
-	}
-	for i := 0; i < 20; i++ {
+	})
+	repeat("revoked", func(t *testing.T, i int) {
 		reason, _, payloads := bridge(t, webterm.New(&bridgeSessions{}), refused, holdOpen)
 		exits := exitMessages(t, payloads)
 		if reason != webterm.ReasonClientClosed || len(exits) != 1 {
@@ -176,7 +186,7 @@ func TestTerminalServerEndedSessionsGiveNoCutCause(t *testing.T) {
 		if cause, _ := exits[0]["cause"].(map[string]any); cause["code"] != ErrorTerminalAccessEnded {
 			t.Fatalf("revoked run %d: exit %v", i, exits[0])
 		}
-	}
+	})
 }
 
 // A revoked caller is told the session ended because it may no longer open the

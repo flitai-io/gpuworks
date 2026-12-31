@@ -1,8 +1,8 @@
 // Runs in the page, including on portals outside the page or dialog.
 export function popupFindings(root = document) {
   const findings = [], checked = { popups: 0, rows: 0 };
-  const panels = "[role=listbox], [role=menu]";
-  const items = "[role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox]";
+  const panels = "[role=listbox], [role=menu], [data-slot=popover-content] [data-slot=checkbox-group]";
+  const items = "[role=option], [role=menuitem], [role=menuitemradio], [role=menuitemcheckbox], [data-slot=checkbox-group-item]";
   const visible = el => el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true });
   const label = el => `${el.getAttribute("role") || el.dataset.slot || el.tagName.toLowerCase()} "${(el.getAttribute("aria-label") || el.innerText).trim().replace(/\s+/g, " ").slice(0, 60)}"`;
   const add = (rule, el, detail) => {
@@ -57,7 +57,7 @@ export function popupFindings(root = document) {
   }
 
   for (const panel of root.matches?.(panels) ? [root] : root.querySelectorAll(panels)) {
-    const surface = panel.closest("[data-slot=combobox-content]") ?? panel;
+    const surface = panel.closest("[data-slot=combobox-content], [data-slot=popover-content]") ?? panel;
     const rect = surface.getBoundingClientRect();
     if (!visible(surface) || !rect.width || !rect.height) continue;
     checked.popups++;

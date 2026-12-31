@@ -26,6 +26,12 @@ func (p Policy) Reach() Reach {
 	return Reach{Mode: p.NetworkMode, Allow: p.AllowNetworks, Deny: p.DenyNetworks}
 }
 
+// ImageRegistry is the host of ImageRepository, "" without one.
+func (p Policy) ImageRegistry() string {
+	host, _, _ := strings.Cut(p.ImageRepository, "/")
+	return host
+}
+
 // NodeChoice picks nodes: none, those with a label or a list.
 type NodeChoice struct {
 	Open  string   `json:"open"`  // OpenNone, OpenLabel or OpenList
@@ -210,8 +216,8 @@ func (p Policy) Check() error {
 	if p.IdleHours > 0 && p.IdleNoticeMinutes >= p.IdleHours*60 {
 		return errors.New("idle_notice_minutes must be shorter than idle_hours")
 	}
-	if host, _, _ := strings.Cut(p.ImageRepository, "/"); p.ImageRepository != "" &&
-		(len(p.ImageRepository) > 200 || !repositoryRE.MatchString(p.ImageRepository) || !strings.ContainsAny(host, ".:")) {
+	if p.ImageRepository != "" &&
+		(len(p.ImageRepository) > 200 || !repositoryRE.MatchString(p.ImageRepository) || !strings.ContainsAny(p.ImageRegistry(), ".:")) {
 		return fmt.Errorf("image_repository: %q is not a repository with its registry and without a tag, such as registry.example.com/team/saved", p.ImageRepository)
 	}
 	if err := p.Reach().Check(); err != nil {

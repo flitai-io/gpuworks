@@ -198,6 +198,79 @@ func TestDebugStatusAndRunTermRecoverAfterUncleanCrash(t *testing.T) {
 	}
 }
 
+// session.json is closed before the record is: a process that stops between
+// the two leaves the record open, which the next term ends. The other order
+// would leave a file no later term knows to repair.
+func TestRunTermClosesManifestBeforeItsRecord(t *testing.T) {
+	recs := newFakeRecords()
+	m, _, _ := newManagerInDir(t, t.TempDir())
+	m.SetRecords(recs)
+	id := leaveSessionOpen(t, m, recs)
+
+	seen := make(chan DebugSession, 1)
+	recs.beforeEndOpen = func() {
+		disk, err := m.readSession(id)
+		if err != nil {
+			t.Error(err)
+		}
+		seen <- disk
+	}
+	end := runTerm(m, time.Second)
+	defer end()
+
+	select {
+	case disk := <-seen:
+		if disk.Open || disk.Ended != EndedServerStopped || disk.EndedAt == nil {
+			t.Fatalf("session.json as its record is ended = %+v", disk)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("RunTerm did not end the open records")
+	}
+}
+
+// A record can be closed while the local session.json still says open: the
+// term of another member ended it, or a process stopped after the record's
+// write. The next term here closes the file, which makes it downloadable.
+func TestRunTermRepairsManifestWhoseRecordIsAlreadyClosed(t *testing.T) {
+	recs := newFakeRecords()
+	m, _, _ := newManagerInDir(t, t.TempDir())
+	m.SetRecords(recs)
+	id := leaveSessionOpen(t, m, recs)
+	if err := recs.EndDebugSession(context.Background(), id, EndedLeaderChange, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+
+	runTerm(m, time.Second)()
+
+	disk, err := m.readSession(id)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if disk.Open || disk.EndedAt == nil {
+		t.Fatalf("session.json still open: %+v", disk)
+	}
+	if got, ok := m.DebugStatus(); !ok || !got.DownloadAvailable {
+		t.Fatalf("status = %+v, %v", got, ok)
+	}
+}
+
+// leaveSessionOpen leaves what a stopped process does: a session recorded
+// open and its session.json saying open.
+func leaveSessionOpen(t *testing.T, m *Manager, recs *fakeRecords) string {
+	t.Helper()
+	now := time.Now()
+	s := DebugSession{ID: "20261231-000000-crashed0", StartedAt: now, Until: now.Add(time.Minute), Open: true}
+	dir := filepath.Join(m.DebugDir(), s.ID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	m.writeManifest(dir, s)
+	if err := recs.OpenDebugSession(context.Background(), SessionRecord{ID: s.ID, StartedAt: s.StartedAt, Until: s.Until}); err != nil {
+		t.Fatal(err)
+	}
+	return s.ID
+}
+
 func newManagerInDir(t *testing.T, dir string) (*Manager, *fakeNodes, *os.File) {
 	t.Helper()
 	tee := debuglog.New(slog.NewTextHandler(io.Discard, nil))

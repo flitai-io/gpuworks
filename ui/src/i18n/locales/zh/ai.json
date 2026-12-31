@@ -35,6 +35,10 @@
       "title_allocation": "dGPU 显存申请失败：本次申请 {{request}}，总配额 {{quota}}，剩余 {{available}}，超出 {{shortfall}}",
       "fix": "提高 dGPU 显存上限，或降低显存利用率或 --max-model-len。"
     },
+    "DGPU_ILLEGAL_DEVICE_ID": {
+      "title": "dGPU 拦截层拒绝了 CUDA 设备 ID",
+      "fix": "启用 dGPU 时保持 NCCL_CUMEM_ENABLE=0 和 NCCL_CUMEM_HOST_ENABLE=0，或改用整卡部署。"
+    },
     "KV_CACHE_INSUFFICIENT": {
       "title": "KV cache 放不下",
       "fix": "降低 --max-model-len、调高显存利用率，或增大张量并行。"
@@ -58,6 +62,10 @@
     "SHM_INSUFFICIENT": {
       "title": "共享内存（/dev/shm）不足",
       "fix": "给容器更大的共享内存（或 ipc=host）。"
+    },
+    "SHM_BROADCAST_STALL": {
+      "title": "vLLM 启动时共享内存广播卡住",
+      "fix": "查看各 rank 日志定位卡住或报错的进程，可加 --enforce-eager 跳过 CUDA graph 捕获，或按需调大启动超时。"
     },
     "NCCL_FAILURE": {
       "title": "集合通信失败（NCCL/HCCL）",

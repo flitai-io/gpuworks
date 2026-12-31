@@ -364,6 +364,14 @@ test-inference-template-assets:
 	python3 -B build/inference-templates/ovis2.5-tokenizer-overlay/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/yolox-s -p 'test_*.py'
 	python3 -B build/inference-templates/yolox-s/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/magi-2-sglang -p 'test_*.py'
+	python3 -B build/inference-templates/magi-2-sglang/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/minicpm-o-5_5-vllm -p 'test_*.py'
+	python3 -B build/inference-templates/minicpm-o-5_5-vllm/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/minicpm-o-5_5-ppu-duplex -p 'test_*.py'
+	python3 -B build/inference-templates/minicpm-o-5_5-ppu-duplex/build.py --check
+	python3 -B -m unittest discover -s build/inference-templates/minicpm-o-5_5-nvidia-duplex -p 'test_*.py'
+	python3 -B build/inference-templates/minicpm-o-5_5-nvidia-duplex/build.py --check
 	python3 -B -m unittest discover -s build/inference-templates/kunlun-oam-docker-vf -p 'test_*.py'
 	python3 -B -m unittest discover -s test/runtime-wrapper-assets -p '*_test.py'
 
@@ -613,6 +621,14 @@ test-fleet-log-scale-processes:
 test-fleet-benchmark-processes:
 	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -tags=multiproc -timeout 60m ./test/l2/ -run '^TestFleetServerOriginBenchmarkAcrossProcesses$$'
 
+.PHONY: test-fleet-scale-in-process
+## test-fleet-scale-in-process: the control plane's reads and passes over a
+## seeded fleet of 1000 nodes and 3000 instances, in process: scheduling
+## overview and activity, compute container claims, storage users, the node status settle and
+## the unit pool pass, each against its query, time or trial budget.
+test-fleet-scale-in-process:
+	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -tags tenantguard -count=1 -v -p 1 -timeout 20m ./internal/server/api/ ./internal/server/store/ ./internal/server/controller/ -run '^(TestNodeStatusSettleAtThreeThousandDeployments|TestPoolPassIsBoundedAtAThousandNodes|TestComputeContainerStoreAtScale|TestStorageUsersBoundsReplicaReads|TestSchedulingOverviewAtFleetScale|TestSchedulingActivityAtFleetScale)$$'
+
 .PHONY: test-residency-overlap-scale
 ## test-residency-overlap-scale: the residency arbiter's look at the cards
 ## charged more than they hold, every tick over 1000 nodes and 3000 instances
@@ -697,6 +713,7 @@ check-ci-yaml:
 	python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
 	python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
 	python3 -B -m unittest discover -s scripts -p test_ci_seed_dind_images.py
+	python3 -B -m unittest discover -s scripts -p test_ci_apt_install.py
 	python3 -B -m unittest discover -s scripts -p test_ci_change_scope.py
 	python3 -B -m unittest discover -s scripts -p test_ha_guards.py
 

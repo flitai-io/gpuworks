@@ -1,0 +1,5 @@
+[HAMI-core Info(128:140234:libvgpu.c:302)]: Initializing.....
+[HAMI-core Info(128:140234:allocator.c:45)]: Initialized allocator
+(Worker_TP0 pid=128) INFO 12-26 11:20:01 [parallel_state.py:988] rank 0 in world size 2 is assigned as DP rank 0, PP rank 0, TP rank 0
+[HAMI-core ERROR (pid:128 thread=140234 multiprocess_memory_limit.c:831)]: Illegal device id: -1
+Segmentation fault (core dumped)

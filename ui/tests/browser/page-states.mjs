@@ -106,6 +106,9 @@ export async function* states(page, origin, route) {
       yield* expandedRows(page, openDialog(page).last(), `${route} · detail`);
       const tabs = openDialog(page).last().locator("[role=tab]");
       for (let i = 1; i < Math.min(await tabs.count(), 8); i++) {
+        // A visited tab's panel stays mounted, so its own tabs (a chart's time
+        // ranges) are still counted; a click on a hidden one waits 30 s.
+        if (!await tabs.nth(i).isVisible()) continue;
         // Without its count badge ("GPUs 8"), which differs between builds and data.
         const label = (await tabs.nth(i).innerText()).trim().split("\n")[0].replace(/\s*\d+$/, "");
         await tabs.nth(i).click().catch(() => {}); await settle(page);
@@ -142,8 +145,10 @@ export async function login(page, origin, user, password) {
 const triggerSelector = [
   "input[role=combobox]", "button[role=combobox]", "button[data-slot=select-trigger]",
   "button[aria-haspopup=menu]", "[role=button][aria-haspopup=menu]",
+  // A column filter (ui-kit/ColumnFilter) is a popover. Elsewhere such a button opens a dialog.
+  "thead th button[aria-haspopup=dialog]",
 ].join(", ");
-const popupSelector = "[role=listbox], [role=menu], [data-slot=combobox-content]";
+const popupSelector = "[role=listbox], [role=menu], [data-slot=combobox-content], [data-slot=popover-content]";
 
 // Keep the elements themselves: a re-render must not retarget a click by index.
 function popupTriggers([selector, includeShell, route]) {

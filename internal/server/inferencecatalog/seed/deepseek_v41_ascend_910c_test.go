@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/parallelism"
@@ -19,8 +21,29 @@ import (
 func TestDeepSeekV41Ascend910C2NodeDPLaunchAndAdmission(t *testing.T) {
 	model, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", "w4a8-vllm-ascend-910c-dp2-tp4-dspark")
 
-	if spec.MultiNode == nil || spec.MultiNode.Nodes != 2 || spec.MultiNode.TP != 4 || spec.MultiNode.PP != 1 {
-		t.Fatalf("multi_node = %+v, want {Nodes:2 TP:4 PP:1}", spec.MultiNode)
+	if spec.MultiNode != nil {
+		t.Fatalf("multi_node = %+v, want nil so single-node 1x8 deploys by default while max_nodes=2 still allows 2x4", spec.MultiNode)
+	}
+	if spec.Placement.MaxNodes != 2 {
+		t.Fatalf("placement.max_nodes = %d, want 2", spec.Placement.MaxNodes)
+	}
+	if spec.ShmBytes != 256<<30 {
+		t.Fatalf("shm_bytes = %d, want 256 GiB for 1x8 shared Engram tables", spec.ShmBytes)
+	}
+	if len(spec.Assets) != 1 || spec.Assets[0].File != "assets/dsv41-ascend-910b.tar.gz" || spec.Assets[0].UnpackTo != "/opt/gpuworks/dsv41-ascend-910b" {
+		t.Fatalf("assets = %+v, want bundled 2 MiB SysV SHM THP hook asset", spec.Assets)
+	}
+	if !strings.Contains(spec.PreStartScript, "/opt/gpuworks/dsv41-ascend-910b") {
+		t.Fatalf("pre_start_script must add /opt/gpuworks/dsv41-ascend-910b to PYTHONPATH")
+	}
+	for k, want := range map[string]string{
+		"GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE":     "0",
+		"GPUWORKS_ASCEND_A2_HYBRID_ALLTOALL_PREFILL": "0",
+		"GPUWORKS_ASCEND_A2_SYSV_SHM":                "1",
+	} {
+		if got := spec.Env[k]; got != want {
+			t.Fatalf("env[%q] = %q, want %q", k, got, want)
+		}
 	}
 
 	makeGPU := func(nnodes, count, pp, tp int, memGiB float64) placement.GPU {
@@ -38,15 +61,16 @@ func TestDeepSeekV41Ascend910C2NodeDPLaunchAndAdmission(t *testing.T) {
 		}
 	}
 
-	// Reject unsupported topologies (1-node, PP=2, TP=2, <60 GiB).
+	// Reject unsupported topologies (1-node 4 dies, 2-node 8 dies, PP=2, TP=2, <60 GiB).
 	for _, bad := range []struct {
 		name string
 		gpu  placement.GPU
 	}{
-		{"single-node 8 dies rejected", makeGPU(1, 8, 1, 4, 64)},
+		{"single-node 4 dies rejected", makeGPU(1, 4, 1, 4, 64)},
+		{"two-node 8 dies rejected", makeGPU(2, 8, 1, 4, 64)},
 		{"PP=2 rejected", makeGPU(2, 4, 2, 2, 64)},
 		{"TP=2 rejected", makeGPU(2, 4, 1, 2, 64)},
-		{"<60 GiB HBM rejected", makeGPU(2, 4, 1, 4, 56)},
+		{"<60 GiB HBM rejected", makeGPU(1, 8, 1, 4, 56)},
 	} {
 		t.Run(bad.name, func(t *testing.T) {
 			res, err := placement.Resolve(context.Background(), spec.Placement.Resolver, bad.gpu)
@@ -57,6 +81,15 @@ func TestDeepSeekV41Ascend910C2NodeDPLaunchAndAdmission(t *testing.T) {
 				t.Fatalf("expected reject for %s, got accepted: %+v", bad.name, res)
 			}
 		})
+	}
+
+	// Accept both 1 node x 8 dies (primary single-host layout) and 2 nodes x 4 dies.
+	res1x8, err := placement.Resolve(context.Background(), spec.Placement.Resolver, makeGPU(1, 8, 1, 4, 64))
+	if err != nil || res1x8.Reason != "" {
+		t.Fatalf("1x8 resolve = %+v, err=%v", res1x8, err)
+	}
+	if res1x8.GPUMemoryMiBPerDevice != 53248 {
+		t.Fatalf("1x8 gpu_memory_mib_per_device = %d, want 53248", res1x8.GPUMemoryMiBPerDevice)
 	}
 
 	// Accept 2 nodes x 4 dies and verify rank-0 / rank-1 launch assembly.
@@ -85,6 +118,67 @@ func TestDeepSeekV41Ascend910C2NodeDPLaunchAndAdmission(t *testing.T) {
 	mat, err := deploy.Materialize(deploy.MaterializeInput{Engine: spec.Engine, TemplateArgs: spec.Args, Cards: cards})
 	if err != nil {
 		t.Fatalf("Materialize: %v", err)
+	}
+
+	var runtimeAssets []proto.RuntimeAsset
+	for _, a := range spec.Assets {
+		runtimeAssets = append(runtimeAssets, proto.RuntimeAsset{
+			File: a.File, SHA256: a.SHA256, SizeBytes: a.SizeBytes, UnpackTo: a.UnpackTo,
+		})
+	}
+
+	// Verify single-host 1x8 launch assembly (no --nnodes, no --headless, DP=2 TP=4).
+	launch1x8, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
+		Engine:                   eng,
+		Image:                    spec.Image,
+		PreStartScript:           spec.PreStartScript,
+		TemplateShmBytes:         spec.ShmBytes,
+		TemplateMemlockUnlimited: spec.MemlockUnlimited,
+		TemplateStartTimeoutSec:  spec.StartTimeoutSec,
+		RuntimeAssets:            runtimeAssets,
+		PlacementVariables:       res1x8.Variables,
+		Params: deploy.Params{
+			ModelPath:        "/model",
+			ServedName:       "deepseek-v4.1-flash-1214",
+			Vendor:           "ascend",
+			Host:             "0.0.0.0",
+			APIPort:          30000,
+			AssignedGPUs:     8,
+			TensorParallel:   4,
+			PipelineParallel: 1,
+			DataParallel:     2,
+			NNodes:           1,
+			Quick:            mat.Quick,
+			TemplateArgs:     mat.TemplateResidual,
+			TemplateEnv:      spec.Env,
+		},
+	})
+	if err != nil {
+		t.Fatalf("1x8 ResolveLaunch: %v", err)
+	}
+	assertSeedFlagValue(t, 0, launch1x8.Argv, "--data-parallel-size", "2")
+	assertSeedFlagValue(t, 0, launch1x8.Argv, "--tensor-parallel-size", "4")
+	assertSeedFlagValue(t, 0, launch1x8.Argv, "--port", "30000")
+	if slices.Contains(launch1x8.Argv, "--nnodes") || slices.Contains(launch1x8.Argv, "--headless") {
+		t.Errorf("1x8 single-node launch must omit --nnodes/--headless: %v", launch1x8.Argv)
+	}
+	if launch1x8.ShmBytes != 256<<30 {
+		t.Errorf("1x8 launch.ShmBytes = %d, want 256 GiB", launch1x8.ShmBytes)
+	}
+	if !containsArgumentPair(launch1x8.DockerArgs, "--ulimit", "memlock=-1:-1") {
+		t.Errorf("1x8 launch.DockerArgs = %v, want --ulimit memlock=-1:-1", launch1x8.DockerArgs)
+	}
+	if len(launch1x8.RuntimeAssets) != 1 || launch1x8.RuntimeAssets[0].File != "assets/dsv41-ascend-910b.tar.gz" {
+		t.Errorf("1x8 launch.RuntimeAssets = %+v, want bundled SysV SHM THP asset", launch1x8.RuntimeAssets)
+	}
+	for k, want := range map[string]string{
+		"GPUWORKS_ASCEND_A2_ENGRAM_ROTATED_GATE":     "0",
+		"GPUWORKS_ASCEND_A2_HYBRID_ALLTOALL_PREFILL": "0",
+		"GPUWORKS_ASCEND_A2_SYSV_SHM":                "1",
+	} {
+		if got := launch1x8.Env[k]; got != want {
+			t.Errorf("1x8 launch.Env[%q] = %q, want %q", k, got, want)
+		}
 	}
 
 	forbiddenExplicitDP := []string{
@@ -182,6 +276,32 @@ func TestDeepSeekV41Ascend910C2NodeDPLaunchAndAdmission(t *testing.T) {
 		needBytes := res.GPUMemoryMiBPerDevice << 20
 		if capBytes < needBytes {
 			t.Fatalf("%d GiB 910C die capacity at 0.90 util = %d < need %d", hbmGiB, capBytes, needBytes)
+		}
+		node8 := &store.Node{UUID: "910c-node8", GPUVendor: "ascend"}
+		for i := 0; i < 8; i++ {
+			node8.GPUs = append(node8.GPUs, store.GPU{
+				Index:       i,
+				Name:        "Ascend 910C",
+				Vendor:      "ascend",
+				MemoryTotal: hbmGiB << 30,
+			})
+		}
+		out1x8 := (planning.Input{
+			Model:              &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},
+			Node:               node8,
+			Engine:             spec.Engine,
+			Quick:              mat.Quick,
+			Parallel:           parallelism.Spec{TP: 4, PP: 1, DP: 2, NNodes: 1},
+			ExpertParallel:     true,
+			PlacementResolver:  spec.Placement.Resolver,
+			RuntimeWeightBytes: spec.RuntimeWeightBytes,
+			EngramInHostMemory: deploy.EngramTablesStatedInHostMemory(spec.Engine, spec.Args, nil),
+		}).Evaluate(st)
+		if !out1x8.Result.OK {
+			t.Fatalf("%d GiB 1x8 910C evaluation refused: %+v", hbmGiB, out1x8.Result.Explain.Rejected)
+		}
+		if hbmGiB == 64 && out1x8.Breakdown.KVPoolBytes < (4<<30) {
+			t.Fatalf("64 GiB 1x8 910C KVPoolBytes = %d, want >= 4 GiB/die", out1x8.Breakdown.KVPoolBytes)
 		}
 		out := (planning.Input{
 			Model:              &store.Model{Name: model.ModelID, Meta: string(meta), WeightBytes: spec.WeightBytes},

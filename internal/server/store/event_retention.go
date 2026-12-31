@@ -32,15 +32,22 @@ var eventRetentionBatch = 200
 // The total and what a trim frees are both counted with it, so the two agree.
 const eventSizeExpr = "LENGTH(COALESCE(message, '')) + LENGTH(COALESCE(data, '')) + LENGTH(COALESCE(code, ''))"
 
-// DeleteEventsBefore trims the event table. Time and byte thresholds both apply
-// and whichever trips first wins: a burst of failures can outgrow a byte budget
-// long before it is old, and an old backlog can outlive its usefulness long
-// before it is large. It stops between batches once ctx ends, returning what
-// it deleted so far and ctx's error.
-func (s *Store) DeleteEventsBefore(ctx context.Context, cutoff time.Time, maxBytes int64) (int64, error) {
+// DeleteEventsBefore trims the event table. The time, row and byte thresholds
+// all apply and whichever trips first wins: a burst of failures can outgrow a
+// size long before it is old, and an old backlog can outlive its usefulness
+// long before it is large. A zero threshold does not apply. It stops between
+// batches once ctx ends, returning what it deleted so far and ctx's error.
+func (s *Store) DeleteEventsBefore(ctx context.Context, cutoff time.Time, maxRows, maxBytes int64) (int64, error) {
 	var deleted int64
 	if !cutoff.IsZero() {
 		n, err := s.deleteEventsOlderThan(ctx, cutoff.UTC())
+		deleted += n
+		if err != nil {
+			return deleted, err
+		}
+	}
+	if maxRows > 0 {
+		n, err := s.trimEventsToRows(ctx, maxRows)
 		deleted += n
 		if err != nil {
 			return deleted, err
@@ -82,6 +89,33 @@ func (s *Store) deleteEventsOlderThan(ctx context.Context, cutoff time.Time) (in
 			return deleted, nil
 		}
 	}
+}
+
+// trimEventsToRows deletes the oldest events until at most maxRows are left.
+// The count walks an index on the read pool; each delete finds its batch at
+// the low end of the primary key. Events written meanwhile are newer than the
+// ones it deletes, and are left for the next sweep.
+func (s *Store) trimEventsToRows(ctx context.Context, maxRows int64) (int64, error) {
+	var rows int64
+	if err := acrossTenants(s.reader()).db.WithContext(ctx).Model(&InstanceEvent{}).Count(&rows).Error; err != nil {
+		return 0, err
+	}
+	var deleted int64
+	for excess := rows - maxRows; excess > deleted; {
+		if err := ctx.Err(); err != nil {
+			return deleted, err
+		}
+		res := acrossTenants(s.db).db.WithContext(ctx).Exec("DELETE FROM instance_events WHERE id IN (SELECT id FROM instance_events ORDER BY id LIMIT ?)", min(excess-deleted, int64(eventRetentionBatch)))
+		if res.Error != nil {
+			return deleted, res.Error
+		}
+		if res.RowsAffected == 0 {
+			break
+		}
+		deleted += res.RowsAffected
+		s.batchDone(res.RowsAffected)
+	}
+	return deleted, nil
 }
 
 // eventSize is an event's id and its size by eventSizeExpr.

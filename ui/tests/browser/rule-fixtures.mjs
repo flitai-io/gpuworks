@@ -89,6 +89,7 @@ const popupCases = [
   ["badge pushed past ellipsis", list(option(`<div style="white-space:nowrap;text-overflow:ellipsis;overflow:hidden">${"Model".repeat(12)}<span style="display:inline-flex">Recommended</span></div>`)), ["option-clipped"], 1],
   ["inline detail pushed out", list(option(`<div style="white-space:nowrap;text-overflow:ellipsis;overflow:hidden">${"Model".repeat(12)}<span>Detail</span></div>`)), ["option-clipped"], 1],
   ["badge after truncated name", list(option(`<div style="display:flex"><span style="white-space:nowrap;text-overflow:ellipsis;overflow:hidden">${"Model".repeat(12)}</span><span>Badge</span></div>`)), [], 1],
+  ["checkbox rows in a popover", '<div data-slot="popover-content"><div data-slot="checkbox-group" style="width:160px;line-height:20px"><div data-slot="checkbox-group-item" style="height:28px">Node<br>name</div><div data-slot="checkbox-group-item">Next</div></div></div>', ["option-overflow", "option-overlap"], 2],
   ["scrolling list", list(option("Name").repeat(12), scroll), [], 12],
   ["overflow near the end", list(option("Name").repeat(12) + crowded + option("Next"), scroll), ["option-overflow", "option-overlap"], 14],
 ];
@@ -107,7 +108,7 @@ export async function checkRules(browser) {
   }
   for (const [what, body, expected, rows] of popupCases) {
     await page.setContent(`<!doctype html><body>${body}`);
-    const popup = page.locator("[role=listbox], [role=menu]");
+    const popup = page.locator("[role=listbox], [role=menu], [data-slot=checkbox-group]");
     const before = await popup.evaluate(el => { el.scrollTop = 13; return el.scrollTop; });
     const { findings, checked } = await page.evaluate(popupFindings);
     const rules = [...new Set(findings.map(one => one.rule))];
@@ -223,6 +224,26 @@ export async function checkRules(browser) {
   const expanded = await inspectPopups(page, () => {}, false, "/nodes");
   if (tables.checked.rows !== 3 || expanded.checked.rows !== 1 || tables.findings.length || expanded.findings.length)
     wrong.push(`expected one reachable sort menu per table and only the new trigger on revisit, got ${tables.checked.rows}, ${expanded.checked.rows} and ${tables.findings.length + expanded.findings.length} errors`);
+
+  // Every column filter is opened, not one per table: each has options of its own.
+  const filter = '<button aria-haspopup="dialog">Filter</button>';
+  await page.setContent(`<!doctype html><main>${filter}<table><thead><tr><th>${more}${filter}</th><th>${filter}</th></tr></thead></table></main>
+    <div role="menu" hidden><div role="menuitem">Sort</div></div>
+    <div role="dialog" data-slot="popover-content" hidden style="position:fixed;left:10px;top:100px;width:160px;line-height:20px">
+      <div data-slot="checkbox-group"><div data-slot="checkbox-group-item" style="height:28px">Node<br>name</div></div></div>`);
+  await page.evaluate(() => {
+    document.body.onclick = ({ target }) => {
+      target.dataset.opens = Number(target.dataset.opens || 0) + 1;
+      document.querySelector(target.matches("[aria-haspopup=menu]") ? "[role=menu]" : "[role=dialog]").hidden = false;
+    };
+    document.onkeydown = event => {
+      if (event.key === "Escape") document.querySelectorAll("[role=menu], [role=dialog]").forEach(el => { el.hidden = true; });
+    };
+  });
+  const filters = await inspectPopups(page, () => {}, false, "/gpus");
+  const filterOpens = await page.locator("button").evaluateAll(els => els.map(el => Number(el.dataset.opens || 0)));
+  if (filterOpens.join() !== "0,1,1,1" || filters.checked.popups !== 3 || filters.checked.rows !== 3 || filters.findings.map(f => f.rule).join() !== "option-overflow,option-overflow")
+    wrong.push(`column filters: opens ${filterOpens}, ${JSON.stringify(filters)}`);
 
   for (const delayed of [true, false]) {
     await page.setContent(`<!doctype html><main><input role="combobox" aria-expanded="false" aria-controls="own"></main>

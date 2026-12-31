@@ -16,6 +16,11 @@ import (
 // makes detecting an exit a few seconds sooner worth little.
 const defaultLivenessInterval = 15 * time.Second
 
+// WithLivenessInterval replaces defaultLivenessInterval.
+func WithLivenessInterval(every time.Duration) EngineOption {
+	return func(e *Engine) { e.livenessInterval = every }
+}
+
 // After startup reports running, the liveness monitor checks the container
 // and schedules an independent HTTP probe for each awake serving instance.
 // Container exits and repeated HTTP failures retire the instance through the

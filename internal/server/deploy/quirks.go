@@ -32,8 +32,13 @@ var quirks = []quirk{
 	{
 		name: "deepseek-mla-fp8-kv",
 		// DeepSeek MLA runs its KV cache in fp8 (fp8_ds_mla); force kv-cache-dtype.
+		// Ascend and AMD RDNA 3 (gfx1100) lack native FP8 tensor/KV paths, so
+		// skip auto-injection there (an explicit kv_cache_dtype still passes through).
 		match: func(p Params) bool {
 			if vendorIs(p, accelerator.VendorAscend) {
+				return false
+			}
+			if vendorIs(p, accelerator.VendorAMD) && strings.EqualFold(strings.TrimSpace(p.ArchID), "gfx1100") {
 				return false
 			}
 			return deepSeekMLA.MatchString(p.ModelType) || deepSeekMLA.MatchString(p.Arch)

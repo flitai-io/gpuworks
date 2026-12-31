@@ -70,3 +70,32 @@ func TestDeepSeekV41AscendDP8HeadroomSettings(t *testing.T) {
 		t.Fatalf("--max-num-batched-tokens = %q, want %q", batchedTokens, "2048")
 	}
 }
+
+func TestDeepSeekV41Ascend910CPrestartSetsPYTHONPATHUnderSetEU(t *testing.T) {
+	_, spec := catalogSpec(t, "deepseek-ai/deepseek-v4.1-flash-1214", "w4a8-vllm-ascend-910c-dp2-tp4-dspark")
+	for _, tc := range []struct {
+		name     string
+		initPath string
+		want     string
+	}{
+		{name: "unset PYTHONPATH", initPath: "", want: "/opt/gpuworks/dsv41-ascend-910b"},
+		{name: "existing PYTHONPATH", initPath: "/usr/local/Ascend/py", want: "/opt/gpuworks/dsv41-ascend-910b:/usr/local/Ascend/py"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			setup := "unset PYTHONPATH\n"
+			if tc.initPath != "" {
+				setup = "export PYTHONPATH=" + tc.initPath + "\n"
+			}
+			cmd := exec.Command("/bin/sh", "-c", "set -eu\n"+setup+spec.PreStartScript+"\nprintf '%s' \"$PYTHONPATH\"")
+			var stderr bytes.Buffer
+			cmd.Stderr = &stderr
+			out, err := cmd.Output()
+			if err != nil {
+				t.Fatalf("910C pre-start script failed under /bin/sh -eu: %v\n%s", err, stderr.String())
+			}
+			if got := strings.TrimSpace(string(out)); got != tc.want {
+				t.Fatalf("PYTHONPATH = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

@@ -167,6 +167,7 @@ func (a *App) openRequestSinks(readPrivateHosts func() []string) error {
 	}
 	a.proxy.SetTraceSampler(a.telemetry.exporter.Sample)
 	a.ops, err = opsstats.New(opsstats.Config{
+		UsageFlushEvery:  a.cfg.UsageFlushEvery,
 		Settings:         a.replicated,
 		DataDir:          a.cfg.DataDir,
 		MetricsRetention: a.cfg.MetricsRetention,

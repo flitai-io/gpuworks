@@ -50,6 +50,9 @@ var platformUpkeepWrites = map[string]bool{
 	// served while read-only.
 	"POST /api/v1/apikeys":                  true,
 	"DELETE /api/v1/apikeys/{prefix}":       true,
+	"PUT /api/v1/apikeys/{prefix}/name":     true,
+	"POST /api/v1/apikeys/{prefix}/enable":  true,
+	"POST /api/v1/apikeys/{prefix}/rotate":  true,
 	"PUT /api/v1/apikeys/{prefix}/scope":    true,
 	"PUT /api/v1/apikeys/{prefix}/priority": true,
 }

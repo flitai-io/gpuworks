@@ -46,7 +46,9 @@ type Config struct {
 	// TermFinalWrite returns the bounded timeout for term-end flushes; when
 	// nil, opsStatsFlushTime is used.
 	TermFinalWrite func() time.Duration
-	Log            *slog.Logger
+	// UsageFlushEvery replaces usageFlushEvery; zero keeps it.
+	UsageFlushEvery time.Duration
+	Log             *slog.Logger
 }
 
 // Service runs the long-term statistics of usage analytics (ADR 0055):
@@ -64,6 +66,7 @@ type Service struct {
 	stats          *statsdb.Store
 	obs            Observability
 	termFinalWrite func() time.Duration
+	usageEvery     time.Duration // 0: usageFlushEvery
 	now            func() time.Time
 
 	requests *rollup.Requests
@@ -157,7 +160,8 @@ func New(cfg Config) (*Service, error) {
 	s := &Service{
 		log: log, store: cfg.Member, term: term, stats: stats, obs: cfg.Obs,
 		termFinalWrite: cfg.TermFinalWrite, now: time.Now,
-		requests: rollup.NewRequests(), tokens: newTokenWriter(tokens), gpus: rollup.NewGPUs(), gpuTimes: rollup.NewGPUTimes(),
+		usageEvery: cfg.UsageFlushEvery,
+		requests:   rollup.NewRequests(), tokens: newTokenWriter(tokens), gpus: rollup.NewGPUs(), gpuTimes: rollup.NewGPUTimes(),
 		fallback: cfg.Member.DefaultDataRetention(cfg.MetricsRetention, ServerTimeZone()),
 		kick:     make(chan struct{}, 1), usageKick: make(chan struct{}, 1),
 	}

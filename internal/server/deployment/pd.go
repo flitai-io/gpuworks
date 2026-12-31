@@ -232,7 +232,12 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 	for _, n := range prepared.nodes {
 		byUUID[n.UUID] = n
 	}
-	resp.PD = &dto.EvaluatePD{Mode: mode.Name, Fallback: pd.EffectiveFallback(), KVLoadFailure: pd.EffectiveKVLoadFailure()}
+	resp.PD = &dto.EvaluatePD{
+		Mode:          mode.Name,
+		Fallback:      pd.EffectiveFallback(),
+		KVLoadFailure: pd.EffectiveKVLoadFailure(),
+		Roles:         make([]dto.EvaluatePDRole, 0, len(mode.Roles)),
+	}
 	var draftInputs []deploy.ResolveLaunchInput
 	for _, role := range mode.Roles {
 		row := dto.EvaluatePDRole{Role: role, TP: pd.TP(role), PP: pd.Roles[role].PP}

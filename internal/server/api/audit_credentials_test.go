@@ -75,7 +75,7 @@ func createAPIKeyCases() []auditCase {
 
 func apiKeyCases(suffix string, body func(*testing.T, *tokenRig, store.TenantID) string) []auditCase {
 	one := func(where string, second bool) auditCase {
-		return auditCase{storage: where, request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
+		c := auditCase{storage: where, request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
 			tenant := signInPlatformAccount(t, rig, second)
 			claims, err := rig.signer.Verify(rig.session)
 			if err != nil {
@@ -84,8 +84,36 @@ func apiKeyCases(suffix string, body func(*testing.T, *tokenRig, store.TenantID)
 			full, err := rig.st.InTenant(tenant).CreateAPIKey(fixtureAudit(), "ci", claims.UserID)
 			prepared(t, "", err)
 			prefix := auth.PrefixOf(full)
-			return "/api/v1/apikeys/" + prefix + suffix, body(t, rig, tenant), auditCaseObject{kind: "api_key", id: prefix, name: "ci", tenant: tenant}
+			path := "/api/v1/apikeys/" + prefix + suffix
+			obj := auditCaseObject{kind: "api_key", id: prefix, name: "ci", tenant: tenant}
+			switch suffix {
+			case "/name":
+				obj.name = "updated"
+				return path, `{"name":"updated"}`, obj
+			case "/rotate":
+				return path, "", obj
+			case "/enable":
+				in := rig.st.InTenant(tenant)
+				prepared(t, "", in.RevokeAPIKey(fixtureAudit(), prefix))
+				keys, err := in.UserAPIKeys(claims.UserID)
+				prepared(t, "", err)
+				b, err := json.Marshal(map[string]any{"revoked_at": keys[0].RevokedAt})
+				prepared(t, "", err)
+				return path, string(b), obj
+			}
+			return path, body(t, rig, tenant), obj
 		}}
+		if suffix == "/rotate" {
+			tenant := store.DefaultTenantID
+			if second {
+				tenant = 2 // signInPlatformAccount creates the second tenant
+			}
+			c.also = []auditCaseObject{{kind: "api_key", name: "ci", tenant: tenant}}
+			c.alsoIDs = func(t *testing.T, _ *store.Store, rec *httptest.ResponseRecorder) []string {
+				return []string{createdAPIKeyPrefix(t, rec)}
+			}
+		}
+		return c
 	}
 	return []auditCase{one("the default tenant", false), one("another tenant", true)}
 }
@@ -141,6 +169,8 @@ func TestCredentialChangesThatChangeNothing(t *testing.T) {
 	var want []auditlog.Event
 	want = append(want, auditlog.Event{Action: auth.ActionAPIKeysManage.Name(), ObjectID: prefix})
 	for _, w := range []struct{ method, path, body, action string }{
+		{http.MethodPut, "/name", `{"name":" k "}`, ""},
+		{http.MethodPost, "/enable", `{"revoked_at":"2026-12-01T00:00:00Z"}`, ""},
 		{http.MethodPut, "/scope", `{"all_deployments":true}`, ""},
 		{http.MethodPut, "/scope", fmt.Sprintf(`{"all_deployments":false,"deployment_ids":[%d]}`, dep.ID), auth.ActionAPIKeysManage.Name()},
 		{http.MethodPut, "/scope", fmt.Sprintf(`{"all_deployments":false,"deployment_ids":[%d,%d]}`, dep.ID, dep.ID), ""},
@@ -311,10 +341,26 @@ func TestCredentialEventsHoldNoSecret(t *testing.T) {
 	if rec := rig.do(rig.session, http.MethodDelete, "/api/v1/apikeys/"+keyResp.Key, ""); rec.Code != http.StatusNotFound {
 		t.Fatalf("delete pasted key = %d %s", rec.Code, rec.Body)
 	}
+	rotated := rig.do(rig.session, http.MethodPost, "/api/v1/apikeys/"+prefix+"/rotate", "")
+	var next struct {
+		Key string `json:"key"`
+	}
+	if rotated.Code != http.StatusOK || json.Unmarshal(rotated.Body.Bytes(), &next) != nil || next.Key == "" {
+		t.Fatal("expected the rotated credential")
+	}
+	var nextRow store.APIKey
+	if err := st.DB().First(&nextRow, keyRow.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if nextRow.Prefix != auth.PrefixOf(next.Key) || nextRow.Hash == keyRow.Hash {
+		t.Fatal("credential was not replaced")
+	}
+	prefix = nextRow.Prefix
 	if rec := rig.do(rig.session, http.MethodDelete, "/api/v1/apikeys/"+prefix, ""); rec.Code != http.StatusOK {
 		t.Fatalf("delete key = %d %s", rec.Code, rec.Body)
 	}
-	noSecretInEvents(t, st, 5, []string{
+	noSecretInEvents(t, st, 7, []string{
+		next.Key, nextRow.Hash, store.HashToken(next.Key),
 		tokResp.Token, tokRow.Hash, tokResp.Item.Prefix,
 		keyResp.Key, keyRow.Hash, store.HashToken(keyResp.Key),
 	})

@@ -143,10 +143,12 @@ func validateExecutableContract(modelID string, spec *InferenceSpec) error {
 
 // validateTemplateVariables refuses, at import, a launch no deployment could
 // expand. An engine's required variable (the callable adapter's ${API_PORT})
-// has to appear somewhere in the launch fields. Without a placement resolver
-// the platform's vocabulary is every name there is, so an argv or env value
-// naming anything else is a typo found now instead of at launch; the
-// preparation script is a shell's, and its other names are the shell's.
+// has to appear somewhere in the launch fields (or as ${GPUWORKS_API_PORT} in
+// manual_command, which only expands GPUWORKS_-prefixed variables). Without a
+// placement resolver the platform's vocabulary is every name there is, so an
+// argv or env value naming anything else is a typo found now instead of at
+// launch; the preparation script and manual_command are shell scripts, and
+// their other names are the shell's.
 func validateTemplateVariables(where string, spec *InferenceSpec) error {
 	strict := append(append(append([]string{}, spec.Args...), spec.Entrypoint...), spec.PreStartArgv...)
 	for _, value := range spec.Env {
@@ -156,8 +158,19 @@ func validateTemplateVariables(where string, spec *InferenceSpec) error {
 	for _, name := range placementeval.References(append(strict, spec.PreStartScript)...) {
 		referenced[placementeval.Canonical(name)] = struct{}{}
 	}
+	// manual_command expands only GPUWORKS_-prefixed variables (deploy.expandManualCommand)
+	// so shell variables in user scripts are never clobbered.
+	for _, name := range placementeval.References(spec.ManualCommand) {
+		if strings.HasPrefix(name, placementeval.VariablePrefix) {
+			referenced[placementeval.Canonical(name)] = struct{}{}
+		}
+	}
 	for _, name := range deploy.RequiredTemplateVariables(spec.Engine) {
 		if _, ok := referenced[name]; !ok {
+			if strings.TrimSpace(spec.ManualCommand) != "" {
+				return fmt.Errorf("%s engine %s must reference ${%s%s} in manual_command (or ${%s} in args/env): the engine adds no platform argument of its own",
+					where, spec.Engine, placementeval.VariablePrefix, name, name)
+			}
 			return fmt.Errorf("%s engine %s must reference ${%s}: the engine adds no platform argument of its own", where, spec.Engine, name)
 		}
 	}

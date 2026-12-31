@@ -13,7 +13,6 @@ const inside = new Map([
   ["components/ui/calendar", "the calendar of DateTimeRange"],
   ["components/ui/data-grid/data-grid-calendar", "the calendar itself, which components/ui/calendar re-exports"],
   ["components/ui/tooltip-motion-popup", "the popup of tooltip"],
-  ["ui-kit/ColumnFilter", "the filter of ResourceTable's columns"],
   ["ui-kit/SearchField", "the search box of ResourceTable"],
 ]);
 

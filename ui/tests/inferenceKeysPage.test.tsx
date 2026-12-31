@@ -18,7 +18,7 @@ const k = locale.apikeys;
 const { consoleManifestApi } = await import("../src/consoleManifest.ts");
 const { resetConsoleManifestForTest, loadConsoleManifest, refreshConsoleManifest } = await import("../src/extensions/featureAccess.ts");
 const originalManifest = consoleManifestApi.manifest;
-const original = { apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, deployments: api.deployments };
+const original = { createPlatformToken: api.createPlatformToken, renameApiKey: api.renameApiKey, enableApiKey: api.enableApiKey, rotateApiKey: api.rotateApiKey, apiKeys: api.apiKeys, platformTokens: api.platformTokens, createApiKey: api.createApiKey, revokeApiKey: api.revokeApiKey, setApiKeyScope: api.setApiKeyScope, deployments: api.deployments };
 const all = { all_deployments: true, deployments: [] };
 // The server's scope rule (PUT /apikeys/{prefix}/scope, POST /apikeys):
 // "all" with IDs, or "some" without, is a 400 API_KEY_SCOPE_INVALID.
@@ -43,7 +43,9 @@ function setup(items: import("../src/api.ts").ApiKey[] = [], actions: string[] |
   }
   let keyReads = 0;
   let platformTokenReads = 0;
-  api.apiKeys = async () => { keyReads++; return { items, total: items.length }; };
+  // GET /api/v1/apikeys returns a fresh list on every poll. A later
+  // modification to the fixture must not mutate a previous response.
+  api.apiKeys = async () => { keyReads++; return { items: [...items], total: items.length }; };
   api.platformTokens = async () => { platformTokenReads++; return { items: [], total: 0 }; };
   analyticsApi.keyUsage = async () => ({ items: [], time_zone: "UTC" });
   api.deployments = async () => ({ items: deployments, total: deployments.length });
@@ -168,7 +170,7 @@ test("revoking calls the API once and a revoked token is hidden until asked for"
   assert.ok(within(row).getByText(k.status.active));
   assert.equal(screen.queryByText("old-app"), null);
   const toggle = screen.getByRole("switch", { name: i18n.t("apikeys:showRevoked", { count: 1 }) });
-  await user.click(toggle);
+  fireEvent.click(toggle);
   const old = (await screen.findByText("old-app")).closest("tr")!;
   assert.ok(within(old).getByText(k.status.revoked));
   assert.equal(within(old).queryByRole("button", { name: k.actions.revoke }), null);
@@ -523,4 +525,219 @@ test("token tabs restore the URL, commit only on activation and preserve open di
   await go(1);
   assert.equal(search(), "?tab=inference&from=mcp");
   assert.ok(within(screen.getByRole("dialog")).getByText("gw-ONE_TIME_SECRET"));
+});
+
+// Matches the safe fields returned by apiKeyDTOs for a personal key.
+const personalKey = {
+  ...all, id: 23, user_id: 7, name: "client", prefix: "gw-active000", created_at: "2026-12-01T00:00:00Z",
+  priority: { class: "", ceiling: "", policy: "fixed" },
+};
+
+async function openKeyAction(name: string) {
+  // Base UI opens on press. As in rowActions.test.tsx, avoid a second toggle.
+  fireEvent.click(await screen.findByRole("button", { name: locale.common.actions.more }));
+  fireEvent.click(await screen.findByRole("menuitem", { name }));
+}
+
+test("personal keys keep scope and revoke in the row and ask before revoking", async () => {
+  const { user } = setup([{ ...personalKey, can_rotate: true }]);
+  const calls: string[] = [];
+  api.revokeApiKey = async (prefix) => { calls.push(prefix); };
+  // The target branch exposes both actions on the row (ui-check compareControls).
+  const cell = (await screen.findByRole("button", { name: locale.common.actions.more })).closest("td")!;
+  assert.deepEqual(within(cell).getAllByRole("button").map((b) => b.getAttribute("aria-label")), [
+    i18n.t("apikeys:scope.editAria", { name: personalKey.name }), k.actions.revoke, locale.common.actions.more,
+  ]);
+  const revoke = within(cell).getByRole("button", { name: k.actions.revoke });
+  await user.click(revoke);
+  await user.click(await screen.findByRole("button", { name: k.actions.cancel }));
+  assert.equal(calls.length, 0);
+  await user.click(revoke);
+  await screen.findByText(i18n.t("apikeys:revoke.confirm", { name: personalKey.name }));
+  await user.click(screen.getAllByRole("button", { name: k.actions.revoke }).at(-1)!);
+  assert.deepEqual(calls, [personalKey.prefix]);
+});
+
+test("More renames the selected personal key without rotating it", async () => {
+  const { user } = setup([{ ...personalKey, can_rotate: true }]);
+  const calls: string[][] = [];
+  api.renameApiKey = async (prefix, name) => { calls.push([prefix, name]); return { ...personalKey, name }; };
+  api.rotateApiKey = async (prefix) => { calls.push([prefix]); throw new Error("unexpected rotation"); };
+  await openKeyAction(k.actions.rename);
+  const modal = within(await screen.findByRole("dialog"));
+  const input = modal.getByRole("textbox");
+  await user.clear(input);
+  await user.type(input, "renamed");
+  await user.click(modal.getByRole("button", { name: k.actions.save }));
+  assert.deepEqual(calls, [[personalKey.prefix, "renamed"]]);
+});
+
+test("losing management access closes an unconfirmed rotation without issuing a credential", async () => {
+  const { refreshActions } = setup([{ ...personalKey, can_rotate: true }]);
+  let calls = 0;
+  api.rotateApiKey = async () => { calls++; throw new Error("unexpected rotation"); };
+  await openKeyAction(k.actions.rotate);
+  await screen.findByText(k.rotate.warning);
+  await refreshActions(["apikeys.read"]);
+  await waitFor(() => assert.equal(screen.queryAllByText(k.rotate.warning).length, 0, "stale confirmation"));
+  assert.equal(calls, 0);
+});
+
+test("a re-enable conflict stays visible after the new revocation replaces the confirmation", async () => {
+  const first = "2026-12-02T08:00:00.123456789Z";
+  const next = "2026-12-02T08:00:01.123456789Z";
+  const items = [{ ...personalKey, revoked_at: first, can_enable: true }];
+  const { user } = setup(items);
+  const attempts: string[] = [];
+  // A stale POST /enable returns 409 API_KEY_STATE_CHANGED (TestAPIKeyLifecycleWire).
+  const detail = locale.common.apiError.API_KEY_STATE_CHANGED;
+  api.enableApiKey = async (_prefix, revokedAt) => {
+    attempts.push(revokedAt);
+    if (revokedAt === first) {
+      items[0] = { ...items[0], revoked_at: next, name: "updated" };
+      throw new Error(detail);
+    }
+    return personalKey;
+  };
+  fireEvent.click(await screen.findByRole("switch"));
+  const enable = async () => {
+    await user.click(await screen.findByRole("button", { name: k.actions.enable }));
+    await screen.findByText(k.enable.warning);
+    await user.click(screen.getAllByRole("button", { name: k.actions.enable }).at(-1)!);
+  };
+  await enable();
+  await screen.findByText("updated");
+  assert.equal(screen.queryAllByText(k.enable.warning).length, 0);
+  assert.equal(screen.queryAllByText(detail).length, 1, "conflict survives refetch");
+  await enable();
+  assert.deepEqual(attempts, [first, next]);
+});
+
+test("rename validates a revoked token and re-enable sends the exact revocation the user saw", async () => {
+  const revoked_at = "2026-12-02T08:00:00.123456789Z";
+  const items = [{ ...personalKey, revoked_at, can_enable: true }];
+  const { user } = setup(items);
+  const calls: string[][] = [];
+  api.renameApiKey = async (prefix, name) => {
+    calls.push([prefix, name]);
+    items[0] = { ...items[0], name };
+    return items[0];
+  };
+  api.enableApiKey = async (prefix, time) => {
+    calls.push([prefix, time]);
+    return personalKey;
+  };
+  fireEvent.click(await screen.findByRole("switch"));
+  await user.click(await screen.findByRole("button", { name: k.actions.rename }));
+  const modal = within(await screen.findByRole("dialog"));
+  const input = modal.getByRole("textbox");
+  await user.clear(input);
+  await user.type(input, "  ");
+  await user.click(modal.getByRole("button", { name: k.actions.save }));
+  await modal.findByText(k.create.nameRequired);
+  await waitFor(() => assert.equal(document.activeElement === input, true, "focus invalid name"));
+  assert.equal(calls.length, 0);
+  await user.type(input, "production ");
+  await user.click(modal.getByRole("button", { name: k.actions.save }));
+  await screen.findByText("production");
+  assert.equal(!!screen.queryByRole("button", { name: k.actions.rotate }), false);
+  await user.click(screen.getByRole("button", { name: k.actions.enable }));
+  await screen.findByText(k.enable.warning);
+  await user.click(screen.getAllByRole("button", { name: k.actions.enable }).at(-1)!);
+  await waitFor(() => assert.deepEqual(calls, [[personalKey.prefix, "production"], [personalKey.prefix, revoked_at]]));
+  assert.equal(!!screen.queryByText(k.secret.warning), false);
+});
+
+test("rotation shows its result once even if the manifest changes while waiting", async () => {
+  const { user, refreshActions } = setup([{ ...personalKey, can_rotate: true }]);
+  const calls: string[] = [];
+  let finish!: () => void;
+  const ready = new Promise<void>((resolve) => { finish = resolve; });
+  api.rotateApiKey = async (prefix) => {
+    calls.push(prefix);
+    await ready;
+    return { id: 23, prefix: "gw-rotated00", key: "gw-rotated00-secret" };
+  };
+  await openKeyAction(k.actions.rotate);
+  await screen.findByText(k.rotate.warning);
+  assert.equal(calls.length, 0);
+  await user.click(screen.getAllByRole("button", { name: k.actions.rotate }).at(-1)!);
+  await refreshActions([]);
+  await act(async () => { finish(); });
+  await screen.findByText("gw-rotated00-secret");
+  assert.deepEqual(calls, [personalKey.prefix]);
+  await user.click(screen.getByRole("button", { name: k.secret.saved }));
+  await refreshActions(["apikeys.read", "apikeys.manage"]);
+  await waitFor(() => assert.equal(!!screen.queryByText("gw-rotated00-secret"), false));
+});
+
+test("a lost rotation response refreshes the list without retrying or showing a secret", async () => {
+  const { user, keyReads } = setup([{ ...personalKey, can_rotate: true }]);
+  let calls = 0;
+  api.rotateApiKey = async () => { calls++; throw new Error("connection lost"); };
+  await openKeyAction(k.actions.rotate);
+  await screen.findByText(k.rotate.warning);
+  const before = keyReads();
+  await user.click(screen.getAllByRole("button", { name: k.actions.rotate }).at(-1)!);
+  await screen.findByText(/connection lost/);
+  await waitFor(() => assert.ok(keyReads() > before));
+  assert.equal(calls, 1);
+  assert.equal(!!screen.queryByText(k.secret.warning), false);
+});
+
+test("shows the current credential version and accepts older unversioned rows", async () => {
+  setup([{ ...personalKey, secret_version: 2 }, { ...personalKey, id: 24, prefix: "gw-legacy000" }]);
+  await screen.findByText("gw-legacy000");
+  assert.equal(screen.getAllByText("v2").length, 1);
+  assert.equal(screen.queryAllByText("v1").length, 0);
+});
+
+test("no re-enable or rotation is offered without the corresponding server permission", async () => {
+  setup([personalKey, { ...personalKey, id: 24, prefix: "gw-revoked00", revoked_at: "2026-12-10T00:00:00Z" }]);
+  fireEvent.click(await screen.findByRole("switch"));
+  await screen.findByText("gw-revoked00");
+  for (const name of [k.actions.enable, k.actions.rotate, locale.common.actions.more]) {
+    assert.equal(screen.queryAllByRole("button", { name }).length, 0);
+  }
+  assert.equal(screen.queryAllByRole("button", { name: k.actions.rename }).length, 2, "rename stays inline without rotation");
+});
+
+test("a pending rotation does not overwrite a one-time platform token on the other tab", async () => {
+  const { user } = setup([{ ...personalKey, can_rotate: true }], ["apikeys.read", "apikeys.manage", "platform_tokens.manage"]);
+  let finish!: () => void;
+  const ready = new Promise<void>((resolve) => { finish = resolve; });
+  api.rotateApiKey = async () => {
+    await ready;
+    return { id: 23, prefix: "gw-rotated00", key: "gw-rotated00-secret" };
+  };
+  api.createPlatformToken = async ({ name, scope }) => ({
+    token: "gwp_PLATFORM", item: { id: 1, name, scope, prefix: "gwp_PLAT", created_at: personalKey.created_at, expires_at: null, last_used_at: null },
+  });
+  await openKeyAction(k.actions.rotate);
+  await screen.findByText(k.rotate.warning);
+  await user.click(screen.getAllByRole("button", { name: k.actions.rotate }).at(-1)!);
+  const more = await screen.findByRole("button", { name: locale.common.actions.more });
+  assert.equal((more as HTMLButtonElement).disabled, true, "rotation already pending");
+  const revoke = screen.getByRole("button", { name: k.actions.revoke });
+  assert.equal((revoke as HTMLButtonElement).disabled, true, "no revoke during rotation");
+  await user.click(screen.getByRole("tab", { name: k.platform.title }));
+  await user.click(await screen.findByRole("button", { name: k.platform.create }));
+  const form = within(await screen.findByRole("dialog"));
+  await user.type(form.getByRole("textbox"), "automation");
+  await user.click(form.getByRole("button", { name: k.actions.create }));
+  await screen.findByText("gwp_PLATFORM");
+  await act(async () => { finish(); });
+  assert.equal(!!screen.queryByText("gwp_PLATFORM"), true);
+  assert.equal(!!screen.queryByText("gw-rotated00-secret"), false);
+  const { drawing, copyIcon, checkIcon } = await import("./helpers/copyIcon.tsx");
+  const copy = () => screen.getByRole("button", { name: k.secret.copy });
+  await user.click(copy());
+  assert.equal(await navigator.clipboard.readText(), "gwp_PLATFORM");
+  assert.equal(drawing(copy()) === checkIcon, true, "first copied");
+  await user.click(screen.getByRole("button", { name: k.secret.saved }));
+  await screen.findByText("gw-rotated00-secret");
+  assert.equal(!!screen.queryByText("gwp_PLATFORM"), false);
+  assert.equal(drawing(copy()) === copyIcon, true, "second not copied yet");
+  await user.click(copy());
+  assert.equal(await navigator.clipboard.readText(), "gw-rotated00-secret");
 });

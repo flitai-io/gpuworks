@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, afterEach, test } from "node:test";
 import React from "react";
 import { I18nextProvider } from "react-i18next";
@@ -93,4 +94,38 @@ test("no warning, no restore action", async () => {
   renderSummary(i18n, evaluated([]));
   assert.equal(screen.queryByRole("button", { name: "Restore template image" }), null);
   assert.equal(screen.queryByRole("alert"), null);
+});
+
+test("deployLayout.css stacks narrow evaluation alert actions beneath their copy", async () => {
+  const { i18n } = await createI18n(["deploy"], "en");
+  renderSummary(i18n, evaluated([{ code: "TEMPLATE_IMAGE_OVERRIDDEN", params: { image: templateImage, requested: chosenImage } }]));
+  const alert = screen.getByRole("alert");
+  const action = screen.getByRole("button", { name: "Restore template image" }).closest('[data-slot="alert-action"]');
+  assert.ok(action, "restore button sits inside alert-action slot");
+  const css = readFileSync(new URL("../src/pages/deploy/deployLayout.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
+  assert.match(css, /\.deploy-step-summary\s*\{[^}]*container:\s*deploy-step-summary\s*\/\s*inline-size;/);
+  const start = css.search(/@container\s+deploy-step-summary\s*\(max-width:\s*\d+px\)\s*\{/);
+  assert.ok(start >= 0, "deployLayout.css defines a named @container block for deploy-step-summary");
+  const open = css.indexOf("{", start);
+  let depth = 0;
+  let end = -1;
+  for (let i = open; i < css.length; i++) {
+    if (css[i] === "{") depth += 1;
+    else if (css[i] === "}") {
+      depth -= 1;
+      if (depth === 0) { end = i; break; }
+    }
+  }
+  assert.ok(end > open, "@container block closes cleanly");
+  const block = css.slice(open + 1, end);
+  const rules = [...block.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, sel, decls]) => ({ sel: sel.trim(), decls }));
+  const alertWithIconRule = rules.find((r) => /grid-template-columns:\s*auto\s+minmax\(0,\s*1fr\)/.test(r.decls));
+  const actionStackRule = rules.find((r) => /grid-row:\s*auto/.test(r.decls));
+  const actionWithIconRule = rules.find((r) => /grid-column-start:\s*2\b/.test(r.decls));
+  assert.ok(alertWithIconRule, "@container overrides alert grid columns when icon is present");
+  assert.ok(actionStackRule, "@container resets alert-action grid-row to stack beneath copy");
+  assert.ok(actionWithIconRule, "@container aligns alert-action with column 2 when icon is present");
+  assert.equal(alert.matches(alertWithIconRule.sel), true, "rendered warning alert matches icon-grid selector");
+  assert.equal(action.matches(actionStackRule.sel), true, "rendered alert action matches stack selector");
+  assert.equal(action.matches(actionWithIconRule.sel), true, "rendered alert action matches icon-aligned selector");
 });

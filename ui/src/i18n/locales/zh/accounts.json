@@ -109,9 +109,9 @@
   "enabled": "已启用 {{username}}。",
   "revokeKeysConfirm": {
     "title": "吊销 {{username}} 的全部 API Key？",
-    "effect": "该账号所有生效中的推理 API Key 将立即失效。"
+    "effect": "生效中的推理令牌将失效。所有已吊销的令牌都只能由管理员重新启用。"
   },
-  "keysRevoked": "已吊销 {{username}} 的 {{count}} 个 API Key。",
+  "keysRevoked": "已收回 {{username}} 自行重新启用这些令牌的权限。本次新增吊销 {{count}} 个。",
   "identitiesDialog": {
     "title": "{{username}} 的外部身份",
     "description": "可登录到此账号的外部身份源链接。",

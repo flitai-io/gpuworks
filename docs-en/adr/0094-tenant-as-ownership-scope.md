@@ -100,6 +100,7 @@ No installation has a second tenant today, and no code can create one. Until one
      - Scheduling policy and whole-installation settings: `PriorityClass`, `Setting`, `AIConfig`.
      - Plugin trust, version markers and pushed state: `PluginFloor`, `PluginMarker`, `PluginRevocation`, `PluginTrustRoot`, `PluginTrustSerial`, and every pushed-state table listed by `pstate.Models()` (the table kinds extensions push, such as `node_holds` and `availability`).
      - The tenant itself: `Tenant` (the `tenants` table, created in step 1; each row is a tenant and belongs to no tenant).
+     - `RetiredAPIKeyPrefix` permanently reserves retired inference token prefix digests across the installation, without linking them to a token, user or tenant.
      - Migration records and retired tables: `SchemaMigration`, `DataStep` (the record of one-time data steps), `NamespaceMigration`, `Profile`.
      - Replicated platform-level statistics rollups and bookkeeping: `GPUHourly`, `GPUDaily`, `GPUNodeHourly`, `GPUNodeDaily`, `GPUModelHourly`, `GPUModelDaily`, `SchedReasonHourly`, `SchedReasonDaily`, `SchedCardHourly`, `SchedCardDaily`, `StatsRolledDay`, `StatsRollupState`, `StatsLocalImport` ([ADR 0120](0120-member-local-data-in-a-cluster.md) decision 4.3).
    - **Classified in step 2, treated as tenant-owned data until then**: `Deployment`, `DeploymentNodeRequirement`, `DeletedDeployment`, `Instance`, `InstanceEvent`, `InstanceModelFile`, `LifecycleSchedule`, `Model`, `ModelFile`, `InferenceModel`, `InferenceSpecRow`, `Image`, `ImageNode`, `ImageSeries`, `PullSourceRule`, `PullSourceRuleEndpoint`, `PullSourceRuleRequirement`, `PullProxy`, `PullProxyRequirement`, `SyncGroup`, `SyncGroupRequirement`, `SourceCredential`, `Batch`, `BatchFile`, `BatchMetadata`, `BatchResultSegment`, `BenchmarkRun`, `BenchmarkPoint`, `UsageHourly`, `UsageDaily`, `UsageRolledDay`, `UsageRollupState`, `NoticeRead`, `ClientRequestClaim`, `TerminalSession` (each row records the user who opened the terminal; step 2 decides whether it follows the user into the tenant, or stays with the platform as an audit record bounded by the caller).
@@ -132,7 +133,7 @@ Not applicable: this ADR opens no extension contract. The two items of decision 
 
 <!-- translation-source-sha256: cab2f88e67f73e81232f135f85dbfa4c2c10975ce88c558dc50fdea4a1b0b750 ## Background -->
 
-<!-- translation-source-sha256: 4b05c04c4e3b23bef950cf58557610f4e0b1fe54243d7052c09d891f4f6c2da7 ## Decision -->
+<!-- translation-source-sha256: 2d10a73dd3982ee1d5971e0439f96c3eb381e180d291fac2c58a1524af77f418 ## Decision -->
 
 <!-- translation-source-sha256: ed449f82a8e05298faa42cedfe63d9ba3490e869c94883e02eba9f9ed34cef8c ## Extension level -->
 

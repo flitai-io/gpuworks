@@ -422,7 +422,7 @@ The request body is merged into the current value, changing only the keys it con
 |---|---|---|---|
 | `pending_timeout_sec` | 600 | 5–86400 | How long to wait before marking a deployment as failed when it still cannot be placed after its weights are ready (not a queue timeout) |
 | `start_timeout_sec` | 1800 | 60–86400 | The first step of the startup wait limit (source `cluster`): a template spec's `start_timeout_sec` replaces it, a known engine deadline can extend it up to 86400 seconds, and a deployment's own value replaces all of them; see [Startup Wait Limit](deployment-launch-sources.md#启动等待上限). A timeout marks this startup attempt as failed and recreates the instance according to retry rules. Edit it in the "Deployment" card in Settings; an individual deployment can override it with `start_timeout_sec` ("Start timeout" under "Runtime environment" in the deployment form) |
-| `event_retention_days` | 180 | 1–3650 | Number of days to retain the event timeline |
+| `event_retention_days` | 180 | 1–3650 | Number of days to retain the event timeline. While this and the next key both have their factory values, at most 700,000 events are kept as well, the oldest removed first; once either is changed, only the configured days and bytes apply |
 | `event_retention_bytes` | 50 GiB | 64 MiB–1 TiB | Event timeline retention in bytes; whichever limit is reached first, bytes or days, applies |
 | `foreign_headroom_pct` | 5 | 0–50 | On a card shared with processes outside the platform, the memory left unallocated beside what they hold, as a percentage of the card's memory |
 | `foreign_headroom_min_bytes` | 4 GiB | 0–64 GiB | The minimum for that headroom; the headroom is the larger of the share and the minimum |
@@ -543,7 +543,7 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: 9d7153a42bda0900943f83bd62cde43204a4d19b5c3baaa9d7f03b8cc3542cfb ## Image Catalog and Image Pulls -->
 
-<!-- translation-source-sha256: b0816746b36ad044b94c1d07153be577ff0236cd0e6ac663008dcf3fc670211a ## Deployment Policy -->
+<!-- translation-source-sha256: b4ca185aa44936e4ef723d58ae7ff496350fcbbb1e1ff58d2a8e1625fbf7dd8c ## Deployment Policy -->
 
 <!-- translation-source-sha256: dd1c8bdea1a1f23efe84c9a19f0895de256ca1f7e281acec08d9a61a2360d2f5 ## Environment Variables -->
 

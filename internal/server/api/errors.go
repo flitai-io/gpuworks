@@ -111,6 +111,8 @@ const (
 	ErrorPlatformTokenNotAllowed                = "PLATFORM_TOKEN_NOT_ALLOWED"
 	ErrorPlatformTokenScopeInvalid              = "PLATFORM_TOKEN_SCOPE_INVALID"
 	ErrorPlatformTokenNameInvalid               = "PLATFORM_TOKEN_NAME_INVALID"
+	ErrorAPIKeyStateChanged                     = "API_KEY_STATE_CHANGED"
+	ErrorAPIKeyRevocationRequired               = "API_KEY_REVOCATION_REQUIRED"
 	ErrorAPIKeyNameRequired                     = "API_KEY_NAME_REQUIRED"
 	ErrorAPIKeyScopeInvalid                     = "API_KEY_SCOPE_INVALID"
 	ErrorAPIKeyDeploymentUnknown                = "API_KEY_DEPLOYMENT_UNKNOWN"

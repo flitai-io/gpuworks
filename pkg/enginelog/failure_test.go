@@ -16,6 +16,7 @@ func TestMatchRecognisesEachSignature(t *testing.T) {
 	}{
 		{CodeGLIBCTooOld, "libc.so.6: version `GLIBC_2.33' not found (required by /opt/libvruntime.so)", "INFO: glibc 2.35 detected"},
 		{CodeDGPUMemoryLimit, "[HAMI-core ERROR (pid:9 thread=1 allocator.c:52)]: Device 1 OOM 9663676416 / 8589934592", "[HAMI-core Info(9:1:allocator.c:50)]: _usage=1 limit=2 new_allocated=1"},
+		{CodeDGPUIllegalDeviceID, "[HAMI-core ERROR (pid:128 thread=140234 multiprocess_memory_limit.c:831)]: Illegal device id", "[HAMI-core Info(128:140234:libvgpu.c:302)]: Initializing....."},
 		{CodeHygonDriverLibMissing, "ImportError: librocm_smi64.so.2: cannot open shared object file: No such file or directory", "ImportError: librocm_smi64.so.1: cannot open shared object file: No such file or directory"},
 		{CodeKVCacheInsufficient, "ValueError: The model's max seq len (32768) is larger than the maximum number of tokens that can be stored in KV cache (12000).", "INFO: # GPU blocks: 4096, maximum number of tokens that can be stored in KV cache: 65536"},
 		{CodeKVOffloadUnsupported, "    assert isinstance(layer_kv_cache, torch.Tensor)", "    assert isinstance(block, CPUBlockStatus)"},
@@ -23,6 +24,7 @@ func TestMatchRecognisesEachSignature(t *testing.T) {
 		{CodeKVOffloadHMAConflict, "ValueError: Connector OffloadingConnector does not support HMA but HMA is enabled.", "INFO: Creating v1 connector with name: OffloadingConnector"},
 		{CodeCUDAOOM, "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.00 GiB.", "INFO: Memory profiling takes 3.2 seconds"},
 		{CodeSHMInsufficient, "RuntimeError: unable to open shared memory object </torch_1_2> in read-write mode", "INFO: shm broadcast enabled"},
+		{CodeSHMBroadcastStall, "(EngineCore pid=380) INFO 12-26 14:02:10 [shm_broadcast.py:74] No available shared memory broadcast block found in 60 seconds. This typically happens when the writer is too fast", "INFO 12-26 14:01:00 [shm_broadcast.py:42] MessageQueue initialized"},
 		{CodeNCCLFailure, "torch.distributed.DistBackendError: NCCL error in: ProcessGroupNCCL.cpp:1970, unhandled system error, ncclSystemError", "INFO: NCCL version 2.21.5+cuda12.4"},
 		{CodeDiskFull, "OSError: [Errno 28] No space left on device: '/root/.cache/huggingface'", "INFO: Disk usage 40%"},
 		{CodePortInUse, "ERROR: [Errno 98] error while attempting to bind on address ('0.0.0.0', 8000): address already in use", "INFO: Uvicorn running on http://0.0.0.0:8000"},

@@ -28,6 +28,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 	serverapp "gpuworks.ai/gpuworks/internal/server/app"
+	"gpuworks.ai/gpuworks/internal/server/controller"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -42,6 +43,7 @@ type GPUSpec struct {
 }
 
 type nodeOptions struct {
+	cadence                 agentapp.Cadence
 	gpus                    []GPUSpec
 	gpuIndexes              []int
 	driverName              string
@@ -182,6 +184,8 @@ type Env struct {
 	// portStart is the first port of the engine-port range this harness
 	// holds (0 when it fell back to the controller's default range).
 	portStart int
+	// agents counts the in-process agents whose Run has not returned.
+	agents sync.WaitGroup
 }
 
 // harnessLogger discards output by default: a hermetic case asserts on
@@ -343,6 +347,7 @@ func newEnvConfigured(t testing.TB, configure func(*serverapp.Config), modelEndp
 	e.baseURL = "http://" + a.Addr()
 	t.Cleanup(func() {
 		cancel()
+		e.waitAgents(t)
 		e.serverMu.Lock()
 		currentCancel, currentDone := e.serverCancel, e.serverDone
 		e.serverMu.Unlock()
@@ -360,6 +365,20 @@ func newEnvConfigured(t testing.TB, configure func(*serverapp.Config), modelEndp
 		}
 	})
 	return e
+}
+
+// waitAgents returns once every in-process agent has: an agent writes its state
+// directory until then, and TempDir's removal, which runs after this cleanup,
+// fails on a file that appears meanwhile.
+func (e *Env) waitAgents(t testing.TB) {
+	t.Helper()
+	stopped := make(chan struct{})
+	go func() { e.agents.Wait(); close(stopped) }()
+	select {
+	case <-stopped:
+	case <-time.After(serverShutdownBudget):
+		t.Errorf("an in-process agent was still running %s after the test ended", serverShutdownBudget)
+	}
 }
 
 // serverShutdownBudget is how long a stopped server may take to return. Run's
@@ -485,11 +504,17 @@ func (e *Env) SetControllerRetryPolicy(backoff time.Duration, maxAttempts int) {
 // SetControllerOfflineGrace shortens how long a multi-node rank's node may
 // stay offline before its generation fails, for tests of a lost node.
 func (e *Env) SetControllerOfflineGrace(grace time.Duration) {
-	e.app.SetControllerOfflineGrace(grace)
+	e.app.ConfigureController(controller.WithOfflineGrace(grace))
+}
+
+// SetControllerPoolSettleBackoff shortens how long a deployment that found no
+// node is left out of node reports, for tests of one waiting for capacity.
+func (e *Env) SetControllerPoolSettleBackoff(d time.Duration) {
+	e.app.ConfigureController(controller.WithPoolSettleBackoff(d))
 }
 
 func (e *Env) SetControllerStartTimeout(seconds int) {
-	e.app.SetControllerStartTimeout(seconds)
+	e.app.ConfigureController(controller.WithStartTimeout(seconds))
 }
 
 // SetControllerEnginePorts overrides the controller's host-port allocator for
@@ -572,6 +597,7 @@ func (c *APIClient) Delete(path string) (*http.Response, error) {
 }
 
 type Node struct {
+	cadence  agentapp.Cadence
 	Name     string
 	UUID     string
 	Token    string
@@ -691,7 +717,7 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 	if address == "" {
 		address = "127.0.0.1"
 	}
-	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, address: address, hostSystemUUID: o.hostSystemUUID, rollingDebug: o.rollingDebug}
+	n := &Node{Name: name, UUID: pending.UUID, Token: token, stateDir: state, Driver: fake, Runtime: d, Prober: p, cancel: cancel, serverURL: serverURL, dataLane: dataLane, address: address, hostSystemUUID: o.hostSystemUUID, rollingDebug: o.rollingDebug, cadence: o.cadence}
 	if o.ownEnginePorts {
 		n.enginePorts = e.ownEnginePorts()
 	}
@@ -705,6 +731,7 @@ func (e *Env) AddNode(name string, options ...NodeOption) *Node {
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
 		EnginePorts:              n.enginePorts,
+		Cadence:                  n.cadence,
 	}, log)
 	e.runNodeAgent(n, ctx, cancel, ag, rolling)
 	if fake != nil {
@@ -892,6 +919,7 @@ func (e *Env) StartNode(t testing.TB, name string) {
 		NetworkInventory:         n.networkInventory,
 		HostSystemUUID:           n.reportedHostSystemUUID,
 		EnginePorts:              n.enginePorts,
+		Cadence:                  n.cadence,
 	}, log)
 	e.runNodeAgent(n, ctx, cancel, ag, rolling)
 }
@@ -916,13 +944,15 @@ func (n *Node) debugLogger(t testing.TB) (*slog.Logger, *debuglog.Tee, *debuglog
 
 func (e *Env) runNodeAgent(n *Node, ctx context.Context, cancel context.CancelFunc, agent *agentapp.Agent, rolling *debuglog.Rolling) {
 	n.Agent = agent
+	e.agents.Add(1)
 	if rolling == nil {
-		go func() { _ = agent.Run(ctx) }()
+		go func() { defer e.agents.Done(); _ = agent.Run(ctx) }()
 		return
 	}
 	done := make(chan struct{})
 	n.recorderStopped = done
 	go func() {
+		defer e.agents.Done()
 		_ = agent.Run(ctx)
 		rolling.Close()
 		close(done)

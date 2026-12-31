@@ -88,7 +88,7 @@ The availability authority that sets the limit has decided: while read-only, wak
    | `PATCH /api/v1/storages/settings` | Storage settings (this control plane's name, the free space kept) |
    | `POST`, `PUT /order`, `PUT /{id}`, `DELETE /{id}` on `/api/v1/pull/source-rules`, and `POST /api/v1/pull/source-rules/test` | Pull site rules, and the test of a node's reach while editing one |
    | `POST`, `PUT /order`, `PUT /{id}`, `DELETE /{id}` on `/api/v1/pull/proxies` | Pull proxies |
-   | `POST /api/v1/apikeys`, `DELETE /api/v1/apikeys/{prefix}`, `PUT /api/v1/apikeys/{prefix}/scope`, `PUT /api/v1/apikeys/{prefix}/priority` | Creating, deleting, scoping and prioritising API keys |
+   | `POST /api/v1/apikeys`, `DELETE /api/v1/apikeys/{prefix}`, `PUT /api/v1/apikeys/{prefix}/scope`, `PUT /api/v1/apikeys/{prefix}/priority`, `PUT /api/v1/apikeys/{prefix}/name`, `POST /api/v1/apikeys/{prefix}/enable`, `POST /api/v1/apikeys/{prefix}/rotate` | Creating, revoking, renaming, re-enabling, rotating, scoping and prioritising API keys |
 
    Limits other than read-only are unchanged: while locked, only the recovery surface, reads and reducing writes are served, and upkeep writes stay refused as changes (the data plane is refused while locked anyway, so a new key is of no use and a woken replica cannot answer). Growth on the same resources stays a change: creating, starting and restarting a deployment, scaling up, adding and installing a node, making something schedulable again.
 
@@ -133,7 +133,7 @@ Implemented: `platformUpkeepWrites` and the `platformUpkeep` class, the classifi
 
 <!-- translation-source-sha256: 820d04f45dae86046c7ec926ceb7e67996cba3dc830ad122c1e705067ccc4f4a ### Background -->
 
-<!-- translation-source-sha256: 8346a567e847fc768ec61010979dbed90abc73ce3a69a8f4841a849f6eef7510 ### Decision -->
+<!-- translation-source-sha256: 4fbfb804a5f36a672dde92c8178d07cb42314397ec9011a75a8e850dce12bc80 ### Decision -->
 
 <!-- translation-source-sha256: 910621b8d9a856ff22d6c822b50924c567ba85e99efff8e11630c6dbac14ff27 ### Trade-offs -->
 

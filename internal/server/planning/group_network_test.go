@@ -68,6 +68,45 @@ func TestCheckGroupNetwork(t *testing.T) {
 	}
 }
 
+func TestCheckGroupNetworkForParallelAllowsAscendEthernetIntraNodeTP(t *testing.T) {
+	twoAscend := []store.Node{{ID: 1, UUID: "a", Name: "huawei31", GPUVendor: "ascend"}, {ID: 2, UUID: "b", Name: "huawei32", GPUVendor: "ascend"}}
+	fourAscend := append(append([]store.Node(nil), twoAscend...),
+		store.Node{ID: 3, UUID: "c", Name: "huawei33", GPUVendor: "ascend"},
+		store.Node{ID: 4, UUID: "d", Name: "huawei34", GPUVendor: "ascend"},
+	)
+	ethTwo := netplan.Group{
+		Network: netplan.Network{ID: 9, Name: "eth-25g", Type: netplan.TypeHostEthernet},
+		Ranks:   map[uint]netplan.Resolved{1: {NodeID: 1, IP: "10.0.0.1"}, 2: {NodeID: 2, IP: "10.0.0.2"}},
+	}
+	ethFour := netplan.Group{
+		Network: netplan.Network{ID: 9, Name: "eth-25g", Type: netplan.TypeHostEthernet},
+		Ranks:   map[uint]netplan.Resolved{1: {NodeID: 1, IP: "10.0.0.1"}, 2: {NodeID: 2, IP: "10.0.0.2"}, 3: {NodeID: 3, IP: "10.0.0.3"}, 4: {NodeID: 4, IP: "10.0.0.4"}},
+	}
+	for name, tc := range map[string]struct {
+		nodes []store.Node
+		group netplan.Group
+		pp    int
+		dp    int
+		code  string
+	}{
+		"2 nodes PP=2 DP=1 on host ethernet":    {twoAscend, ethTwo, 2, 1, ""},
+		"2 nodes PP=2 DP=0 defaults to DP=1":    {twoAscend, ethTwo, 2, 0, ""},
+		"2 nodes PP=4 DP=1 on host ethernet":    {twoAscend, ethTwo, 4, 1, ""},
+		"2 nodes PP=2 DP=1 on management":       {twoAscend, networkGroup(netplan.TypeHostEthernet, map[uint][]string{1: nil, 2: nil}), 2, 1, ""},
+		"2 nodes PP=1 DP=1 on host ethernet":    {twoAscend, ethTwo, 1, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+		"2 nodes PP=2 DP=2 needs accelerator":   {twoAscend, ethTwo, 2, 2, messages.ErrorComputeNetworkAcceleratorRequired},
+		"2 nodes PP=3 splits TP on host":        {twoAscend, ethTwo, 3, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+		"4 nodes PP=2 splits TP on host":        {fourAscend, ethFour, 2, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+		"4 nodes PP=4 DP=1 on host ethernet":    {fourAscend, ethFour, 4, 1, ""},
+		"2 nodes PP=2 DP=1 on host RDMA denied": {twoAscend, networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"mlx5_0:1"}, 2: {"mlx5_0:1"}}), 2, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+	} {
+		code, _ := productCodeAndParams(t, CheckGroupNetworkForParallel(tc.nodes, tc.group, tc.pp, tc.dp))
+		if code != tc.code {
+			t.Errorf("%s: code = %q, want %q", name, code, tc.code)
+		}
+	}
+}
+
 func TestCheckPDNetwork(t *testing.T) {
 	hccl, ok := pdmode.Lookup("vllm-ascend-mooncake")
 	if !ok || hccl.Transport != pdmode.TransportHCCL {

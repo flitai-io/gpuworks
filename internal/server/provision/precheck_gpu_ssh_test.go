@@ -38,6 +38,9 @@ exit 1`)
 }
 
 func TestPrecheckSSHReturnsOtherChecksWhenGPUStalls(t *testing.T) {
+	original := gpuProbeTimeout
+	gpuProbeTimeout = time.Second
+	t.Cleanup(func() { gpuProbeTimeout = original })
 	release := make(chan struct{})
 	defer close(release)
 	report := precheckGPUOnLinux(t, func(string, fakeSSHHandler, io.Reader) (string, string, uint32) {

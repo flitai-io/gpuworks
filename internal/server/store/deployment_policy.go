@@ -31,7 +31,8 @@ type DeploymentPolicy struct {
 	// loading weights, so the default leaves room for that.
 	StartTimeoutSec int `json:"start_timeout_sec"`
 	// EventRetentionDays and EventRetentionBytes bound the event timeline;
-	// whichever trips first wins.
+	// whichever trips first wins. While both have their shipped values,
+	// EventRetentionRows bounds it too.
 	EventRetentionDays  int   `json:"event_retention_days"`
 	EventRetentionBytes int64 `json:"event_retention_bytes"`
 	// ForeignHeadroomPct and ForeignHeadroomMinBytes are the memory kept free
@@ -74,7 +75,7 @@ const (
 
 // DefaultDeploymentPolicy is the shipped policy: 10 minutes to schedule, 30
 // minutes for a started instance to become healthy, a timeline kept for
-// 180 days or 50 GiB, whichever comes first, and 5% of a shared card, at
+// 180 days, 700,000 events or 50 GiB, whichever comes first, and 5% of a shared card, at
 // least 4 GiB, left free beside processes outside the platform.
 func DefaultDeploymentPolicy() DeploymentPolicy {
 	return DeploymentPolicy{
@@ -178,6 +179,28 @@ func (p DeploymentPolicy) EventRetentionCutoff(now time.Time) time.Time {
 	return now.UTC().AddDate(0, 0, -p.EventRetentionDays)
 }
 
+// defaultEventRetentionRows is how many events are kept under the shipped
+// retention. A cluster holds its database in every member's memory and backs
+// it up as a whole. An event takes about 690 bytes with its indexes (measured
+// on 684,736 events of a busy cluster), so this many take about 480 MB; the
+// tables that grow with the cluster (hourly and daily usage per card, audit
+// events) are estimated at 2.3 GB for 1000 nodes of eight cards, and the
+// database image a backup reads may be 3 GiB (maxDatabaseImageBytes in the
+// cluster package).
+const defaultEventRetentionRows = 700_000
+
+// EventRetentionRows is the most events the policy keeps, 0 for no such
+// bound. It belongs to the shipped retention: someone who set the days or the
+// bytes chose what to keep, and only those two apply. It is derived, so an
+// installation whose stored policy still holds the shipped values gets it.
+func (p DeploymentPolicy) EventRetentionRows() int64 {
+	shipped := DefaultDeploymentPolicy()
+	if p.EventRetentionDays != shipped.EventRetentionDays || p.EventRetentionBytes != shipped.EventRetentionBytes {
+		return 0
+	}
+	return defaultEventRetentionRows
+}
+
 // SweepEventRetention applies the configured bounds to the event timeline and
 // reports how many rows were removed.
 //
@@ -189,5 +212,5 @@ func (p DeploymentPolicy) EventRetentionCutoff(now time.Time) time.Time {
 // waits for it on shutdown, and the next sweep picks up the rest.
 func (s *Store) SweepEventRetention(ctx context.Context, now time.Time) (int64, error) {
 	policy := s.DeploymentPolicy()
-	return s.DeleteEventsBefore(ctx, policy.EventRetentionCutoff(now), policy.EventRetentionBytes)
+	return s.DeleteEventsBefore(ctx, policy.EventRetentionCutoff(now), policy.EventRetentionRows(), policy.EventRetentionBytes)
 }
