@@ -28,13 +28,10 @@ func (a *apiHandlers) inferenceTemplatePage(filtered []store.InferenceModel, que
 }
 
 // templateMasterStates answers dto.InferenceTemplate.MasterState for a page
-// of templates. A template's registered models are the ones the deploy form
-// offers for any of its specs' weight sources (offeredWeightModels, as GET
-// /inference-templates/weight-models lists them); they are in place when one has its own files ready
-// (modelFilesReady, the summary those choices show). The reads are batched
-// for the whole page: one lookup of the models by repository id through its
-// index, then the presence facts of the matched models only
-// (store.ModelPresenceFacts), whatever the number of templates.
+// of templates. Only directly matching artifacts count. A local root offered
+// for inspection by the form does not establish that the rank files exist.
+// The page reads all candidates by indexed repository ID in one lookup,
+// then loads presence facts only for the matched models.
 func (a *apiHandlers) templateMasterStates(models []store.InferenceModel) (map[uint]string, error) {
 	sources := make(map[uint][]inferencecatalog.WeightSource, len(models))
 	var all []inferencecatalog.WeightSource
@@ -52,7 +49,7 @@ func (a *apiHandlers) templateMasterStates(models []store.InferenceModel) (map[u
 	ids, seenModel := []uint{}, map[uint]bool{}
 	for _, model := range models {
 		for _, source := range sources[model.ID] {
-			for _, candidate := range offeredWeightModels(source, candidates) {
+			for _, candidate := range matchingWeightArtifacts(source, candidates) {
 				offered[model.ID] = append(offered[model.ID], candidate.ID)
 				if !seenModel[candidate.ID] {
 					seenModel[candidate.ID] = true

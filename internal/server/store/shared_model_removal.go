@@ -116,7 +116,7 @@ func (s *Store) beginStorageFileRemoval(storage *Storage, row *ModelFile, nodeID
 		if err := checkEvictionRows(tx, []ModelFile{*row}); err != nil {
 			return err
 		}
-		if err := detachLocalRankSource(tx, row.ID); err != nil {
+		if err := s.detachLocalRankSource(tx, row.ID); err != nil {
 			return err
 		}
 		return checkedRemovalUpdate(tx.Model(&ModelFile{}).

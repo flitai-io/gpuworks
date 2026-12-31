@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -56,10 +57,13 @@ func (s *Service) resolveDeploymentModelFromTemplate(ctx context.Context, modelI
 	selection.localRanks = nil
 	if modelID != 0 {
 		requested, err := s.d.Store.GetVisibleModel(modelID)
-		if err != nil {
+		if errors.Is(err, store.ErrNotFound) {
 			return nil, err
 		}
-		if source, ok := selection.localRankSource(requested); ok && !s.target.Managed() {
+		if err != nil {
+			return nil, internal(err)
+		}
+		if source, ok := selection.localRankSource(requested, s.target.Managed()); ok {
 			model, err = s.planLocalRanks(selection, requested, source)
 			if err != nil {
 				return nil, err

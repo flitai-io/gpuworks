@@ -43,6 +43,8 @@ Evaluation is read-only. At creation the server inspects each source through the
 
 The source is a borrowed directory. It must survive deletion of a deployment or cache. A peer receives only the contents of its own directory, including companions. Mounting that directory read-only at the rank path preserves the command's model root. Disk admission uses that rank's bytes. In the absence of an explicit runtime estimate, the largest measured rank supplies the conservative per-rank estimate. No staging tree, full copy or additional transfer protocol is needed.
 
+Shards of a registered local directory have no public download or individual manual retry. A session loss or interrupted receive during automatic copying allows these shards to retry on the same pair after one minute, matching the source reconnect window in ADR 0127. Other eligible sources remain available immediately. Direct connection failures keep the three-hour cooldown in ADR 0048. Cancellation, a full disk and failed validation stop automatic retries.
+
 <!-- translation-source-sha256: f447c915d4667ab5b0b3c9fba95b883182ea2e8271db74f184f85a815745effe # ADR 0076: Rank-scoped weights: the rank variable in a subfolder, resolved at create into one model artifact per rank -->
 
 <!-- translation-source-sha256: 33db0ca7b27da14b872ec59bb55dc04c648d655c8d4604acdb86fabe4abfcf88 ## Context -->
@@ -53,4 +55,4 @@ The source is a borrowed directory. It must survive deletion of a deployment or 
 
 <!-- translation-source-sha256: b7e7cdcb94de4fa1828b96b4daf73cafe7406aeab6f9043ba3498e14333608c8 ## Consequences -->
 
-<!-- translation-source-sha256: f981267e62f5f395f89b3d5ba7a14ad8d4a673d7dc75e6a0d50529d1206d93ab ## 2026-12-30 · Local directories containing a complete DSW group -->
+<!-- translation-source-sha256: 2ddbe751db43e600a8539117e446b53b1a19a6e8af7a74e37cac8d2f95c1e521 ## 2026-12-30 · Local directories containing a complete DSW group -->

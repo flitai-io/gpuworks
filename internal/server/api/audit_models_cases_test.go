@@ -485,3 +485,30 @@ func TestModelAuditUnchangedNoOps(t *testing.T) {
 		t.Errorf("preview-url audit event leaked query token: %+v", got[0])
 	}
 }
+
+// The selected node can leave after it has supplied a valid preview.
+// A successful inspection must retain that node's audit identity.
+func TestLocalModelPreviewAuditsInspectedNodeAfterRemoval(t *testing.T) {
+	st, mem := auditedStore(t)
+	rig := newTokenRigOn(t, st)
+	node := addAuditNodeForModels(t, st, "preview-source")
+	const path = "/models/preview"
+	inspect := localInspectCallNode(path, "", 2048)
+	rig.deps.CallNode = func(ctx context.Context, uuid, method string, params any) (json.RawMessage, error) {
+		report, err := inspect(ctx, uuid, method, params)
+		if method == proto.RPCModelInspectDir && err == nil {
+			if err := st.DeleteNode(uuid); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return report, err
+	}
+	rig.h = Router(rig.deps)
+	body := fmt.Sprintf("{\"node_uuid\":%q,\"path\":%q}", node.UUID, path)
+	before := len(mem.Events())
+	res := rig.do(rig.session, http.MethodPost, "/api/v1/models/local/preview", body)
+	events := mem.Events()[before:]
+	if res.Code != http.StatusOK || len(events) != 1 || events[0].Result != auditlog.ResultOK || events[0].ObjectID != node.UUID || events[0].ObjectName != node.Name {
+		t.Fatalf("preview status %d, events: %+v", res.Code, events)
+	}
+}

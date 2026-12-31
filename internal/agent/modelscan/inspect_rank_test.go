@@ -122,7 +122,16 @@ func TestInspectRankDirectoryRevisions(t *testing.T) {
 			}
 			if tc.conflict {
 				checkNoRankEvidence(t, in)
+				if in.RankFinding == nil || in.RankFinding.Check != modelmetadata.CheckRankRevisionConflict || hasFinding(in, modelmetadata.CheckRankRevisionConflict) {
+					t.Fatalf("missing split-only version conflict: %+v", in)
+				}
+				if tc.name == "different ranks" && in.RankFinding.Path != "east" {
+					t.Fatalf("wrong conflicting directory: %+v", in.RankFinding)
+				}
 				return
+			}
+			if in.RankFinding != nil {
+				t.Fatalf("spurious conflict: %+v", in.RankFinding)
 			}
 			if len(in.RankDirectories) != 2 || in.RankRevision != tc.want {
 				t.Fatalf("unexpected revision %q, directories %+v", in.RankRevision, in.RankDirectories)

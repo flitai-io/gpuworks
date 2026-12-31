@@ -78,6 +78,11 @@ func (r *evaluateState) resolveEngineAndModel() bool {
 	} else {
 		r.model, err = r.s.resolveDeploymentModelFromTemplate(r.ctx, r.req.ModelID, &r.selection, r.req.TemplateID)
 	}
+	var classified *kindError
+	if errors.As(err, &classified) && classified.kind != KindInvalid {
+		r.out.err = err
+		return false
+	}
 	if r.errs.add("model_id", err) {
 		r.writeFieldErrors()
 		return false

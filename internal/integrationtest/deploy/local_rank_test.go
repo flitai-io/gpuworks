@@ -66,8 +66,13 @@ func readRankResource(t *testing.T, api *testenv.APIClient, path string, want in
 // Register before installing the template: existing local models must work
 // without re-registration. No remote hub, engine or physical GPU is used.
 func TestLocalRankDirectoryDeployment(t *testing.T) {
+	for _, n := range []int{2, 3} {
+		t.Run(fmt.Sprintf("%d-nodes", n), func(t *testing.T) { testLocalRankDirectory(t, n) })
+	}
+}
+
+func testLocalRankDirectory(t *testing.T, n int) {
 	const repo = "gpuworks/ranked-local"
-	const n = 2
 	env := testenv.New(t)
 	api := env.API(t)
 	nodes := make([]*testenv.Node, n)
@@ -167,9 +172,14 @@ func TestLocalRankDirectoryDeployment(t *testing.T) {
 	if draft.Deployment.ModelID != model.ID {
 		t.Errorf("draft model = %d, want %d", draft.Deployment.ModelID, model.ID)
 	}
+	// Wait for every simulated mount before checking the live reader list.
+	workloads := make([]runtime.WorkloadSpec, n)
+	for i := range n {
+		workloads[i] = waitCapturedWorkload(t, runs[i], fmt.Sprintf("local rank %d", i))
+	}
 	for i, weight := range sel.RankWeights {
 		readRankResource(t, api, fmt.Sprintf("models/%d", weight.StoreModelID), http.StatusNotFound, nil)
-		work := waitCapturedWorkload(t, runs[i], fmt.Sprintf("local rank %d", i))
+		work := workloads[i]
 		target := fmt.Sprintf("/model/rank%d", i)
 		if len(work.Mounts) < 1 || work.Mounts[0].Target != target || !work.Mounts[0].ReadOnly {
 			t.Fatalf("rank %d mounts %+v", i, work.Mounts)
@@ -195,18 +205,34 @@ func TestLocalRankDirectoryDeployment(t *testing.T) {
 			}
 			var files dto.List[dto.StorageModelFile]
 			readRankResource(t, api, fmt.Sprintf("storages/%d/model-files", f.StorageID), http.StatusOK, &files)
-			if len(files.Items) != 2 {
-				t.Fatalf("want original registration and one peer: %+v", files.Items)
+			if len(files.Items) != n {
+				t.Fatalf("want one registration and %d copies: %+v", n-1, files.Items)
 			}
-			for _, item := range files.Items {
-				if item.ID == f.ID && (item.LocalRootID != model.ID || item.ModelID != weight.StoreModelID) {
-					t.Fatalf("peer file lost its source or action ID: %+v", item)
+			var source, peer *dto.StorageModelFile
+			for j := range files.Items {
+				item := &files.Items[j]
+				if len(item.DeploymentIDs) != 1 || item.DeploymentIDs[0] != dep.ID {
+					t.Fatalf("wrong readers for file %d: %v", item.ID, item.DeploymentIDs)
+				}
+				if item.ID == f.ID {
+					peer = item
+				}
+				if item.ModelID == model.ID {
+					source = item
 				}
 			}
-			// File-level deletion must protect the registered subdirectory,
-			// while a stale peer confirmation must take the normal conflict path.
-			for node, want := range []int{http.StatusNotFound, http.StatusConflict} {
-				u := fmt.Sprintf("/api/v1/models/%d/nodes/%s?storage_id=%d&file_id=%d&expected_path=%s", weight.StoreModelID, ids[node], f.StorageID, f.ID, url.QueryEscape("stale"))
+			if source == nil || source.Path != root || source.LocalRootID != 0 ||
+				peer == nil || peer.LocalRootID != model.ID || peer.ModelID != weight.StoreModelID {
+				t.Fatalf("missing source or incorrect action ID: %+v", files.Items)
+			}
+			// A stale path must conflict. A correct confirmation must reach
+			// the active-deployment check before any request to the agent.
+			for _, tc := range []struct {
+				node int
+				path string
+				want int
+			}{{0, "stale", http.StatusNotFound}, {i, "stale", http.StatusConflict}, {i, peer.Path, http.StatusConflict}} {
+				u := fmt.Sprintf("/api/v1/models/%d/nodes/%s?storage_id=%d&file_id=%d&expected_path=%s&expected_root=%s", weight.StoreModelID, ids[tc.node], f.StorageID, f.ID, url.QueryEscape(tc.path), url.QueryEscape(peer.DeleteRoot))
 				req, err := http.NewRequest(http.MethodDelete, u, nil)
 				if err != nil {
 					t.Fatal(err)
@@ -215,9 +241,10 @@ func TestLocalRankDirectoryDeployment(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
+				response, err := io.ReadAll(res.Body)
 				res.Body.Close()
-				if res.StatusCode != want {
-					t.Errorf("file deletion node %d: %d, want %d", node, res.StatusCode, want)
+				if err != nil || res.StatusCode != tc.want || (tc.path == peer.Path && !strings.Contains(string(response), "MODEL_IN_USE")) {
+					t.Errorf("file deletion node %d: %d, want %d: %s %v", tc.node, res.StatusCode, tc.want, response, err)
 				}
 			}
 			if _, e := env.Store().ModelFileByModelNode(model.ID, row.ID); e == nil {
@@ -245,6 +272,21 @@ func TestLocalRankDirectoryDeployment(t *testing.T) {
 		res.Body.Close()
 		if res.StatusCode != http.StatusOK {
 			t.Fatalf("config %s: HTTP %d", operation, res.StatusCode)
+		}
+		// The API fills the endpoint, encoding and mode. Every shard must
+		// inherit that normalized contract, including an explicit clear.
+		registered, err := env.Store().GetModel(model.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, weight := range sel.RankWeights {
+			stored, err := env.Store().GetModel(weight.StoreModelID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if stored.Operations != registered.Operations || stored.InputModalities != registered.InputModalities {
+				t.Fatalf("rank %d has a different config after setting %s", weight.Rank, ops)
+			}
 		}
 		var live dto.Deployment
 		readRankResource(t, api, fmt.Sprintf("deployments/%d", dep.ID), http.StatusOK, &live)

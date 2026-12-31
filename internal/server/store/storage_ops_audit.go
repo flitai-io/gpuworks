@@ -271,7 +271,7 @@ func (s *Store) importStorageModel(ctx context.Context, by *Audit, storageID uin
 		}
 		var model Model
 		if w.ExistingModelID != 0 {
-			if err := tx.First(&model, w.ExistingModelID).Error; err != nil {
+			if err := visibleModels(tx).First(&model, w.ExistingModelID).Error; err != nil {
 				if errors.Is(err, gorm.ErrRecordNotFound) {
 					return ErrNotFound
 				}
@@ -283,7 +283,7 @@ func (s *Store) importStorageModel(ctx context.Context, by *Audit, storageID uin
 			if err := checkModelSubfolder(&m); err != nil {
 				return err
 			}
-			err := modelIdentityQuery(tx, &m).First(&model).Error
+			err := findModelRegistration(tx, &m, &model)
 			switch {
 			case err == nil:
 				if !w.KeepExisting {

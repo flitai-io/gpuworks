@@ -11,13 +11,14 @@ func (c *Controller) adoptActiveModelSync(key string, run *modelSyncRun, src pee
 	if c.syncs.byKey[key] != run {
 		return false
 	}
-	if transferID == "" || transferID == run.transferID {
-		return true
+	if transferID != "" && transferID != run.transferID {
+		if err := c.store.BeginModelSync(refOf(dstMF), src.node.ID, transferID, src.sizeBytes); err != nil {
+			c.log.Warn("adopt active target model sync failed", "model_file", key, "transfer", transferID, "err", err)
+			return false
+		}
+		run.transferID = transferID
 	}
-	if err := c.store.BeginModelSync(refOf(dstMF), src.node.ID, transferID, src.sizeBytes); err != nil {
-		c.log.Warn("adopt active target model sync failed", "model_file", key, "transfer", transferID, "err", err)
-		return false
-	}
-	run.transferID = transferID
+	// Mark the receiver while the terminal event is still excluded.
+	run.adopted = true
 	return true
 }

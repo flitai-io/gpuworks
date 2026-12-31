@@ -62,9 +62,7 @@ func TestRegainedLeadershipStartsTheControllerWithFreshMemory(t *testing.T) {
 	c.routes.mu.Lock()
 	c.routes.all, c.routes.nodes = true, map[string]struct{}{"term-node": {}}
 	c.routes.mu.Unlock()
-	c.peerCool.mu.Lock()
-	c.peerCool.until = map[[2]uint]time.Time{{1, 2}: now.Add(time.Hour)}
-	c.peerCool.mu.Unlock()
+	c.peerCool.cool(1, 2, now)
 	c.syncs.mu.Lock()
 	c.syncs.put("sync", &modelSyncRun{cancel: func() {}})
 	c.syncs.mu.Unlock()

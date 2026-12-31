@@ -3,12 +3,14 @@ package store
 import (
 	"strings"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
 // retractModelFile takes back a ready row of a node's own disk after that
-// node looked and did not find the files. A registered path stays as the
-// user's assertion, marked absent; any other row goes, so the next
+// node looked and did not find the files. A registered or linked path keeps
+// its ID and is marked absent. Any other row goes, so the next
 // deployment that needs the model on that node acquires it as if it had never
 // been there.
 //
@@ -22,19 +24,36 @@ func (s *Store) retractModelFile(row *ModelFile) error {
 	if row.NodeID == 0 || !row.Ready() || !s.nodeLocalModelFiles(row) {
 		return nil
 	}
-	q := s.db.Model(&ModelFile{}).Where("id = ? AND state = ?", row.ID, row.State)
-	if row.Acquisition == proto.ModelAcquireRegistered {
-		res := q.Updates(map[string]any{"state": proto.MFAbsent, "message": ""})
-		if res.Error == nil && res.RowsAffected > 0 {
-			s.publishModelFile(row.ID, proto.MFAbsent)
+	var reason string
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		q := tx.Model(&ModelFile{}).Where("id = ? AND state = ? AND path = ?", row.ID, row.State, row.Path)
+		retain := row.Acquisition == proto.ModelAcquireRegistered
+		if !retain {
+			// A transferred directory can itself become a deployment's source.
+			// Check under the same transaction that would delete it.
+			link, err := rankFileLink(tx, row.ID)
+			if err != nil {
+				return err
+			}
+			retain = link.SourceFileID == row.ID
+		}
+		var res *gorm.DB
+		if retain {
+			reason = proto.MFAbsent
+			res = q.Updates(map[string]any{"state": reason, "message": ""})
+		} else {
+			reason = "deleted"
+			res = q.Delete(&ModelFile{})
+		}
+		if res.RowsAffected == 0 {
+			reason = ""
 		}
 		return res.Error
+	})
+	if err == nil && reason != "" {
+		s.publishModelFile(row.ID, reason)
 	}
-	res := q.Delete(&ModelFile{})
-	if res.Error == nil && res.RowsAffected > 0 {
-		s.publishModelFile(row.ID, "deleted")
-	}
-	return res.Error
+	return err
 }
 
 // retractMissingModelFiles applies a launch that failed with

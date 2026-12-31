@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -69,9 +70,13 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 		return
 	}
 	provider := strings.ToLower(asked.Provider)
+	// The declaration identifies the selected source. Read the same concrete
+	// artifact that quick registration will create.
+	revision := deployment.SourceRevision(provider, asked.Revision)
+	folder := deploy.ExpandRankSubfolder(asked.Subfolder, 0)
 	ctx, cancel := context.WithTimeout(r.Context(), weightSourceProbeTimeout)
 	defer cancel()
-	meta, err := a.storeDeployments().FetchModelMeta(ctx, provider, asked.RepoID, asked.Revision, asked.Subfolder, "")
+	meta, err := a.storeDeployments().FetchModelMeta(ctx, provider, asked.RepoID, revision, folder, "")
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -80,7 +85,7 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 	if meta != nil {
 		out.Host = deployment.SourceHost(meta.Endpoint)
 	}
-	out.Reason = deployment.ModelSourceNotice(a.d.Store, meta, &store.Model{Source: provider, SourceID: asked.RepoID, Revision: asked.Revision})
+	out.Reason = deployment.ModelSourceNotice(a.d.Store, meta, &store.Model{Source: provider, SourceID: asked.RepoID, Revision: revision})
 	out.Proceed = out.Reason == nil
 	writeJSON(w, http.StatusOK, out)
 }
@@ -99,7 +104,7 @@ func (a *apiHandlers) weightSourceFilesInPlace(source inferencecatalog.WeightSou
 		if !deployment.TemplateWeightOffersModel(source, candidate) || !strings.EqualFold(strings.TrimSpace(candidate.Source), strings.TrimSpace(source.Provider)) {
 			continue
 		}
-		model, err := a.d.Store.GetModel(candidate.ID)
+		model, err := a.d.Store.GetVisibleModel(candidate.ID)
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil // deleted since the lookup
 		}

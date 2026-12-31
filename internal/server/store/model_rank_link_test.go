@@ -31,7 +31,7 @@ func rankTemplateSpec(root *Model, files ...ModelFile) TemplateDeploymentSpec {
 	for i, bytes := range []int64{20, 10} {
 		ranks = append(ranks, &Model{Source: root.Source, SourceID: root.SourceID, Revision: root.Revision, Name: root.Name, ArtifactSubfolder: fmt.Sprintf("rank%d", i), WeightBytes: bytes})
 	}
-	return TemplateDeploymentSpec{PrimaryModel: ranks[0], ExtraModels: ranks[1:],
+	return TemplateDeploymentSpec{PrimaryModel: ranks[0],
 		LocalRanks: &LocalRankPlan{Root: root, Files: files, Models: ranks},
 		BindSnapshot: func() (string, error) {
 			return fmt.Sprintf(`{"rank_weights":[{"rank":0,"store_model_id":%d},{"rank":1,"store_model_id":%d}]}`, ranks[0].ID, ranks[1].ID), nil
@@ -118,12 +118,13 @@ func TestLocalRankLinksAreTransactionalAndIdempotent(t *testing.T) {
 func TestLocalRankLinksDoNotAdoptExistingArtifacts(t *testing.T) {
 	f, root, file := rankSourceFixture(t)
 	spec := rankTemplateSpec(root, *file)
-	prior, err := f.st.UpsertModel(spec.ExtraModels[0])
+	prior, err := f.st.UpsertModel(spec.LocalRanks.Models[1])
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := createRankDeployment(f.st, "conflict", rankTemplateSpec(root, *file)); !errors.Is(err, ErrStateChanged) {
-		t.Fatalf("existing rank accepted: %v", err)
+	var existing *ModelRegisteredError
+	if _, err := createRankDeployment(f.st, "conflict", rankTemplateSpec(root, *file)); !errors.Is(err, ErrStateChanged) || !errors.As(err, &existing) || existing.Model.ID != prior.ID {
+		t.Fatalf("independent registration conflict: %v", err)
 	}
 	if _, err := f.st.GetVisibleModel(prior.ID); err != nil {
 		t.Fatal(err)
@@ -270,6 +271,11 @@ func TestLocalRankLinksMigrationKeepsExistingArtifactsVisible(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	pool, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = pool.Close() })
 	if err := db.AutoMigrate(&SchemaMigration{}, &Model{}); err != nil {
 		t.Fatal(err)
 	}
@@ -277,7 +283,17 @@ func TestLocalRankLinksMigrationKeepsExistingArtifactsVisible(t *testing.T) {
 	if err := db.Create(&m).Error; err != nil {
 		t.Fatal(err)
 	}
-	v := migrationByName(t, "local_rank_links")
+	v := migrationByVersion(t, 354)
+	if v.Name != "local_rank_links" {
+		t.Fatalf("migration 354 is %q", v.Name)
+	}
+	checkMarker := func(want int64) {
+		t.Helper()
+		var count int64
+		if err := db.Model(&SchemaMigration{}).Where("version = ? AND name = ?", v.Version, v.Name).Count(&count).Error; err != nil || count != want {
+			t.Fatalf("migration marker count=%d, want %d: %v", count, want, err)
+		}
+	}
 	failure := errors.New("fail after creating link table")
 	err = applyMigration(db, migration{Version: v.Version, Name: v.Name, Apply: func(tx *gorm.DB) error {
 		if err := v.Apply(tx); err != nil {
@@ -288,10 +304,12 @@ func TestLocalRankLinksMigrationKeepsExistingArtifactsVisible(t *testing.T) {
 	if !errors.Is(err, failure) || db.Migrator().HasTable(&LocalRankLink{}) {
 		t.Fatalf("rollback: %v", err)
 	}
+	checkMarker(0)
 	for range 2 {
 		if err := migrateDB(db, []migration{v}); err != nil {
 			t.Fatal(err)
 		}
+		checkMarker(1)
 	}
 	var stillVisible Model
 	if err := visibleModels(db).First(&stillVisible, m.ID).Error; err != nil || stillVisible.ArtifactSubfolder != "rank0" {
@@ -407,7 +425,7 @@ func TestLocalRankBorrowedDirectoryCannotBeRegisteredOrEdited(t *testing.T) {
 		t.Fatalf("directory actions: %v %v", actions, err)
 	}
 	stale := rankTemplateSpec(root, *file)
-	stale.ExtraModels[0].WeightBytes++
+	stale.LocalRanks.Models[1].WeightBytes++
 	if _, err := createRankDeployment(f.st, "stale", stale); !errors.Is(err, ErrStateChanged) {
 		t.Fatalf("accepted stale weight inspection: %v", err)
 	}

@@ -51,7 +51,7 @@ type NodeDeleteResult struct {
 	// Err is nil when the node was deleted, ErrNotFound when there was no
 	// such node, and the refusal when it was kept: *InUseError
 	// (NODE_IN_USE, NODE_DELETE_HAS_INSTANCES, NODE_DELETE_HAS_COMPUTE_CONTAINERS) or
-	// ErrCacheDeletionPending.
+	// ErrCacheDeletionPending or ErrStateChanged for a busy linked copy.
 	Err error
 	// Deployments are the deployments deleted with the node.
 	Deployments []DeploymentReference
@@ -78,7 +78,7 @@ type nodeDeletion struct {
 // one insert, and the node rows. A refused node keeps every row. Node rows
 // and their children are platform data, written through tx; the deployments
 // and instances of every tenant are read and deleted across tenants.
-func deleteNodesTx(tx *gorm.DB, uuids []string, opt nodeDeleteOptions) (nodeDeletion, error) {
+func (s *Store) deleteNodesTx(tx *gorm.DB, uuids []string, opt nodeDeleteOptions) (nodeDeletion, error) {
 	var out nodeDeletion
 	uuids = uniqueStrings(uuids)
 	byUUID := make(map[string]Node, len(uuids))
@@ -99,7 +99,7 @@ func deleteNodesTx(tx *gorm.DB, uuids []string, opt nodeDeleteOptions) (nodeDele
 		ids = append(ids, n.ID)
 	}
 	slices.Sort(ids)
-	refusals, refs, err := nodeRefusals(tx, ids, opt)
+	refusals, refs, err := s.nodeRefusals(tx, ids, opt)
 	if err != nil {
 		return out, err
 	}
@@ -144,7 +144,7 @@ func deleteNodesTx(tx *gorm.DB, uuids []string, opt nodeDeleteOptions) (nodeDele
 	if out.computeContainers, err = forsakeNodeComputeContainers(tx, doomed); err != nil {
 		return out, err
 	}
-	if err := deleteNodeRows(tx, doomed); err != nil {
+	if err := s.deleteNodeRows(tx, doomed); err != nil {
 		return out, err
 	}
 	if err := rememberDeletedNodes(tx, out.nodes, time.Now().UTC()); err != nil {
@@ -162,7 +162,7 @@ func deleteNodesTx(tx *gorm.DB, uuids []string, opt nodeDeleteOptions) (nodeDele
 // belong to no deployment that uses it, and a cache deletion its agent has
 // not confirmed. It answers the refusal of each node kept and, for the
 // others, the deployments that go with it.
-func nodeRefusals(tx *gorm.DB, ids []uint, opt nodeDeleteOptions) (map[uint]error, map[uint][]DeploymentReference, error) {
+func (s *Store) nodeRefusals(tx *gorm.DB, ids []uint, opt nodeDeleteOptions) (map[uint]error, map[uint][]DeploymentReference, error) {
 	refusals := map[uint]error{}
 	if len(ids) == 0 {
 		return refusals, nil, nil
@@ -193,6 +193,10 @@ func nodeRefusals(tx *gorm.DB, ids []uint, opt nodeDeleteOptions) (map[uint]erro
 	if err != nil {
 		return nil, nil, err
 	}
+	linked, err := s.rankSourceNodeRefusals(tx, ids)
+	if err != nil {
+		return nil, nil, err
+	}
 	hosting := map[uint]error{}
 	if !opt.loseComputeContainers {
 		if hosting, err = nodeComputeContainerRefusals(tx, ids); err != nil {
@@ -210,11 +214,40 @@ func nodeRefusals(tx *gorm.DB, ids []uint, opt nodeDeleteOptions) (map[uint]erro
 			refusals[id] = NodeHasInstances(instances[id])
 		case slices.Contains(pending, id):
 			refusals[id] = ErrCacheDeletionPending
+		case linked[id] != nil:
+			refusals[id] = linked[id]
 		case hosting[id] != nil:
 			refusals[id] = hosting[id]
 		}
 	}
 	return refusals, byNode, nil
+}
+
+// Deleting a source node also retires its derived copies. Attribute a
+// refusal to that node so an unrelated node can still be deleted.
+func (s *Store) rankSourceNodeRefusals(tx *gorm.DB, nodes []uint) (map[uint]error, error) {
+	var sources []struct{ NodeID, RankModelID uint }
+	if err := tx.Model(&ModelFile{}).Select("DISTINCT model_files.node_id, ranks.rank_model_id").
+		Joins("JOIN local_rank_links AS source ON source.source_file_id = model_files.id").
+		Joins("JOIN local_rank_links AS ranks ON ranks.root_model_id = source.root_model_id").
+		Where("model_files.node_id IN ?", nodes).Scan(&sources).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]uint, len(sources))
+	for i, source := range sources {
+		ids[i] = source.RankModelID
+	}
+	busy, err := s.rankRemovalRefusals(tx, sortedUnique(ids))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint]error)
+	for _, source := range sources {
+		if reason := busy[source.RankModelID]; reason != nil && out[source.NodeID] != ErrCacheDeletionPending {
+			out[source.NodeID] = reason
+		}
+	}
+	return out, nil
 }
 
 // nodeKeyedRows are the platform rows that hang off a node by node_id and
@@ -242,9 +275,9 @@ func nodeRowsOf(tx *gorm.DB, ids []uint) *gorm.DB {
 // deleteNodeRows deletes the platform rows keyed by the nodes ids, one
 // statement per table: nodeKeyedRows, the notice parameters of the pushed
 // holds of those nodes, and unlinks the cloud instances that were them.
-func deleteNodeRows(tx *gorm.DB, ids []uint) error {
+func (s *Store) deleteNodeRows(tx *gorm.DB, ids []uint) error {
 	return inChunks(ids, func(chunk []uint) error {
-		if err := detachLocalRankSources(tx, nodeRowsOf(tx, chunk).Model(&ModelFile{}).Select("id")); err != nil {
+		if err := s.detachLocalRankSources(tx, nodeRowsOf(tx, chunk).Model(&ModelFile{}).Select("id")); err != nil {
 			return err
 		}
 		for _, model := range nodeKeyedRows {
@@ -336,7 +369,7 @@ func (s *Store) deleteNodesAudited(ctx context.Context, audit *Audit, uuids []st
 	var gone nodeDeletion
 	write := func(tx *gorm.DB, rec *auditTx) error {
 		var err error
-		gone, err = deleteNodesTx(tx, uuids, opt)
+		gone, err = s.deleteNodesTx(tx, uuids, opt)
 		if err != nil {
 			return err
 		}

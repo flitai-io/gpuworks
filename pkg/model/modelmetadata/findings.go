@@ -31,6 +31,8 @@ const (
 const (
 	CheckUnfinishedDownload = "unfinished_download"
 	CheckEmptyModelDir      = "empty_model_directory"
+
+	CheckRankRevisionConflict = "rank_revision_conflict"
 )
 
 // Recognized reports whether the directory identifies exactly one complete
@@ -117,6 +119,10 @@ type DirInspection struct {
 	// RankRevision is the commit recorded by the local download markers
 	// of that group, if known. A branch name is not a commit.
 	RankRevision string `json:"rank_revision,omitempty"`
+	// RankFinding explains a refusal to split the group. It has no bearing
+	// on registration of the complete directory. Path, if set, is the
+	// conflicting child name relative to the group.
+	RankFinding *Finding `json:"rank_finding,omitempty"`
 	// Revision is the commit a huggingface download left in the directory,
 	// when all its files share one.
 	Revision string    `json:"revision,omitempty"`

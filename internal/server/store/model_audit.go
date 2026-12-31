@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -31,7 +32,7 @@ func (s *Store) RegisterModelAudited(ctx context.Context, by Audit, m *Model) (*
 		}
 		if result.RowsAffected == 0 {
 			var existing Model
-			if err := modelIdentityQuery(tx, m).First(&existing).Error; err != nil {
+			if err := findModelRegistration(tx, m, &existing); err != nil {
 				return err
 			}
 			return &ModelRegisteredError{Model: &existing}
@@ -65,7 +66,7 @@ func (s *Store) FindOrCreateModelAudited(ctx context.Context, by Audit, m *Model
 			out = *m
 			return rec.ok(ModelAuditObject(&out))
 		}
-		if err := modelIdentityQuery(tx, m).First(&out).Error; err != nil {
+		if err := findModelRegistration(tx, m, &out); err != nil {
 			return err
 		}
 		rec.unchanged()
@@ -87,7 +88,7 @@ func (s *Store) UpsertModelAudited(ctx context.Context, by Audit, m *Model) (*Mo
 	var out Model
 	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var existing Model
-		err := modelIdentityQuery(tx, m).First(&existing).Error
+		err := findModelRegistration(tx, m, &existing)
 		if err == nil {
 			updates := map[string]any{
 				"name": m.Name, "arch": m.Arch, "quant_label": m.QuantLabel,
@@ -115,7 +116,7 @@ func (s *Store) UpsertModelAudited(ctx context.Context, by Audit, m *Model) (*Mo
 			out = *m
 			return rec.ok(ModelAuditObject(&out))
 		}
-		if err := modelIdentityQuery(tx, m).First(&out).Error; err != nil {
+		if err := findModelRegistration(tx, m, &out); err != nil {
 			return err
 		}
 		rec.unchanged()
@@ -189,7 +190,7 @@ func (s *Store) SetModelSourceIDAudited(ctx context.Context, by Audit, id uint, 
 		if active > 0 {
 			return ErrModelTransferActive
 		}
-		if err := discardLocalRanks(tx, []uint{id}); err != nil {
+		if err := s.discardLocalRanks(tx, []uint{id}); err != nil {
 			return err
 		}
 		if err := tx.Model(&Model{}).Where("id = ?", id).Update("source_id", sourceID).Error; err != nil {
@@ -213,7 +214,7 @@ func (s *Store) SetModelSourceIDAudited(ctx context.Context, by Audit, id uint, 
 func (s *Store) SetModelInferenceConfigAudited(ctx context.Context, by Audit, id uint, operations, inputModalities string) (*Model, error) {
 	var out Model
 	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
-		if err := tx.First(&out, id).Error; err != nil {
+		if err := visibleModels(tx).First(&out, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -358,6 +359,20 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	for _, id := range pendingIDs {
 		pending[id] = true
 	}
+	// Resolve busy ranks in one query. A single transfer must not force a
+	// failed savepoint and a retry for every unrelated model in the batch.
+	busy, err := s.rankRemovalRefusals(tx, slices.Collect(maps.Keys(owners)))
+	if err != nil {
+		return nil, nil, err
+	}
+	transferring := map[uint]bool{}
+	for rank, reason := range busy {
+		if reason == ErrCacheDeletionPending {
+			pending[owners[rank]] = true
+		} else {
+			transferring[owners[rank]] = true
+		}
+	}
 	var eligible []int
 	for i, id := range ids {
 		out[i] = ModelDeletion{ID: id, Name: names[id]}
@@ -368,6 +383,8 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 			out[i].Err = modelInUse(refs[id], by)
 		case pending[id]:
 			out[i].Err = ErrCacheDeletionPending
+		case transferring[id]:
+			out[i].Err = errLocalRankTransferActive
 		default:
 			eligible = append(eligible, i)
 		}
@@ -376,7 +393,7 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	for n, i := range eligible {
 		together[n] = ids[i]
 	}
-	rows, err := deleteModelsSavepoint(tx, together, refs, len(owners) > 0)
+	rows, err := s.deleteModelsSavepoint(tx, together, refs, len(owners) > 0)
 	if err == nil {
 		for _, i := range eligible {
 			out[i].Deployments = refs[ids[i]]
@@ -388,7 +405,7 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	}
 	for _, i := range eligible {
 		id := ids[i]
-		rows, err := deleteModelsSavepoint(tx, []uint{id}, refs, len(owners) > 0)
+		rows, err := s.deleteModelsSavepoint(tx, []uint{id}, refs, len(owners) > 0)
 		switch {
 		case err == nil:
 			out[i].Deployments = refs[id]
@@ -436,13 +453,10 @@ func (s *Store) RegisterLocalModelAudited(ctx context.Context, by Audit, m *Mode
 			}
 		}
 		var existing Model
-		err := modelIdentityQuery(tx, m).First(&existing).Error
+		err := findModelRegistration(tx, m, &existing)
 		found := err == nil
 		switch {
 		case found:
-			if err := checkLocalRankRegistration(tx, &existing); err != nil {
-				return err
-			}
 			out = existing
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			if err := tx.Create(m).Error; err != nil {
@@ -490,7 +504,7 @@ func (s *Store) RegisterLocalModelAudited(ctx context.Context, by Audit, m *Mode
 			if createOnly {
 				return &ModelRegisteredError{Model: &out}
 			}
-			if err := replaceLocalRankSource(tx, &mf, path, sizeBytes); err != nil {
+			if err := s.replaceLocalRankSource(tx, &mf, path, sizeBytes); err != nil {
 				return err
 			}
 			res := tx.Model(&mf).Where("state <> ?", proto.MFDeleting).Updates(map[string]any{"path": path, "state": proto.MFRegistered, "acquisition": proto.ModelAcquireRegistered, "size_bytes": sizeBytes, "downloaded": sizeBytes, "message": ""})

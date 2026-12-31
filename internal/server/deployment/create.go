@@ -212,6 +212,10 @@ func pickWentStale(err error) bool {
 
 // CreateRowError reports conflicts detected while committing a deployment row.
 func CreateRowError(err error) error {
+	var registered *store.ModelRegisteredError
+	if errors.As(err, &registered) {
+		return alreadyRegistered(registered.Model, err)
+	}
 	if errors.Is(err, store.ErrStateChanged) {
 		return conflict(wrapProductError(messages.ErrorStateChanged, err.Error(), nil, err))
 	}
@@ -430,9 +434,12 @@ func (c *createState) templateDeploymentSpec() store.TemplateDeploymentSpec {
 			spec.ExtraModels = append(spec.ExtraModels, m)
 		}
 	}
-	for _, weight := range c.selection.RankWeights {
-		if weight.Rank != 0 {
-			addExtra(c.selection.pendingRankModels[weight.Rank])
+	// A local group registers its members through the inspected plan.
+	if spec.LocalRanks == nil {
+		for _, weight := range c.selection.RankWeights {
+			if weight.Rank != 0 {
+				addExtra(c.selection.pendingRankModels[weight.Rank])
+			}
 		}
 	}
 	for _, component := range c.selection.Components {

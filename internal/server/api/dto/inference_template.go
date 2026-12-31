@@ -50,9 +50,9 @@ type InferenceTemplate struct {
 	Source            string                    `json:"source"`
 	Unsupported       []InferenceUnsupported    `json:"unsupported,omitempty"`
 	Specs             []InferenceSpecDTO        `json:"specs"`
-	// MasterState says whether the model's own files are in place for the
-	// registered models its specs' weight sources offer, by the rule the
-	// deploy form's model choices show: TemplateMasterPresent,
+	// MasterState says whether directly matching artifacts have files in
+	// place. A local root that still needs inspection is excluded.
+	// Possible values are TemplateMasterPresent,
 	// TemplateMasterAbsent or TemplateMasterUnregistered. Only the list sets
 	// it; the detail and the create answer leave it out.
 	MasterState string `json:"master_state,omitempty"`
@@ -60,7 +60,7 @@ type InferenceTemplate struct {
 
 // The values of InferenceTemplate.MasterState.
 const (
-	// TemplateMasterPresent: a registered model a spec's weight source offers
+	// TemplateMasterPresent: a directly matching model artifact
 	// has a ready copy on a node or in a shared storage.
 	TemplateMasterPresent = "present"
 	// TemplateMasterAbsent: such models are registered, none has a ready copy.

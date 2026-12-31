@@ -31,6 +31,9 @@ type Input struct {
 	// how many ranks share the model; zero for weights the same on every rank.
 	WeightModel *store.Model
 	WeightRanks int
+	// localRootID identifies the registered directory of a local shard.
+	// Before registration, the shard temporarily shares that ID.
+	localRootID uint
 	// SpecWeightBytes is the authoritative catalog estimate when a legacy model
 	// row has not yet been hydrated with metadata.
 	SpecWeightBytes int64

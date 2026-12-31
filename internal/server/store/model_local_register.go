@@ -42,13 +42,10 @@ func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes
 			}
 		}
 		var existing Model
-		err := modelIdentityQuery(tx, m).First(&existing).Error
+		err := findModelRegistration(tx, m, &existing)
 		found := err == nil
 		switch {
 		case found:
-			if err := checkLocalRankRegistration(tx, &existing); err != nil {
-				return err
-			}
 			out = existing
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			if err := tx.Create(m).Error; err != nil {
@@ -98,7 +95,7 @@ func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes
 			if createOnly {
 				return &ModelRegisteredError{Model: &out}
 			}
-			if err := replaceLocalRankSource(tx, &mf, path, sizeBytes); err != nil {
+			if err := s.replaceLocalRankSource(tx, &mf, path, sizeBytes); err != nil {
 				return err
 			}
 			res := tx.Model(&mf).Where("state <> ?", proto.MFDeleting).Updates(map[string]any{"path": path, "state": proto.MFRegistered, "acquisition": proto.ModelAcquireRegistered, "size_bytes": sizeBytes, "downloaded": sizeBytes, "message": ""})

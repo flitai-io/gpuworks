@@ -4,12 +4,17 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
+
+// Retain the state-conflict classification for file, storage and node
+// operations while giving single and batch deletion a useful refusal.
+var errLocalRankTransferActive = messages.WrapProductError(messages.ErrorModelTransferActive, ErrModelTransferActive.Error(), nil, ErrStateChanged)
 
 // discardLocalRanks only forgets derived records. It never sends a delete
 // request to a node: the source directories belong to the registered root.
 // A file replacement also invalidates all target caches of that generation.
-func discardLocalRanks(tx *gorm.DB, roots []uint) error {
+func (s *Store) discardLocalRanks(tx *gorm.DB, roots []uint) error {
 	if len(roots) == 0 {
 		return nil
 	}
@@ -27,11 +32,15 @@ func discardLocalRanks(tx *gorm.DB, roots []uint) error {
 	if n != 0 {
 		return ErrStateChanged
 	}
-	if err := tx.Model(&ModelFile{}).Where("model_id IN ? AND state IN ?", ids, modelTransferStates).Count(&n).Error; err != nil {
+	if busy, err := s.rankRemovalRefusals(tx, ids); err != nil {
 		return err
-	}
-	if n != 0 {
-		return ErrStateChanged
+	} else if len(busy) != 0 {
+		for _, reason := range busy {
+			if reason == ErrCacheDeletionPending {
+				return reason
+			}
+		}
+		return errLocalRankTransferActive
 	}
 	for _, entity := range []any{&ModelFile{}, &Profile{}} {
 		if err := tx.Where("model_id IN ?", ids).Delete(entity).Error; err != nil {
@@ -44,15 +53,42 @@ func discardLocalRanks(tx *gorm.DB, roots []uint) error {
 	return tx.Where("id IN ?", ids).Delete(&Model{}).Error
 }
 
+// A source can own copies on other nodes and storages. Check both the
+// in-process reservation and the durable intent before forgetting a copy.
+func (s *Store) rankRemovalRefusals(tx *gorm.DB, rankIDs []uint) (map[uint]error, error) {
+	if len(rankIDs) == 0 {
+		return nil, nil
+	}
+	var files []ModelFile
+	if err := tx.Distinct("model_id", "state").Where("model_id IN ? AND state IN ?", rankIDs, modelTransferStates).Find(&files).Error; err != nil {
+		return nil, err
+	}
+	busy := make(map[uint]error)
+	for _, f := range files {
+		if f.State == proto.MFDeleting {
+			busy[f.ModelID] = ErrCacheDeletionPending
+		} else if busy[f.ModelID] == nil {
+			busy[f.ModelID] = errLocalRankTransferActive
+		}
+	}
+	pending := s.modelFiles.deletingModels(0)
+	for _, id := range rankIDs {
+		if pending[id] {
+			busy[id] = ErrCacheDeletionPending
+		}
+	}
+	return busy, nil
+}
+
 // A source file ID is stable across path changes, so a link must be retired
 // before its registered row can name different bytes. Scope this to the
 // linked source: replacing another copy of the model must not retire it.
-func detachLocalRankSources(tx *gorm.DB, files *gorm.DB) error {
+func (s *Store) detachLocalRankSources(tx *gorm.DB, files *gorm.DB) error {
 	var roots []uint
 	if err := tx.Model(&LocalRankLink{}).Where("source_file_id IN (?)", files).Distinct("root_model_id").Pluck("root_model_id", &roots).Error; err != nil {
 		return err
 	}
-	return discardLocalRanks(tx, roots)
+	return s.discardLocalRanks(tx, roots)
 }
 
 func rankFileLink(db *gorm.DB, id uint) (LocalRankLink, error) {
@@ -61,7 +97,7 @@ func rankFileLink(db *gorm.DB, id uint) (LocalRankLink, error) {
 	return link, err
 }
 
-func detachLocalRankSource(tx *gorm.DB, id uint) error {
+func (s *Store) detachLocalRankSource(tx *gorm.DB, id uint) error {
 	link, err := rankFileLink(tx, id)
 	if err != nil {
 		return err
@@ -73,14 +109,14 @@ func detachLocalRankSource(tx *gorm.DB, id uint) error {
 		// A borrowed directory is never a writable destination.
 		return ErrStateChanged
 	}
-	return discardLocalRanks(tx, []uint{link.RootModelID})
+	return s.discardLocalRanks(tx, []uint{link.RootModelID})
 }
 
-func replaceLocalRankSource(tx *gorm.DB, file *ModelFile, path string, size int64) error {
+func (s *Store) replaceLocalRankSource(tx *gorm.DB, file *ModelFile, path string, size int64) error {
 	if file.ID == 0 || file.NodeID == 0 || (file.Path == path && file.SizeBytes == size) {
 		return nil
 	}
-	return detachLocalRankSource(tx, file.ID)
+	return s.detachLocalRankSource(tx, file.ID)
 }
 
 // A transfer cannot replace the registered source or one of its read-only
@@ -91,25 +127,29 @@ func writableModelFiles(db *gorm.DB) *gorm.DB {
 
 // A reconnect reports MFPresent and the entire byte count for every
 // registered directory. A borrowed directory is already counted at its
-// root. Keep its location and size pinned and carry only availability.
+// root. Keep both rows' locations and sizes pinned to the same generation.
+// A changed size must not let re-registration skip invalidating old copies.
 func (s *Store) reportLocalRankSource(file *ModelFile, st proto.ModelFileStatus) (bool, error) {
 	link, err := rankFileLink(s.reader(), file.ID)
-	if err != nil || link.RankFileID != file.ID {
+	if err != nil || link.RootModelID == 0 {
 		return false, err
 	}
-	if st.Acquisition != proto.ModelAcquireRegistered || (st.Path != "" && st.Path != file.Path) {
+	if st.Acquisition != file.Acquisition || (st.Path != "" && st.Path != file.Path) {
 		return true, nil
 	}
 	state := proto.MFAbsent
 	if proto.ModelFileStateReady(st.State) && (st.BytesTotal == 0 || st.BytesTotal == file.SizeBytes) {
 		state = proto.MFRegistered
+		if file.Acquisition != proto.ModelAcquireRegistered {
+			state = proto.MFPresent
+		}
 	} else if !proto.ModelFileStateReady(st.State) && st.State != proto.MFAbsent {
 		return true, nil
 	}
 	if state == file.State {
 		return true, nil
 	}
-	res := s.db.Model(&ModelFile{}).Where("id = ? AND state = ?", file.ID, file.State).
+	res := s.db.Model(&ModelFile{}).Where("id = ? AND state = ? AND path = ? AND size_bytes = ?", file.ID, file.State, file.Path, file.SizeBytes).
 		Updates(map[string]any{"state": state, "message": st.Message})
 	if res.Error == nil && res.RowsAffected > 0 {
 		s.publishModelFile(file.ID, state)

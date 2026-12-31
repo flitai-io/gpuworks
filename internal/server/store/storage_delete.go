@@ -80,10 +80,10 @@ func (s *Store) deleteStorageTx(tx *gorm.DB, id uint, modelIDs []uint) (Storage,
 			return row, err
 		}
 	}
-	if err := detachLocalRankSources(tx, tx.Model(&ModelFile{}).Select("id").Where("storage_id = ?", id)); err != nil {
+	if err := s.detachLocalRankSources(tx, tx.Model(&ModelFile{}).Select("id").Where("storage_id = ?", id)); err != nil {
 		return row, err
 	}
-	if err := discardLocalRanks(tx, modelIDs); err != nil {
+	if err := s.discardLocalRanks(tx, modelIDs); err != nil {
 		return row, err
 	}
 	// A deployment that saved into the storage uses the default order now.

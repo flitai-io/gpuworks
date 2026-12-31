@@ -11,6 +11,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
 
 // TemplateWeightMatchesModel decides whether a registered model can serve a
@@ -52,15 +53,35 @@ func TemplateWeightMatchesModel(source weightSource, model *store.Model) bool {
 // from a storage, a source that names none) conflicts with nothing, as in
 // ADR 0018.
 func revisionConflicts(source weightSource, model *store.Model) bool {
-	want, have := strings.TrimSpace(source.Revision), strings.TrimSpace(model.Revision)
-	return want != "" && have != "" && want != have
+	want := SourceRevision(source.Provider, strings.TrimSpace(source.Revision))
+	have := SourceRevision(model.Source, strings.TrimSpace(model.Revision))
+	return want != "" && have != "" && !sameRevision(want, have)
 }
 
-// TemplateWeightOffersModel is TemplateWeightMatchesModel for the models a
-// deploy form offers to choose: of a rank-scoped source only rank 0's
-// artifact, which is the deployment's own model. The other ranks' artifacts
-// are created and bound by the platform, and naming one as the deployment's
-// model is refused (checkRankZeroModel).
+// Only full commit markers have the unambiguous representation the agent
+// reports in DirInspection.RankRevision. Keep symbolic names case-sensitive.
+func isRankCommit(rev string) bool {
+	return len(rev) == 40 && modelrepo.IsCommitRevision(rev)
+}
+
+func sameRevision(a, b string) bool {
+	return a == b || isRankCommit(a) && isRankCommit(b) && strings.EqualFold(a, b)
+}
+
+// A local copy can record the commit an upstream branch resolved to. Without
+// asking the provider there is no evidence that the branch conflicts with
+// that commit. Two different known commits, or two distinct names, conflict.
+func localRevisionConflict(provider, a, b string) bool {
+	if a == "" || b == "" || a == "local" || b == "local" {
+		return false
+	}
+	return modelrepo.IsCommitRevision(a) == modelrepo.IsCommitRevision(b) && !sameRevision(SourceRevision(provider, a), SourceRevision(provider, b))
+}
+
+// TemplateWeightOffersModel reports directly reusable artifacts. A rank-scoped
+// source offers only the deployment's own artifact (rank zero). A registered
+// local directory requires separate inspection and qualifies only through
+// LocalRankCandidate.
 func TemplateWeightOffersModel(source weightSource, model *store.Model) bool {
 	if !TemplateWeightMatchesModel(source, model) {
 		return false
@@ -128,8 +149,10 @@ func modelArtifactSatisfiesSubfolder(actual, requested string) bool {
 }
 
 func templateWeightModel(source weightSource, original *store.InferenceModel, engine, quantization string, weightBytes int64) *store.Model {
+	// Preserve the stored revision during lookup. Only a new registration
+	// uses the provider's spelling of the default branch.
 	return &store.Model{
-		Source: source.Provider, SourceID: source.RepoID, Revision: source.Revision, ArtifactSubfolder: source.Subfolder, Name: source.RepoID,
+		Source: source.Provider, SourceID: source.RepoID, Revision: SourceRevision(source.Provider, source.Revision), ArtifactSubfolder: source.Subfolder, Name: source.RepoID,
 		Arch: original.Architecture, QuantLabel: quantization, WeightBytes: weightBytes,
 		ContextLength: original.ContextLength,
 	}
@@ -144,7 +167,7 @@ func (s *Service) resolveWeightRevision(source weightSource, nodeID uint) (weigh
 		return source, nil
 	}
 	if err != nil {
-		return source, err
+		return source, internal(err)
 	}
 	source.Revision = model.Revision
 	return source, nil

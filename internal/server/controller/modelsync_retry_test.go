@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -180,6 +181,12 @@ func TestARelayBusyRestartAsksForTheRelativePath(t *testing.T) {
 func setupLocalRankSync(t *testing.T) (*store.Store, *store.Model, *store.Node, *store.Node, *store.ModelFile) {
 	t.Helper()
 	st, _, src, dst, _ := setupModelSyncController(t)
+	rank, target := createLocalRankSync(t, st, src, dst)
+	return st, rank, src, dst, target
+}
+
+func createLocalRankSync(t *testing.T, st *store.Store, src, dst *store.Node) (*store.Model, *store.ModelFile) {
+	t.Helper()
 	root, file, err := st.RegisterLocalModel(&store.Model{Source: "local", SourceID: "org/split", Revision: "local", Name: "split", WeightBytes: 30},
 		store.FileRef{NodeID: src.ID}, "/models/split", 30, false)
 	if err != nil {
@@ -191,8 +198,18 @@ func setupLocalRankSync(t *testing.T) (*store.Store, *store.Model, *store.Node, 
 	}
 	dep, err := st.InTenant(store.DefaultTenantID).CreateDeploymentFromTemplate(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"),
 		&store.Deployment{Name: "split", ServedName: "split", OwnerAccountID: 1}, nil, store.TemplateDeploymentSpec{
-			PrimaryModel: ranks[0], ExtraModels: ranks[1:],
-			LocalRanks: &store.LocalRankPlan{Root: root, Files: []store.ModelFile{*file}, Models: ranks},
+			PrimaryModel: ranks[0],
+			LocalRanks:   &store.LocalRankPlan{Root: root, Files: []store.ModelFile{*file}, Models: ranks},
+			BindSnapshot: func() (string, error) {
+				selection := deploy.CatalogSelection{WeightSubfolder: "rank${GPUWORKS_NODE_RANK}"}
+				for i, m := range ranks {
+					selection.RankWeights = append(selection.RankWeights, deploy.RankWeight{
+						Rank: i, Subfolder: m.ArtifactSubfolder, StoreModelID: m.ID, LocalRootID: root.ID, LocalBytes: m.WeightBytes,
+					})
+				}
+				data, err := selection.Encode()
+				return string(data), err
+			},
 		})
 	if err != nil {
 		t.Fatal(err)
@@ -202,7 +219,7 @@ func setupLocalRankSync(t *testing.T) (*store.Store, *store.Model, *store.Node, 
 	if err != nil {
 		t.Fatal(err)
 	}
-	return st, rank, src, dst, target
+	return rank, target
 }
 
 func TestLocalRankRelayBusyRestartKeepsTheAllocatedDirectory(t *testing.T) {
@@ -329,7 +346,7 @@ func assertRelayBusyRestart(t *testing.T, st *store.Store, model *store.Model, s
 	if len(h.probed) != 1 || h.probed[0].TargetPath != rel {
 		t.Fatalf("probe = %+v, want target path %q", h.probed, rel)
 	}
-	if !c.trySyncModelFromPeer(context.Background(), dst, model, file) {
+	if !c.trySyncModelFromPeer(t.Context(), dst, model, file) {
 		t.Fatal("busy restart not handled")
 	}
 	select {
@@ -394,8 +411,28 @@ func TestLocalRankRetriesLostSessionAfterCooldown(t *testing.T) {
 	if current, err := st.ModelFileByID(file.ID); err != nil || current.State != proto.MFDownloadRequired || current.TransferID != first.TransferID {
 		t.Fatalf("retried cooling peer: %+v %v", current, err)
 	}
-	c.now = func() time.Time { return start.Add(peerCooldown + time.Second) }
-	try(failed)
+	// Re-creating the deployment keeps the original retry deadline, even
+	// when the stored row outlives the deployment that started its copy.
+	if err := st.DeleteDeployment(file.DownloadDeploymentID); err != nil {
+		t.Fatal(err)
+	}
+	sameRank, pending := createLocalRankSync(t, st, src, dst)
+	if sameRank.ID != rank.ID || pending.ID != file.ID {
+		t.Fatal("deployment did not reuse the registered shard and pending row")
+	}
+	c.now = func() time.Time { return start.Add(59 * time.Second) }
+	try(pending)
+	if row, err := st.ModelFileByID(file.ID); err != nil || row.TransferID != first.TransferID {
+		t.Fatalf("re-creation bypassed backoff: %+v %v", row, err)
+	}
+	c.now = func() time.Time { return start.Add(time.Minute) }
+	hub.online[src.UUID] = false
+	try(pending)
+	if hub.requestCount() != 1 {
+		t.Fatal("an offline holder was retried")
+	}
+	hub.online[src.UUID] = true
+	try(pending)
 	second := next()
 	cancel()
 	waitForModelSyncIdle(t, c, store.ModelFileKey(file.ID))
@@ -404,14 +441,17 @@ func TestLocalRankRetriesLostSessionAfterCooldown(t *testing.T) {
 	}
 }
 
-func TestLocalRankRetryOnlyForInterruptedCopies(t *testing.T) {
+func TestLocalRankRetryErrorCodes(t *testing.T) {
+	retry := func(code string) bool {
+		return retryLocalRankCopy(&store.ModelFile{State: proto.MFDownloadRequired, Acquisition: proto.ModelAcquirePeer, TransferErrorCode: code})
+	}
 	for _, code := range []string{messages.ErrorPeerTransferInterrupted, messages.ErrorPeerDirectConnectFailed, proto.ErrorPeerReceiveInterrupted, messages.ErrorNodeOffline, messages.ErrorPeerTransferFailed} {
-		if !retryLocalRankCopy(code) {
+		if !retry(code) {
 			t.Errorf("cannot retry %s", code)
 		}
 	}
 	for _, code := range []string{"", messages.ErrorPeerTransferCanceled, proto.ErrorPeerTargetDiskFull, proto.ErrorPeerSourceReadFailed, proto.ErrorPeerArchiveTooLarge} {
-		if retryLocalRankCopy(code) {
+		if retry(code) {
 			t.Errorf("unexpected retry of %s", code)
 		}
 	}

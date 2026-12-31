@@ -435,7 +435,7 @@ func launchInput(st LaunchPlanReader, req LaunchRequest) (Input, error) {
 	}
 	parallel := req.Placement.Parallelism(req.Topology.NNodes)
 	parallel.DP = dp
-	weightModel, weightRanks := rankWeightModel(req.Selection, req.Model, req.Topology.NodeRank)
+	weightModel, weightRanks, localRootID := rankWeightModel(req.Selection, req.Model, req.Topology.NodeRank)
 	var kvDiskMinKernel string
 	if features != nil && features.KVDiskTier {
 		kvDiskMinKernel = req.ImageKV.DiskMinKernel
@@ -453,7 +453,7 @@ func launchInput(st LaunchPlanReader, req LaunchRequest) (Input, error) {
 	return Input{
 		KVDiskMinKernel: kvDiskMinKernel,
 		Model:           req.Model, Node: req.Node, Engine: req.Engine, Quick: req.Quick,
-		WeightModel: weightModel, WeightRanks: weightRanks,
+		WeightModel: weightModel, WeightRanks: weightRanks, localRootID: localRootID,
 		SpecWeightBytes:      req.Selection.WeightBytes,
 		RuntimeWeightBytes:   rankRuntimeWeightBytes(req.Selection),
 		ComponentWeightBytes: componentWeightBytes,

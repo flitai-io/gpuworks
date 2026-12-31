@@ -29,6 +29,49 @@ type aiFixture struct {
 	dep  *store.Deployment
 }
 
+func TestAIModelFitOnlyUsesVisibleRegistrations(t *testing.T) {
+	f := newAIFixture(t, "ai-model-fit")
+	// Bind a rank through the same transaction that creates a deployment.
+	root, file, err := f.st.RegisterLocalModel(&store.Model{Source: "local", SourceID: "acme/ranked", Revision: "local", WeightBytes: 42},
+		store.FileRef{NodeID: f.node.ID, StorageID: f.st.DefaultLocalStorageID()}, "/models/ranked", 42, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rank := &store.Model{Source: root.Source, SourceID: root.SourceID, Revision: root.Revision, ArtifactSubfolder: "rank0", WeightBytes: root.WeightBytes}
+	_, err = f.st.InTenant(f.dep.TenantID).CreateDeploymentFromTemplate(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"),
+		&store.Deployment{Name: "ranked", ServedName: "ranked", NodeID: f.node.ID, OwnerAccountID: f.dep.OwnerAccountID}, nil,
+		store.TemplateDeploymentSpec{
+			PrimaryModel: rank,
+			LocalRanks:   &store.LocalRankPlan{Root: root, Files: []store.ModelFile{*file}, Models: []*store.Model{rank}},
+			BindSnapshot: func() (string, error) {
+				return fmt.Sprintf(`{"rank_weights":[{"rank":0,"store_model_id":%d,"subfolder":"rank0","local_root_id":%d,"local_bytes":42}]}`, rank.ID, root.ID), nil
+			},
+		})
+	if err != nil {
+		t.Fatal(err)
+	}
+	independent, err := f.st.UpsertModel(&store.Model{
+		Source: "local", SourceID: "acme/standalone", Revision: "local", ArtifactSubfolder: "rank0", WeightBytes: 123,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, m := range []*store.Model{root, independent} {
+		ctx, err := f.ai.modelContext(m.ID)
+		if err != nil || ctx.Meta == nil || ctx.Fit.ModelID != m.ID || ctx.Fit.WeightBytes != m.WeightBytes {
+			t.Fatalf("model %d context: %+v %v", m.ID, ctx, err)
+		}
+	}
+	for _, id := range []uint{rank.ID, independent.ID + 1} {
+		if _, err := f.ai.ModelFit(id); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("fit for model %d: %v", id, err)
+		}
+		if _, err := f.ai.ModelMeta(id); !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("metadata for model %d: %v", id, err)
+		}
+	}
+}
+
 func newAIFixture(t *testing.T, name string) *aiFixture {
 	t.Helper()
 	st, err := store.Open(memdb.DSN(t, name), bus.New())

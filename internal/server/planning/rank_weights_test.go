@@ -22,17 +22,17 @@ func rankSelection() deploy.CatalogSelection {
 // identity; weights the same on every rank have none.
 func TestRankWeightModelIsTheRanksArtifact(t *testing.T) {
 	model := &store.Model{ID: 10, SourceID: "example/ranked", ArtifactSubfolder: "rank0", WeightBytes: 7, Arch: "Ranked"}
-	artifact, ranks := rankWeightModel(rankSelection(), model, 1)
-	if artifact == nil || ranks != 2 || artifact.ID != 11 || artifact.ArtifactSubfolder != "rank1" || artifact.WeightBytes != 7 || artifact.Arch != "Ranked" {
+	artifact, ranks, rootID := rankWeightModel(rankSelection(), model, 1)
+	if artifact == nil || ranks != 2 || rootID != 0 || artifact.ID != 11 || artifact.ArtifactSubfolder != "rank1" || artifact.WeightBytes != 7 || artifact.Arch != "Ranked" {
 		t.Fatalf("rank 1 artifact = %+v ranks=%d", artifact, ranks)
 	}
 	if model.ID != 10 || model.ArtifactSubfolder != "rank0" {
 		t.Fatalf("the deployment's model was changed: %+v", model)
 	}
-	if artifact, ranks := rankWeightModel(deploy.CatalogSelection{}, model, 1); artifact != nil || ranks != 0 {
+	if artifact, ranks, rootID := rankWeightModel(deploy.CatalogSelection{}, model, 1); artifact != nil || ranks != 0 || rootID != 0 {
 		t.Fatalf("unscoped selection = %+v %d", artifact, ranks)
 	}
-	if artifact, _ := rankWeightModel(rankSelection(), model, 5); artifact != nil {
+	if artifact, _, _ := rankWeightModel(rankSelection(), model, 5); artifact != nil {
 		t.Fatalf("an unbound rank got %+v", artifact)
 	}
 	if (Input{Model: model}).storageModel() != model || (Input{Model: model, WeightModel: artifact}).storageModel() != artifact {
@@ -114,7 +114,7 @@ func TestRankScopedAdmissionCountsTheRanksArtifact(t *testing.T) {
 	selection := deploy.CatalogSelection{WeightSubfolder: "rank${NODE_RANK}", RankWeights: []deploy.RankWeight{
 		{Rank: 0, Subfolder: "rank0", StoreModelID: models[0].ID}, {Rank: 1, Subfolder: "rank1", StoreModelID: models[1].ID},
 	}}
-	weightModel, ranks := rankWeightModel(selection, models[0], 1)
+	weightModel, ranks, _ := rankWeightModel(selection, models[0], 1)
 	in := Input{Model: models[0], WeightModel: weightModel, WeightRanks: ranks, Node: node, Engine: "vllm", Quick: deploy.LaunchConfig{GPUMemUtil: 0.9}}
 	out := in.Evaluate(st)
 	if !out.Result.OK {
@@ -136,7 +136,7 @@ func TestRankScopedAdmissionCountsTheRanksArtifact(t *testing.T) {
 	selection.RankWeights[0].LocalRootID = 3
 	for _, size := range []int64{1 << 30, 3 << 30} {
 		selection.RankWeights[0].LocalBytes = size
-		in.WeightModel, in.WeightRanks = rankWeightModel(selection, models[0], 0)
+		in.WeightModel, in.WeightRanks, in.localRootID = rankWeightModel(selection, models[0], 0)
 		out := in.Evaluate(st)
 		if out.Result.OK != (size < 2<<30) || out.Breakdown.WeightBytes != 8<<30 {
 			t.Errorf("disk candidate %d: admitted %t, estimated memory %d", size, out.Result.OK, out.Breakdown.WeightBytes)

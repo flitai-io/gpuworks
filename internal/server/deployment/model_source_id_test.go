@@ -43,6 +43,7 @@ func TestChangeModelSourceIDRefusals(t *testing.T) {
 		"a public repository":        {text("x"), store.ErrModelSourceIDFixed, modelRefusal{kind: KindInvalid, code: messages.ErrorModelSourceIDFixed, text: store.ErrModelSourceIDFixed.Error()}},
 		"another model's":            {text("x"), &store.ModelSourceIDTakenError{ModelID: 3}, modelRefusal{kind: KindConflict, code: messages.ErrorModelSourceIDTaken, text: "model 3 already has this source id", params: map[string]any{"model_id": uint(3)}}},
 		"a transfer in progress":     {text("x"), store.ErrModelTransferActive, modelRefusal{kind: KindConflict, code: messages.ErrorModelTransferActive, text: store.ErrModelTransferActive.Error()}},
+		"deleting a shard":           {text("x"), store.ErrCacheDeletionPending, modelRefusal{kind: KindConflict, code: messages.ErrorCacheDeletionPending, is: store.ErrCacheDeletionPending}},
 		"active rank bindings":       {text("x"), store.ErrStateChanged, modelRefusal{kind: KindConflict, code: messages.ErrorStateChanged, is: store.ErrStateChanged}},
 		"a store that did not write": {text("x"), errRegisterDisk, modelRefusal{kind: KindInternal, is: errRegisterDisk}},
 	} {

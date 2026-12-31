@@ -58,7 +58,7 @@ func (s *Store) ReassignRegisteredModelFile(dest FileRef, source uint, path stri
 		if err := checkEvictionRows(tx, []ModelFile{moved}); err != nil {
 			return err
 		}
-		if err := detachLocalRankSource(tx, moved.ID); err != nil {
+		if err := s.detachLocalRankSource(tx, moved.ID); err != nil {
 			return err
 		}
 		return tx.Model(&moved).Update("storage_id", dest.StorageID).Error

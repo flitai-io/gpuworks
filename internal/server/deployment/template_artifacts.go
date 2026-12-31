@@ -45,9 +45,18 @@ func (s *Service) templateWeightForPlanning(source weightSource, original *store
 	}
 	candidates := make([]store.Model, 0, len(models))
 	for _, model := range models {
-		if TemplateWeightMatchesModel(source, &model) && !(exactRevision && revisionConflicts(source, &model)) && (!explicit || strings.EqualFold(strings.TrimSpace(model.Source), strings.TrimSpace(source.Provider))) {
-			candidates = append(candidates, model)
+		sameProvider := strings.EqualFold(strings.TrimSpace(model.Source), strings.TrimSpace(source.Provider))
+		if !TemplateWeightMatchesModel(source, &model) || (explicit && !sameProvider) || (exactRevision && revisionConflicts(source, &model)) {
+			continue
 		}
+		// An expanded rank lookup can find a legacy main row beside an
+		// artifact registered as master. Keep the exact identity first,
+		// then reuse an equivalent one even if it is still being prepared.
+		if existing == nil && sameProvider && source.Subfolder == model.ArtifactSubfolder &&
+			source.Revision != "" && model.Revision != "" && !revisionConflicts(source, &model) {
+			existing = &model
+		}
+		candidates = append(candidates, model)
 	}
 	availability, err := s.templateArtifactAvailability(candidates, nodeID, pinned)
 	if err != nil {
@@ -93,7 +102,7 @@ func selectExplicitTemplateArtifact(providerCandidates []store.Model, revision s
 			continue
 		}
 		itemRevision := strings.TrimSpace(item.Revision)
-		if itemRevision == revision {
+		if sameRevision(SourceRevision(item.Source, itemRevision), SourceRevision(item.Source, revision)) {
 			return item
 		}
 		// Unknown revisions may be imported copies of the pinned weights;

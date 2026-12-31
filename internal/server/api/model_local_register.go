@@ -27,6 +27,8 @@ import (
 // platform can deploy without downloading anything.
 
 type localModelPreview struct {
+	// Keep the inspected node for the audit even if it leaves mid-request.
+	auditNode       store.AuditObject
 	RankCount       int                      `json:"rank_count,omitempty"`
 	NodeUUID        string                   `json:"node_uuid"`
 	Path            string                   `json:"path"`
@@ -64,11 +66,7 @@ func (a *apiHandlers) previewLocalModel(w http.ResponseWriter, r *http.Request) 
 		writeErr(w, http.StatusBadRequest, err)
 		return
 	}
-	if node, nodeErr := a.d.Store.NodeByUUID(req.NodeUUID); nodeErr == nil {
-		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.NodeAuditObject(node), store.AuditResultOK, "")
-	} else {
-		_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), store.AuditObject{}, store.AuditResultOK, "")
-	}
+	_ = a.d.Store.AppendAudit(r.Context(), a.audit(r), preview.auditNode, store.AuditResultOK, "")
 	writeJSON(w, http.StatusOK, preview)
 }
 
@@ -97,7 +95,7 @@ func (a *apiHandlers) buildLocalModelPreview(ctx context.Context, nodeUUID, path
 	if err != nil {
 		return localModelPreview{}, nil, err
 	}
-	return localModelPreview{RankCount: len(inspection.RankDirectories), NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: name, SourceIDHint: hint, Arch: modelmeta.Arch(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: deployment.InferredInputModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
+	return localModelPreview{auditNode: store.NodeAuditObject(node), RankCount: len(inspection.RankDirectories), NodeUUID: nodeUUID, Path: inspection.Path, SourceID: sourceID, Name: name, SourceIDHint: hint, Arch: modelmeta.Arch(dir.config), Precision: modelmeta.Precision(dir.config, dir.configRaw), ContextLength: modelmeta.ContextLength(dir.config, dir.configRaw), WeightBytes: inspection.SizeBytes, Operations: inferenceapi.OperationsForTasks(dir.tasks), InputModalities: deployment.InferredInputModalities(dir.config), ConfigRaw: dir.configRaw, README: dir.readme, READMETruncated: dir.readmeTruncated}, findings, nil
 }
 
 // localModelIdentity is the model ID and name a node's directory registers

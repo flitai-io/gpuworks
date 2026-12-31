@@ -191,7 +191,7 @@ var postRouteDocs = map[string]string{
 
 	"POST /api/v1/models/local": "注册节点本地模型。`create_only: true` 要求提供 `storage_id` 并重新验证目录归属。同一模型 ID 的架构冲突返回 409 `MODEL_SOURCE_ID_TAKEN`，已有副本返回 409 `MODEL_ALREADY_REGISTERED`。普通登记仍可刷新既有模型元数据。共享挂载返回 `MODEL_FILE_SHARED_MOUNT`，删除待确认时拒绝刷新。",
 
-	"POST /api/v1/models/local/preview": "预览节点本地目录是否可注册为模型。传入 `storage_id` 时，以该节点上的存储根目录检查模型。目录位于共享挂载时返回 `MODEL_FILE_SHARED_MOUNT`。",
+	"POST /api/v1/models/local/preview": "预览节点本地目录是否可注册为模型。传入 `storage_id` 时，以该节点上的存储根目录检查模型。目录位于共享挂载时返回 `MODEL_FILE_SHARED_MOUNT`。`rank_count` 表示检测到的分片数，创建部署前仍需检查模板和来源副本。",
 
 	"POST /api/v1/models/preview-url": "预览 HTTP 模型目录（`url`）；必须为带主机名的 http/https URL，不允许内嵌凭据。非法地址返回 400 `MODEL_SOURCE_URL_INVALID`，合法但不可读取的目录返回 502 `HTTP_DIRECTORY_UNREACHABLE`",
 

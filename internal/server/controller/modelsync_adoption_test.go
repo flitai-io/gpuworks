@@ -39,7 +39,13 @@ func TestModelSyncAdoptionAndTerminalEventsKeepTheSameOwner(t *testing.T) {
 		if err != nil || current.State != proto.MFSyncing || current.TransferID != "adopted" || c.syncs.current(key) != run || ctx.Err() != nil {
 			t.Fatalf("adoption lost ownership: row=%+v err=%v registered=%v context=%v", current, err, c.syncs.current(key) == run, ctx.Err())
 		}
-		c.clearModelSync(key, run)
+		if err := st.SetModelFileState(mf.ID, proto.MFPresent, ""); err != nil {
+			t.Fatal(err)
+		}
+		c.releaseTerminalModelSync(key)
+		if c.syncs.current(key) != nil || ctx.Err() == nil {
+			t.Fatal("completed receiver kept the adopted run or its context")
+		}
 	}
 }
 

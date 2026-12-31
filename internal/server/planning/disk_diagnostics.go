@@ -42,11 +42,14 @@ func explainDiskRefusal(st storageAdmissionReader, in Input, req scheduler.Reque
 			// An aggregate that also budgets unidentified components cannot be
 			// attributed to this model's directory or registration action.
 			if modelDiskNeed(st, model, in.Node, src.Location.Storage.ID, primaryBytes) == req.DiskNeedBytes {
-				if target := acquisitionTarget(st, in.Node, model, src, snap.DiskAvailBytes); target != "" {
-					params["available_bytes"] = snap.DiskAvailBytes
-					params["model"], params["model_id"] = model.DisplayName(), model.ID
+				pending := model.ID == in.localRootID
+				if target := acquisitionTarget(st, in, src, snap.DiskAvailBytes); target != "" || pending {
 					params["storage"], params["storage_id"], params["storage_type"] = src.Location.Storage.Name, src.Location.Storage.ID, src.Location.Storage.Type
-					params["path"] = target
+					if !pending {
+						params["available_bytes"] = snap.DiskAvailBytes
+						params["model"], params["model_id"] = model.DisplayName(), model.ID
+						params["path"] = target
+					}
 				}
 			}
 		}
@@ -59,7 +62,11 @@ func explainDiskRefusal(st storageAdmissionReader, in Input, req scheduler.Reque
 	}
 }
 
-func acquisitionTarget(st storageAdmissionReader, node *store.Node, model *store.Model, src store.ModelSource, available int64) string {
+func acquisitionTarget(st storageAdmissionReader, in Input, src store.ModelSource, available int64) string {
+	node, model := in.Node, in.storageModel()
+	if model.ID == in.localRootID {
+		return "" // A pending local artifact has no generation-specific directory yet.
+	}
 	eff, applies, err := st.EffectiveStorageForNode(&src.Location.Storage, node)
 	if err != nil || !applies || available <= 0 {
 		return ""
@@ -84,6 +91,9 @@ func acquisitionTarget(st storageAdmissionReader, node *store.Node, model *store
 		return ""
 	}
 	rel := store.ModelArtifactPath(model)
+	if in.localRootID != 0 {
+		rel = store.LocalRankCopyPath(rel, model.ID)
+	}
 	if file := src.Location.File; file != nil && strings.TrimSpace(file.Path) != "" {
 		rel = strings.TrimSpace(file.Path)
 		if path.IsAbs(rel) {

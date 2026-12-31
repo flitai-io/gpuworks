@@ -41,7 +41,8 @@ func ModelSourceIDEditable(m *Model) bool {
 var modelTransferStates = []string{proto.MFPending, proto.MFDownloading, proto.MFSyncing, proto.MFDeleting}
 
 // SetModelSourceID renames a local or URL model's source id. Paths already
-// recorded on its files are kept; later copies derive theirs from the new id.
+// recorded on its files are kept. This also invalidates derived models
+// and their cache records. It never requests deletion of files on a node.
 // changed is false when the id was already the requested one.
 func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, changed bool, err error) {
 	sourceID = strings.Trim(strings.TrimSpace(sourceID), "/")
@@ -75,7 +76,7 @@ func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, change
 		if active > 0 {
 			return ErrModelTransferActive
 		}
-		if err := discardLocalRanks(tx, []uint{id}); err != nil {
+		if err := s.discardLocalRanks(tx, []uint{id}); err != nil {
 			return err
 		}
 		if err := tx.Model(&Model{}).Where("id = ?", id).Update("source_id", sourceID).Error; err != nil {

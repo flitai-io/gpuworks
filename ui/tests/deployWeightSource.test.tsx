@@ -464,6 +464,48 @@ test("ranked registration sends the server's concrete directory while matching t
   assert.deepEqual(registered.map((r) => (r as { artifact_subfolder: string }).artifact_subfolder), ["weights/rank0"]);
 });
 
+test("manual ranked registration tests the declaration and uses the confirmed source's fresh directory", async () => {
+  const hf = { provider: "huggingface", repo_id: "acme/quants", revision: "main", subfolder: "rank${NODE_RANK}" };
+  const ms = { provider: "modelscope", repo_id: "acme/quants", revision: "main", subfolder: "weights/rank${GPUWORKS_NODE_RANK}" };
+  const probes: unknown[] = [];
+  const { registered } = serve([], {
+    probe: async (id, origin, name, source) => {
+      probes.push([id, origin, name, source]);
+      return source.provider === hf.provider
+        ? { proceed: false, reason: { code: "MODEL_METADATA_UNREACHABLE", message: "the management node reached none of huggingface.co",
+          params: { source: "huggingface", hosts: "huggingface.co", route: "/api/v1/pull/source-rules" } } }
+        : { proceed: true, host: "modelscope.cn" };
+    },
+  });
+  let lookups = 0;
+  // The initial lookup omits the optional registration hint. The fresh
+  // answer on confirmation carries the directories returned by weight-models.
+  apiAny.templateWeightModels = async () => ({
+    models: [],
+    sources: ++lookups === 1 ? [hf, ms] : [
+      { ...hf, registration_subfolder: "rank0" }, { ...ms, registration_subfolder: "weights/rank0" },
+    ],
+  });
+  mount(spec([hf, ms]));
+  await waitFor(() => assert.equal(text("modal-state"), "open"));
+  await chooseSource("Hugging Face · acme/quants");
+  await screen.findByText("the management node reached none of huggingface.co");
+  assert.equal(okButton(deployLocale.action.registerAndDeploy).disabled, true);
+  fireEvent.click(okButton(deployLocale.action.registerAndDeploy));
+  assert.equal(registered.length, 0);
+  assert.equal(lookups, 1);
+  await chooseSource("ModelScope · acme/quants");
+  await confirmSource();
+  await waitFor(() => assert.equal(text("model-id"), "101"));
+  assert.deepEqual(probes, [[3, "upstream", "balanced", hf], [3, "upstream", "balanced", ms]]);
+  assert.equal(lookups, 2);
+  assert.deepEqual(JSON.parse(JSON.stringify(registered)), [{
+    source: ms.provider, source_id: ms.repo_id, revision: ms.revision, name: ms.repo_id, artifact_subfolder: "weights/rank0",
+  }]);
+  assert.equal(text("applied-source"), "modelscope:acme/quants");
+  assert.equal(text("template-id"), "3");
+});
+
 test("a ranked template takes one local registration without a stale mirror or a quick registration", async () => {
   const { registered } = serve([]);
   const source = { provider: "modelscope", repo_id: "org/model", subfolder: "rank${NODE_RANK}" };

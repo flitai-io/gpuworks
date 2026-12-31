@@ -215,7 +215,7 @@ func (s *Store) prepareModelFile(ref FileRef, path string, updates map[string]an
 	var mf *ModelFile
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var err error
-		mf, err = prepareModelFileTx(tx, ref, path, updates)
+		mf, err = s.prepareModelFileTx(tx, ref, path, updates)
 		return err
 	})
 	if err != nil {

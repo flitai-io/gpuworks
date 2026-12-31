@@ -130,12 +130,21 @@ func (c *Controller) releaseTerminalModelSync(key string) {
 		c.syncs.mu.Unlock()
 		return
 	}
+	if run.localRank && mf.State == proto.MFFailed && mf.TransferSourceNodeID != 0 {
+		// While the run still blocks admission, cool the pair just as a
+		// source-side failure would. Canceling the RPC skips that path.
+		c.syncs.mu.Unlock()
+		c.peerCool.coolModel(mf.TransferSourceNodeID, mf.NodeID, c.now(), run.localRank, mf.TransferErrorCode)
+		c.clearModelSync(key, run)
+		return
+	}
 	delete(c.syncs.byKey, key)
+	adopted := run.adopted
 	c.syncs.mu.Unlock()
 	// A target can finish before the source-side RPC response reaches the
-	// coordinator. Let that successful response finish; failed or withdrawn
-	// terminal states must still interrupt their remaining transfer work.
-	if !proto.ModelFileStateReady(mf.State) {
+	// coordinator. Let that successful response finish. An adopted receiver
+	// has no pending source RPC and can release its context here.
+	if adopted || !proto.ModelFileStateReady(mf.State) {
 		run.cancel()
 	}
 }

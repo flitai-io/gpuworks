@@ -140,7 +140,7 @@ func (a *apiHandlers) annotateScan(row *store.Storage, node *store.Node, page pr
 		if holderID, ok := imported[c.RelPath]; ok {
 			item.Imported = true
 			if model, ok = holders[holderID]; !ok {
-				model, _ = a.d.Store.GetModel(holderID)
+				model, _ = a.d.Store.GetVisibleModel(holderID)
 				holders[holderID] = model
 			}
 		}
@@ -298,7 +298,7 @@ func (a *apiHandlers) importOneAudited(ctx context.Context, by *store.Audit, row
 		SizeBytes: max(item.SizeBytes, 0),
 	}
 	if item.ModelID != 0 {
-		m, err := a.d.Store.GetModel(item.ModelID)
+		m, err := a.d.Store.GetVisibleModel(item.ModelID)
 		if err != nil {
 			return result, importItemErr(err)
 		}
@@ -346,7 +346,7 @@ func (a *apiHandlers) modelRecordedAt(storageID uint, relPath string) *store.Mod
 	if err != nil {
 		return nil
 	}
-	model, err := a.d.Store.GetModel(file.ModelID)
+	model, err := a.d.Store.GetVisibleModel(file.ModelID)
 	if err != nil {
 		return nil
 	}

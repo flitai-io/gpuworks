@@ -43,14 +43,11 @@ func (f *sourceIDFixture) file(mf store.ModelFile) {
 	}
 }
 
-// The template list says, per template, whether a registered model its
-// weight sources offer has its own files in place, by the rule the deploy
-// form's model choices show (ready on a node or in a shared storage; a node's
-// cache of a shared copy does not count), and leaves the key out of the
-// detail.
+// The template list counts directly matching artifacts with files ready on
+// a node or in a shared storage. A node's cache of a shared copy does not
+// count. The detail leaves the key out.
 func TestInferenceTemplateListCarriesMasterState(t *testing.T) {
 	f := newSourceIDFixture(t)
-	t.Cleanup(func() { _ = f.st.Close() })
 	catalog := []store.InferenceModel{}
 	for _, id := range []string{"acme/on-nfs", "acme/on-node", "acme/mirror", "acme/cache-only", "acme/no-files", "acme/subfolder-only", "acme/none"} {
 		catalog = append(catalog, flatAPIFixture(id, "general"))
@@ -122,7 +119,6 @@ func TestInferenceTemplateListCarriesMasterState(t *testing.T) {
 // list answers in full again rather than 304 with the old state.
 func TestInferenceTemplateListETagFollowsMasterState(t *testing.T) {
 	f := newSourceIDFixture(t)
-	t.Cleanup(func() { _ = f.st.Close() })
 	if err := f.st.ReconcileInferenceCatalog([]store.InferenceModel{flatAPIFixture("acme/landing", "general")}); err != nil {
 		t.Fatal(err)
 	}
@@ -176,7 +172,6 @@ func TestInferenceTemplateListMasterStateQueriesDoNotGrowWithTheCatalog(t *testi
 func countMasterStateQueries(t *testing.T, templates int) int64 {
 	{
 		f := newSourceIDFixture(t)
-		t.Cleanup(func() { _ = f.st.Close() })
 		catalog := make([]store.InferenceModel, 0, templates)
 		for i := 0; i < templates; i++ {
 			catalog = append(catalog, flatAPIFixture(fmt.Sprintf("acme/scale-%d", i), "general"))
@@ -213,7 +208,6 @@ func countMasterStateQueries(t *testing.T, templates int) int64 {
 // answering every template as unregistered.
 func TestInferenceTemplateListFailsWhenMasterStateCannotBeRead(t *testing.T) {
 	f := newSourceIDFixture(t)
-	t.Cleanup(func() { _ = f.st.Close() })
 	if err := f.st.ReconcileInferenceCatalog([]store.InferenceModel{flatAPIFixture("acme/broken", "general")}); err != nil {
 		t.Fatal(err)
 	}

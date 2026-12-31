@@ -21,8 +21,11 @@ import (
 func TestLocalRankCandidateDoesNotRelaxArtifactMatching(t *testing.T) {
 	source := weightSource{Provider: "modelscope", RepoID: "Acme/Pack", Revision: "v2", Subfolder: "rank${NODE_RANK}"}
 	root := store.Model{Source: "local", SourceID: "acme/pack", Revision: "local"}
-	if !LocalRankCandidate(source, &root) || TemplateWeightMatchesModel(source, &root) || TemplateWeightOffersModel(source, &root) {
+	if !LocalRankCandidate(source, &root, false) || TemplateWeightMatchesModel(source, &root) || TemplateWeightOffersModel(source, &root) {
 		t.Fatal("a local directory is a candidate for inspection, not a rank artifact")
+	}
+	if LocalRankCandidate(source, &root, true) {
+		t.Fatal("managed templates cannot inspect local roots")
 	}
 	for _, tc := range []struct {
 		name   string
@@ -39,7 +42,7 @@ func TestLocalRankCandidateDoesNotRelaxArtifactMatching(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			s, m := source, root
 			tc.change(&s, &m)
-			if LocalRankCandidate(s, &m) {
+			if LocalRankCandidate(s, &m, false) {
 				t.Fatal("must use original path")
 			}
 		})
@@ -136,11 +139,11 @@ func TestLocalRankPlanningReadsOnlyAndPersistsChildrenOnly(t *testing.T) {
 		t.Fatal(err)
 	}
 	spec := c.templateDeploymentSpec()
-	if spec.PrimaryModel.ID != 0 || spec.ModelID != 0 || len(spec.ExtraModels) != 2 || spec.LocalRanks == nil || spec.LocalRanks.Root.ID != root.ID || len(spec.LocalRanks.Files) != 1 || len(spec.LocalRanks.Models) != 3 || spec.LocalRanks.Models[0] != c.model {
+	if spec.PrimaryModel.ID != 0 || spec.ModelID != 0 || len(spec.ExtraModels) != 0 || spec.LocalRanks == nil || spec.LocalRanks.Root.ID != root.ID || len(spec.LocalRanks.Files) != 1 || len(spec.LocalRanks.Models) != 3 || spec.LocalRanks.Models[0] != c.model {
 		t.Fatalf("unexpected pending models: %+v", spec)
 	}
 	for i, m := range spec.LocalRanks.Models {
-		if m.ID != 0 || m.WeightBytes != int64(6-i)<<30 || m.Revision != root.Revision || (i > 0 && m != spec.ExtraModels[i-1]) {
+		if m.ID != 0 || m.WeightBytes != int64(6-i)<<30 || m.Revision != root.Revision || (i > 0 && m != c.selection.pendingRankModels[i]) {
 			t.Fatalf("pending rank %d = %+v", i, m)
 		}
 	}
@@ -209,8 +212,14 @@ func TestLocalRankInspectionRefusesIncompleteOrUntrustedFiles(t *testing.T) {
 		{"duplicate rank", func(i *modelmetadata.DirInspection) { i.RankDirectories[2].Rank = 1 }},
 		{"empty", func(i *modelmetadata.DirInspection) { i.RankDirectories[1].SizeBytes = 0 }},
 		{"wrong revision", func(i *modelmetadata.DirInspection) { i.RankRevision = "other" }},
+		{"different revisions", func(i *modelmetadata.DirInspection) {
+			i.RankDirectories = nil
+			i.RankFinding = &modelmetadata.Finding{Check: modelmetadata.CheckRankRevisionConflict, Path: "rank1"}
+		}},
 		{"different directory", func(i *modelmetadata.DirInspection) { i.Path = "/elsewhere" }},
-		{"invalid companion", func(i *modelmetadata.DirInspection) { i.Findings = []modelmetadata.Finding{{Check: "invalid_gguf"}} }},
+		{"invalid companion", func(i *modelmetadata.DirInspection) {
+			i.Findings = []modelmetadata.Finding{{Check: "invalid_gguf", Path: "rank1/model.gguf", Detail: "private details"}}
+		}},
 		{"unfinished", func(i *modelmetadata.DirInspection) {
 			i.Findings = []modelmetadata.Finding{{Check: modelmetadata.CheckUnfinishedDownload}}
 		}},
@@ -227,6 +236,16 @@ func TestLocalRankInspectionRefusesIncompleteOrUntrustedFiles(t *testing.T) {
 			}
 			if err = c.inspectLocalRanks(); !containsProductCode(err, messages.ErrorLocalRankWeightsInvalid) {
 				t.Fatalf("inspection error = %v", err)
+			}
+			params := ProductMessage(err).Params
+			if params["node"] != "holder" || params["path"] != nil || params["detail"] != nil {
+				t.Fatalf("unsafe or incomplete evidence: %+v", params)
+			}
+			if in.RankFinding != nil && (params["reason"] != "revision_conflict" || params["rank"] != 1 || params["check"] != in.RankFinding.Check) {
+				t.Fatalf("missing conflict rank: %+v", params)
+			}
+			if in.Findings[0].Check == "invalid_gguf" && (params["rank"] != 1 || params["check"] != "invalid_gguf") {
+				t.Fatalf("missing companion check: %+v", params)
 			}
 		})
 	}
@@ -264,8 +283,15 @@ func TestLocalRankValidatesEverySource(t *testing.T) {
 		}
 		return json.Marshal(in)
 	}
-	if err := c.inspectLocalRanks(); !containsProductCode(err, messages.ErrorLocalRankWeightsInvalid) {
+	err = c.inspectLocalRanks()
+	if !containsProductCode(err, messages.ErrorLocalRankWeightsInvalid) {
 		t.Fatalf("ignored conflicting source: %v", err)
+	}
+	params := ProductMessage(err).Params
+	other, _ := params["compared_with"].(map[string]any)
+	if params["node"] != "other" || params["rank"] != 1 || params["expected_bytes"] != int64(5<<30) ||
+		params["actual_bytes"] != int64(5<<30)+1 || other["node"] != "holder" {
+		t.Fatalf("missing source comparison: %+v", params)
 	}
 	if rows, err := st.ListModels(); err != nil || len(rows) != 1 {
 		t.Fatal("failed inspection registered artifacts")
@@ -297,6 +323,10 @@ func TestLocalRankForecastReadsEachTargetArtifact(t *testing.T) {
 	if len(facts) != 2 || facts[0].WeightsPlan != forecastPresent || facts[1].WeightsPlan != forecastPresent {
 		t.Fatalf("a node already has its rank, got %+v", facts)
 	}
+	facts = rig.h.evaluateNodeAcquisition(t.Context(), []string{"ghost", b.UUID}, forecastImage, nil, weights, store.SourceRules{}, nil)
+	if len(facts) != 1 || facts[0].NodeUUID != b.UUID || facts[0].WeightsPlan != forecastPresent || !facts[0].WeightsPresent {
+		t.Fatalf("missing first node shifted the second node's binding: %+v", facts)
+	}
 }
 
 func TestLocalRankCommitConflicts(t *testing.T) {
@@ -305,6 +335,7 @@ func TestLocalRankCommitConflicts(t *testing.T) {
 		code string
 	}{
 		{store.ErrStateChanged, messages.ErrorStateChanged},
+		{&store.ModelRegisteredError{Model: &store.Model{ID: 8, Name: "independent"}}, messages.ErrorModelAlreadyRegistered},
 		{store.ErrCacheDeletionPending, messages.ErrorCacheDeletionPending},
 	} {
 		err := CreateRowError(tc.err)
@@ -328,23 +359,49 @@ func TestLocalRankCannotSubstituteForChosenProviderOrUnboundedGroup(t *testing.T
 	if !containsProductCode(err, messages.ErrorPreflightMaximumNodes) {
 		t.Fatalf("unbounded rank group: %v", err)
 	}
+	// DeploymentTemplate.Managed is true for both a release and a private
+	// derivative. Only an unmanaged deployment can inspect the directory.
+	for _, privateID := range []uint{0, sel.Spec.ID} {
+		s.target = &store.DeploymentTemplate{Model: *sel.Model, PrivateID: privateID}
+		s.target.Release.ID = 1
+		c := &createState{s: s, ctx: t.Context(), selection: sel, req: &dto.DeployRequest{ModelID: root.ID, TemplateID: sel.Model.ID}}
+		if err := c.resolveModel(); KindOf(err) != KindInvalid || !containsProductCode(err, messages.ErrorTemplateModelMismatch) {
+			t.Fatalf("private id %d, refused with %v", privateID, err)
+		}
+		checkNoRankWrites(t, s.d.Store, 1)
+	}
 }
 
-func TestLocalRankCommitRequiresObservedRevision(t *testing.T) {
+func TestLocalRankPlanUsesOnlyObservedRevision(t *testing.T) {
 	s, root, sel := localRankFixture(t)
 	const commit = "0123456789abcdef0123456789abcdef01234567"
+	other, upper := strings.Repeat("b", 40), strings.ToUpper(commit)
 	for _, tc := range []struct {
-		name, file, directory, want string
+		name, declared, file, directory, want string
+		conflict                              bool
 	}{
-		{"template alone", "", "", ""},
-		{"registration placeholder", "local", "", ""},
-		{"directory marker", "", commit, commit},
-		{"file record", commit, "", commit},
+		{"template alone", commit, "", "", "", false},
+		{"registration placeholder", commit, "local", "", "", false},
+		{"directory marker", commit, "", commit, commit, false},
+		{"file record", commit, commit, "", commit, false},
+		{"same commit", commit, commit, commit, commit, false},
+		{"template in uppercase", upper, "", commit, commit, false},
+		{"file in uppercase", commit, upper, commit, commit, false},
+		{"directory in uppercase", commit, "", upper, commit, false},
+		{"branch declaration", "main", "", commit, commit, false},
+		{"file alias with concrete directory", "main", "master", commit, commit, false},
+		{"matching file alias", "main", "main", commit, commit, false},
+		{"different declared commit", other, "", commit, "", true},
+		{"different observed commit", "main", other, commit, "", true},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			c := &createState{s: s, ctx: t.Context(), selection: sel}
-			c.selection.Weight.Revision = commit
-			var err error
+			c.selection.Weight.Revision = tc.declared
+			declared, err := json.Marshal([]weightSource{c.selection.Weight})
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.selection.Spec.WeightSources = string(declared)
 			c.model, err = s.resolveDeploymentModelFromTemplate(t.Context(), root.ID, &c.selection, sel.Model.ID)
 			if err != nil {
 				t.Fatal(err)
@@ -355,7 +412,14 @@ func TestLocalRankCommitRequiresObservedRevision(t *testing.T) {
 				in.RankRevision = tc.directory
 				return json.Marshal(in)
 			}
-			if err := c.inspectLocalRanks(); err != nil {
+			err = c.inspectLocalRanks()
+			if tc.conflict {
+				if !containsProductCode(err, messages.ErrorLocalRankWeightsInvalid) || ProductMessage(err).Params["reason"] != "revision_conflict" {
+					t.Fatalf("expected a version conflict, got %v", err)
+				}
+				return
+			}
+			if err != nil {
 				t.Fatal(err)
 			}
 			var spec store.TemplateDeploymentSpec

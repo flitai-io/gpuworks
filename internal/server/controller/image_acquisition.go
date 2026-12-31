@@ -33,13 +33,21 @@ type imagePeerSyncer interface {
 // launch would only delay the pull that works.
 const peerCooldown = 3 * time.Hour
 
+// All copies observe direct connection failures (ADR 0048). A session
+// interruption during a peer-only shard copy has a shorter retry window
+// for those shards alone. Keep both deadlines on the same pair so that
+// retrying a shard cannot reopen the pair for images or ordinary models.
+type pairDeadlines struct {
+	ordinary, localRank time.Time
+}
+
 // pairCooldown remembers node pairs whose automatic copy failed, in memory: a
 // server restart forgets them, which costs one more failed attempt. A target
 // paired with managementPeers could not be connected to over the management
 // network.
 type pairCooldown struct {
 	mu    sync.Mutex
-	until map[[2]uint]time.Time
+	until map[[2]uint]pairDeadlines
 	// relayed are the image copies sent through the relay, whose failure
 	// rules the relay out for their target.
 	relayed relayedCopies
@@ -56,26 +64,44 @@ const (
 // cool rules the pair out for peerCooldown from failedAt, the time the copy
 // failed: a failure read again on a later launch does not start the wait over.
 func (p *pairCooldown) cool(source, target uint, failedAt time.Time) {
+	p.record(source, target, failedAt, peerCooldown)
+}
+
+func (p *pairCooldown) record(source, target uint, failedAt time.Time, rankDelay time.Duration) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.until == nil {
-		p.until = map[[2]uint]time.Time{}
+		p.until = map[[2]uint]pairDeadlines{}
 	}
-	p.until[[2]uint{source, target}] = failedAt.Add(peerCooldown)
+	key := [2]uint{source, target}
+	d := p.until[key]
+	// Never shorten a direct failure's deadline if reports arrive out of order.
+	if until := failedAt.Add(peerCooldown); until.After(d.ordinary) {
+		d.ordinary = until
+	}
+	if until := failedAt.Add(rankDelay); until.After(d.localRank) {
+		d.localRank = until
+	}
+	p.until[key] = d
 }
 
 func (p *pairCooldown) cooling(source, target uint, now time.Time) bool {
+	return p.coolingFor(source, target, now, false)
+}
+
+func (p *pairCooldown) coolingFor(source, target uint, now time.Time, localRank bool) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	until, ok := p.until[[2]uint{source, target}]
+	key := [2]uint{source, target}
+	d, ok := p.until[key]
 	if !ok {
 		return false
 	}
-	if now.After(until) {
-		delete(p.until, [2]uint{source, target})
+	if now.After(d.ordinary) {
+		delete(p.until, key)
 		return false
 	}
-	return true
+	return !localRank || now.Before(d.localRank)
 }
 
 // relayedCopies remembers the copies the controller sent through the relay,

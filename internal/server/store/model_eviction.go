@@ -71,7 +71,7 @@ func (s *Store) evictModelFile(ref FileRef, removed *ModelFile) (ModelFileEvicti
 		}
 		out.LogicalBytes = mf.SizeBytes
 		out.PhysicalBytes = mf.Downloaded
-		if err := detachLocalRankSource(tx, mf.ID); err != nil {
+		if err := s.detachLocalRankSource(tx, mf.ID); err != nil {
 			return err
 		}
 		deletedID = mf.ID
@@ -209,8 +209,24 @@ func modelFilesInUse(db *gorm.DB, rows []ModelFile) (map[uint][]uint, error) {
 		for id := range models {
 			modelIDs = append(modelIDs, id)
 		}
+		// A deployment is indexed by its primary model only. Include the
+		// other members of the same registration, then check the exact
+		// binding on this node. No instance rows exist during preparation.
+		owners, err := localRankOwners(db, modelIDs)
+		if err != nil {
+			return nil, err
+		}
+		columns := []string{"id", "model_id", "node_id", "node_ids"}
+		if len(owners) != 0 {
+			columns = append(columns, "template_snapshot")
+			for id := range owners {
+				if !models[id] {
+					modelIDs = append(modelIDs, id)
+				}
+			}
+		}
 		var deployments []Deployment
-		if err := acrossTenants(db).db.Select("id", "model_id", "node_id", "node_ids").
+		if err := acrossTenants(db).db.Select(columns).
 			Where("model_id IN ? AND desired_state = ?", modelIDs, DeployActive).Find(&deployments).Error; err != nil {
 			return nil, err
 		}
@@ -233,12 +249,20 @@ func modelFilesInUse(db *gorm.DB, rows []ModelFile) (map[uint][]uint, error) {
 				running[placed{l.DeploymentID, l.NodeID}] = true
 			}
 		}
-		for _, row := range rows {
-			if row.NodeID == 0 {
-				continue
+		for _, dep := range deployments {
+			owner := owners[dep.ModelID]
+			var bindings map[uint]uint
+			if owner != 0 {
+				bindings = localRankBindings(dep)
 			}
-			for _, dep := range deployments {
-				if dep.ModelID == row.ModelID && (deploymentReferencesNode(dep, row.NodeID) || running[placed{dep.ID, row.NodeID}]) {
+			for _, row := range rows {
+				if row.NodeID == 0 || (dep.ModelID != row.ModelID && (owner == 0 || owners[row.ModelID] != owner)) {
+					continue
+				}
+				if !deploymentReferencesNode(dep, row.NodeID) && !running[placed{dep.ID, row.NodeID}] {
+					continue
+				}
+				if bound := bindings[row.NodeID]; bound == 0 || bound == row.ModelID {
 					out[row.ID] = append(out[row.ID], dep.ID)
 				}
 			}

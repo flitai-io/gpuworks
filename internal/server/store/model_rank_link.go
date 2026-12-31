@@ -8,6 +8,7 @@ import (
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 )
 
 // LocalRankLink identifies a read-only subdirectory of a registered local
@@ -24,13 +25,29 @@ type LocalRankLink struct {
 
 // LocalRankPlan names the inspected copies and pending models of the
 // template's primary weights. Models shares the pointers the deployment
-// transaction binds, including any previously materialized ranks.
+// transaction binds, including previously materialized ranks. A transaction
+// fills the IDs before calling BindSnapshot. Discard the plan after an error:
+// those IDs may have been rolled back.
 type LocalRankPlan struct {
 	Root   *Model
 	Files  []ModelFile
 	Models []*Model
 	// Only a revision verified on disk, never the template's declaration.
 	ObservedRevision string
+}
+
+// The controller must see exactly the IDs that the transaction registered.
+func (p *LocalRankPlan) matchesSnapshot(snapshot string) bool {
+	selection, err := deploy.DecodeCatalogSelection([]byte(snapshot))
+	if err != nil || len(selection.RankWeights) != len(p.Models) {
+		return false
+	}
+	for i, m := range p.Models {
+		if id, ok := selection.RankWeightModelID(i); !ok || id != m.ID {
+			return false
+		}
+	}
+	return true
 }
 
 // Exclude only models owned by the server. A human-registered subfolder
@@ -82,6 +99,41 @@ func checkLocalRankRegistration(tx *gorm.DB, m *Model) error {
 	return nil
 }
 
+// localRankOwners expands only registrations that own a requested shard.
+func localRankOwners(db *gorm.DB, ids []uint) (map[uint]uint, error) {
+	roots := db.Model(&LocalRankLink{}).Select("root_model_id").Where("rank_model_id IN ?", ids)
+	var links []LocalRankLink
+	if err := db.Distinct("rank_model_id", "root_model_id").Where("root_model_id IN (?)", roots).Find(&links).Error; err != nil {
+		return nil, err
+	}
+	owners := make(map[uint]uint, len(links))
+	for _, link := range links {
+		owners[link.RankModelID] = link.RootModelID
+	}
+	return owners, nil
+}
+
+// An unknown placement cannot prove that a participating node's copy is idle.
+func localRankBindings(d Deployment) map[uint]uint {
+	nodes, err := d.StoredNodeIDs()
+	if err != nil || len(nodes) == 0 {
+		return nil
+	}
+	selection, err := deploy.DecodeCatalogSelection([]byte(d.CatalogSelectionSnapshot))
+	if err != nil || len(selection.RankWeights) != len(nodes) {
+		return nil
+	}
+	bindings := make(map[uint]uint, len(nodes))
+	for rank, node := range nodes {
+		id, ok := selection.RankWeightModelID(rank)
+		if !ok || bindings[node] != 0 || (rank == 0 && id != d.ModelID) {
+			return nil
+		}
+		bindings[node] = id
+	}
+	return bindings
+}
+
 // LocalRankModels reads a previously committed set, including any ranks
 // that are not needed for a smaller deployment.
 func (s *Store) LocalRankModels(rootModelID uint) ([]Model, error) {
@@ -113,7 +165,14 @@ func bindLocalRanksTx(tx *gorm.DB, plan *LocalRankPlan, primary *Model, inserted
 	// Gaining or losing a version marker also breaks continuity: the
 	// existing target copies cannot be proven to match the new evidence.
 	var conflicts int64
-	if err := tx.Model(&LocalRankLink{}).Where("root_model_id = ? AND COALESCE(observed_revision, '') <> ?", root.ID, plan.ObservedRevision).Count(&conflicts).Error; err != nil {
+	links := tx.Model(&LocalRankLink{}).Where("root_model_id = ?", root.ID)
+	if len(plan.ObservedRevision) == 40 && isCommitRevision(plan.ObservedRevision) {
+		plan.ObservedRevision = strings.ToLower(plan.ObservedRevision)
+		links = links.Where("LOWER(COALESCE(observed_revision, '')) <> ?", plan.ObservedRevision)
+	} else {
+		links = links.Where("COALESCE(observed_revision, '') <> ?", plan.ObservedRevision)
+	}
+	if err := links.Count(&conflicts).Error; err != nil {
 		return err
 	}
 	if conflicts != 0 {

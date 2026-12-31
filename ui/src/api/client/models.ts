@@ -94,7 +94,8 @@ export const modelsApi = {
   /** Delete a model's copy in a shared storage; force overrides other gpuworks using it. */
   deleteModelInStorage: (id: number, storageId: number, force = false) =>
     sendJSON<ModelFilesDeleted>("DELETE", `/api/v1/models/${id}/storages/${storageId}${force ? "?force=1" : ""}`),
-  /** Delete a node's local model files or cache; storageId picks one when the node has several. */
+  /** For a shard copy use the row's model_id, storageId even on a single-storage
+   * node, and the same row's id, path and delete_root. local_root_id opens details. */
   deleteModelOnNode: (id: number, nodeUuid: string, storageId: number | undefined, file: { id: number; path: string; root?: string }) => {
     const query = new URLSearchParams({ file_id: String(file.id), expected_path: file.path });
     if (file.root) query.set("expected_root", file.root);

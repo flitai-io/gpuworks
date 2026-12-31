@@ -17,10 +17,10 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// visibleModel keeps internal rank files out of direct user operations
-// (including register-path and copy) as well as the model list.
-func (a *apiHandlers) visibleModel(next http.Handler) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+// visibleModel wraps the handler, inside coreRoutes' action check. A caller
+// without that action must not learn whether an ID names an internal rank.
+func (a *apiHandlers) visibleModel(next http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
 		parent, err := a.d.Store.LocalRankRootID(parseUint(chi.URLParam(r, "id")))
 		if err != nil {
 			writeErr(w, http.StatusInternalServerError, err)
@@ -30,8 +30,8 @@ func (a *apiHandlers) visibleModel(next http.Handler) http.Handler {
 			writeErr(w, http.StatusNotFound, store.ErrNotFound)
 			return
 		}
-		next.ServeHTTP(w, r)
-	})
+		next(w, r)
+	}
 }
 
 // listModels answers GET /models. With page or page_size it returns one

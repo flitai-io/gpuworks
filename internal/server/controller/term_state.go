@@ -151,7 +151,7 @@ func (o *observationRefresh) reset() {
 
 func (p *pairCooldown) reset() {
 	p.mu.Lock()
-	p.until = map[[2]uint]time.Time{}
+	p.until = nil
 	p.mu.Unlock()
 	p.relayed.mu.Lock()
 	p.relayed.active = map[[2]uint]string{}

@@ -367,12 +367,11 @@ type DashboardCurrentMetrics struct {
 	VRAMTotalBytes *float64 `json:"vram_total_bytes"`
 }
 
-// TemplateWeightModels answers GET /inference-templates/weight-models: the
-// registered models that serve one spec's declared weight sources, matched
-// by the server's repository identity rule (the deploy create path's).
+// TemplateWeightModels lists directly usable artifacts and, for unmanaged
+// shard templates, local directories whose contents still need inspection.
 type TemplateWeightModels struct {
-	// Models is every registered model serving at least one source, newest
-	// first, each once.
+	// Models lists each candidate once, newest first. Select a local root
+	// by model_id without the provider of an online source.
 	Models  []ModelListItem       `json:"models"`
 	Sources []TemplateWeightMatch `json:"sources"`
 }

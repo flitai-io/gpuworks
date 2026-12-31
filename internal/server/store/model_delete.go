@@ -118,16 +118,16 @@ func (s *Store) DeleteModels(ids []uint, withIdleDeployments bool, by Deleter) (
 // itemRefusal reports whether err is one model's own outcome in
 // DeleteModels rather than the transaction's failure.
 func itemRefusal(err error) bool {
-	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrStateChanged)
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrStateChanged) || errors.Is(err, ErrCacheDeletionPending)
 }
 
 // deleteModelsSavepoint is deleteModelsTx under a savepoint of tx, which
 // rolls back when it fails.
-func deleteModelsSavepoint(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference, hasRanks bool) (map[uint]deletedDeployment, error) {
+func (s *Store) deleteModelsSavepoint(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference, hasRanks bool) (map[uint]deletedDeployment, error) {
 	var rows map[uint]deletedDeployment
 	err := tx.Transaction(func(sp *gorm.DB) error {
 		var err error
-		rows, err = deleteModelsTx(sp, ids, refs, hasRanks)
+		rows, err = s.deleteModelsTx(sp, ids, refs, hasRanks)
 		return err
 	})
 	return rows, err
@@ -138,7 +138,7 @@ func deleteModelsSavepoint(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentRe
 // however many models there are. It fails with ErrStateChanged when one of
 // those deployments is gone and with ErrNotFound when one of the models is;
 // what it wrote is then the caller's to roll back.
-func deleteModelsTx(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference, hasRanks bool) (map[uint]deletedDeployment, error) {
+func (s *Store) deleteModelsTx(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference, hasRanks bool) (map[uint]deletedDeployment, error) {
 	if len(ids) == 0 {
 		return map[uint]deletedDeployment{}, nil
 	}
@@ -158,7 +158,7 @@ func deleteModelsTx(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference
 		return nil, err
 	}
 	if hasRanks {
-		if err := discardLocalRanks(tx, ids); err != nil {
+		if err := s.discardLocalRanks(tx, ids); err != nil {
 			return nil, err
 		}
 	}

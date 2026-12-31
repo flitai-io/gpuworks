@@ -45,7 +45,7 @@ func (s *Store) RestartModelSyncIfActive(ref FileRef, oldID, nextID string, sour
 		}
 		updates["rate_limit"] = rate[0]
 	}
-	res := s.db.Model(&ModelFile{}).Where("id = ? AND transfer_id = ? AND state IN ?", row.ID, oldID, []string{proto.MFSyncing, proto.MFFailed}).Updates(updates)
+	res := beforeLocalRankRefusal(s.db.Model(&ModelFile{})).Where("id = ? AND transfer_id = ? AND state IN ?", row.ID, oldID, []string{proto.MFSyncing, proto.MFFailed}).Updates(updates)
 	if res.Error == nil && res.RowsAffected > 0 {
 		s.publishModelFile(row.ID, proto.MFSyncing)
 	}
@@ -57,8 +57,13 @@ func (s *Store) RestartModelSyncIfActive(ref FileRef, oldID, nextID string, sour
 // fallback (ADR 0067).
 var ErrTransferErrorCodeRequired = errors.New("a peer transfer ending needs a transfer_error_code")
 
-// SetModelSyncDownloadRequiredCode parks an unfinished peer copy until the
-// user retries or picks another source; code says why it ended.
+// SetModelSyncDownloadRequiredCode conditionally records why a peer copy
+// ended. A nonempty id must still own the file. A nil error can also mean
+// the row was missing, protected or no longer eligible. It does not stop a
+// transfer or decide its retry policy. Ordinary copies wait for an operator.
+// A local rank's source ID records the previous peer, not an operator choice:
+// the controller can re-select a peer after an interruption, never after
+// cancellation or a definitive target refusal.
 func (s *Store) SetModelSyncDownloadRequiredCode(ref FileRef, id, message, code string) error {
 	if code == "" {
 		return ErrTransferErrorCodeRequired
@@ -74,6 +79,9 @@ func (s *Store) SetModelSyncDownloadRequiredCode(ref FileRef, id, message, code 
 	q := writableModelFiles(s.db.Model(&ModelFile{})).Where("id = ? AND state NOT IN ?", row.ID, []string{proto.MFPresent, proto.MFRegistered, proto.MFDeleting, proto.MFCanceled})
 	if id != "" {
 		q = q.Where("transfer_id = ?", id)
+	}
+	if code != messages.ErrorPeerTransferCanceled {
+		q = beforeLocalRankRefusal(q)
 	}
 	updates := map[string]any{"state": proto.MFDownloadRequired, "acquisition": proto.ModelAcquirePeer, "rate_bps": 0, "last_rate_limit": gorm.Expr("CASE WHEN state = ? OR rate_limit > 0 THEN rate_limit ELSE last_rate_limit END", proto.MFSyncing), "rate_limit": 0, "message": message, "transfer_error_code": code}
 	if code == proto.ErrorPeerTransferFailed || proto.IsPeerSourceErrorCode(code) {
@@ -103,7 +111,7 @@ func (s *Store) MarkModelSyncWaiting(ref FileRef, id, message, code string) (boo
 	if err := refQuery(s.db, ref).First(&row).Error; err != nil {
 		return false, err
 	}
-	res := s.db.Model(&ModelFile{}).Where("id = ? AND transfer_id = ? AND state IN ?", row.ID, id, []string{proto.MFSyncing, proto.MFFailed}).Updates(map[string]any{"state": proto.MFSyncing, "message": message, "transfer_error_code": code, "rate_bps": 0})
+	res := beforeLocalRankRefusal(s.db.Model(&ModelFile{})).Where("id = ? AND transfer_id = ? AND state IN ?", row.ID, id, []string{proto.MFSyncing, proto.MFFailed}).Updates(map[string]any{"state": proto.MFSyncing, "message": message, "transfer_error_code": code, "rate_bps": 0})
 	if res.Error == nil && res.RowsAffected > 0 {
 		s.publishModelFile(row.ID, proto.MFSyncing)
 	}
@@ -260,14 +268,40 @@ func modelSourceAccountEnded(current *ModelFile, st proto.ModelFileStatus) bool 
 		st.TransferID != "" && st.TransferID == current.TransferID && proto.IsPeerSourceErrorCode(current.TransferErrorCode)
 }
 
-// modelSourceAccountStands reports whether such a report leaves the row
-// exactly as it is, state included: it says no more than that the copy did
-// not arrive (proto.PeerTargetReportYieldsToSource), which the source's
-// account explains. The row is then the same whichever of the two the server
-// handled first (ADR 0127 decision 5). A cause the target knows itself is
-// applied, without replacing the source's code or reason.
-func modelSourceAccountStands(current *ModelFile, st proto.ModelFileStatus) bool {
-	return modelSourceAccountEnded(current, st) && proto.PeerTargetReportYieldsToSource(peerTargetFailureCode(st.TransferErrorCode))
+// A target can report before its event cancels the source RPC. A derived
+// rank retries automatically, so that RPC must not undo an explicit refusal
+// or cancellation. Only an interruption or fallback yields to the source
+// (proto.PeerTargetReportYieldsToSource). Check at write time.
+func beforeLocalRankRefusal(q *gorm.DB) *gorm.DB {
+	return q.Where("((state <> ? OR transfer_error_code IN ?) AND transfer_error_code <> ?) OR NOT EXISTS (SELECT 1 FROM local_rank_links WHERE rank_model_id = model_files.model_id)",
+		proto.MFFailed, []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed}, messages.ErrorPeerTransferCanceled)
+}
+
+// An interrupted receiver adds nothing to a source's own account (ADR 0127
+// decision 5). For a derived rank keep a known server outcome in
+// download_required across delayed progress and interruption reports.
+// A late failed report with that code then means the receiver gave a cause
+// of its own, which must stop automatic retries.
+func (s *Store) keepModelSyncVerdict(current *ModelFile, st proto.ModelFileStatus) (bool, error) {
+	if current.State != proto.MFDownloadRequired || current.Acquisition != proto.ModelAcquirePeer ||
+		st.TransferID == "" || st.TransferID != current.TransferID {
+		return false, nil
+	}
+	if st.State == proto.MFFailed {
+		if !proto.PeerTargetReportYieldsToSource(peerTargetFailureCode(st.TransferErrorCode)) {
+			return false, nil
+		}
+		if proto.IsPeerSourceErrorCode(current.TransferErrorCode) {
+			return true, nil
+		}
+	} else if st.State != proto.MFSyncing {
+		return false, nil
+	}
+	if peerTargetReportReplaces(current.TransferErrorCode) {
+		return false, nil
+	}
+	root, err := s.LocalRankRootID(current.ModelID)
+	return root != 0, err
 }
 
 // applyPeerImageTargetReport puts on updates what a peer image copy's target

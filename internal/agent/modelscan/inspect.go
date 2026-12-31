@@ -55,8 +55,12 @@ func InspectDir(ctx context.Context, root, dir string) (modelmetadata.DirInspect
 		out.Findings = append(out.Findings, modelmetadata.Finding{Check: modelmetadata.CheckEmptyModelDir})
 	default:
 		out.SizeBytes = contents.total
-		if !mixed && len(sizes) > 0 {
-			out.RankDirectories, out.RankRevision = rankDirectories(dir, report.Entries[0].RankSubfolders, sizes, hf)
+		if len(sizes) > 0 {
+			if mixed {
+				out.RankFinding = &modelmetadata.Finding{Check: modelmetadata.CheckRankRevisionConflict}
+			} else {
+				out.RankDirectories, out.RankRevision, out.RankFinding = rankDirectories(dir, report.Entries[0].RankSubfolders, sizes, hf)
+			}
 		}
 	}
 	out.Findings = append(out.Findings, report.Findings()...)
@@ -68,34 +72,31 @@ func InspectDir(ctx context.Context, root, dir string) (modelmetadata.DirInspect
 
 // rankDirectories reports the group as a whole or not at all. The same
 // directory can still be registered as one model when a rank isn't portable.
-func rankDirectories(dir string, names []string, sizes map[string]int64, hf string) ([]modelmetadata.RankDirectory, string) {
+func rankDirectories(dir string, names []string, sizes map[string]int64, hf string) ([]modelmetadata.RankDirectory, string, *modelmetadata.Finding) {
 	if len(names) != len(sizes) {
-		return nil, ""
+		return nil, "", nil
 	}
 	revision, ok := rankCommit(dir, "", hf)
 	if !ok {
-		return nil, ""
+		return nil, "", &modelmetadata.Finding{Check: modelmetadata.CheckRankRevisionConflict}
 	}
 	ranks := make([]modelmetadata.RankDirectory, len(names))
 	for index, name := range names {
 		if sizes[name] <= 0 || name == "." || !filepath.IsLocal(name) || strings.ContainsAny(name, `/\`) {
-			return nil, ""
+			return nil, "", nil
 		}
 		child := filepath.Join(dir, name)
 		if info, err := os.Lstat(child); err != nil || !info.IsDir() {
-			return nil, ""
+			return nil, "", nil
 		}
 		childHF, mixed := inspectHuggingFaceCommit(child)
-		if mixed {
-			return nil, ""
-		}
 		revision, ok = rankCommit(child, revision, childHF)
-		if !ok {
-			return nil, ""
+		if mixed || !ok {
+			return nil, "", &modelmetadata.Finding{Check: modelmetadata.CheckRankRevisionConflict, Path: name}
 		}
 		ranks[index] = modelmetadata.RankDirectory{Rank: index, Subfolder: name, SizeBytes: sizes[name]}
 	}
-	return ranks, revision
+	return ranks, revision, nil
 }
 
 // Only concrete commits corroborate a group. Neither directory names nor the

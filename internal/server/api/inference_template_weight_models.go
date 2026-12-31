@@ -56,14 +56,12 @@ func (a *apiHandlers) listTemplateWeightModels(w http.ResponseWriter, r *http.Re
 		}
 		// A local root can be explicitly selected, but cannot stand in for
 		// a public source or claim that an unchecked rank is already ready.
-		if !selection.Managed {
-			for i := range candidates {
-				if deployment.LocalRankCandidate(source, &candidates[i]) {
-					serving[candidates[i].ID] = true
-				}
+		for i := range candidates {
+			if deployment.LocalRankCandidate(source, &candidates[i], selection.Managed) {
+				serving[candidates[i].ID] = true
 			}
 		}
-		for _, candidate := range offeredWeightModels(source, candidates) {
+		for _, candidate := range matchingWeightArtifacts(source, candidates) {
 			serving[candidate.ID] = true
 			if match.ReuseModelID == 0 && strings.EqualFold(strings.TrimSpace(candidate.Source), strings.TrimSpace(source.Provider)) {
 				match.ReuseModelID = candidate.ID
@@ -75,9 +73,13 @@ func (a *apiHandlers) listTemplateWeightModels(w http.ResponseWriter, r *http.Re
 		if !serving[candidates[i].ID] {
 			continue
 		}
-		model, err := a.d.Store.GetModel(candidates[i].ID)
-		if err != nil {
+		model, err := a.d.Store.GetVisibleModel(candidates[i].ID)
+		if errors.Is(err, store.ErrNotFound) {
 			continue // deleted since the lookup
+		}
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
 		}
 		row := a.modelDTO(model, true)
 		presence := modelPresenceSummary(row)
@@ -87,11 +89,9 @@ func (a *apiHandlers) listTemplateWeightModels(w http.ResponseWriter, r *http.Re
 	writeJSON(w, http.StatusOK, out)
 }
 
-// offeredWeightModels is the registered models among candidates (newest
-// first, as store.ModelArtifactsBySourceIDs reads them) that the deploy form
-// offers for source: deployment.TemplateWeightOffersModel. The deploy form's
-// model choices and the template list's master state both read it.
-func offeredWeightModels(source inferencecatalog.WeightSource, candidates []store.Model) []*store.Model {
+// matchingWeightArtifacts returns directly usable registrations in lookup
+// order (newest first). A local root awaiting inspection is a separate choice.
+func matchingWeightArtifacts(source inferencecatalog.WeightSource, candidates []store.Model) []*store.Model {
 	var offered []*store.Model
 	for i := range candidates {
 		if deployment.TemplateWeightOffersModel(source, &candidates[i]) {

@@ -263,6 +263,14 @@ func (t *TenantStore) createDeployment(a Audit, d *Deployment, reqs nodelabel.Re
 		d.PlacementStrategy = PlacementSpread
 	}
 	var cached *Deployment
+	// Hold each inspected source through commit (or rollback). An eviction
+	// must see either the reservation or the committed links.
+	var releases []func()
+	defer func() {
+		for _, release := range releases {
+			release()
+		}
+	}()
 	err = t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 		// A disabled tenant makes no new deployment (ADR 0100 decision 5),
 		// read in the write's transaction.
@@ -304,9 +312,11 @@ func (t *TenantStore) createDeployment(a Audit, d *Deployment, reqs nodelabel.Re
 			var err error
 			if plan := config.spec.LocalRanks; plan != nil {
 				for i := range plan.Files {
-					if t.s.modelFiles.deleting(modelFileRef(&plan.Files[i])) {
-						return ErrCacheDeletionPending
+					release, err := t.s.modelFiles.acquire(modelFileRef(&plan.Files[i]), false)
+					if err != nil {
+						return err
 					}
+					releases = append(releases, release)
 				}
 			}
 			if registered, err = registerTemplateModelsTx(tx, d, &config.spec); err != nil {
@@ -380,8 +390,21 @@ func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeployme
 		}
 		// Another create may have registered a rank since inspection. Do
 		// not replace the inspected size with a different winning row.
-		if spec.LocalRanks != nil && !created && m.Source == "local" && m.ArtifactSubfolder != "" && got.WeightBytes != m.WeightBytes {
-			return ErrStateChanged
+		if !created && m.Source == "local" && m.ArtifactSubfolder != "" {
+			owner, err := localRankRootID(tx, got.ID)
+			if err != nil {
+				return err
+			}
+			if spec.LocalRanks == nil {
+				if owner != 0 {
+					return ErrStateChanged
+				}
+			} else if owner == 0 {
+				// Only a visible, independent registration may be named.
+				return errors.Join(ErrStateChanged, &ModelRegisteredError{Model: got})
+			} else if got.WeightBytes != m.WeightBytes {
+				return ErrStateChanged
+			}
 		}
 		*m = *got
 		if created {
@@ -418,6 +441,14 @@ func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeployme
 		}
 	}
 	if spec.LocalRanks != nil {
+		if spec.BindSnapshot == nil {
+			return nil, ErrStateChanged
+		}
+		for _, m := range spec.LocalRanks.Models {
+			if err := registerOne(m); err != nil {
+				return nil, err
+			}
+		}
 		if err := bindLocalRanksTx(tx, spec.LocalRanks, spec.PrimaryModel, inserted); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, ErrStateChanged
@@ -429,6 +460,9 @@ func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeployme
 		snap, err := spec.BindSnapshot()
 		if err != nil {
 			return nil, err
+		}
+		if plan := spec.LocalRanks; plan != nil && !plan.matchesSnapshot(snap) {
+			return nil, ErrStateChanged
 		}
 		d.CatalogSelectionSnapshot = snap
 	}
