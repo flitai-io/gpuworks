@@ -1,8 +1,12 @@
 package testport
 
 import (
+	"fmt"
 	"net"
+	"os"
+	"os/exec"
 	"strconv"
+	"strings"
 	"testing"
 )
 
@@ -111,5 +115,48 @@ func TestARunStartsAtARandomPlace(t *testing.T) {
 	// less than once in a hundred million runs, whatever the pool's size.
 	if spread := (poolEnd() - poolStart) / 20; highest-lowest < spread {
 		t.Fatalf("8 runs started between %d and %d: the start is not random", lowest, highest)
+	}
+}
+
+// startEnv makes TestAnotherProcess start its run at the given offset.
+const startEnv = "GPUWORKS_TESTPORT_START"
+
+// TestAnotherProcess is the second process of
+// TestAPortIsNotHandedToASecondProcess.
+func TestAnotherProcess(t *testing.T) {
+	start := os.Getenv(startEnv)
+	if start == "" {
+		return // run by TestAPortIsNotHandedToASecondProcess
+	}
+	offset, err := strconv.Atoi(start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	next = offset
+	mu.Unlock()
+	fmt.Printf("port=%d\n", Port(t, "127.0.0.1"))
+}
+
+// A port handed out is not bound yet, or is not for a while (a server that is
+// still starting, a member stopped and started again), and can be bound all
+// that time. A second process whose run passes over it must not be given it.
+func TestAPortIsNotHandedToASecondProcess(t *testing.T) {
+	restart()
+	port := Port(t, "127.0.0.1")
+	child := exec.Command(os.Args[0], "-test.run=^TestAnotherProcess$", "-test.v")
+	child.Env = append(os.Environ(), startEnv+"="+strconv.Itoa(port-poolStart))
+	output, err := child.CombinedOutput()
+	if err != nil {
+		t.Fatalf("the second process: %v\n%s", err, output)
+	}
+	_, after, found := strings.Cut(string(output), "port=")
+	line, _, _ := strings.Cut(after, "\n")
+	other, err := strconv.Atoi(line)
+	if !found || err != nil {
+		t.Fatalf("the second process gave no port:\n%s", output)
+	}
+	if other == port {
+		t.Fatalf("both processes were handed port %d", port)
 	}
 }

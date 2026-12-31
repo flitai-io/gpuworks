@@ -14,21 +14,25 @@
 // What that does and does not give:
 //
 //   - A port is checked by binding it and releasing it again, so this is
-//     still check-then-use. Between the check and the test's own bind, only
-//     a process that asks for that port by number can take it.
+//     still check-then-use. Between the check and the test's own bind, and
+//     again while a test has its server stopped, only a process that asks for
+//     that port by number can take it.
 //   - Every port is handed out together with the one after it, which is
 //     checked the same way and never handed out: a clustered App binds its
 //     member session listener at its database port plus one.
-//   - A port is handed out once per process. `go test` runs each package as
-//     its own process, and CI runs several jobs on one host network, each in
-//     its own container; none of them know of each other. To keep them apart,
-//     a process starts at a random place in the pool and hands out the ports
-//     that follow, so each uses one short run of ports. Two processes hand
-//     out the same port only when their runs overlap and the second checks
-//     the port before the first has bound it.
+//   - A port is handed out to one process at a time. `go test` runs each
+//     package as its own process, and CI runs several jobs on one host
+//     network, each in its own container. A process leases every port it
+//     hands out by holding the UDP port of the same number on 127.0.0.1 until
+//     it exits, and passes over a port another process has leased. A UDP
+//     socket does not get in the way of the TCP bind, it is shared by exactly
+//     those who share the TCP port (one network namespace, whatever the user,
+//     the container or the /tmp), and the kernel drops it with the process.
+//     A process that does not use this package is not held back by a lease.
 package testport
 
 import (
+	"errors"
 	"math/rand/v2"
 	"net"
 	"os"
@@ -47,20 +51,23 @@ const (
 )
 
 var (
-	mu    sync.Mutex
-	next  = -1 // the next candidate, as an even offset into the pool
-	given = map[int]struct{}{}
+	mu   sync.Mutex
+	next = -1 // the next candidate, as an even offset into the pool
+	// given holds the lease of each port handed out, open until the process
+	// exits.
+	given = map[int]net.PacketConn{}
 )
 
 // Address returns a 127.0.0.1 address that was free when it was chosen and
-// that this process hands out only once.
+// that is handed out only once, by this process or one running beside it.
 func Address(t testing.TB) string {
 	t.Helper()
 	return net.JoinHostPort("127.0.0.1", strconv.Itoa(Port(t, "127.0.0.1")))
 }
 
 // Port returns a port that was free on ip when it was chosen, as was the port
-// after it, and that this process hands out only once.
+// after it, and that is handed out only once, by this process or one running
+// beside it.
 func Port(t testing.TB, ip string) int {
 	t.Helper()
 	pairs := (poolEnd() - poolStart) / 2
@@ -76,13 +83,17 @@ func Port(t testing.TB, ip string) int {
 		if _, taken := given[port]; taken {
 			continue
 		}
-		if lastErr = free(ip, port); lastErr != nil {
+		// The lease comes first: a process that holds it may have the port
+		// unbound just now.
+		var held net.PacketConn
+		if held, lastErr = lease(port); lastErr != nil {
 			continue
 		}
-		if lastErr = free(ip, port+1); lastErr != nil {
+		if lastErr = errors.Join(free(ip, port), free(ip, port+1)); lastErr != nil {
+			_ = held.Close()
 			continue
 		}
-		given[port] = struct{}{}
+		given[port] = held
 		return port
 	}
 	if lastErr == nil {
@@ -90,6 +101,13 @@ func Port(t testing.TB, ip string) int {
 	}
 	t.Fatalf("testport: no free pair of ports on %s in %d-%d; the last one tried: %v", ip, poolStart, poolStart+2*pairs-1, lastErr)
 	return 0
+}
+
+// lease takes port for this process, and fails while another has it. Pairs
+// start at even offsets in every process, so the first port of a pair stands
+// for both.
+func lease(port int) (net.PacketConn, error) {
+	return net.ListenPacket("udp4", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 }
 
 // free reports whether port can be bound on ip right now.
