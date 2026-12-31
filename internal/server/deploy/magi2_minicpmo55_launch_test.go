@@ -100,21 +100,27 @@ func TestMiniCPMO55SpecsResolveOneClickLaunch(t *testing.T) {
 					t.Fatal(err)
 				}
 				gpus := 1
+				tp := 1
 				switch spec.Name {
 				case "bf16-vllm-ascend-910b-4x":
-					gpus = 4
-				case "bf16-vllm-hygon-k100-2x":
-					gpus = 2
+					gpus, tp = 4, 4
+				case "bf16-vllm-hygon-k100-2x",
+					"bf16-vllm-ppu-810e-tp2-throughput",
+					"int8-vllm-ppu-810e-tp2-throughput":
+					gpus, tp = 2, 2
+				case "int8-vllm-ppu-810e-tp1-dp2-throughput":
+					gpus, tp = 2, 1
 				}
 				vars := map[string]any{"GPU_COUNT": gpus}
 				if spec.Engine == "vllm" {
-					vars["TP_SIZE"] = gpus
+					vars["TP_SIZE"] = tp
 				}
 				launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
 					Engine:             engine,
 					Image:              spec.Image,
 					Entrypoint:         spec.Entrypoint,
 					PreStartScript:     spec.PreStartScript,
+					PreStartArgv:       spec.PreStartArgv,
 					PlacementVariables: vars,
 					Params: deploy.Params{
 						ModelPath:      "/model",
@@ -138,14 +144,14 @@ func TestMiniCPMO55SpecsResolveOneClickLaunch(t *testing.T) {
 					if !slices.Contains(argv, "--trust-remote-code") {
 						t.Errorf("vllm spec missing --trust-remote-code: %q", argv)
 					}
-					if launch.PreStartScript == "" {
-						t.Errorf("vllm spec missing pre_start_script: %s", spec.Name)
+					if launch.PreStartScript == "" && len(launch.PreStartArgv) == 0 {
+						t.Errorf("vllm spec missing pre_start_script/pre_start_argv: %s", spec.Name)
 					}
 				}
 			})
 		}
 	}
-	if found < 6 {
-		t.Fatalf("expected at least 6 openbmb/minicpm-o-5_5 specs, found %d", found)
+	if found < 10 {
+		t.Fatalf("expected at least 10 openbmb/minicpm-o-5_5 specs, found %d", found)
 	}
 }

@@ -11,6 +11,7 @@ model_config: {model_type: minicpmo, num_hidden_layers: 40, hidden_size: 2048, n
 kv_bytes_per_token:
   vllm: 20480
   sglang: 20480
+input_modalities: [text, image, audio, video]
 specs:
 - name: bf16-vllm-nvidia-general
   display_name_zh_cn: Ampere 及以上 · BF16 · 对话 (Chat)
@@ -242,6 +243,206 @@ specs:
     - type: openai.realtime
       endpoint: /v1/realtime
       mode: realtime
+# High-concurrency PPU-ZW810E BF16 & online W8A8 throughput profiles (integrated from PR #1545)
+- &dual_810e
+  name: bf16-vllm-ppu-810e-tp2-throughput
+  display_name_zh_cn: 810E 96G · BF16 · 2 卡 TP2
+  display_name_en: 810E 96G · BF16 · 2 cards TP2
+  scenario: throughput
+  engine: vllm
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1
+  weights:
+    quantization: bf16
+    sources:
+    - modelscope:
+        repo_id: OpenBMB/MiniCPM-o-5_5
+        revision: 384451faeb99da68c1fb375f9115c779769e4261
+  weight_bytes: 71889859420
+  gpus:
+    vendor: ppu
+    name: (^|[^A-Za-z0-9])(?:ZW[ _-]?)?810E([^A-Za-z0-9]|$)
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '262144'
+  - --max-num-seqs
+  - '128'
+  - --max-num-batched-tokens
+  - '32896'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --chat-template-content-format
+  - string
+  - --limit-mm-per-prompt
+  - '{"image":2,"audio":1,"video":0}'
+  - --block-size
+  - '1024'
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[1,2,4,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,192,256,384,512,768,1024,1536,2048,3072,4096,6144,8192,12288,16384,24576,32768,32896],"max_cudagraph_capture_size":32896}'
+  env:
+    OMP_NUM_THREADS: '6'
+    VLLM_USE_FLASHINFER_SAMPLER: '0'
+  pre_start_argv:
+  - python3
+  - /opt/gpuworks/minicpmo55/apply.py
+  assets:
+  - file: assets/minicpmo55.tar.gz
+    sha256: fb901db13d552008eda66619ffabede3c03f484cf5c7f214787cb70866dc306b
+    size_bytes: 7082
+    unpack_to: /opt/gpuworks/minicpmo55
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("requires two PPU-ZW810E devices on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("requires 96 GiB PPU-ZW810E devices")
+          return accept(gpu_memory_mib_per_device=88474, variables={"TP_SIZE": 2, "PP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+
+# The source remains BF16. SAIL converts language projections and experts during load.
+- &int8_810e
+  <<: *dual_810e
+  name: int8-vllm-ppu-810e-tp2-throughput
+  display_name_zh_cn: 810E 96G · W8A8 · 2 卡 TP2 · 加载时量化
+  display_name_en: 810E 96G · W8A8 · 2 cards TP2 · Quantize on load
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '262144'
+  - --max-num-seqs
+  - '512'
+  - --max-num-batched-tokens
+  - '33280'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --chat-template-content-format
+  - string
+  - --limit-mm-per-prompt
+  - '{"image":2,"audio":1,"video":0}'
+  - --block-size
+  - '1024'
+  - --performance-mode
+  - throughput
+  - --compilation-config
+  - '{"cudagraph_capture_sizes":[1,2,4,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,168,176,184,192,200,208,216,224,232,240,248,256,320,384,448,512,768,1024,1536,2048,3072,4096,6144,8192,12288,16384,24576,32768,32896,33280],"max_cudagraph_capture_size":33280}'
+  - --quantization
+  - 'bf16-to-int8'
+  - --hf-overrides
+  - '{"sail_quantization_recipe":"minicpmo55"}'
+  env:
+    OMP_NUM_THREADS: '6'
+    VLLM_USE_FLASHINFER_SAMPLER: '0'
+    VLLM_ENGINE_READY_TIMEOUT_S: '2700'
+    VLLM_SAIL_USE_TRITON_INT8_QUANT: '0'
+  pre_start_argv:
+  - python3
+  - /opt/gpuworks/minicpmo55/apply.py
+  - --w8a8
+
+- <<: *int8_810e
+  name: int8-vllm-ppu-810e-tp1-dp2-throughput
+  display_name_zh_cn: 810E 96G · W8A8 · 2 卡 DP2 · 加载时量化
+  display_name_en: 810E 96G · W8A8 · 2 cards DP2 · Quantize on load
+  args:
+  - --tensor-parallel-size
+  - '${TP_SIZE}'
+  - --data-parallel-size
+  - '2'
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '262144'
+  - --max-num-seqs
+  - '512'
+  - --max-num-batched-tokens
+  - '16896'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --chat-template-content-format
+  - string
+  - --limit-mm-per-prompt
+  - '{"image":2,"audio":1,"video":0}'
+  - --block-size
+  - '1024'
+  - --performance-mode
+  - throughput
+  - --compilation-config
+  - &graph_16896 '{"cudagraph_capture_sizes":[1,2,4,8,16,24,32,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,168,176,184,192,200,208,216,224,232,240,248,256,320,384,448,512,768,1024,1536,2048,3072,4096,6144,8192,12288,16384,16512,16640,16896],"max_cudagraph_capture_size":16896}'
+  - --quantization
+  - 'bf16-to-int8'
+  - --hf-overrides
+  - '{"sail_quantization_recipe":"minicpmo55"}'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 2:
+              return reject("requires two PPU-ZW810E devices on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("requires 96 GiB PPU-ZW810E devices")
+          return accept(gpu_memory_mib_per_device=88474, variables={"TP_SIZE": 1, "PP_SIZE": 1, "SP_DEGREE": 1})
+
+# Run two single-card replicas to use a pair without synchronizing MoE layers.
+- <<: *int8_810e
+  name: int8-vllm-ppu-810e-replicas-throughput
+  display_name_zh_cn: 810E 96G · W8A8 · 独立副本 · 推荐每副本 1 卡
+  display_name_en: 810E 96G · W8A8 · Replicas · 1 card per replica recommended
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '262144'
+  - --max-num-seqs
+  - '384'
+  - --max-num-batched-tokens
+  - '16896'
+  - --gpu-memory-utilization
+  - '0.92'
+  - --enable-prefix-caching
+  - --enable-prompt-tokens-details
+  - --chat-template-content-format
+  - string
+  - --limit-mm-per-prompt
+  - '{"image":2,"audio":1,"video":0}'
+  - --block-size
+  - '1024'
+  - --performance-mode
+  - throughput
+  - --compilation-config
+  - *graph_16896
+  - --quantization
+  - 'bf16-to-int8'
+  - --hf-overrides
+  - '{"sail_quantization_recipe":"minicpmo55"}'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count < 1 or 16 % gpu.count != 0:
+              return reject("TP must divide 16 attention heads on one node")
+          if gpu.min_memory_gib < 90:
+              return reject("requires 96 GiB PPU-ZW810E devices")
+          return accept(gpu_memory_mib_per_device=90440, variables={"TP_SIZE": gpu.count, "PP_SIZE": 1, "SP_DEGREE": 1})
+
 - name: bf16-vllm-ascend-910b-4x
   display_name_zh_cn: 910B (A2) · BF16 · 4 卡 · TP4+EP4
   display_name_en: Ascend 910B (A2) · BF16 · 4 NPUs · TP4+EP4
@@ -367,4 +568,3 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
-input_modalities: [text, image, audio, video]

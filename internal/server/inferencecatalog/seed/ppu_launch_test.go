@@ -297,6 +297,7 @@ type ppuTopologyExpectation struct {
 	reject  []int
 	tp      int
 	pp      int
+	dp      int
 	ppInArg bool
 }
 
@@ -305,6 +306,9 @@ type ppuTopologyExpectation struct {
 // grows a wildcard would silently publish a TP4-proved checkpoint as "any
 // count", which is the defect these profiles exist to prevent.
 var ppuFixedTopologyProfiles = []ppuTopologyExpectation{
+	{model: "openbmb/minicpm-o-5_5", spec: "bf16-vllm-ppu-810e-tp2-throughput", count: 2, reject: []int{1, 4, 8}, tp: 2, pp: 1},
+	{model: "openbmb/minicpm-o-5_5", spec: "int8-vllm-ppu-810e-tp2-throughput", count: 2, reject: []int{1, 4, 8}, tp: 2, pp: 1},
+	{model: "openbmb/minicpm-o-5_5", spec: "int8-vllm-ppu-810e-tp1-dp2-throughput", count: 2, reject: []int{1, 4, 8}, tp: 1, pp: 1, dp: 2},
 	{model: "qwen/qwen3-235b-a22b-instruct-2507", spec: "bf16-vllm-ppu-tp8-ac9c66cc", count: 8, reject: []int{1, 2, 4}, tp: 8, pp: 1},
 	{model: "qwen/qwen3.5-397b-a17b", spec: "int4-vllm-ppu-tp4-df333de3", count: 4, reject: []int{1, 2, 8}, tp: 4, pp: 1},
 	{model: "poolside/laguna-s-2.1", spec: "int4-vllm-ppu-tp2-a6977d07", count: 2, reject: []int{1, 4, 8}, tp: 2, pp: 1},
@@ -337,18 +341,121 @@ func catalogSpec(t *testing.T, modelID, specName string) (inferencecatalog.Infer
 // topology reason rather than a capacity one.
 func ppuResolve(t *testing.T, spec inferencecatalog.InferenceSpec, count int) placement.Result {
 	t.Helper()
+	const memoryGiB = 96
 	names := make([]string, count)
 	memories := make([]float64, count)
 	for index := range names {
-		names[index], memories[index] = ppuDeviceName, 96
+		names[index], memories[index] = ppuDeviceName, memoryGiB
 	}
 	result, err := placement.Resolve(context.Background(), spec.Placement.Resolver, placement.GPU{
-		Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: 64,
+		Count: count, Vendor: spec.GPUs.Vendor, Names: names, MemoriesGiB: memories, MinMemoryGiB: memoryGiB,
 	})
 	if err != nil {
 		t.Fatalf("%s/%s count=%d: %v", spec.Name, spec.GPUs.Vendor, count, err)
 	}
 	return result
+}
+
+func TestMiniCPMO55PPUTensorParallel(t *testing.T) {
+	_, spec := catalogSpec(t, "openbmb/minicpm-o-5_5", "int8-vllm-ppu-810e-replicas-throughput")
+	engine, err := deploy.SelectEngine(spec.Engine)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ppuResolve(t, spec, 3).Reason == "" {
+		t.Fatal("TP3 cannot split 16 attention heads")
+	}
+	for _, cards := range []int{1, 2, 4} {
+		t.Run(strconv.Itoa(cards), func(t *testing.T) {
+			placement := ppuResolve(t, spec, cards)
+			if placement.Reason != "" || placement.Variables["TP_SIZE"] != int64(cards) {
+				t.Fatalf("unexpected TP placement: %+v", placement)
+			}
+			launch, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
+				Engine: engine,
+				Params: deploy.Params{
+					ModelPath: "/model", APIPort: 30000, TensorParallel: cards,
+					TemplateArgs: spec.Args, TemplateEnv: spec.Env,
+				},
+				PlacementVariables: placement.Variables,
+				APIContract:        spec.API,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			for flag, want := range map[string]string{
+				"--tensor-parallel-size":   strconv.Itoa(cards),
+				"--max-num-seqs":           "384",
+				"--max-num-batched-tokens": "16896",
+				"--gpu-memory-utilization": "0.92",
+			} {
+				if commandFlagCount(launch.Argv, flag) != 1 || commandFlagValue(launch.Argv, flag) != want {
+					t.Errorf("expected %s %s once in %v", flag, want, launch.Argv)
+				}
+			}
+			var graph struct {
+				Sizes []int `json:"cudagraph_capture_sizes"`
+				Max   int   `json:"max_cudagraph_capture_size"`
+			}
+			if err := json.Unmarshal([]byte(commandFlagValue(launch.Argv, "--compilation-config")), &graph); err != nil {
+				t.Fatal(err)
+			}
+			if len(graph.Sizes) == 0 || graph.Max != 16896 || slices.Max(graph.Sizes) != 16896 {
+				t.Errorf("graph must cover the 16896-token budget: %+v", graph)
+			}
+		})
+	}
+}
+
+func TestMiniCPMO55PPUCapacity(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		onlineINT8 bool
+	}{
+		{"bf16-vllm-ppu-810e-tp2-throughput", false},
+		{"int8-vllm-ppu-810e-tp2-throughput", true},
+		{"int8-vllm-ppu-810e-tp1-dp2-throughput", true},
+		{"int8-vllm-ppu-810e-replicas-throughput", true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			_, spec := catalogSpec(t, "openbmb/minicpm-o-5_5", tc.name)
+			for _, gpu := range []placement.GPU{
+				{Count: 2, NNodes: 1, MinMemoryGiB: 64},
+				{Count: 2, NNodes: 2, MinMemoryGiB: 96},
+			} {
+				result, err := placement.Resolve(t.Context(), spec.Placement.Resolver, gpu)
+				if err != nil || result.Reason == "" {
+					t.Fatalf("expected rejection for %+v, got %+v, err=%v", gpu, result, err)
+				}
+			}
+			if !containsArgumentPair(spec.Args, "--max-model-len", "262144") ||
+				!containsArgumentPair(spec.Args, "--chat-template-content-format", "string") {
+				t.Fatal("MiniCPM-o needs its native context and string media placeholders")
+			}
+			if slices.Contains(spec.PreStartArgv, "--w8a8") != tc.onlineINT8 {
+				t.Fatalf("unexpected pre-start arguments: %v", spec.PreStartArgv)
+			}
+			if !tc.onlineINT8 {
+				if slices.Contains(spec.Args, "--quantization") || slices.Contains(spec.Args, "--hf-overrides") {
+					t.Fatal("BF16 must not enable online conversion")
+				}
+				return
+			}
+			// A cold DP2 launch can outlast vLLM's default 600-second wait.
+			if spec.Env["VLLM_ENGINE_READY_TIMEOUT_S"] != "2700" {
+				t.Fatal("online conversion needs the extended engine startup budget")
+			}
+			var overrides struct {
+				Recipe string `json:"sail_quantization_recipe"`
+			}
+			if err := json.Unmarshal([]byte(commandFlagValue(spec.Args, "--hf-overrides")), &overrides); err != nil {
+				t.Fatal(err)
+			}
+			if !containsArgumentPair(spec.Args, "--quantization", "bf16-to-int8") || overrides.Recipe != "minicpmo55" {
+				t.Fatal("W8A8 must use the MiniCPM-o loading recipe")
+			}
+		})
+	}
 }
 
 func TestPPUFixedTopologyProfilesAcceptOnlyTheirProvedCardCount(t *testing.T) {
@@ -391,8 +498,7 @@ func TestPPUFixedTopologyProfilesLaunchTheProvedTopology(t *testing.T) {
 				Engine: engine,
 				Params: deploy.Params{
 					ModelPath: "/model", APIPort: 30000,
-					// The scheduler assigns exactly the GPUs the resolver demanded,
-					// so the local tensor parallel degree is their count.
+					// The scheduler supplies the allocation. The recipe may split it across replicas.
 					TensorParallel: expected.count, TemplateArgs: spec.Args, TemplateEnv: spec.Env,
 				},
 				PlacementVariables: accepted.Variables,
@@ -411,6 +517,13 @@ func TestPPUFixedTopologyProfilesLaunchTheProvedTopology(t *testing.T) {
 			}
 			if count := commandFlagCount(command, "--tensor-parallel-size"); count != 1 {
 				t.Errorf("%s has %d --tensor-parallel-size flags, want 1: %v", spec.Name, count, command)
+			}
+			if expected.dp > 1 {
+				got := commandFlagValue(command, "--data-parallel-size")
+				count := commandFlagCount(command, "--data-parallel-size")
+				if got != strconv.Itoa(expected.dp) || count != 1 {
+					t.Errorf("%s launched --data-parallel-size %q (%d flags), want %d once: %v", spec.Name, got, count, expected.dp, command)
+				}
 			}
 			got := commandFlagValue(command, "--pipeline-parallel-size")
 			count := commandFlagCount(command, "--pipeline-parallel-size")
