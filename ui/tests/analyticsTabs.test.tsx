@@ -57,7 +57,13 @@ const choose = (user: ReturnType<typeof userEvent.setup>, name: string) => user.
 const last = <T,>(list: T[]) => list[list.length - 1];
 // The chart's current ECharts option: what is drawn, without a canvas to look at.
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-const option = (label: string): any => getInstanceByDom(screen.getByRole("img", { name: label }) as HTMLElement)!.getOption();
+const option = (label: string): any => {
+  const config = getInstanceByDom(screen.getByRole("img", { name: label }))?.getOption();
+  if (!config) throw new Error(`Chart not ready: ${label}`);
+  return config;
+};
+// Stat cards can appear before EChart's effects initialize the chart and set its option.
+const initialOption = (label: string) => waitFor(() => option(label));
 const bodyRows = () => [...document.querySelectorAll("tbody tr[data-row-key]")] as HTMLElement[];
 const rowNamed = (text: string) => {
   const row = bodyRows().find((r) => r.textContent!.includes(text));
@@ -176,7 +182,7 @@ test("the input and output views of the chart plot the cache split and the think
   stub();
   const user = mount("/analytics/usage");
   await ready("requests");
-  const input = option(a.usage.chart.aria);
+  const input = await initialOption(a.usage.chart.aria);
   assert.deepEqual(input.series.map((s: { name: string }) => s.name), [a.usage.chart.cached, a.usage.chart.uncached]);
   assert.equal(input.series[0].data.length, 15);
   const d = fx.usageToday();
@@ -193,7 +199,7 @@ test("buckets filled in from the request log are shaded in the chart", async () 
   stub();
   mount("/analytics/usage");
   await ready("requests");
-  const area = option(a.usage.chart.aria).series[0].markArea;
+  const area = (await initialOption(a.usage.chart.aria)).series[0].markArea;
   assert.ok(area, "a shaded area");
   assert.deepEqual(area.data[0].map((p: { xAxis: number }) => p.xAxis), [-0.5, 1.5], "the two buckets before live accumulation began");
 });
@@ -244,12 +250,12 @@ test("the outcome chart sits above the first-token chart, which leaves a gap whe
   const charts = screen.getAllByRole("img").map((el) => el.getAttribute("aria-label"));
   const at = (label: string) => charts.indexOf(label);
   assert.ok(at(a.quality.chart.resultsAria) >= 0 && at(a.quality.chart.resultsAria) < at(a.quality.chart.ttftAria), String(charts));
-  const ttft = option(a.quality.chart.ttftAria);
+  const ttft = await initialOption(a.quality.chart.ttftAria);
   assert.deepEqual(ttft.series.map((s: { name: string }) => s.name), [a.quality.chart.ttftP50, a.quality.chart.ttftP95]);
   assert.equal(ttft.series[0].data[3], null);
   assert.equal(ttft.series[0].data[0], 0.5);
   assert.equal(ttft.series[1].data[0], 1.5);
-  const outcomes = option(a.quality.chart.resultsAria);
+  const outcomes = await initialOption(a.quality.chart.resultsAria);
   assert.equal(outcomes.color[outcomes.series.findIndex((s: { name: string }) => s.name === a.quality.outcome.completed)], resolveColor(colors.success, "light"));
   assert.equal(outcomes.color[outcomes.series.findIndex((s: { name: string }) => s.name === a.quality.outcome.interrupted)], resolveColor(colors.warning, "light"));
   assert.equal(outcomes.color[outcomes.series.findIndex((s: { name: string }) => s.name === a.quality.outcome.error)], resolveColor(colors.danger, "light"));
@@ -353,7 +359,8 @@ test("the GPU tab marks a deleted node's rows and leaves it out of the node filt
   const kept = rowNamed("6000*4");
   assert.ok(within(kept).queryByText(a.gpus.table.nodeDeleted) === null);
   assert.ok(within(kept).getByText(i18n.t("analytics:gpus.table.removedCount", { count: 1 })));
-  assert.deepEqual(option(a.gpus.chart.aria).yAxis[0].data, ["6000*4", i18n.t("analytics:gpus.chart.deletedRow", { label: "gone-node" })]);
+  const chart = await initialOption(a.gpus.chart.aria);
+  assert.deepEqual(chart.yAxis[0].data, ["6000*4", i18n.t("analytics:gpus.chart.deletedRow", { label: "gone-node" })]);
   const user = userEvent.setup();
   await user.click(screen.getByRole("combobox", { name: a.gpus.filters.labels }));
   await waitFor(() => assert.ok(screen.getAllByText(/6000\*4/).length > 1, "the live node is a choice"));
@@ -365,7 +372,7 @@ test("switching the heat map between utilization, power, temperature and memory 
   const user = mount("/analytics/gpus");
   await ready("cards");
   assert.equal(calls.gpus[0].metric, "util");
-  const util = option(a.gpus.chart.aria);
+  const util = await initialOption(a.gpus.chart.aria);
   assert.deepEqual([util.visualMap[0].min, util.visualMap[0].max], [0, 100]);
   // Cells without samples are left out so they stay blank.
   assert.equal(util.series[0].data.length, 6);
@@ -530,7 +537,7 @@ test("the GPU hours table has a row per deployment and card model, dashes for wh
   const total = document.querySelector("tfoot")!;
   assert.ok(total.textContent!.includes("88.0"));
   assert.ok(total.textContent!.includes("275.0"));
-  const chart = option(a.gpuTime.chart.aria);
+  const chart = await initialOption(a.gpuTime.chart.aria);
   assert.deepEqual(chart.series.map((s: { name: string }) => s.name), ["glm-5-3-flash-nvfp4", "qwen3-32b"]);
   assert.deepEqual(chart.series[0].data, [20, 20, 20, 20]);
 });
@@ -569,7 +576,8 @@ test("compute containers have one row, stay out of the hours per token, and are 
   await ready("hours");
   assert.ok(stat("hours").getByText("100.0"));
   assert.ok(stat("perMillion").getByText("275.0"));
-  assert.ok(option(a.gpuTime.chart.aria).series.some((s: { name: string }) => s.name === a.names.computeContainers));
+  const chart = await initialOption(a.gpuTime.chart.aria);
+  assert.ok(chart.series.some((s: { name: string }) => s.name === a.names.computeContainers));
   const byAccount = within(await screen.findByRole("table", { name: a.gpuTime.accounts.title }));
   assert.ok(byAccount.getByText("ann"));
   assert.ok(byAccount.getByText(a.names.noOwner));
