@@ -102,7 +102,4 @@ func initializeEnrollmentOnStore(ctx context.Context, cfg Config, st *store.Stor
 	return bundle.info, bundle, nil
 }
 
-var (
-	writeEnrollmentFile     = liveexpand.WritePrivateFile
-	syncEnrollmentDirectory = liveexpand.SyncDir
-)
+var writeEnrollmentFile, syncEnrollmentDirectory = liveexpand.WritePrivateFile, liveexpand.SyncDir

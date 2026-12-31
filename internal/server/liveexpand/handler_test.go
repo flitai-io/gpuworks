@@ -159,3 +159,41 @@ func TestWriteBackupImageAndListenerCovers(t *testing.T) {
 		t.Fatalf("StatusError unwrap failed")
 	}
 }
+
+func TestPostJSONErrorUnwrapsErrUnavailableAndPreservesParams(t *testing.T) {
+	ctx := t.Context()
+	dir := t.TempDir()
+	euid := uint32(os.Geteuid())
+	mux := http.NewServeMux()
+	mux.HandleFunc("/unavailable", func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusConflict, ErrorBody{
+			Code:  "LIVE_EXPAND_UNAVAILABLE",
+			Error: "single-member database unavailable",
+		})
+	})
+	mux.HandleFunc("/params", func(w http.ResponseWriter, _ *http.Request) {
+		WriteJSON(w, http.StatusForbidden, ErrorBody{
+			Code:   "ADMIN_SESSION_USER_REFUSED",
+			Error:  "account is locked",
+			Params: map[string]any{"reason": "locked"},
+		})
+	})
+	srv, err := StartPeerCredServer(dir, SocketName, func(uid uint32) bool { return uid == euid }, mux, 5*time.Second, nil)
+	if err != nil {
+		t.Fatalf("StartPeerCredServer: %v", err)
+	}
+	defer srv.Close()
+
+	var out map[string]any
+	err = PostJSON(ctx, dir, "/unavailable", 5*time.Second, struct{}{}, &out)
+	var se *StatusError
+	if !errors.Is(err, ErrUnavailable) || !errors.As(err, &se) || se.Code != "LIVE_EXPAND_UNAVAILABLE" || se.Status != http.StatusConflict {
+		t.Fatalf("PostJSON(/unavailable) err = %v (se=%+v), want ErrUnavailable + StatusError(409, LIVE_EXPAND_UNAVAILABLE)", err, se)
+	}
+
+	err = PostJSON(ctx, dir, "/params", 5*time.Second, struct{}{}, &out)
+	se = nil
+	if !errors.As(err, &se) || se.Code != "ADMIN_SESSION_USER_REFUSED" || se.Status != http.StatusForbidden || se.Params["reason"] != "locked" {
+		t.Fatalf("PostJSON(/params) err = %v (se=%+v), want Params[reason]=locked", err, se)
+	}
+}

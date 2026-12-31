@@ -30,7 +30,7 @@ func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *bus
 	a.proxy.StopHolding()
 	a.stopLeaderEventStreams()
 	a.lnMu.Lock()
-	a.markListenersClosing()
+	a.setListenersClosing(true)
 	a.lnMu.Unlock()
 	shutCtx, cancel := context.WithTimeout(context.Background(), httpShutdownGrace)
 	defer cancel()
@@ -63,7 +63,7 @@ func (a *App) clearListeners(lns []*trackingListener) {
 	closeAll(lns)
 	a.lnMu.Lock()
 	a.lns = nil
-	a.resetListenersClosing()
+	a.setListenersClosing(false)
 	a.lnMu.Unlock()
 }
 

@@ -91,7 +91,9 @@ func (a *App) activateLiveMemberRuntime(runCtx context.Context, r *memberRuntime
 		if retErr == nil {
 			return
 		}
-		a.liveEnrollment.Store(nil)
+		if prev := a.liveEnrollment.Swap(nil); prev != nil {
+			a.materials.ReleaseService(prev.materialReceiver)
+		}
 		r.liveBundle.Store(nil)
 		r.liveGen.Store(nil)
 		if r.forward != nil {
@@ -130,6 +132,9 @@ func (a *App) activateLiveMemberRuntime(runCtx context.Context, r *memberRuntime
 		if ep := r.ensureEntryProofResponder(r.gate, a.proxyTrust); ep != nil {
 			r.forward.liveEntryProof.Store(ep)
 		}
+	}
+	if a.ctrl != nil {
+		a.ctrl.Orders().RequireTerm()
 	}
 	_ = a.store.RefreshConfirmedClusterMembership(runCtx)
 	a.refreshAccessAddressChecker(a.store, a.ha)

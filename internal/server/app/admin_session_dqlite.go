@@ -49,6 +49,13 @@ var (
 
 type adminSessionServer = liveexpand.PeerCredServer
 
+func (a *App) memberAdminLabel() string {
+	if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {
+		return fmt.Sprintf("%d", route.ID)
+	}
+	return a.cfg.DataDir
+}
+
 func startAdminSessionServer(dataDir string, st *store.Store, memberLabel string, closure func() *messages.Refusal, log *slog.Logger) (adminSessionServer, error) {
 	return startAdminSessionServerWithExpand(dataDir, st, func() string { return memberLabel }, nil, closure, nil, log)
 }

@@ -20,9 +20,12 @@ import (
 	_ "github.com/glebarez/go-sqlite"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/liveexpand"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
@@ -294,6 +297,10 @@ func TestLiveExpandFailedActivationKeepsReadyzAndEntryProofHealthy(t *testing.T)
 		t.Fatalf("failed activation left forward live pointers populated: readiness=%v entryProof=%v",
 			rt.forward.liveReadiness.Load() != nil, rt.forward.liveEntryProof.Load() != nil)
 	}
+	if a.currentMaterialDigests() != nil || a.materials.CurrentHolders() != nil {
+		t.Fatalf("failed activation leaked material service: digests=%v holders=%v",
+			a.currentMaterialDigests() != nil, a.materials.CurrentHolders() != nil)
+	}
 	resp, err := http.Get("http://" + httpAddr + "/api/v1/readyz")
 	if err != nil {
 		t.Fatalf("GET /api/v1/readyz after failed activation: %v", err)
@@ -302,6 +309,21 @@ func TestLiveExpandFailedActivationKeepsReadyzAndEntryProofHealthy(t *testing.T)
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("/api/v1/readyz after failed activation = %d, want 200", resp.StatusCode)
 	}
+}
+
+func TestMemberRuntimeStartStopWithNilAdminSocketDoesNotPanic(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	r := &memberRuntime{}
+	a := &App{store: st, log: slog.New(slog.DiscardHandler)}
+	stop, err := r.start(t.Context(), a, make(chan error, 1))
+	if err != nil {
+		t.Fatalf("memberRuntime.start with empty DataDir: %v", err)
+	}
+	stop()
 }
 
 func TestStandbyMemberForwardBlocksReadyzEntryProofAndAgentConnect(t *testing.T) {

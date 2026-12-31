@@ -90,9 +90,8 @@ func (a *App) currentMaterialCompletion() *materials.Completion {
 func (a *App) activeEnrollment() *enrollmentServer {
 	return loadOrFallback(&a.liveEnrollment, a.enrollment)
 }
-func (m *memberState) markListenersClosing()  { m.lnsClosing = true }
-func (m *memberState) resetListenersClosing() { m.lnsClosing = false }
-func (m *memberState) waitLiveListeners()     { m.liveLnsWG.Wait() }
+func (m *memberState) setListenersClosing(v bool) { m.lnsClosing = v }
+func (m *memberState) waitLiveListeners()         { m.liveLnsWG.Wait() }
 
 func loadOrFallback[T any](live *atomic.Pointer[T], fallback *T) *T {
 	if v := live.Load(); v != nil {

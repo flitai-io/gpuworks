@@ -5,7 +5,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -389,14 +388,8 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	}
 	var adminSock adminSessionServer
 	if a.cfg.DataDir != "" && (a.activeEnrollment() != nil || a.store.SingleMemberDatabaseState().Present) {
-		memberLabel := func() string {
-			if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {
-				return fmt.Sprintf("%d", route.ID)
-			}
-			return a.cfg.DataDir
-		}
 		var sockErr error
-		adminSock, sockErr = startAdminSessionServerWithExpand(a.cfg.DataDir, a.store, memberLabel, r.clusterMember, r.managementClosure, a.liveExpandHooks(ctx, r, failed), a.log)
+		adminSock, sockErr = startAdminSessionServerWithExpand(a.cfg.DataDir, a.store, a.memberAdminLabel, r.clusterMember, r.managementClosure, a.liveExpandHooks(ctx, r, failed), a.log)
 		if sockErr != nil {
 			stopLoops()
 			return nil, sockErr
@@ -404,7 +397,9 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	}
 	stopHeadroom := r.startStorageHeadroom(ctx, a)
 	return func() {
-		_ = adminSock.Close()
+		if adminSock != nil {
+			_ = adminSock.Close()
+		}
 		r.liveStops.StopAll()
 		stopHeadroom()
 		stopLoops()

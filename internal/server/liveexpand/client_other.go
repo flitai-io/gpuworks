@@ -4,7 +4,10 @@ package liveexpand
 
 import (
 	"context"
+	"errors"
+	"io"
 	"net/http"
+	"os"
 	"time"
 )
 
@@ -31,4 +34,14 @@ func Promote(context.Context, string, PromoteRequest) (PromoteResponse, error) {
 // PostAdminSocketJSON is only supported on Linux.
 func PostAdminSocketJSON(context.Context, string, string, string, time.Duration, any) (int, []byte, bool, error) {
 	return 0, nil, true, ErrUnavailable
+}
+
+// PostJSON is only supported on Linux.
+func PostJSON(context.Context, string, string, time.Duration, any, any) error {
+	return ErrUnavailable
+}
+
+// IsSocketAbsent reports whether err indicates the admin socket is absent.
+func IsSocketAbsent(err error) bool {
+	return errors.Is(err, os.ErrNotExist) || errors.Is(err, io.EOF)
 }
