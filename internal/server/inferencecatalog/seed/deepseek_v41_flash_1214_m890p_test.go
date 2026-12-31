@@ -74,12 +74,8 @@ func TestDeepSeekV41Flash1214M890P(t *testing.T) {
 			if res.Reason != "" || res.Variables["TP_SIZE"] != int64(8) {
 				t.Fatalf("unexpected M890P placement: %+v", res)
 			}
-			if specName == "fp8-sglang-ppu-m890p-dp8-dspark-1m" {
-				if res.GPUMemoryMiBPerDevice != 108544 {
-					t.Fatalf("expected measured 108544 MiB per card on DP8, got %d", res.GPUMemoryMiBPerDevice)
-				}
-			} else if res.GPUMemoryMiBPerDevice != 0 {
-				t.Fatalf("unmeasured TP8+CP8 variant must not override weight estimate, got %d", res.GPUMemoryMiBPerDevice)
+			if res.GPUMemoryMiBPerDevice != 0 {
+				t.Fatalf("expected the resident weight estimate, got %d MiB", res.GPUMemoryMiBPerDevice)
 			}
 
 			materialized, err := deploy.Materialize(deploy.MaterializeInput{
