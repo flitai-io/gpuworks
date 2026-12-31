@@ -162,15 +162,17 @@ afterEach(() => {
 });
 
 test("Realtime playground opens the declared WebSocket route and sends validated JSON events", async () => {
+  const user = userEvent.setup();
   renderAt(<RealtimePage catalog={catalog} />, "/playground/realtime");
-  await userEvent.setup().click(screen.getByRole("button", { name: "Connect" }));
+  await user.click(screen.getByRole("tab", { name: "Protocol" }));
+  await user.click(screen.getByRole("button", { name: "Connect" }));
   const socket = WebSocketStub.instances[0];
   assert.equal(socket.url, "ws://localhost/api/v1/playground/v1/realtime?model=realtime-model");
-  socket.open();
+  act(() => { socket.open(); });
   assert.equal((await screen.findAllByText("Connected")).length, 2);
-  await userEvent.setup().click(screen.getByRole("button", { name: "Send Event" }));
-    assert.deepEqual(socket.sent, ['{"type":"session.update","model":"realtime-model","session":{}}']);
-  socket.onmessage?.({ data: '{"type":"session.created"}' });
+  await user.click(screen.getByRole("button", { name: "Send Event" }));
+  assert.deepEqual(socket.sent, ['{"type":"session.update","model":"realtime-model","session":{}}']);
+  act(() => { socket.onmessage?.({ data: '{"type":"session.created"}' }); });
   assert.ok(await screen.findByText(/session\.created/));
 });
 
@@ -1096,7 +1098,7 @@ test("Playground page matches template query parameters to a catalog model", asy
   await waitFor(() => assert.equal(screen.getByTestId("location").textContent, "/playground/chat?template_id=42&spec_source=builtin&spec=default&model=matched-template-model"));
 });
 
-test("Realtime playground handles empty state, invalid JSON errors, binary/error events, disconnect, and model switching", async () => {
+test("Realtime playground handles empty state, protocol JSON debug, binary/error events, disconnect, and model switching", async () => {
   const user = userEvent.setup();
   const emptyView = renderAt(<RealtimePage catalog={{ ...catalog, models: [] }} />, "/playground/realtime");
   assert.ok(screen.getByText("No deployed model declares a realtime API"));
@@ -1110,6 +1112,9 @@ test("Realtime playground handles empty state, invalid JSON errors, binary/error
     ],
   };
   renderAt(<><FeedbackHost /><RealtimePage catalog={twoRealtime} /></>, "/playground/realtime");
+
+  // Switch to Protocol view to exercise raw JSON debugging.
+  await user.click(screen.getByRole("tab", { name: "Protocol" }));
 
   const sendButton = () => screen.getByRole("button", { name: "Send Event" }) as HTMLButtonElement;
   assert.equal(sendButton().disabled, true);
@@ -1149,6 +1154,78 @@ test("Realtime playground handles empty state, invalid JSON errors, binary/error
   assert.ok(screen.getByRole("button", { name: "Connect" }));
   assert.ok(screen.getByText("Disconnected"));
   assert.equal((await screen.findAllByText(/Disconnected/)).length, 2);
+});
+
+test("Realtime voice view streams uploaded WAV audio, renders transcript deltas, interrupts replies, and gates camera by modality", async () => {
+  const user = userEvent.setup();
+  const omniModel = {
+    ...model("omni-voice", [{ ...operation("openai.realtime", "/v1/realtime", "realtime", "websocket", "realtime"), request_encodings: ["websocket"] }]),
+    input_modalities: ["text", "audio", "video"],
+  };
+  const audioOnlyModel = {
+    ...model("audio-only-voice", [{ ...operation("openai.realtime", "/v1/realtime", "realtime", "websocket", "realtime"), request_encodings: ["websocket"] }]),
+    input_modalities: ["text", "audio"],
+  };
+  renderAt(<><FeedbackHost /><RealtimePage catalog={{ ...catalog, models: [omniModel, audioOnlyModel] }} /></>, "/playground/realtime");
+
+  // Camera control appears for video-capable model and hides for audio-only model.
+  assert.ok(screen.getByRole("button", { name: "Camera (1 fps)" }));
+
+  // Build a tiny 0.1s 24 kHz PCM16 mono WAV file and upload it while disconnected.
+  const wavBuf = new ArrayBuffer(44 + 2400 * 2);
+  const view = new DataView(wavBuf);
+  const writeStr = (off: number, s: string) => { for (let i = 0; i < s.length; i++) view.setUint8(off + i, s.charCodeAt(i)); };
+  writeStr(0, "RIFF");
+  view.setUint32(4, 36 + 2400 * 2, true);
+  writeStr(8, "WAVE");
+  writeStr(12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true);
+  view.setUint32(24, 24000, true);
+  view.setUint32(28, 48000, true);
+  view.setUint16(32, 2, true);
+  view.setUint16(34, 16, true);
+  writeStr(36, "data");
+  view.setUint32(40, 2400 * 2, true);
+  const wavFile = new dom.window.File([wavBuf], "hello.wav", { type: "audio/wav" });
+  Object.defineProperty(wavFile, "arrayBuffer", { value: async () => wavBuf });
+
+  const fileInput = document.querySelector('input[type="file"]') as HTMLInputElement;
+  await user.upload(fileInput, wavFile);
+
+  const socket = WebSocketStub.instances[0];
+  assert.equal(socket.url, "ws://localhost/api/v1/playground/v1/realtime?model=omni-voice");
+  act(() => {
+    socket.open();
+    socket.onmessage?.({ data: JSON.stringify({ type: "session.created" }) });
+  });
+  assert.equal(JSON.parse(socket.sent[0]).type, "session.update");
+
+  act(() => {
+    socket.onmessage?.({ data: JSON.stringify({ type: "session.updated" }) });
+  });
+  const sentTypes = socket.sent.map((item) => JSON.parse(item).type);
+  assert.ok(sentTypes.includes("input_audio_buffer.append"));
+  assert.ok(sentTypes.includes("input_audio_buffer.commit"));
+  assert.ok(sentTypes.includes("response.create"));
+  assert.ok(await screen.findByText(/Sent WAV hello\.wav/));
+
+  act(() => {
+    socket.onmessage?.({ data: JSON.stringify({ type: "response.created" }) });
+    socket.onmessage?.({ data: JSON.stringify({ type: "response.text.delta", delta: "Hello " }) });
+    socket.onmessage?.({ data: JSON.stringify({ type: "response.audio_transcript.delta", delta: "world!" }) });
+  });
+  assert.ok(await screen.findByText("Hello world!"));
+
+  await user.click(screen.getByRole("button", { name: "Interrupt" }));
+  assert.equal(JSON.parse(socket.sent[socket.sent.length - 1]).type, "response.cancel");
+  assert.ok(await screen.findByText("Interrupted current reply"));
+
+  // Switch to audio-only model: camera button disappears.
+  await user.click(screen.getByRole("combobox", { name: "Select a realtime model" }));
+  await user.click(await screen.findByRole("option", { name: "audio-only-voice" }));
+  await waitFor(() => assert.equal(screen.queryByRole("button", { name: "Camera (1 fps)" }), null));
 });
 
 test("RequestDrawer preserves unsaved edits across parent re-renders, resets after cancel, supports presets, OpenAPI skeleton, and submit", async () => {
