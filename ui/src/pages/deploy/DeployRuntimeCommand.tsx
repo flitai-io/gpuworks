@@ -48,7 +48,7 @@ export default function DeployRuntimeCommand({
   // the top-level command fields already describe only the first decode
   // instance.
   const pdLaunches: PdLaunch[] =
-    result?.pd?.roles.flatMap((role) =>
+    result?.pd?.roles?.flatMap((role) =>
       role.units.flatMap((unit, index) =>
         [unit, ...(unit.followers || [])].map((rank) => ({
           ...rank,

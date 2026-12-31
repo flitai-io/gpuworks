@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"strings"
@@ -52,6 +53,15 @@ func TestPPUIPCRequiresPatchedImageBeforeCreationAndEdits(t *testing.T) {
 			errs := fieldErrorsOf(t, raw)
 			if len(errs) != 1 || errs[0].Field != "image" || errs[0].Code != code || errs[0].Params["image"] != tt.resolved || errs[0].Params["mode"] != "sglang-ppu-mooncake-ipc" {
 				t.Fatalf("image error = %+v", errs)
+			}
+			var preview struct {
+				Roles json.RawMessage `json:"roles"`
+			}
+			if err := json.Unmarshal(raw["pd"], &preview); err != nil {
+				t.Fatalf("PD preview = %s: %v", raw["pd"], err)
+			}
+			if got := string(preview.Roles); got != "[]" {
+				t.Fatalf("PD preview roles = %s, want [] for an early field error", got)
 			}
 			requireCreateRefusalWithoutDeployment(t, h, st, request, code)
 		})

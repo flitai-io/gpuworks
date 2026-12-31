@@ -64,3 +64,31 @@ test("a re-evaluation withholds the previous PD preview until its own answer lan
   assert.ok(preview.getByText("vllm serve /model --role decode"));
   assert.equal(preview.queryByText(deployLocale.catalog.evaluationPending), null);
 });
+
+test("a PD evaluation error without roles keeps the form editable and shows its field error", async () => {
+  stub("evaluate", async (payload: Record<string, unknown>) => {
+    const pd = (payload.placement as {
+      pd?: { mode: string; fallback?: string; kv_load_failure?: string };
+    } | undefined)?.pd;
+    if (!pd) return { ...baseAnswer };
+    return {
+      ...baseAnswer,
+      ok: false,
+      command: undefined,
+      errors: [{ field: "placement.pd", code: "PD_NODE_REQUIRED", params: { role: "decode" } }],
+      // An error after the server starts its PD preview can omit the roles
+      // (null on the wire). It must not reach PdPreview as a map target.
+      pd: { mode: pd.mode, fallback: pd.fallback, kv_load_failure: pd.kv_load_failure, roles: null },
+    };
+  });
+  await openDeployPage();
+  await choosePdTopology();
+
+  await screen.findByText(errorText("PD_NODE_REQUIRED", { role: "decode" }));
+  assert.equal(screen.queryByTestId("pd-preview"), null, "an answer without roles has no preview to render");
+  const tp = screen.getByRole("spinbutton", {
+    name: deployLocale.pd.tpAria.replace("{{role}}", deployLocale.pd.role.decode),
+  });
+  fireEvent.change(tp, { target: { value: "2" } });
+  assert.equal((tp as HTMLInputElement).value, "2");
+});
