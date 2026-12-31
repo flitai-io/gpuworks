@@ -242,6 +242,9 @@ func normalizeRequestDeclaration(operation *Operation, definition Definition) er
 		}
 		operation.ExampleInput = example
 	}
+	if err := normalizeExampleContent(operation, definition); err != nil {
+		return err
+	}
 	if operation.RequestDefaults != nil {
 		value, err := cloneJSONValue(operation.RequestDefaults)
 		if err != nil {

@@ -128,8 +128,35 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.0'
+  # vLLM sizes its start-up profile on the largest input it accepts, and for
+  # this model that is one video filling the whole 40960-token context: 5.1 GiB
+  # of activations on top of 16.8 GiB of weights and 0.4 GiB of CUDA graphs
+  # (vLLM 0.30.0). A 24 GiB card at the default 0.9 share then has nothing left
+  # for the KV cache and the engine exits with "Cannot auto-fit max_model_len:
+  # not enough GPU memory available to serve even a single token"; setting
+  # --max-model-len does not help, the profile has already run. The template
+  # serves text and images, so video input is turned off: the profile then
+  # runs on images and takes 1.95 GiB, 19.2 GiB in all besides the KV cache.
+  #
+  # Context length the engine then fitted on one card, by the card's capacity:
+  #   20 GiB                  does not start (0.9 GiB short)
+  #   22.5 GiB (L4, A10G)      6576 tokens
+  #   24 GiB (RTX 3090/4090)   16448 tokens
+  #   32 GiB and above         40960 tokens, the model's limit
+  # Measured on an H20-3e with the share lowered to each card's 0.9 budget.
   args:
   - --trust-remote-code
+  - --limit-mm-per-prompt
+  - '{"video":0}'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 1:
+              return {}
+          if gpu.min_memory_gib < 22:
+              return reject("one GPU requires at least 22 GiB: the model holds 19.2 GiB besides the KV cache")
+          return accept(gpu_memory_mib_per_device=20480)
   api:
     health_endpoint: /health
     operations:

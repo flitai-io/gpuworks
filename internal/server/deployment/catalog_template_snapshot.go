@@ -91,14 +91,14 @@ func sameResources(a, b *proto.ContainerResources) bool {
 // Replay has no access to the template being assembled. Each rank is
 // checked against its own allocation and the same deployment settings.
 type templateReplay struct {
-	dep          *store.Deployment
-	requirements map[string][]string
-	model        *store.Model
-	image        string
-	imageKV      deploy.ImageKVOffload
-	command      templateexport.Command
-	multiNode    *parallelism.MultiNodeShape
-	site         deploy.SiteResourceDefault
+	dep               *store.Deployment
+	requirements      map[string][]string
+	model             *store.Model
+	image             string
+	imageCapabilities deploy.ImageCapabilities
+	command           templateexport.Command
+	multiNode         *parallelism.MultiNodeShape
+	site              deploy.SiteResourceDefault
 }
 
 // A saved edit can intentionally leave old instances running (apply=none).
@@ -116,14 +116,44 @@ func (r templateReplay) verify(rank templateRank, allocation templateAllocation,
 	if err != nil {
 		return err
 	}
-	request.ImageKV = r.imageKV
 	if err := rank.apply(&request, desired); err != nil {
 		return err
 	}
+	// Timeout edits are live policy changes, not a new container generation.
+	// Replay the captured budget so they do not change the engine environment
+	// used to verify this instance's immutable executable.
+	request.StartTimeoutSec = 0
+	request.DefaultStartTimeoutSec = desired.StartTimeoutSeconds
+	request.ModelMount = desired.ModelMount
+	request.MetricsPort = desired.MetricsPort
+	// The launch resolves the site default as the controller would now; a
+	// default changed since this instance started is a different generation.
+	request.SiteResources = r.site
+	// Rebuild with the naming the captured launch used. An alias-less launch
+	// carries no --served-model-name when it predates naming such launches
+	// after the model mount, or when its host agent would have translated
+	// that name (planning.LaunchRequest.ImplicitServedName); either way the
+	// executable is unchanged. With an alias the flag is always present and
+	// this is false, as it is for the controller.
+	request.ImplicitServedName = deploy.ServedModelName(desired.ResolvedLaunch) == ""
+	request.Source.Image = r.image
+	request.ImageCapabilities = r.imageCapabilities
+	request.ImageKV = request.ImageCapabilities.KVOffload
 	parallel, err := deploy.LaunchParallelism(dep.Engine, desired.ResolvedLaunch)
 	if err != nil {
 		if request.Placement.TP == 0 && len(deploy.TPFlagsForEngine(dep.Engine)) > 0 && r.command.ManualCommand == "" {
-			return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
+			// A single-GPU vLLM-Omni 0.34+ launch omits the global TP flag
+			// and lets its stage config supply TP 1. Accept the omission
+			// only when resolving this request omits the flag the same way.
+			probe, probeErr := planning.ResolveAllocatedLaunch(request, allocation.indexes, len(allocation.indexes),
+				request.Placement.Parallelism(1).Assigned(len(allocation.indexes)), desired.APIPort, desired.PlacementVariables,
+				planning.ReadScheduleRecord(instance.ScheduleExpl).Breakdown.WeightBytes, false)
+			if probeErr != nil {
+				return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
+			}
+			if _, probeErr := deploy.LaunchParallelism(dep.Engine, probe.Resolved); probeErr == nil {
+				return templateexport.Unavailable(templateexport.ReasonLaunchMissing, nil)
+			}
 		}
 		// A dialect-free Serve Adapter may not expose any TP flag, and a
 		// manual script need not state one. Captured resolver variables take
@@ -159,24 +189,7 @@ func (r templateReplay) verify(rank templateRank, allocation templateAllocation,
 		return templateexport.Unavailable(templateexport.ReasonLaunchChanged, nil)
 	}
 	indexes := allocation.indexes
-	// Timeout edits are live policy changes, not a new container generation.
-	// Replay the captured budget so they do not change the engine environment
-	// used to verify this instance's immutable executable.
-	request.StartTimeoutSec = 0
-	request.DefaultStartTimeoutSec = desired.StartTimeoutSeconds
-	request.Source.Image = r.image
-	request.ModelMount = desired.ModelMount
-	request.MetricsPort = desired.MetricsPort
-	// The launch resolves the site default as the controller would now; a
-	// default changed since this instance started is a different generation.
-	request.SiteResources = r.site
-	// Rebuild with the naming the captured launch used. An alias-less launch
-	// carries no --served-model-name when it predates naming such launches
-	// after the model mount, or when its host agent would have translated
-	// that name (planning.LaunchRequest.ImplicitServedName); either way the
-	// executable is unchanged. With an alias the flag is always present and
-	// this is false, as it is for the controller.
-	request.ImplicitServedName = deploy.ServedModelName(desired.ResolvedLaunch) == ""
+
 	actual := desired.ResolvedLaunch
 	reproduces := func(request planning.LaunchRequest) bool {
 		plan, err := planning.ResolveAllocatedLaunch(request, indexes, len(indexes), parallel, desired.APIPort, desired.PlacementVariables, planning.ReadScheduleRecord(instance.ScheduleExpl).Breakdown.WeightBytes, false)

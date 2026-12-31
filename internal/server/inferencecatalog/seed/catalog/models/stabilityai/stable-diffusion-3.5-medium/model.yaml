@@ -51,6 +51,10 @@ specs:
   scenario: balanced
   engine: vllm
   image: gpuworks/gpuworks-runner:hggc13.0-vllm0.23.0-r2
+  # 此镜像从厂商基础镜像 asllm:2.0.0-vanilla 继承 vllm-omni 0.23.0rc2。
+  # 此镜像搭配下方的 --omni 参数已通过 PPU 真机验证。
+  # 换用 hggc13.0-vllm0.34.0-r1 后启动失败，报错为
+  # `--omni flag requires a valid instance of vllm-omni to be installed.`
   weights:
     quantization: bf16
     sources:

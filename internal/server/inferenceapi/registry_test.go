@@ -563,16 +563,32 @@ func TestPythonChatExampleSendsTheJSONBody(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	checkPythonChatBody(t, example)
+
+	// Exercise valid JSON escapes the Go encoder normally writes as literal
+	// characters. The Python value must contain a slash and one Unicode scalar.
+	example.Request.Body = json.RawMessage(`{
+		"messages":[{"role":"user","content":"a\/b \uD83D\uDE00 ''' \\ \""}],
+		"model":"example","stream":true,
+		"chat_template_kwargs":{"true":"false","null":"\\","numbers":[1e+21,-0.5,256]}
+	}`)
+	definition, _ := Lookup(OperationChat)
+	example.Python = renderPython(example, "example", definition, environmentAddress, nil, nil, "")
+	checkPythonChatBody(t, example)
+}
+
+func checkPythonChatBody(t *testing.T, example Example) {
+	t.Helper()
 	// Execute the complete snippet, replacing only its external HTTP transport.
-	const transport = `import json, os, sys, types
+	const transport = `import os, sys, types
+from json import dumps
 os.environ.update(GPUWORKS_URL="http://example.test", GPUWORKS_API_KEY="test")
-encode = json.dumps
 def post(url, *, headers, json):
-    print(encode(json))
+    sys.stdout.buffer.write(dumps(json, ensure_ascii=False).encode("utf-8"))
     return types.SimpleNamespace(raise_for_status=lambda: None, iter_lines=lambda: [])
 sys.modules["requests"] = types.SimpleNamespace(post=post)
 `
-	out, err := exec.Command("python3", "-I", "-c", transport+example.Python).CombinedOutput()
+	out, err := exec.Command("python3", "-I", "-Werror", "-c", transport+example.Python).CombinedOutput()
 	if err != nil {
 		t.Fatalf("execute Python example: %v: %s", err, out)
 	}

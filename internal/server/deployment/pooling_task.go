@@ -35,8 +35,10 @@ func newEditLaunchBase(dep *store.Deployment, quick deploy.LaunchConfig) *editLa
 }
 
 // MaterializeEditedLaunch uses the same preparation as evaluation, with the
-// stored recipe and the request path used by PUT and its dry run.
-func (s *Service) MaterializeEditedLaunch(engine string, req *dto.DeployRequest, dep *store.Deployment, model *store.Model, snapshot deploy.CatalogSelection, node *store.Node, quick deploy.LaunchConfig) (deploy.Materialized, error) {
+// stored recipe and the request path used by PUT and its dry run. Return the
+// catalog version too, so the Omni check shares this lookup but can read an
+// Omni-specific tag when the catalog has no version.
+func (s *Service) MaterializeEditedLaunch(engine string, req *dto.DeployRequest, dep *store.Deployment, model *store.Model, snapshot deploy.CatalogSelection, node *store.Node, quick deploy.LaunchConfig) (deploy.Materialized, string, error) {
 	base := newEditLaunchBase(dep, quick)
 	base.FieldRoot = "deployment."
 	selection := restoreTemplateSelection(snapshot)
@@ -50,7 +52,9 @@ func (s *Service) MaterializeEditedLaunch(engine string, req *dto.DeployRequest,
 	if image == "" {
 		image = dep.Image
 	}
-	return materializeDeployRequestWithBase(engine, req, selection, DeployTargetCards(node, req.Placement), s.imageEngineVersion(engine, image), base)
+	version := s.catalogEngineVersion(image)
+	launch, err := materializeDeployRequestWithBase(engine, req, selection, DeployTargetCards(node, req.Placement), deploy.ImageEngineVersion(engine, image, version), base)
+	return launch, version, err
 }
 
 func requestPoolingTask(engine, version string, req *dto.DeployRequest, selection templateSelection, command deploy.EffectiveCommand, extra []string, base *editLaunchBase) ([]string, []messages.Warning) {

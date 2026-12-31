@@ -3,6 +3,7 @@ package engines
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -18,6 +19,20 @@ var (
 	speculativeSpellings = []string{speculativeConfigFlag, "--speculative_config"}
 )
 
+// vLLM-Omni runs a pipeline of stages, each its own engine, and refuses a
+// top-level engine flag that would apply to more than one of them. A setting
+// meant for one stage is written in --stage-overrides, a JSON object keyed by
+// stage id whose values hold engine arguments in their underscore spelling:
+//
+//	--stage-overrides '{"0":{"enforce_eager":true},"1":{"max_num_seqs":1}}'
+//
+// Each key is graded as the flag it stands for and reported as
+// "--stage-overrides.<stage>.<key>", so a cost moved into a stage stays a
+// finding of that stage.
+const stageOverridesFlag = "--stage-overrides"
+
+var stageOverridesSpellings = []string{stageOverridesFlag, "--stage_overrides"}
+
 // vllmFallbackEnv are vLLM environment switches whose false value turns a
 // faster kernel path off.
 var vllmFallbackEnv = map[string]struct{}{
@@ -32,7 +47,7 @@ var vllmFallbackEnv = map[string]struct{}{
 func scanVLLM(argv []string, env map[string]string) []PerformanceFinding {
 	var findings []PerformanceFinding
 	compilation, speculative := map[string]any{}, map[string]any{}
-	level := ""
+	level, stages := "", ""
 	for i := 0; i < len(argv); i++ {
 		token := strings.TrimSpace(argv[i])
 		name, inline, hasInline := strings.Cut(token, "=")
@@ -44,11 +59,121 @@ func scanVLLM(argv []string, env map[string]string) []PerformanceFinding {
 			mergeConfig(speculativeSpellings, speculative, name, inline, hasInline, argv, &i) {
 			continue
 		}
+		if slices.Contains(stageOverridesSpellings, name) {
+			// The parser keeps the last one written.
+			stages = inline
+			if !hasInline {
+				stages = takeValue(argv, &i)
+			}
+			continue
+		}
 		findings = append(findings, scanFlag(vllmFlagRules, true, argv, &i)...)
 	}
 	findings = append(findings, compilationFindings(compilation, level)...)
 	findings = append(findings, speculativeFindings(speculative)...)
+	findings = append(findings, stageOverrideFindings(stages)...)
 	return append(findings, vllmEnvFindings(env)...)
+}
+
+// stageOverrideFindings grades a --stage-overrides value: stages in id order,
+// each stage's keys in name order. A value that is not a JSON object of
+// objects has no findings; the engine refuses it at startup.
+func stageOverrideFindings(raw string) []PerformanceFinding {
+	var stages map[string]any
+	if json.Unmarshal([]byte(raw), &stages) != nil {
+		return nil
+	}
+	ids := make([]string, 0, len(stages))
+	for id := range stages {
+		ids = append(ids, id)
+	}
+	sort.Slice(ids, func(a, b int) bool {
+		x, errX := strconv.Atoi(ids[a])
+		y, errY := strconv.Atoi(ids[b])
+		if errX == nil && errY == nil && x != y {
+			return x < y
+		}
+		return ids[a] < ids[b]
+	})
+	var findings []PerformanceFinding
+	for _, id := range ids {
+		overrides, ok := stages[id].(map[string]any)
+		if !ok {
+			continue
+		}
+		keys := make([]string, 0, len(overrides))
+		for key := range overrides {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			findings = append(findings, stageKeyFindings(stageOverridesFlag+"."+id+"."+key, key, overrides[key])...)
+		}
+	}
+	return findings
+}
+
+// stageKeyFindings grades one stage setting as the flag its key stands for:
+// a true switch as "--key", a false one as "--no-key", a number or string as
+// the flag's value, and a nested compilation or speculative config as that
+// config. A switch written as a quoted or numeric truth counts as set; only a
+// JSON false counts as "--no-key", since a quoted "false" may still be a
+// non-empty string to the engine.
+func stageKeyFindings(param, key string, value any) []PerformanceFinding {
+	flag := strings.ReplaceAll(key, "_", "-")
+	switchFinding := func(name, written string) []PerformanceFinding {
+		rule, ok := vllmFlagRules[name]
+		if !ok || rule.takesValue {
+			return nil
+		}
+		found := rule.scan(param, "")
+		for i := range found {
+			found[i].Value = written
+		}
+		return found
+	}
+	valueFinding := func(written string) []PerformanceFinding {
+		if rule, ok := vllmFlagRules["--"+flag]; ok && rule.takesValue {
+			return rule.scan(param, written)
+		}
+		return nil
+	}
+	switch typed := value.(type) {
+	case bool:
+		if typed {
+			return switchFinding("--"+flag, "true")
+		}
+		return switchFinding("--no-"+flag, "false")
+	case float64:
+		written := strconv.FormatFloat(typed, 'f', -1, 64)
+		if typed != 0 {
+			if found := switchFinding("--"+flag, written); found != nil {
+				return found
+			}
+		}
+		return valueFinding(written)
+	case string:
+		if isTrue(typed) {
+			if found := switchFinding("--"+flag, typed); found != nil {
+				return found
+			}
+		}
+		return valueFinding(typed)
+	case map[string]any:
+		var nested []PerformanceFinding
+		prefix := ""
+		switch key {
+		case "compilation_config":
+			nested, prefix = compilationFindings(typed, ""), compilationConfigFlag
+		case "speculative_config":
+			nested, prefix = speculativeFindings(typed), speculativeConfigFlag
+		}
+		for i := range nested {
+			nested[i].Param = param + strings.TrimPrefix(nested[i].Param, prefix)
+		}
+		return nested
+	}
+	return nil
 }
 
 // optimizationLevel recognizes -O0 .. -O3 and "-O <digit>"; a JSON or dotted

@@ -26,19 +26,27 @@ func LaunchArgs(launch proto.ResolvedLaunch) (args, scriptArgs []string, ok bool
 // LaunchEngineArgs returns assembled engine arguments or the one recognized
 // engine invocation in a manual command. An opaque command has no known args.
 func LaunchEngineArgs(engine string, launch ResolvedLaunch) []string {
+	commands := launchEngineCommands(engine, launch)
+	if len(commands) != 1 {
+		return nil
+	}
+	return commands[0]
+}
+
+func launchEngineCommands(engine string, launch ResolvedLaunch) [][]string {
 	switch CommandMode(launch.CommandMode) {
 	case CommandEngine:
 		args, _, _ := LaunchArgs(launch)
-		return args
+		return [][]string{args}
 	case CommandManual:
-		if words, ok := manualScriptEngineCommand(engine, launch); ok {
-			return words
+		if commands := manualScriptEngineCommands(engine, launch); len(commands) > 0 {
+			return commands
 		}
-		command := append(append([]string(nil), launch.Entrypoint...), launch.Argv...)
-		return engineInvocation(engine, command)
-	default:
-		return nil
+		if argv := engineInvocation(engine, launchArguments(launch)); argv != nil {
+			return [][]string{argv}
+		}
 	}
+	return nil
 }
 
 // LaunchFlag is the value the last occurrence of flag takes in args, as
