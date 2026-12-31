@@ -10,6 +10,7 @@ import type {
   EvaluatePdUnit,
 } from "../../api";
 import { useTranslation } from "react-i18next";
+import { pdActive } from "./deployPd";
 import { launchCommand } from "./launchCommand";
 import CopyButton from "../../components/CopyButton";
 import DeployMountPreview, { mountClipboardText } from "./DeployMountPreview";
@@ -42,13 +43,11 @@ export default function DeployRuntimeCommand({
   const form = useDeployFormInstance();
   const commandMode = useDeployWatch("command_mode", { form, preserve: true });
   const manual = commandMode === "manual";
-  // A PD draft previews one launch per rank of every role unit (decode
-  // first, then prefill; a multi-node unit's follower ranks after its own);
-  // it replaces the ordinary single/rank preview rather than adding to it -
-  // the top-level command fields already describe only the first decode
-  // instance.
+  // Placement can fail before evaluate returns pd. The top-level command
+  // of a PD response describes only the first decode instance.
+  const pdDraft = useDeployWatch(pdActive, form) || Boolean(result?.pd);
   const pdLaunches: PdLaunch[] =
-    result?.pd?.roles.flatMap((role) =>
+    result?.pd?.roles?.flatMap((role) =>
       role.units.flatMap((unit, index) =>
         [unit, ...(unit.followers || [])].map((rank) => ({
           ...rank,
@@ -57,29 +56,27 @@ export default function DeployRuntimeCommand({
       ),
     ) ?? [];
   const launches: Array<EvaluateResponse | EvaluateRankCommand | PdLaunch> =
-    pdLaunches.length
-      ? pdLaunches
+    pdDraft
+      ? pdLaunches.filter((rank) => launchCommand(rank).command)
       : result?.rank_commands?.length
         ? result.rank_commands
         : result
           ? [result]
           : [];
-  const ready = !loading && !error;
-  const multiRank = launches.length > 1;
-  const singleLaunch = launches.length === 1 ? launches[0] : undefined;
-  // The server writes the script a manual command starts from: for several
-  // launches one script with the platform variables it fills in per rank (and
-  // why when it cannot: MANUAL_DRAFT_UNAVAILABLE), for one launch that
-  // launch with the API port the platform assigns written as its variable.
+  const ready = !loading && !error && launches.length > 0;
+  // Prefill can fail after decode succeeds. Only an ordinary single launch
+  // can supply its own script. PD and multi-node need the server's shared draft.
+  const singleLaunch = !pdDraft && launches.length === 1 ? launches[0] : undefined;
+  const perRank = launches.length > 0 && !singleLaunch;
   const draft = result?.manual_command_draft || "";
   const ownScript = singleLaunch ? launchCommand(singleLaunch).script : "";
-  const generated = multiRank ? draft : draft || ownScript;
+  const generated = draft || ownScript;
   const generatedPreview = singleLaunch
     ? [ownScript, mountClipboardText(singleLaunch.mounts || [])]
         .filter(Boolean)
         .join("\n")
     : draft;
-  const canEdit = ready && Boolean(generated);
+  const canUseGenerated = ready && Boolean(generated);
   const draftUnavailable = result?.warnings?.find(
     (warning) => warning.code === "MANUAL_DRAFT_UNAVAILABLE",
   );
@@ -94,7 +91,7 @@ export default function DeployRuntimeCommand({
       command_mode: "manual",
       // A single launch's script carries its own preparation; the shared
       // draft does not, so the platform keeps preparing every rank.
-      command_includes_preparation: !multiRank,
+      command_includes_preparation: !perRank,
       container_cmd: generated,
     });
   const returnToForm = () =>
@@ -124,12 +121,12 @@ export default function DeployRuntimeCommand({
         <span className="inline-flex items-center gap-2">
           {!manual ? (
             <ConfirmPopover
-              key={String(canEdit)}
+              key={String(canUseGenerated)}
               title={t("runtimeCommand.enterTitle")}
               confirmText={t("runtimeCommand.enter")}
               cancelText={t("shared.cancel")}
               onConfirm={enterManualMode}
-              trigger={<Button disabled={!canEdit} variant="tertiary" leadingIcon={ConsoleIcon.edit}>
+              trigger={<Button disabled={!canUseGenerated} variant="tertiary" leadingIcon={ConsoleIcon.edit}>
                 {t("runtimeCommand.edit")}
               </Button>}
             >{t("runtimeCommand.enterDescription")}</ConfirmPopover>
@@ -147,7 +144,7 @@ export default function DeployRuntimeCommand({
           <CopyButton
             type="default"
             label={t("runtimeCommand.copyAria")}
-            disabled={!manual && (!ready || !generated)}
+            disabled={!manual && !canUseGenerated}
             text={() =>
               manual
                 ? String(form.getFieldValue("container_cmd") || "")
@@ -156,7 +153,7 @@ export default function DeployRuntimeCommand({
           />
         </span>
       </div>
-      {multiRank && (
+      {perRank && (
         <Alert type="info" showIcon message={
             manual
               ? t("catalog.sharedManualCommand")
@@ -195,11 +192,11 @@ export default function DeployRuntimeCommand({
           ))}
         </>
       )}
-      {manual && !multiRank ? null : loading || error || !result ? (
+      {manual && !perRank ? null : !ready ? (
         <pre>
           {loading
             ? t("runtimeCommand.generating")
-            : error
+            : error || (pdDraft && result)
               ? t("runtimeCommand.afterChecks")
               : t("runtimeCommand.afterSelection")}
         </pre>
@@ -217,7 +214,7 @@ export default function DeployRuntimeCommand({
                 : index;
           return (
             <div className="deploy-rank-launch" key={index}>
-              {launches.length > 1 && (
+              {perRank && (
                 <span className="inline-flex items-center gap-2">
                   <span>rank {rank}</span>
                   {"node_rank" in launch && !("pd_label" in launch) && (
@@ -255,7 +252,7 @@ export default function DeployRuntimeCommand({
               <DeployMountPreview
                 mounts={launch.mounts || []}
                 copyLabel={
-                  launches.length > 1
+                  perRank
                     ? t("runtimeCommand.copyMountsAria", { rank })
                     : undefined
                 }

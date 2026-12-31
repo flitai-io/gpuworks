@@ -219,7 +219,7 @@ export const baseAnswer = {
 };
 
 
-export async function openDeployPage() {
+export async function openDeployPage(vendorName = vendorLocale.nvidia) {
   const DeployPage = (await import("../../src/pages/DeployPage.tsx")).default;
   render(
     <MemoryRouter initialEntries={["/deploy?model=3"]}>
@@ -231,7 +231,7 @@ export async function openDeployPage() {
   const vendor = await screen.findByRole("combobox", {
     name: new RegExp(deployLocale.basic.targetVendor),
   });
-  await chooseOption(vendor, vendorLocale.nvidia);
+  await chooseOption(vendor, vendorName);
 }
 
 export async function chooseTopology(card: "pd" | "multi" | "single") {

@@ -110,6 +110,35 @@ func TestEvaluatePDPreviewsEveryInstance(t *testing.T) {
 	}
 }
 
+// A refusal while planning the first rank still returns a PD preview. Both
+// the role cards and the command preview consume roles as a JSON array.
+func TestEvaluatePDImageErrorKeepsEmptyRoleList(t *testing.T) {
+	h, modelID, st, _ := pdCardAdmissionFixture(t)
+	const image = "registry.example/vllm:without-mooncake"
+	const mode = "vllm-ascend-mooncake-hccl"
+	if _, err := st.UpsertImage(&store.Image{
+		ImageRef: image, Engine: "vllm", Framework: "cann", Source: "official", Enabled: true, MooncakeSupported: new(false),
+	}); err != nil {
+		t.Fatal(err)
+	}
+	body := fmt.Sprintf(`{"model_id":%d,"engine":"vllm","target_vendor":"ascend","image":%q,"placement_mode":"auto",
+		"placement":{"pd":{"mode":%q,"roles":{"decode":{"tp":1,"units":[{}]},"prefill":{"tp":1,"units":[{}]}}}}}`, modelID, image, mode)
+	status, raw := evaluateForFieldErrors(t, h, body)
+	errs := fieldErrorsOf(t, raw)
+	if status != http.StatusOK || string(raw["ok"]) != "false" || len(errs) != 1 ||
+		errs[0].Field != "image" || errs[0].Code != messages.ErrorPDMooncakeImageUnsupported ||
+		errs[0].Params["image"] != image || errs[0].Params["mode"] != mode {
+		t.Fatalf("evaluate = %d ok=%s errors=%+v", status, raw["ok"], errs)
+	}
+	var pd map[string]json.RawMessage
+	if err := json.Unmarshal(raw["pd"], &pd); err != nil {
+		t.Fatal(err)
+	}
+	if string(pd["roles"]) != "[]" {
+		t.Fatalf("first rank refused: got pd.roles=%s, want []", pd["roles"])
+	}
+}
+
 func TestEvaluatePDFieldErrors(t *testing.T) {
 	h, modelID, _ := pdAPIFixture(t)
 	for _, c := range []struct {
