@@ -10,11 +10,12 @@ import (
 
 // Wire constructs a standbyfence Controller backed by group and rows and
 // attaches it to the API health hooks and platform limiter in one call.
-func Wire(group *replicated.Group, rows replicated.Rows, standbyKey, freezeKey string, log *slog.Logger, deps *api.Deps) (*Controller, error) {
+func Wire(group *replicated.Group, rows replicated.Rows, standbyKey, freezeKey string, log *slog.Logger, deps *api.Deps, onActivate func()) (*Controller, error) {
 	c, err := New(group, rows, standbyKey, freezeKey, log)
 	if err != nil {
 		return nil, err
 	}
+	c.SetOnActivate(onActivate)
 	deps.Health.Standby = c
 	deps.Extensions.Platform = WrapPlatformLimiter(deps.Extensions.Platform, c)
 	return c, nil

@@ -187,7 +187,10 @@ func (s *Store) requireLeaderVerifiedPublication(ctx context.Context, sourceMemb
 }
 
 func (s *Store) requireLeaderVerifiedPublicationForGrant(ctx context.Context, sourceMemberID uint64, authorized []ClusterTransportMember, verified map[uint64]bool) error {
-	if s.currentClusterLeader == nil {
+	s.clusterMu.RLock()
+	hasLeader := s.currentClusterLeader != nil
+	s.clusterMu.RUnlock()
+	if !hasLeader {
 		return nil
 	}
 	leader, err := s.ObservedActionLeader(ctx)

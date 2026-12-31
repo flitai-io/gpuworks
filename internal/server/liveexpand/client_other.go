@@ -27,3 +27,8 @@ func Adopt(context.Context, string, AdoptRequest) (AdoptResponse, error) {
 func Promote(context.Context, string, PromoteRequest) (PromoteResponse, error) {
 	return PromoteResponse{}, ErrUnavailable
 }
+
+// PostAdminSocketJSON is only supported on Linux.
+func PostAdminSocketJSON(context.Context, string, string, string, time.Duration, any) (int, []byte, bool, error) {
+	return 0, nil, true, ErrUnavailable
+}

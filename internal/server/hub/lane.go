@@ -437,7 +437,7 @@ func (h *Hub) serveDataLane(ctx context.Context, netConn net.Conn, c *websocket.
 // count) and never the peer's kernel: behind a proxy entry the peer is the
 // proxy, which keeps acknowledging after the agent's side of it is cut.
 func (h *Hub) directLaneChecked() bool {
-	return h.clusterMember
+	return h.clusterMember.Load()
 }
 
 // writeDataReject sends one TReject envelope line, flushes it, and closes.

@@ -42,10 +42,13 @@ func (s *Store) RecordVerifiedMaterialRemoteReceipts(ctx context.Context, expect
 	}
 	ctx, cancel := context.WithTimeout(ctx, ClusterMembershipGrantTimeout)
 	defer cancel()
-	if s.verifiedMaterialReceipts == nil {
+	s.clusterMu.RLock()
+	fn := s.verifiedMaterialReceipts
+	s.clusterMu.RUnlock()
+	if fn == nil {
 		return errors.New("live native cluster membership is unavailable")
 	}
-	members, err := s.verifiedMaterialReceipts(ctx, expected, localKey, peer, rows)
+	members, err := fn(ctx, expected, localKey, peer, rows)
 	// The member route reads the list of the latest grant between grants;
 	// this grant refreshes it as a membership grant does.
 	s.rememberConfirmedMembership(members, err)

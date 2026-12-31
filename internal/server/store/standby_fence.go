@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"strings"
 	"time"
 )
@@ -36,6 +37,9 @@ func decodeStandbyFence(raw string) (StandbyFenceRecord, error) {
 	if err := dec.Decode(&rec); err != nil {
 		return StandbyFenceRecord{}, err
 	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return StandbyFenceRecord{}, errors.New("standby_fence has trailing content")
+	}
 	return rec, nil
 }
 
@@ -48,6 +52,9 @@ func decodeWriteFreeze(raw string) (WriteFreezeRecord, error) {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&rec); err != nil {
 		return WriteFreezeRecord{}, err
+	}
+	if err := dec.Decode(&struct{}{}); err != io.EOF {
+		return WriteFreezeRecord{}, errors.New("write_freeze has trailing content")
 	}
 	return rec, nil
 }

@@ -11,7 +11,7 @@ import (
 // Bind only from native construction: SQL admissions and cached voter counts
 // cannot supply the actual local Raft identity or transport certificate key.
 func (s *Store) bindInferenceMembership(expected ClusterIdentity, id uint64, address, key string) {
-	s.inferenceMembership = func(ctx context.Context) error {
+	fn := func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if id == 0 || !validClusterDigest(key, 32) {
@@ -47,4 +47,7 @@ func (s *Store) bindInferenceMembership(expected ClusterIdentity, id uint64, add
 		}
 		return ctx.Err()
 	}
+	s.clusterMu.Lock()
+	s.inferenceMembership = fn
+	s.clusterMu.Unlock()
 }

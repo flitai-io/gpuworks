@@ -29,6 +29,9 @@ func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *bus
 	}
 	a.proxy.StopHolding()
 	a.stopLeaderEventStreams()
+	a.lnMu.Lock()
+	a.markListenersClosing()
+	a.lnMu.Unlock()
 	shutCtx, cancel := context.WithTimeout(context.Background(), httpShutdownGrace)
 	defer cancel()
 	if err := a.http.Shutdown(shutCtx); err != nil {
@@ -49,7 +52,8 @@ func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *bus
 	if len(activeLns) == 0 {
 		activeLns = lns
 	}
-	closeConns(activeLns) // Shutdown leaves hijacked websocket connections open.
+	closeAll(activeLns) // Shutdown leaves hijacked websocket connections open.
+	a.waitLiveListeners()
 	a.hub.StopSessions()
 	waitRequests()
 	workers.stop()

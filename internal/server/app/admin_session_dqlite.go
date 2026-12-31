@@ -13,6 +13,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
+
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/liveexpand"
@@ -21,18 +23,10 @@ import (
 )
 
 const (
-	// adminSessionSocketName is the member-local Unix socket under the data
-	// directory (registered in memberdata/registry.go).
-	adminSessionSocketName = liveexpand.SocketName
-	// LocalAdminSessionTTL is the fixed, non-renewable lifetime of a session
-	// issued by `gpuworks admin-session` (ADR 0109 decision 19).
-	LocalAdminSessionTTL = 15 * time.Minute
-	// adminSessionWriteTimeout bounds the replicated database read and write
-	// so the command fails with CLUSTER_UNAVAILABLE instead of hanging when
-	// majority is lost (ADR 0109 decision 19).
+	adminSessionSocketName   = liveexpand.SocketName
+	LocalAdminSessionTTL     = 15 * time.Minute
 	adminSessionWriteTimeout = 10 * time.Second
-	// adminSessionCookieName matches api.managementCookie.
-	adminSessionCookieName = "gpuworks_session"
+	adminSessionCookieName   = "gpuworks_session"
 )
 
 // LocalAdminSessionResult is the credential returned by `gpuworks admin-session`.
@@ -48,44 +42,31 @@ type localAdminSessionRequest struct {
 	Actor string `json:"actor"`
 }
 
-type localAdminSessionErrorBody struct {
-	Code   string         `json:"code"`
-	Error  string         `json:"error"`
-	Params map[string]any `json:"params,omitempty"`
-}
-
-// adminSessionRootCheck and adminSessionPeerAllowed are hooks for unit tests
-// running without root privileges.
 var (
 	adminSessionRootCheck   = func() bool { return os.Geteuid() == 0 }
 	adminSessionPeerAllowed = func(uid uint32) bool { return uid == 0 }
 )
 
-// adminSessionServer serves the member-local Unix socket for issuing
-// short-lived platform admin sessions while business is closed (ADR 0109
-// decision 19) and for root-only live cluster expansion hooks.
-type adminSessionServer struct {
-	srv liveexpand.PeerCredServer
-}
+type adminSessionServer struct{ srv liveexpand.PeerCredServer }
 
 func startAdminSessionServer(dataDir string, st *store.Store, memberLabel string, closure func() *messages.Refusal, log *slog.Logger) (*adminSessionServer, error) {
-	return startAdminSessionServerWithExpand(dataDir, st, memberLabel, closure, nil, log)
+	return startAdminSessionServerWithExpand(dataDir, st, func() string { return memberLabel }, nil, closure, nil, log)
 }
 
-func startAdminSessionServerWithExpand(dataDir string, st *store.Store, memberLabel string, closure func() *messages.Refusal, hooks liveexpand.Hooks, log *slog.Logger) (*adminSessionServer, error) {
+func startAdminSessionServerWithExpand(dataDir string, st *store.Store, memberLabel func() string, isMember func() bool, closure func() *messages.Refusal, hooks liveexpand.Hooks, log *slog.Logger) (*adminSessionServer, error) {
 	if strings.TrimSpace(dataDir) == "" || st == nil {
 		return nil, nil
 	}
-	mux := http.NewServeMux()
-	mux.HandleFunc("/admin-session", adminSessionHandler(st, memberLabel, closure, log))
+	r := chi.NewRouter()
+	r.Post("/admin-session", adminSessionHandler(st, memberLabel, isMember, closure, log))
 	if hooks != nil {
-		liveexpand.Mount(mux, hooks)
+		liveexpand.RegisterHandlers(r, hooks)
 	}
 	timeout := adminSessionWriteTimeout + 5*time.Second
 	if hooks != nil {
 		timeout = 2 * time.Minute
 	}
-	srv, err := liveexpand.StartPeerCredServer(dataDir, adminSessionSocketName, adminSessionPeerAllowed, mux, timeout, log)
+	srv, err := liveexpand.StartPeerCredServer(dataDir, adminSessionSocketName, adminSessionPeerAllowed, r, timeout, log)
 	if err != nil {
 		return nil, err
 	}
@@ -99,10 +80,14 @@ func (s *adminSessionServer) Close() error {
 	return s.srv.Close()
 }
 
-func adminSessionHandler(st *store.Store, memberLabel string, closure func() *messages.Refusal, log *slog.Logger) http.HandlerFunc {
+func adminSessionHandler(st *store.Store, memberLabel func() string, isMember func() bool, closure func() *messages.Refusal, log *slog.Logger) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodPost {
 			w.WriteHeader(http.StatusMethodNotAllowed)
+			return
+		}
+		if isMember != nil && !isMember() {
+			writeLocalAdminSessionError(w, http.StatusForbidden, messages.ErrorAdminSessionNotAMember, "server is not a cluster member; use gpuworks reset-password on a standalone server", nil)
 			return
 		}
 		if closure != nil {
@@ -142,13 +127,7 @@ func adminSessionHandler(st *store.Store, memberLabel string, closure func() *me
 			writeLocalAdminAccountRefusal(w, err)
 			return
 		}
-		claims := auth.Claims{
-			UserID:     user.ID,
-			Username:   user.Username,
-			Role:       user.Role,
-			LocalAdmin: user.IsLocalAdmin(),
-			TenantID:   uint(user.TenantID),
-		}
+		claims := auth.Claims{UserID: user.ID, Username: user.Username, Role: user.Role, LocalAdmin: user.IsLocalAdmin(), TenantID: uint(user.TenantID)}
 		if claims.Decide(auth.ActionServerConfigure) != auth.CeilingAllows {
 			writeLocalAdminSessionError(w, http.StatusForbidden, messages.ErrorAdminSessionUserRefused, "account is not a platform administrator", map[string]any{"reason": messages.AdminSessionUserNotAdmin})
 			return
@@ -171,19 +150,12 @@ func adminSessionHandler(st *store.Store, memberLabel string, closure func() *me
 			writeLocalAdminSessionError(w, http.StatusServiceUnavailable, api.ErrorClusterUnavailable, "cluster database could not commit the session within 10s", nil)
 			return
 		}
-		log.Info("local admin session issued",
-			"audit", true,
-			"action", "local_admin_session",
-			"user", user.Username,
-			"by", actor,
-			"member", memberLabel,
-			"expires_at", session.AbsoluteExpiresAt.UTC().Format(time.RFC3339))
-		liveexpand.WriteJSON(w, http.StatusOK, LocalAdminSessionResult{
-			Token:      raw,
-			CookieName: adminSessionCookieName,
-			User:       user.Username,
-			ExpiresAt:  session.AbsoluteExpiresAt.UTC(),
-		})
+		label := ""
+		if memberLabel != nil {
+			label = memberLabel()
+		}
+		log.Info("local admin session issued", "audit", true, "action", "local_admin_session", "user", user.Username, "by", actor, "member", label, "expires_at", session.AbsoluteExpiresAt.UTC().Format(time.RFC3339))
+		liveexpand.WriteJSON(w, http.StatusOK, LocalAdminSessionResult{Token: raw, CookieName: adminSessionCookieName, User: user.Username, ExpiresAt: session.AbsoluteExpiresAt.UTC()})
 	}
 }
 
@@ -201,7 +173,7 @@ func writeLocalAdminAccountRefusal(w http.ResponseWriter, err error) bool {
 }
 
 func writeLocalAdminSessionError(w http.ResponseWriter, status int, code, fallback string, params map[string]any) {
-	liveexpand.WriteJSON(w, status, localAdminSessionErrorBody{Code: code, Error: fallback, Params: params})
+	liveexpand.WriteJSON(w, status, liveexpand.ErrorBody{Code: code, Error: fallback, Params: params})
 }
 
 func isClusterMemberDataDir(dataDir string) bool { return liveexpand.IsClusterMemberDataDir(dataDir) }
@@ -224,7 +196,7 @@ func RequestLocalAdminSession(ctx context.Context, dataDir, username, actor stri
 		return LocalAdminSessionResult{}, messages.WrapProductError(api.ErrorClusterUnavailable, "failed to reach local admin-session socket", nil, err)
 	}
 	if status != http.StatusOK {
-		var errBody localAdminSessionErrorBody
+		var errBody liveexpand.ErrorBody
 		if json.Unmarshal(body, &errBody) == nil && errBody.Code != "" {
 			return LocalAdminSessionResult{}, messages.NewProductError(errBody.Code, errBody.Error, errBody.Params)
 		}

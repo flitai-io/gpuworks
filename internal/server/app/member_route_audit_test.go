@@ -65,7 +65,7 @@ var mountedMemberRouters = map[string]string{
 // behavioral coverage test lives. They do not count towards
 // audit_exempt_routes.
 var memberAuditedRoutes = map[string]string{
-	"* /admin-session":                     "in-tx via Store.CreateManagementSession (system source admin_session, auth.sign_in)",
+	"POST /admin-session":                  "in-tx via Store.CreateManagementSession (system source admin_session, auth.sign_in)",
 	"POST /_cluster/admission/member-id":   "in-tx via Store.SetClusterAdmissionMemberID (cluster_member, server.configure)",
 	"POST /_cluster/certificate-renewal":   "afterEffect via Store.AppendClusterMemberAudit (cluster_member, server.configure)",
 	"POST /_cluster/enrollment-origin":     "in-tx via Store.SetClusterEnrollmentOriginForVerifiedKeyChanged (cluster_member, server.configure)",
@@ -73,6 +73,8 @@ var memberAuditedRoutes = map[string]string{
 	"POST /_cluster/members/leave":         "afterEffect via clustermembers.Service.Leave (cluster_member, server.configure)",
 	"POST /_cluster/replacement":           "afterEffect via clustermembers.Service.AdvanceReplacement (cluster_member, server.configure)",
 	"POST /_cluster/upgrade":               "afterEffect via Store.AppendClusterUpgradeAudit on state-changing steps (cluster_member, server.configure)",
+	"POST /expand/adopt":                   "afterEffect via Store.AppendClusterMemberAudit on live_expand_adopt (cluster_member, server.configure)",
+	"POST /expand/promote":                 "afterEffect via Store.AppendClusterMemberAudit on live_expand_promote (cluster_member, server.configure)",
 }
 
 // memberRouteProblems is what is wrong with the routes a scan found and the
@@ -124,7 +126,7 @@ func scanMemberRoutes(t *testing.T) *routeScan {
 	t.Helper()
 	load := sourcesOnDisk(t)
 	scan := newRouteScan(load)
-	for _, dir := range []string{"app", "materials"} {
+	for _, dir := range []string{"app", "materials", "liveexpand"} {
 		scan.scan(t, dir, load(dir))
 	}
 	return scan
@@ -162,7 +164,7 @@ func TestNoOtherPackageRegistersRoutes(t *testing.T) {
 			// The api package's coverage test has these, and
 			// TestPathsAreAnsweredOnlyWhereRoutesAreKnown any router apart.
 			return filepath.SkipDir
-		case dir == "app" || dir == "materials" || dir == ".":
+		case dir == "app" || dir == "materials" || dir == "liveexpand" || dir == ".":
 			return nil
 		}
 		scan := newRouteScan(load)

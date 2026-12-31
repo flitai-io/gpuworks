@@ -88,6 +88,7 @@ func (s *Store) bindClusterMembership(bound ClusterIdentity, live func(context.C
 	grant := func(ctx context.Context, expected ClusterIdentity, keys []string) (uint64, ClusterMembershipGrant, error) {
 		return s.observeAndGrantClusterMembership(ctx, bound, live, expected, keys)
 	}
+	s.clusterMu.Lock()
 	s.grantClusterMembershipKeys = grant
 	s.grantClusterMembership = func(ctx context.Context, expected ClusterIdentity, key string) (uint64, ClusterMembershipGrant, error) {
 		return grant(ctx, expected, []string{key})
@@ -95,6 +96,7 @@ func (s *Store) bindClusterMembership(bound ClusterIdentity, live func(context.C
 	s.verifiedMaterialReceipts = func(ctx context.Context, expected ClusterIdentity, key string, peer ClusterTransportMember, rows []MaterialRemoteReceipt) (ClusterMembershipGrant, error) {
 		return s.observeAndRecordVerifiedMaterialReceipts(ctx, bound, live, expected, key, peer, rows)
 	}
+	s.clusterMu.Unlock()
 }
 
 // observeAndGrantClusterMembership increments every named admission between
@@ -356,7 +358,7 @@ func (s *Store) bindTransportAuthorization(expected ClusterIdentity, key string,
 	if s.writerGuard != nil && validClusterDigest(key, 32) {
 		s.writerGuard.key.Store(&key)
 	}
-	s.refreshTransportAuthorization = func(ctx context.Context) error {
+	refresh := func(ctx context.Context) error {
 		revision, admissions, err := s.grantTransportAdmissionsThroughInterruption(ctx, expected, key)
 		if err != nil {
 			return err
@@ -374,7 +376,7 @@ func (s *Store) bindTransportAuthorization(expected ClusterIdentity, key string,
 		}
 		return nil
 	}
-	s.confirmTransportAuthorization = func(ctx context.Context, requesterKey, expectedLocalKey string) (identity.TransportPolicy, error) {
+	confirm := func(ctx context.Context, requesterKey, expectedLocalKey string) (identity.TransportPolicy, error) {
 		if active == nil || !validClusterDigest(key, 32) || expectedLocalKey != key {
 			return identity.TransportPolicy{}, errors.New("runtime transport identity does not match the requested member")
 		}
@@ -410,6 +412,10 @@ func (s *Store) bindTransportAuthorization(expected ClusterIdentity, key string,
 		applied.RevokedKeys = slices.Clone(applied.RevokedKeys)
 		return applied, nil
 	}
+	s.clusterMu.Lock()
+	s.refreshTransportAuthorization = refresh
+	s.confirmTransportAuthorization = confirm
+	s.clusterMu.Unlock()
 
 }
 

@@ -50,6 +50,8 @@ func (a *apiHandlers) getSettings(w http.ResponseWriter, r *http.Request) {
 		delete(out, k.String())
 	}
 	delete(out, store.SettingBackgroundDebugPolicy.String())
+	delete(out, store.SettingStandbyFence.String())
+	delete(out, store.SettingWriteFreeze.String())
 	out[store.SettingDeploymentPolicy.String()] = deploymentPolicyJSON(m[store.SettingDeploymentPolicy.String()])
 	a.overlayAuthSessionSettings(out)
 	writeJSON(w, http.StatusOK, out)
@@ -112,6 +114,14 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	}
 	if key == store.SettingAccessAddress.String() {
 		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "access_address is set through PUT /api/v1/access-address", map[string]any{"setting": key, "route": "/api/v1/access-address"})
+		return
+	}
+	if key == store.SettingStandbyFence.String() {
+		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "standby_fence is managed through POST /api/v1/cluster/standby/activate", map[string]any{"setting": key, "route": "/api/v1/cluster/standby/activate"})
+		return
+	}
+	if key == store.SettingWriteFreeze.String() {
+		writeProductError(w, http.StatusBadRequest, ErrorSettingHasOwnRoute, "write_freeze is managed through PUT /api/v1/maintenance/write-freeze", map[string]any{"setting": key, "route": "/api/v1/maintenance/write-freeze"})
 		return
 	}
 	if route, ok := serverFileSettingRoutes[store.SettingKey(key)]; ok {

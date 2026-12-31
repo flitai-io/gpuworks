@@ -41,8 +41,21 @@ type Controller struct {
 	fenced atomic.Bool
 	frozen atomic.Bool
 
-	mu       sync.Mutex
-	activeCh chan struct{}
+	mu         sync.Mutex
+	activeCh   chan struct{}
+	onActivate func()
+}
+
+// SetOnActivate registers a callback invoked whenever standby fencing lifts
+// (fenced transitions from true to false) so the server can reset session
+// reconnect observation windows without restarting.
+func (c *Controller) SetOnActivate(fn func()) {
+	if c == nil {
+		return
+	}
+	c.mu.Lock()
+	c.onActivate = fn
+	c.mu.Unlock()
 }
 
 // New registers the standby-fence and write-freeze replicated settings in
@@ -82,8 +95,8 @@ func New(group *replicated.Group, rows replicated.Rows, standbyKey, freezeKey st
 
 func (c *Controller) applyStandby(s dto.StandbyFenceStatus) {
 	c.mu.Lock()
-	defer c.mu.Unlock()
 	prev := c.fenced.Swap(s.Fenced)
+	var onActivate func()
 	if !s.Fenced {
 		select {
 		case <-c.activeCh:
@@ -92,6 +105,11 @@ func (c *Controller) applyStandby(s dto.StandbyFenceStatus) {
 		}
 		if prev {
 			c.log.Info("standby fence lifted; active control loops unblocked", "by", s.UpdatedBy)
+			onActivate = c.onActivate
+		}
+		c.mu.Unlock()
+		if onActivate != nil {
+			onActivate()
 		}
 		return
 	}
@@ -104,6 +122,7 @@ func (c *Controller) applyStandby(s dto.StandbyFenceStatus) {
 	if !prev {
 		c.log.Info("standby fence active; outbound and mutating control loops held", "reason", s.Reason)
 	}
+	c.mu.Unlock()
 }
 
 func (c *Controller) applyFreeze(s dto.WriteFreezeStatus) {
@@ -194,7 +213,13 @@ func (c *Controller) GateWorkers(workers []leaderterm.Worker) []leaderterm.Worke
 // ActivateStandby clears the standby fence atomically through write (recording
 // the audit event in the same transaction) and immediately unblocks gated
 // workers in this process; peer members follow via replicated_settings_follow.
+// Calling ActivateStandby when already active is a no-op that preserves the
+// original record without writing or recording a mutation audit.
 func (c *Controller) ActivateStandby(ctx context.Context, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.StandbyFenceStatus, error) {
+	cur := c.StandbyStatus()
+	if !cur.Fenced {
+		return cur, nil
+	}
 	next := dto.StandbyFenceStatus{
 		Fenced:    false,
 		UpdatedAt: c.now().UTC().Format(time.RFC3339),
@@ -207,10 +232,17 @@ func (c *Controller) ActivateStandby(ctx context.Context, by string, write func(
 }
 
 // SetWriteFreeze toggles maintenance write-freeze atomically through write.
+// Calling SetWriteFreeze with the same state and reason is a no-op that
+// preserves the original record without writing or recording a mutation audit.
 func (c *Controller) SetWriteFreeze(ctx context.Context, frozen bool, reason, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.WriteFreezeStatus, error) {
+	reason = strings.TrimSpace(reason)
+	cur := c.WriteFreezeStatus()
+	if cur.Frozen == frozen && cur.Reason == reason {
+		return cur, nil
+	}
 	next := dto.WriteFreezeStatus{
 		Frozen:    frozen,
-		Reason:    strings.TrimSpace(reason),
+		Reason:    reason,
 		UpdatedAt: c.now().UTC().Format(time.RFC3339),
 		UpdatedBy: strings.TrimSpace(by),
 	}

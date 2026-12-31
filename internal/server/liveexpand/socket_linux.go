@@ -164,10 +164,10 @@ func ListenTCPFreebind(ctx context.Context, addr string) (net.Listener, error) {
 		lc.Control = func(network, _ string, raw syscall.RawConn) error {
 			var sockErr error
 			if ctrlErr := raw.Control(func(fd uintptr) {
-				if ip.To4() != nil {
-					sockErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_FREEBIND, 1)
-				} else {
+				if strings.HasPrefix(network, "tcp6") {
 					sockErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IPV6, unix.IPV6_FREEBIND, 1)
+				} else {
+					sockErr = unix.SetsockoptInt(int(fd), unix.IPPROTO_IP, unix.IP_FREEBIND, 1)
 				}
 			}); ctrlErr != nil {
 				return ctrlErr
@@ -180,8 +180,8 @@ func ListenTCPFreebind(ctx context.Context, addr string) (net.Listener, error) {
 
 // ServeLiveListener binds addr with IP_FREEBIND, wraps the raw listener via
 // wrap (if non-nil), registers it via attach (returning false if stopping),
-// and serves it on srv in a background goroutine.
-func ServeLiveListener(ctx context.Context, addr string, srv *http.Server, wrap func(net.Listener) net.Listener, attach func(net.Listener) bool, isTLS func(net.Listener) bool, failed chan<- error, log *slog.Logger) (string, error) {
+// and serves it on srv in a tracked goroutine.
+func ServeLiveListener(ctx context.Context, addr string, srv *http.Server, wrap func(net.Listener) net.Listener, attach func(net.Listener) bool, isTLS func(net.Listener) bool, wg *sync.WaitGroup, failed chan<- error, log *slog.Logger) (string, error) {
 	if srv == nil {
 		return "", errors.New("HTTP server is not running")
 	}
@@ -197,7 +197,13 @@ func ServeLiveListener(ctx context.Context, addr string, srv *http.Server, wrap 
 		_ = ln.Close()
 		return "", errors.New("server is stopping")
 	}
+	if wg != nil {
+		wg.Add(1)
+	}
 	go func() {
+		if wg != nil {
+			defer wg.Done()
+		}
 		if log != nil {
 			log.Info("live console listener bound", "addr", ln.Addr().String())
 		}

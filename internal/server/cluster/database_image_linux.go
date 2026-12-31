@@ -20,7 +20,15 @@ func ReadSingleDatabaseImage(ctx context.Context, dir, name string) ([]byte, err
 	if dir == "" || name == "" {
 		return nil, errors.New("single-member image read requires a database directory and name")
 	}
-	raw, err := os.ReadFile(filepath.Join(dir, "info.yaml"))
+	infoPath := filepath.Join(dir, "info.yaml")
+	stat, err := os.Lstat(infoPath)
+	if err != nil {
+		return nil, fmt.Errorf("read single-member identity: %w", err)
+	}
+	if !stat.Mode().IsRegular() || stat.Size() == 0 || stat.Size() > 1<<20 {
+		return nil, errors.New("single-member identity file must be a bounded regular file")
+	}
+	raw, err := os.ReadFile(infoPath)
 	if err != nil {
 		return nil, fmt.Errorf("read single-member identity: %w", err)
 	}

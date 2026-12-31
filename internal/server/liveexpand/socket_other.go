@@ -8,6 +8,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 )
 
@@ -20,6 +21,11 @@ func StartPeerCredServer(string, string, func(uint32) bool, http.Handler, time.D
 func ListenTCPFreebind(ctx context.Context, addr string) (net.Listener, error) {
 	var lc net.ListenConfig
 	return lc.Listen(ctx, "tcp", addr)
+}
+
+// ServeLiveListener is only supported on Linux.
+func ServeLiveListener(context.Context, string, *http.Server, func(net.Listener) net.Listener, func(net.Listener) bool, func(net.Listener) bool, *sync.WaitGroup, chan<- error, *slog.Logger) (string, error) {
+	return "", ErrUnavailable
 }
 
 // ListenerCovers reports whether an already-bound listener address covers target.

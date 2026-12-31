@@ -324,6 +324,7 @@ type BenchmarkExecutions interface {
 // write-freeze state without requiring a process restart.
 type StandbyControl interface {
 	Fenced() bool
+	Frozen() bool
 	StandbyStatus() dto.StandbyFenceStatus
 	ActivateStandby(ctx context.Context, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.StandbyFenceStatus, error)
 	WriteFreezeStatus() dto.WriteFreezeStatus

@@ -73,25 +73,25 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	// never poisons cluster-wide pools.
 	clusterStop := &StopDeadline{}
 	localStop := &StopDeadline{cluster: clusterStop}
-	swapGate := &sync.RWMutex{}
+	barrier := &swapBarrier{}
 	swapGen := &atomic.Uint64{}
-	normal, normalConn := openTransactionSQLOwned(normalConnector, openNormalConnector, true, clusterStop, rt.process.leadership, swapGate, swapGen)
+	normal, normalConn := openTransactionSQLOwned(normalConnector, openNormalConnector, true, clusterStop, rt.process.leadership, barrier, swapGen)
 	normal.SetMaxOpenConns(4)
 	// Pure reads use their own connection pool without writer admission so
 	// read-only requests never queue behind a stalled or saturated writer.
-	read, readConn := openTransactionSQLOwned(readConnector, openNormalConnector, false, clusterStop, rt.process.leadership, swapGate, swapGen)
+	read, readConn := openTransactionSQLOwned(readConnector, openNormalConnector, false, clusterStop, rt.process.leadership, barrier, swapGen)
 	read.SetMaxOpenConns(8)
 	// The local-only scheduling pool deliberately has no writer admission.
-	local, localConn := openTransactionSQLOwned(localConnector, openLocalConnector, false, localStop, nil, swapGate, swapGen)
+	local, localConn := openTransactionSQLOwned(localConnector, openLocalConnector, false, localStop, nil, barrier, swapGen)
 	local.SetMaxOpenConns(1)
 	// readyz's business read has connections of its own, so it never waits
 	// behind statements of the business pool (ADR 0109 decision 14). One
 	// reads; the second is for a read abandoned past its bound that has
 	// not returned yet.
-	readiness, readinessConn := openTransactionSQLOwned(readinessConnector, openNormalConnector, false, clusterStop, rt.process.leadership, swapGate, swapGen)
+	readiness, readinessConn := openTransactionSQLOwned(readinessConnector, openNormalConnector, false, clusterStop, rt.process.leadership, barrier, swapGen)
 	readiness.SetMaxOpenConns(2)
 	hs := &databaseHotSwap{
-		swapGate:      swapGate,
+		swapBarrier:   barrier,
 		swapGen:       swapGen,
 		normalConn:    normalConn,
 		readConn:      readConn,

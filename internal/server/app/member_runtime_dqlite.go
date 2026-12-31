@@ -6,7 +6,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"gpuworks.ai/gpuworks/internal/server/materials"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -18,6 +17,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/clustergeneration"
 	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/liveexpand"
+	"gpuworks.ai/gpuworks/internal/server/materials"
 	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 	"gpuworks.ai/gpuworks/internal/server/restorehold"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -119,12 +120,14 @@ type memberRuntime struct {
 	// build and askBuild are test overrides for the member build reported over
 	// /_cluster/build and the peer query used before pre-business launch
 	// configuration normalization (ADR 0151 decision 6).
-	build    atomic.Pointer[string]
-	askBuild func(context.Context, store.ClusterTransportMember) (enrollment.ClusterBuildResponse, error)
-	signer   *auth.TokenSigner
-	catalog  *packages.Store
-	liveMu   sync.Mutex
-	liveStop func()
+	build      atomic.Pointer[string]
+	askBuild   func(context.Context, store.ClusterTransportMember) (enrollment.ClusterBuildResponse, error)
+	signer     *auth.TokenSigner
+	catalog    *packages.Store
+	liveMu     sync.Mutex
+	liveStops  liveexpand.StopStack
+	liveBundle atomic.Pointer[enrollmentBundle]
+	liveGen    atomic.Pointer[clustergeneration.Watch]
 }
 
 func (r *memberRuntime) ownBuild() string {
@@ -166,7 +169,7 @@ func (r *memberRuntime) certificateExpiresAt() time.Time {
 			return renewer.expiresAt()
 		}
 	}
-	if leaf := r.bundle.leaf(); leaf != nil {
+	if leaf := r.activeBundle().leaf(); leaf != nil {
 		return leaf.NotAfter
 	}
 	return time.Time{}
@@ -198,12 +201,12 @@ func newSingleMemberRuntime(cfg Config, bundle *enrollmentBundle) (*memberRuntim
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict), headroom: newMemberStorageHeadroom(cfg.DataDir, cfg.DBPath), clusterGeneration: newMemberGenerationWatch(bundle, nil), inferenceRole: new(inferenceRoleObservation)}, nil
+	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), upgradeHold: newClusterUpgradeHold(nil), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict), headroom: newMemberStorageHeadroom(cfg.DataDir, cfg.DBPath), clusterGeneration: newMemberGenerationWatch(bundle, nil), inferenceRole: new(inferenceRoleObservation)}, nil
 }
 
 func (r *memberRuntime) generation() bool { return r.borrowed }
 
-func (r *memberRuntime) clusterMember() bool { return r.borrowed || r.bundle != nil }
+func (r *memberRuntime) clusterMember() bool { return r.borrowed || r.activeBundle() != nil }
 
 func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *packages.Store) error {
 	r.business, r.signer, r.catalog = a, signer, catalog
@@ -289,6 +292,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
 		r.forward.trust = a.proxyTrust
+		r.forward.standbyFenced = a.standby.Fenced
 		r.lendMemberState(r.forward)
 		// The reader runs with the member route (ServeMemberSessions). A
 		// server with no noted route identity or no enrollment bundle never
@@ -357,7 +361,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 // is set up only when this holds.
 func (r *memberRuntime) routesMemberSessions(st *store.Store) bool {
 	_, noted := st.ClusterSessionRoute()
-	return noted && r.bundle != nil
+	return noted && r.activeBundle() != nil
 }
 
 // lendMemberState hands a forwarder what the member process owns rather than
@@ -386,12 +390,14 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	}
 	var adminSock *adminSessionServer
 	if a.cfg.DataDir != "" && (a.enrollment != nil || a.store.SingleMemberDatabaseState().Present) {
-		memberLabel := a.cfg.DataDir
-		if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {
-			memberLabel = fmt.Sprintf("%d", route.ID)
+		memberLabel := func() string {
+			if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {
+				return fmt.Sprintf("%d", route.ID)
+			}
+			return a.cfg.DataDir
 		}
 		var sockErr error
-		adminSock, sockErr = startAdminSessionServerWithExpand(a.cfg.DataDir, a.store, memberLabel, r.managementClosure, a.liveExpandHooks(ctx, r, failed), a.log)
+		adminSock, sockErr = startAdminSessionServerWithExpand(a.cfg.DataDir, a.store, memberLabel, r.clusterMember, r.managementClosure, a.liveExpandHooks(ctx, r, failed), a.log)
 		if sockErr != nil {
 			stopLoops()
 			return nil, sockErr
@@ -399,13 +405,7 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	}
 	stopHeadroom := r.startStorageHeadroom(ctx, a)
 	return func() {
-		r.liveMu.Lock()
-		stopLive := r.liveStop
-		r.liveStop = nil
-		r.liveMu.Unlock()
-		if stopLive != nil {
-			stopLive()
-		}
+		r.liveStops.StopAll()
 		stopHeadroom()
 		_ = adminSock.Close()
 		stopLoops()
@@ -438,7 +438,7 @@ func (r *memberRuntime) startMemberLoops(ctx context.Context, a *App, failed cha
 	if a.store.TransportAuthorizationEnabled() {
 		a.store.SetTransportAdmissionsObserver(newPeerOriginsPersister(a.cfg.DataDir, a.log))
 		refresh := a.store.RefreshTransportAuthorization
-		if a.singleMemberTrust != nil {
+		if a.singleMemberTrust.Load() != nil {
 			refresh = a.closedTransportAuthorizationRefresh(refresh)
 		}
 		control.Go(func() { runTransportAuthorization(ctx, refresh, a.log, time.Second, 5*time.Second) })

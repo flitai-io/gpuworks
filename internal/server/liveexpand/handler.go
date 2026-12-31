@@ -12,26 +12,18 @@ import (
 	"sync"
 )
 
-// Mount registers the live-expansion endpoints on mux. Mutating calls (/adopt,
-// /promote) are serialized under an internal mutex so concurrent invocations
-// cannot race.
-func Mount(mux *http.ServeMux, hooks Hooks) {
-	if mux == nil || hooks == nil {
+// RegisterHandlers attaches the live-expansion endpoints to r. Mutating calls
+// (/expand/adopt, /expand/promote) are serialized under an internal mutex so
+// concurrent invocations cannot race.
+func RegisterHandlers(r RouteRegistrar, hooks Hooks) {
+	if r == nil || hooks == nil {
 		return
 	}
 	var opMu sync.Mutex
-	mux.HandleFunc("/expand/capabilities", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodGet {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
-		writeJSON(w, http.StatusOK, hooks.Capabilities(r.Context()))
+	r.Get("/expand/capabilities", func(w http.ResponseWriter, r *http.Request) {
+		WriteJSON(w, http.StatusOK, hooks.Capabilities(r.Context()))
 	})
-	mux.HandleFunc("/expand/adopt", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
+	r.Post("/expand/adopt", func(w http.ResponseWriter, r *http.Request) {
 		var req AdoptRequest
 		if err := decodeStrictJSON(w, r.Body, &req); err != nil {
 			writeError(w, http.StatusBadRequest, "INVALID_REQUEST", err.Error())
@@ -53,13 +45,9 @@ func Mount(mux *http.ServeMux, hooks Hooks) {
 			writeHookError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, resp)
+		WriteJSON(w, http.StatusOK, resp)
 	})
-	mux.HandleFunc("/expand/promote", func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost {
-			w.WriteHeader(http.StatusMethodNotAllowed)
-			return
-		}
+	r.Post("/expand/promote", func(w http.ResponseWriter, r *http.Request) {
 		var req PromoteRequest
 		if r.Body != nil {
 			if err := decodeStrictJSONAllowEmpty(w, r.Body, &req); err != nil {
@@ -74,12 +62,13 @@ func Mount(mux *http.ServeMux, hooks Hooks) {
 			writeHookError(w, err)
 			return
 		}
-		writeJSON(w, http.StatusOK, resp)
+		WriteJSON(w, http.StatusOK, resp)
 	})
 }
 
 // WriteBackupImage atomically writes a live consistent SQLite snapshot image
-// to path without overwriting an existing file or following symlinks.
+// to path without overwriting an existing file or following symlinks anywhere
+// along its ancestor directory chain.
 func WriteBackupImage(path string, image []byte) (int64, error) {
 	if strings.TrimSpace(path) == "" {
 		return 0, errors.New("backup image path is required")
@@ -97,10 +86,8 @@ func WriteBackupImage(path string, image []byte) (int64, error) {
 		return 0, err
 	}
 	dir := filepath.Dir(clean)
-	if info, err := os.Lstat(dir); err != nil {
+	if err := checkNoAncestorSymlinks(dir); err != nil {
 		return 0, err
-	} else if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
-		return 0, fmt.Errorf("backup image parent must be a real directory: %s", dir)
 	}
 	tmp, err := os.CreateTemp(dir, ".gpuworks-expand-snapshot-*")
 	if err != nil {
@@ -136,6 +123,22 @@ func WriteBackupImage(path string, image []byte) (int64, error) {
 		_ = parent.Close()
 	}
 	return int64(n), nil
+}
+
+func checkNoAncestorSymlinks(dir string) error {
+	for cur := filepath.Clean(dir); ; cur = filepath.Dir(cur) {
+		info, err := os.Lstat(cur)
+		if err != nil {
+			return err
+		}
+		if !info.IsDir() || info.Mode()&os.ModeSymlink != 0 {
+			return fmt.Errorf("backup image parent must not contain symlinks: %s", cur)
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur {
+			return nil
+		}
+	}
 }
 
 func decodeStrictJSON(w http.ResponseWriter, body io.ReadCloser, dst any) error {
@@ -177,10 +180,8 @@ func WriteJSON(w http.ResponseWriter, status int, payload any) {
 	_ = json.NewEncoder(w).Encode(payload)
 }
 
-func writeJSON(w http.ResponseWriter, status int, payload any) { WriteJSON(w, status, payload) }
-
 func writeError(w http.ResponseWriter, status int, code, message string) {
-	writeJSON(w, status, ErrorBody{Code: code, Error: message})
+	WriteJSON(w, status, ErrorBody{Code: code, Error: message})
 }
 
 func writeHookError(w http.ResponseWriter, err error) {

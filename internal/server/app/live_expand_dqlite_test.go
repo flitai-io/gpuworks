@@ -5,18 +5,23 @@ package app
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	_ "github.com/glebarez/go-sqlite"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/liveexpand"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
@@ -93,7 +98,38 @@ func TestLiveExpandOnlineAdoptAndConsoleListenerWithoutRestart(t *testing.T) {
 		t.Fatalf("capabilities before adopt = (%+v, supported=%v), want online_expand=true has_cluster_identity=false", caps, supported)
 	}
 
-	// 3. Run online Adopt with live snapshot backup (zero restarts!).
+	// 2b. Standalone server must refuse POST /admin-session with 403 ADMIN_SESSION_NOT_A_MEMBER
+	// and refuse POST /expand/promote with 409 NOT_ADOPTED before Adopt.
+	if st, body, _, err := liveexpand.PostAdminSocketJSON(ctx, cfg.DataDir, liveexpand.SocketName, "/admin-session", 5*time.Second, localAdminSessionRequest{User: "admin", Actor: "root"}); err != nil || st != http.StatusForbidden || !strings.Contains(string(body), messages.ErrorAdminSessionNotAMember) {
+		t.Fatalf("pre-adopt /admin-session = (%d, %q, %v), want 403 ADMIN_SESSION_NOT_A_MEMBER", st, string(body), err)
+	}
+	if _, err := liveexpand.Promote(ctx, cfg.DataDir, liveexpand.PromoteRequest{}); err == nil || !strings.Contains(err.Error(), "cannot promote before cluster transport is active") {
+		t.Fatalf("pre-adopt Promote err = %v, want NOT_ADOPTED", err)
+	}
+
+	// 3. Run online Adopt with live snapshot backup while concurrent HTTP / capability probes run.
+	stopTraffic := make(chan struct{})
+	var trafficWG sync.WaitGroup
+	var readyzHits atomic.Int64
+	trafficWG.Add(1)
+	go func() {
+		defer trafficWG.Done()
+		for {
+			select {
+			case <-stopTraffic:
+				return
+			default:
+			}
+			if r, err := http.Get(baseURL + "/api/v1/readyz"); err == nil {
+				_ = r.Body.Close()
+				if r.StatusCode == http.StatusOK {
+					readyzHits.Add(1)
+				}
+			}
+			_, _, _ = liveexpand.ProbeCapabilities(ctx, cfg.DataDir)
+			time.Sleep(15 * time.Millisecond)
+		}
+	}()
 	backupImage := filepath.Join(t.TempDir(), "pre-adopt-snapshot.db")
 	adopted, err := liveexpand.Adopt(ctx, cfg.DataDir, liveexpand.AdoptRequest{
 		Listen:          enrollAddr,
@@ -102,11 +138,21 @@ func TestLiveExpandOnlineAdoptAndConsoleListenerWithoutRestart(t *testing.T) {
 		StorageTier:     "standard",
 		BackupImagePath: backupImage,
 	})
+	close(stopTraffic)
+	trafficWG.Wait()
 	if err != nil {
 		t.Fatalf("liveexpand.Adopt: %v", err)
 	}
 	if adopted.ClusterID == "" || adopted.CAFingerprint == "" || adopted.Address != dbAddr || adopted.BackupBytes <= 0 {
 		t.Fatalf("Adopt = %+v", adopted)
+	}
+	if readyzHits.Load() == 0 {
+		t.Fatal("expected concurrent /api/v1/readyz probes to succeed during adopt")
+	}
+
+	// 3b. Once adopted, POST /admin-session is allowed on the live member.
+	if st, body, _, err := liveexpand.PostAdminSocketJSON(ctx, cfg.DataDir, liveexpand.SocketName, "/admin-session", 5*time.Second, localAdminSessionRequest{User: "admin", Actor: "root"}); err != nil || st != http.StatusOK || !strings.Contains(string(body), `"token"`) {
+		t.Fatalf("post-adopt /admin-session = (%d, %q, %v), want 200 with token", st, string(body), err)
 	}
 
 	// Verify the online SQLite snapshot backup is a valid standalone SQLite database.
@@ -162,5 +208,47 @@ func TestLiveExpandOnlineAdoptAndConsoleListenerWithoutRestart(t *testing.T) {
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("live-bound listener /healthz status = %d, want 200", resp.StatusCode)
+	}
+}
+
+func TestStandbyMemberForwardBlocksReadyzEntryProofAndAgentConnect(t *testing.T) {
+	var fenced atomic.Bool
+	fenced.Store(true)
+	f := newMemberForward(slog.New(slog.DiscardHandler), newBusinessRefusals(), nil, func() int { return 0 }, nil)
+	f.standbyFenced = fenced.Load
+
+	next := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusTeapot)
+	})
+
+	// While fenced: readyz -> 503 standby_fenced, verdict -> (false, standby_fenced), agent/connect -> 503.
+	rec := httptest.NewRecorder()
+	f.serveReadiness(rec, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil), next)
+	if rec.Code != http.StatusServiceUnavailable || rec.Header().Get(proto.RefusalHeader) != proto.RefusalStandbyFenced {
+		t.Fatalf("fenced serveReadiness = %d hdr=%q body=%s", rec.Code, rec.Header().Get(proto.RefusalHeader), rec.Body.String())
+	}
+	if ok, reason := f.readinessVerdict(); ok || reason != proto.RefusalStandbyFenced {
+		t.Fatalf("fenced readinessVerdict = (%v, %q), want (false, %q)", ok, reason, proto.RefusalStandbyFenced)
+	}
+	rec = httptest.NewRecorder()
+	f.wrap(next).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/agent/connect", nil))
+	if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), messages.ErrorClusterStandbyFenced) {
+		t.Fatalf("fenced agent connect = %d body=%s", rec.Code, rec.Body.String())
+	}
+
+	// Once unfenced: all three immediately pass through.
+	fenced.Store(false)
+	rec = httptest.NewRecorder()
+	f.serveReadiness(rec, httptest.NewRequest(http.MethodGet, "/api/v1/readyz", nil), next)
+	if rec.Code != http.StatusTeapot {
+		t.Fatalf("unfenced serveReadiness = %d, want 418", rec.Code)
+	}
+	if ok, reason := f.readinessVerdict(); !ok || reason != "" {
+		t.Fatalf("unfenced readinessVerdict = (%v, %q), want (true, \"\")", ok, reason)
+	}
+	rec = httptest.NewRecorder()
+	f.wrap(next).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/agent/connect", nil))
+	if rec.Code != http.StatusTeapot {
+		t.Fatalf("unfenced agent connect = %d, want 418", rec.Code)
 	}
 }

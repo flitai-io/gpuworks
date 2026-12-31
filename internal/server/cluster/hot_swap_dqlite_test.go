@@ -278,3 +278,114 @@ func TestHotSwapSingleMemberTransportLoopbackToMTLS(t *testing.T) {
 		t.Fatalf("reopened count = %d, want 6", finalCount)
 	}
 }
+
+func TestHotSwapSingleMemberTransportRollbackRestoresLoopbackAndBarrierRespectsContext(t *testing.T) {
+	requireDatabaseHelper(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
+	defer cancel()
+
+	// Verify swapBarrier unblocks on caller context cancellation and stopSig without deadlocking.
+	var b swapBarrier
+	release := b.enter()
+	cctx, ccancel := context.WithTimeout(ctx, 40*time.Millisecond)
+	err := b.wait(cctx, nil)
+	ccancel()
+	if err == nil {
+		release()
+		t.Fatal("expected swapBarrier.wait to fail when caller context expires")
+	}
+	stopCh := make(chan struct{})
+	close(stopCh)
+	if err := b.wait(ctx, stopCh); err == nil {
+		release()
+		t.Fatal("expected swapBarrier.wait to fail when stopSig is closed")
+	}
+	release()
+	if err := b.wait(ctx, nil); err != nil {
+		t.Fatalf("swapBarrier.wait after release: %v", err)
+	}
+
+	// Ensure helperDied is NEVER invoked during a rolled-back hot-swap.
+	prevDied := helperDied
+	var diedCalled atomic.Bool
+	helperDied = func(error) { diedCalled.Store(true) }
+	t.Cleanup(func() { helperDied = prevDied })
+
+	dir := filepath.Join(t.TempDir(), "gpuworks.db.dqlite")
+	db, err := OpenSingleDatabase(ctx, dir, "gpuworks.db")
+	if err != nil {
+		t.Fatalf("OpenSingleDatabase: %v", err)
+	}
+	defer db.Close()
+
+	if _, err := db.SQL.ExecContext(ctx, `CREATE TABLE kv (k INTEGER PRIMARY KEY, v TEXT)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SQL.ExecContext(ctx, `INSERT INTO kv (k, v) VALUES (1, 'before-failed-swap')`); err != nil {
+		t.Fatal(err)
+	}
+
+	// Occupy a TCP port so starting the mTLS helper on that address fails and triggers rollback.
+	occupied, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer occupied.Close()
+	targetAddr := occupied.Addr().String()
+
+	now := time.Now().UTC()
+	clusterID := "fedcba9876543210fedcba9876543210"
+	caCert, caKey, err := identity.NewAuthority(clusterID, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	caFP, err := identity.CertificateFingerprint(caCert)
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth, err := identity.LoadAuthority(caCert, caKey, clusterID, caFP, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberKey, err := identity.NewMemberKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	csr, err := identity.NewMemberCSR(memberKey)
+	if err != nil {
+		t.Fatal(err)
+	}
+	keyFP, err := identity.CSRKeyFingerprint(csr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memberCert, err := auth.IssueMemberCertificate(csr, keyFP, targetAddr, "", now)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, swapErr := db.HotSwapSingleMemberTransport(ctx, HotSwapTransportParams{
+		Address:       targetAddr,
+		ClusterID:     clusterID,
+		CAFingerprint: caFP,
+		CA:            caCert,
+		Certificate:   memberCert,
+		Key:           memberKey,
+		Policy:        identity.TransportPolicy{ClusterID: clusterID, CAFingerprint: caFP, Revision: 1, AllowedKeys: []string{keyFP}},
+	})
+	if swapErr == nil {
+		t.Fatalf("expected HotSwapSingleMemberTransport to fail when target port %s is already bound", targetAddr)
+	}
+	if diedCalled.Load() {
+		t.Fatal("helperDied was called during rolled-back hot-swap")
+	}
+
+	// After rollback, the original loopback helper must be running and serving writes & reads.
+	if _, err := db.SQL.ExecContext(ctx, `INSERT INTO kv (k, v) VALUES (2, 'after-rollback')`); err != nil {
+		t.Fatalf("post-rollback write failed: %v", err)
+	}
+	var count int
+	if err := db.Read.QueryRowContext(ctx, `SELECT COUNT(*) FROM kv`).Scan(&count); err != nil || count != 2 {
+		t.Fatalf("post-rollback read = (%d, %v), want (2, nil)", count, err)
+	}
+}

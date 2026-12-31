@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/accessaddress"
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -77,10 +79,14 @@ func (f *memberForward) activeReadiness() *memberReadiness {
 	return f.readiness
 }
 
-func (f *memberForward) setLiveReadiness(m *memberReadiness) {
-	if f != nil {
-		f.liveReadiness.Store(m)
+func (f *memberForward) activeEntryProof() *accessaddress.ProofResponder {
+	if f == nil {
+		return nil
 	}
+	if ep := f.liveEntryProof.Load(); ep != nil {
+		return ep
+	}
+	return f.entryProof
 }
 
 // serveReadiness answers readyz on a member: 503 no_known_leader while its
@@ -88,6 +94,10 @@ func (f *memberForward) setLiveReadiness(m *memberReadiness) {
 // the hold, then the route and clock verdicts, then the background business
 // read. next answers a member that has no readiness of its own.
 func (f *memberForward) serveReadiness(w http.ResponseWriter, r *http.Request, next http.Handler) {
+	if f.standbyFenced != nil && f.standbyFenced() {
+		api.WriteStandbyFenced(w)
+		return
+	}
 	m := f.activeReadiness()
 	if m.refuseWithoutNodeLeader(w, r, f.refusals) || m.refuseWhileCatchingUp(w, r, f) || f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
 		return
@@ -123,6 +133,9 @@ func (m *memberReadiness) readsVerdict() businessReadsVerdict {
 func (f *memberForward) readinessVerdict() (bool, string) {
 	if f == nil {
 		return true, ""
+	}
+	if f.standbyFenced != nil && f.standbyFenced() {
+		return false, proto.RefusalStandbyFenced
 	}
 	m := f.activeReadiness()
 	if m.nodeLost() {

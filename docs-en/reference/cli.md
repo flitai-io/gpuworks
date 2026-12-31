@@ -302,12 +302,14 @@ Take a consistent hot snapshot of a SQLite data directory without stopping the r
 | `--data DIR` | None (required) | Source SQLite data directory containing `gpuworks.db` and `master.key` (leading `~` expands to home directory) |
 | `--out DIR` | None (required) | Destination directory; must not exist and must lie outside `--data` (leading `~` expands to home directory) |
 | `--skip-auxiliary` | `false` | Skip companion SQLite databases (`stats.db`, `ux.db`, `logs.db`, `metrics.db`); useful when `logs.db` or `metrics.db` is large so a long read snapshot does not delay WAL checkpoints |
+| `--include-assets` | `false` | Also export non-SQLite control-plane assets (`ssh-hostkeys.json`, `model-logos/`, `benchmark-artifacts/`, `batch-files/`) symlink-safely under `<out>/assets/` with `<out>/assets-manifest.json` |
 | `--json` | `false` | Print the snapshot path, byte size, SHA-256 digests, and elapsed time as JSON |
 
 Key behavior:
 
 - Supports SQLite main databases only; refuses data directories that contain `gpuworks.db.dqlite`.
 - The source server stays running throughout; any failure or interruption cleans up the staging directory without leaving a partial snapshot at `--out`.
+- For zero-stop Blue/Green migration, operators can place the source control plane in maintenance write-freeze (`PUT /api/v1/maintenance/write-freeze`, keeping `/v1/*` inference and connected agents live), boot the target control plane with standby fencing (`GET /api/v1/cluster/standby`; `/api/v1/readyz` and agent connections answer `503 CLUSTER_STANDBY_FENCED` with `X-Gpuworks-Refusal: standby_fenced`), and lift fencing live without a restart via `POST /api/v1/cluster/standby/activate`.
 
 ## gpuworks reset-password
 
@@ -785,7 +787,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 589eccaf7a61583a09397b2ebd09e5e221fa58f395f87ca928264511bec22a78 ## gpuworks migrate -->
 
-<!-- translation-source-sha256: 194a400a92da9de09168755ef2215e5cd32755f6e3c1625be51d4bc360166c63 ## gpuworks snapshot-sqlite -->
+<!-- translation-source-sha256: 5e9c396fad9df3efd6d3d69935a1682816318612c2f76398ab17dae481e7cfc5 ## gpuworks snapshot-sqlite -->
 
 <!-- translation-source-sha256: 5c69344d93c43707d42a46ca45c3fe05cdad010c7a4dd439604c40a489990018 ## gpuworks reset-password -->
 

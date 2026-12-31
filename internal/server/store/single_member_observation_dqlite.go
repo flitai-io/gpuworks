@@ -21,11 +21,14 @@ import (
 var singleMemberDatabases sync.Map
 
 type singleMemberDatabase struct {
-	db                 *cluster.Database
-	raftDir            string
-	hasClusterIdentity atomic.Bool
-	promoted           atomic.Bool
-	migration          *clusterMigrationRun
+	db                      *cluster.Database
+	raftDir                 string
+	hasClusterIdentity      atomic.Bool
+	promoted                atomic.Bool
+	migration               *clusterMigrationRun
+	postMigrateMu           sync.RWMutex
+	upgradePostMigrate      func(context.Context, *Store) error
+	upgradePostMigrateCheck func(context.Context, *Store) error
 }
 
 // ErrClusterUpgradeSingleMember refuses an upgrade step that changes the
@@ -80,7 +83,7 @@ func (o *SingleMemberObservation) ReadLocalQuorumFactsForCluster(ctx context.Con
 	if err := observedClusterIdentity(o.db, expected); err != nil {
 		return false, MaintenancePhaseState{}, nil, cluster.QuorumProof{}, err
 	}
-	return readLocalQuorumFacts(ctx, o.db, o.db.Address, o.raftDir, requesterKey, o.st.keepsAudit())
+	return readLocalQuorumFacts(ctx, o.db, o.db.CurrentAddress(), o.raftDir, requesterKey, o.st.keepsAudit())
 }
 
 // ReadQuorumDiscoveryForCluster reads the members' public dial hints.
@@ -103,6 +106,12 @@ func (o *SingleMemberObservation) ClusterUpgrade(ctx context.Context, expected C
 		return status, leader, false, err
 	}
 	steps := o.st.ClusterUpgradeFor(o.sets)
+	if o.single != nil {
+		o.single.postMigrateMu.RLock()
+		apply, check := o.single.upgradePostMigrate, o.single.upgradePostMigrateCheck
+		o.single.postMigrateMu.RUnlock()
+		steps = steps.WithPostMigrate(apply, check)
+	}
 	if o.single == nil || !o.single.promoted.Load() {
 		status, err = steps.Status(ctx)
 		if err == nil && action != "status" {

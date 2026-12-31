@@ -252,7 +252,56 @@ func openTransactionSQLWithLeadership(connector driver.Connector, freshConnector
 	return db
 }
 
-func openTransactionSQLOwned(connector driver.Connector, freshConnector func() (driver.Connector, error), admission bool, stop *StopDeadline, leadership *nodeLeadership, swapGate *sync.RWMutex, swapGen *atomic.Uint64) (*sql.DB, *transactionSQLConnector) {
+// swapBarrier pauses new Connect attempts during an in-process single-member
+// transport hot-swap while respecting caller ctx deadlines and StopDeadline
+// without holding any lock across network or subprocess I/O.
+type swapBarrier struct {
+	mu   sync.Mutex
+	done chan struct{}
+}
+
+func (b *swapBarrier) enter() func() {
+	if b == nil {
+		return func() {}
+	}
+	ch := make(chan struct{})
+	b.mu.Lock()
+	b.done = ch
+	b.mu.Unlock()
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			b.mu.Lock()
+			if b.done == ch {
+				b.done = nil
+			}
+			b.mu.Unlock()
+			close(ch)
+		})
+	}
+}
+
+func (b *swapBarrier) wait(ctx context.Context, stopSig <-chan struct{}) error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	ch := b.done
+	b.mu.Unlock()
+	if ch == nil {
+		return nil
+	}
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-stopSig:
+		return notSent(errSearchNotBegun)
+	}
+}
+
+func openTransactionSQLOwned(connector driver.Connector, freshConnector func() (driver.Connector, error), admission bool, stop *StopDeadline, leadership *nodeLeadership, barrier *swapBarrier, swapGen *atomic.Uint64) (*sql.DB, *transactionSQLConnector) {
 	var initEpoch uint64
 	if leadership != nil {
 		initEpoch, _ = leadership.identityEpochState()
@@ -263,7 +312,7 @@ func openTransactionSQLOwned(connector driver.Connector, freshConnector func() (
 		connectorIdentityEpoch: initEpoch,
 		sharedStop:             stop,
 		leadership:             leadership,
-		swapGate:               swapGate,
+		swapBarrier:            barrier,
 		swapGen:                swapGen,
 	}
 	if admission {
@@ -302,14 +351,6 @@ func (c *transactionSQLConnector) currentConnector() (driver.Connector, *nodeLea
 }
 
 func (c *transactionSQLConnector) connectWithLeadershipEdge(ctx context.Context) (driver.Conn, error) {
-	if c.swapGate != nil {
-		c.swapGate.RLock()
-		defer c.swapGate.RUnlock()
-	}
-	var connGen uint64
-	if c.swapGen != nil {
-		connGen = c.swapGen.Load()
-	}
 	callerCtx := poolConnCallerContext(ctx)
 	started, deadline, hasWait := activeAdmissionWait(callerCtx)
 	if hasWait && callerCtx.Err() == nil && !time.Now().Before(deadline) {
@@ -322,6 +363,16 @@ func (c *transactionSQLConnector) connectWithLeadershipEdge(ctx context.Context)
 		defer cancelWait()
 	}
 	stop := c.stopDeadline()
+	if err := c.swapBarrier.wait(waitCtx, stop.begunSignal()); err != nil {
+		if hasWait && callerCtx.Err() == nil && (waitCtx.Err() != nil || !time.Now().Before(deadline)) {
+			return nil, databaseBusyError("connect", time.Since(started), context.DeadlineExceeded)
+		}
+		return nil, err
+	}
+	var connGen uint64
+	if c.swapGen != nil {
+		connGen = c.swapGen.Load()
+	}
 	search, done, cut := stop.boundLeaderWait(waitCtx, true)
 	if cut() {
 		done()

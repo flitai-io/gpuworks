@@ -22,6 +22,7 @@ var ErrUnavailable = errors.New("live cluster expansion is unavailable")
 type Capabilities struct {
 	OnlineExpand       bool   `json:"online_expand"`
 	HasClusterIdentity bool   `json:"has_cluster_identity"`
+	RuntimeActive      bool   `json:"runtime_active,omitempty"`
 	Promoted           bool   `json:"promoted"`
 	MemberID           uint64 `json:"member_id,omitempty"`
 	DatabaseAddress    string `json:"database_address,omitempty"`
@@ -61,10 +62,11 @@ type PromoteResponse struct {
 	BoundConsole []string `json:"bound_console,omitempty"`
 }
 
-// ErrorBody is the JSON error payload returned by expansion endpoints.
+// ErrorBody is the JSON error payload returned by admin-socket endpoints.
 type ErrorBody struct {
-	Code  string `json:"code,omitempty"`
-	Error string `json:"error"`
+	Code   string         `json:"code,omitempty"`
+	Error  string         `json:"error"`
+	Params map[string]any `json:"params,omitempty"`
 }
 
 // StatusError attaches an explicit HTTP status code to an error returned by
@@ -100,6 +102,13 @@ type Hooks interface {
 // PeerCredServer owns a root-only Unix socket HTTP server.
 type PeerCredServer interface {
 	Close() error
+}
+
+// RouteRegistrar is the minimal HTTP router interface accepted by
+// RegisterHandlers (satisfied by chi.Router).
+type RouteRegistrar interface {
+	Get(pattern string, h http.HandlerFunc)
+	Post(pattern string, h http.HandlerFunc)
 }
 
 // HandlerFunc is a convenience alias for callers mounting onto an http.ServeMux.

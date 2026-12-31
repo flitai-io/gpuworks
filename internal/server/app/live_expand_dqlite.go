@@ -10,24 +10,53 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
-	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
+	"gpuworks.ai/gpuworks/internal/server/clustergeneration"
 	"gpuworks.ai/gpuworks/internal/server/liveexpand"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
+
+func (r *memberRuntime) activeBundle() *enrollmentBundle {
+	if r == nil {
+		return nil
+	}
+	if b := r.liveBundle.Load(); b != nil {
+		return b
+	}
+	return r.bundle
+}
+
+func (r *memberRuntime) activeClusterGeneration() *clustergeneration.Watch {
+	if r == nil {
+		return nil
+	}
+	if g := r.liveGen.Load(); g != nil {
+		return g
+	}
+	return r.clusterGeneration
+}
 
 func (a *App) liveExpandHooks(runCtx context.Context, r *memberRuntime, failed chan<- error) liveexpand.Hooks {
 	if a == nil || r == nil || a.joinedClosed {
 		return nil
 	}
 	var adoptedBundle *enrollmentBundle
+	var adoptedTier storagetier.Tier
+	auditFn := func(ctx context.Context, action, obj string, err error) {
+		if err == nil {
+			a.store.AppendClusterMemberAudit(ctx, "admin-session.sock", obj, action)
+		}
+	}
 	return liveexpand.NewOrchestrator(
 		liveexpand.AdoptDeps{
 			HTTPAddr: a.cfg.Addr,
 			Capabilities: func(context.Context) liveexpand.Capabilities {
 				st := a.store.SingleMemberDatabaseState()
-				return liveexpand.Capabilities{OnlineExpand: st.Present && !a.joinedClosed, HasClusterIdentity: st.HasClusterIdentity, Promoted: st.Promoted, MemberID: st.ID, DatabaseAddress: st.Address}
+				r.liveMu.Lock()
+				active := a.enrollment != nil
+				r.liveMu.Unlock()
+				return liveexpand.Capabilities{OnlineExpand: st.Present && !a.joinedClosed, HasClusterIdentity: st.HasClusterIdentity, RuntimeActive: active, Promoted: st.Promoted, MemberID: st.ID, DatabaseAddress: st.Address}
 			},
 			ValidateTier: func(raw string) error { _, err := storagetier.Parse(raw); return err },
 			Snapshot:     a.store.SnapshotSingleMemberImage,
@@ -37,74 +66,100 @@ func (a *App) liveExpandHooks(runCtx context.Context, r *memberRuntime, failed c
 				if err != nil {
 					return liveexpand.AdoptResult{}, fmt.Errorf("initialize cluster enrollment: %w", err)
 				}
-				if err := bundle.leaf().VerifyHostname(dbHost); err != nil {
-					return liveexpand.AdoptResult{}, fmt.Errorf("database address must match member certificate: %w", err)
-				}
-				keyFP, err := bundle.trust.VerifyMember(bundle.leaf(), time.Now().UTC())
-				if err != nil {
-					return liveexpand.AdoptResult{}, err
-				}
-				certPEM, keyPEM, err := liveexpand.ReadFilePair(filepath.Join(a.cfg.DataDir, enrollmentDirectory), "server.pem", "server.key")
-				if err != nil {
-					return liveexpand.AdoptResult{}, err
-				}
 				expected := store.ClusterIdentity{ClusterID: info.ClusterID, CAFingerprint: info.CAFingerprint, Protocol: info.Protocol}
-				policy := identity.TransportPolicy{ClusterID: info.ClusterID, CAFingerprint: info.CAFingerprint, Revision: 1, AllowedKeys: []string{keyFP}}
-				member, err := a.store.HotSwapSingleMemberTransport(ctx, cluster.HotSwapTransportParams{
-					Address: req.DatabaseAddress, ClusterID: info.ClusterID, CAFingerprint: info.CAFingerprint,
-					CA: bundle.ca, Certificate: certPEM, Key: keyPEM, Policy: policy, StorageTier: tier,
-				}, expected)
+				member, err := a.store.AdoptSingleMemberTransport(ctx, filepath.Join(a.cfg.DataDir, enrollmentDirectory), req.DatabaseAddress, dbHost, expected, bundle.ca, bundle.leaf(), bundle.trust, tier)
 				if err != nil {
 					return liveexpand.AdoptResult{}, fmt.Errorf("hot-swap database transport: %w", err)
 				}
-				adoptedBundle = bundle
+				adoptedBundle, adoptedTier = bundle, tier
 				return liveexpand.AdoptResult{ClusterID: info.ClusterID, CAFingerprint: info.CAFingerprint, MemberID: member.ID, Address: member.Address}, nil
 			},
-			Activate: func() error { return a.activateLiveMemberRuntime(runCtx, r, adoptedBundle, failed) },
+			Activate: func() error { return a.activateLiveMemberRuntime(runCtx, r, adoptedBundle, adoptedTier, failed) },
+			Audit:    auditFn,
 		},
 		liveexpand.PromoteDeps{
-			Promote: func(ctx context.Context) (int, error) {
-				members, err := a.store.PromoteSingleMemberToCluster(ctx, MigrationSets(a.cfg.Extensions))
-				return len(members), err
-			},
+			Promote: func(ctx context.Context) (int, error) { return a.promoteLiveMemberRuntime(ctx, runCtx, r) },
 			BindConsole: func(ctx context.Context, addr string) (string, error) {
 				return a.bindLiveConsoleListener(ctx, addr, failed)
 			},
+			Audit: auditFn,
 		},
 	)
 }
 
-func (a *App) activateLiveMemberRuntime(runCtx context.Context, r *memberRuntime, bundle *enrollmentBundle, failed chan<- error) error {
-	r.bundle, r.clusterGeneration = bundle, newMemberGenerationWatch(bundle, a.log)
+func (a *App) activateLiveMemberRuntime(runCtx context.Context, r *memberRuntime, bundle *enrollmentBundle, tier storagetier.Tier, failed chan<- error) error {
+	if tier != "" {
+		cluster.UseStorageTier(tier)
+	}
+	a.store.SetSingleMemberUpgradePostMigrate(
+		func(ctx context.Context, st *store.Store) error {
+			_, err := normalizeLaunchConfigsOnLeader(ctx, st, store.MaintenanceUpgrading)
+			return err
+		},
+		func(_ context.Context, st *store.Store) error { return requireNormalizedLaunchConfigs(st) },
+	)
+	r.liveBundle.Store(bundle)
+	r.liveGen.Store(newMemberGenerationWatch(bundle, a.log))
 	enr, err := prepareEnrollmentServerWithClosure(bundle, a.store, r.signer, a.log, r.catalog, nil, a.singleMemberObservation(r), r.managementClosure, r.clusterClock, a.proxyTrust)
 	if err != nil {
 		return err
 	}
-	a.enrollment = enr
+	setEnr := func(v *enrollmentServer) { r.liveMu.Lock(); a.enrollment = v; r.liveMu.Unlock() }
+	setEnr(enr)
 	if enr != nil && enr.materialReceiver != nil {
 		r.takeMaterialReceiver(a, enr.materialReceiver)
 	}
-	if err := a.installSingleMemberTrustClosure(); err != nil {
-		return err
+	if a.singleMemberTrust.Load() == nil {
+		if err := a.installSingleMemberTrustClosure(); err != nil {
+			setEnr(nil)
+			return err
+		}
+	}
+	if a.hub != nil {
+		a.hub.SetClusterMember()
 	}
 	if r.forward != nil {
-		r.forward.setLiveReadiness(newMemberReadiness(a.store, a.log))
+		r.forward.liveReadiness.Store(newMemberReadiness(a.store, a.log))
+		if ep := r.ensureEntryProofResponder(r.gate, a.proxyTrust); ep != nil {
+			r.forward.liveEntryProof.Store(ep)
+		}
 		if a.hub != nil {
 			a.hub.SetReconnectGrace(memberReconnectGrace(r.forward, a.store.DatabaseLocalLeadership))
 		}
 	}
 	stopLoops, err := r.startMemberLoops(runCtx, a, failed)
 	if err != nil {
+		setEnr(nil)
 		return err
 	}
-	r.liveMu.Lock()
-	r.liveStop = stopLoops
-	r.liveMu.Unlock()
+	r.liveStops.Add(stopLoops)
 	return nil
+}
+
+func (a *App) promoteLiveMemberRuntime(ctx, runCtx context.Context, r *memberRuntime) (int, error) {
+	members, err := a.store.PromoteSingleMemberToCluster(ctx, MigrationSets(a.cfg.Extensions))
+	if err != nil {
+		return 0, err
+	}
+	if route, ok := a.store.ClusterSessionRoute(); ok && r.forward != nil {
+		for _, peer := range route.Peers {
+			if peer.ID != 0 && peer.ID != route.ID && peer.Address != "" {
+				r.forward.SetMemberRoute(peer.ID, peer.Address)
+			}
+		}
+	}
+	r.liveStops.AddOnce("confirmed_membership", func() func() {
+		return liveexpand.StartPeriodicLoop(runCtx, 5*time.Second, func(ctx context.Context) { _ = a.store.RefreshConfirmedClusterMembership(ctx) })
+	})
+	return len(members), nil
 }
 
 func (a *App) bindLiveConsoleListener(ctx context.Context, addr string, failed chan<- error) (string, error) {
 	a.lnMu.Lock()
+	if a.lnsClosing {
+		a.lnMu.Unlock()
+		return "", fmt.Errorf("server is stopping")
+	}
 	for _, existing := range a.lns {
 		if liveexpand.ListenerCovers(existing.Addr().String(), addr) {
 			a.lnMu.Unlock()
@@ -117,18 +172,21 @@ func (a *App) bindLiveConsoleListener(ctx context.Context, addr string, failed c
 	if err != nil {
 		return "", err
 	}
+	fns := serverconfig.Functions
+	if !a.cfg.Listen.Empty() {
+		fns = []string{serverconfig.FunctionConsole}
+	}
 	wrap := func(raw net.Listener) net.Listener {
-		return newTrackingListener(proxyListener(raw, entries, newProxyRefusalLog(a.log)), serverconfig.Functions)
+		return newTrackingListener(proxyListener(raw, entries, newProxyRefusalLog(a.log)), fns)
 	}
 	attach := func(ln net.Listener) bool {
 		a.lnMu.Lock()
 		defer a.lnMu.Unlock()
-		if a.lns == nil {
+		if a.lns == nil || a.lnsClosing {
 			return false
 		}
 		a.lns = append(a.lns, ln.(*trackingListener))
 		return true
 	}
-	isTLS := func(ln net.Listener) bool { return publicTLSListener(ln.(*trackingListener)) }
-	return liveexpand.ServeLiveListener(ctx, addr, srv, wrap, attach, isTLS, failed, a.log)
+	return liveexpand.ServeLiveListener(ctx, addr, srv, wrap, attach, func(ln net.Listener) bool { return publicTLSListener(ln.(*trackingListener)) }, &a.liveLnsWG, failed, a.log)
 }

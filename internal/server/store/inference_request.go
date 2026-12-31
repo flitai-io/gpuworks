@@ -21,7 +21,7 @@ func (s *Store) WithInferenceRequest(ctx context.Context, run func() error) erro
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	b := s.businessWriteBarrier
+	b := s.businessWriteBarrier.Load()
 	if b != nil {
 		release, err := b.acquire()
 		if err != nil {
@@ -34,11 +34,15 @@ func (s *Store) WithInferenceRequest(ctx context.Context, run func() error) erro
 	if err := s.withBusinessWriteTx(ctx, func(*gorm.DB) error { return nil }); err != nil {
 		return err
 	}
-	if s.inferenceMembership != nil {
-		if err := s.inferenceMembership(ctx); err != nil {
+	s.clusterMu.RLock()
+	infMem := s.inferenceMembership
+	hasGrant := s.grantClusterMembership != nil
+	s.clusterMu.RUnlock()
+	if infMem != nil {
+		if err := infMem(ctx); err != nil {
 			return err
 		}
-	} else if s.TransportAuthorizationEnabled() || s.grantClusterMembership != nil {
+	} else if s.TransportAuthorizationEnabled() || hasGrant {
 		return errors.New("native inference membership owner is unavailable")
 	}
 	if err := ctx.Err(); err != nil {

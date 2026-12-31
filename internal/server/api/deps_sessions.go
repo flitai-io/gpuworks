@@ -203,6 +203,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Health.SessionCount":                      memberRead,
 	"Health.Standby.ActivateStandby":           memberNone,
 	"Health.Standby.Fenced":                    memberNone,
+	"Health.Standby.Frozen":                    memberNone,
 	"Health.Standby.SetWriteFreeze":            memberNone,
 	"Health.Standby.StandbyStatus":             memberNone,
 	"Health.Standby.WriteFreezeStatus":         memberNone,

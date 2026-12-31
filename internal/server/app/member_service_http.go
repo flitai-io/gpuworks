@@ -102,8 +102,8 @@ func (a *App) materialsSurviveFault() bool {
 	if eligibility != nil {
 		return eligibility.Eligible()
 	}
-	if a.singleMemberTrust != nil {
-		return a.singleMemberTrust.open()
+	if c := a.singleMemberTrust.Load(); c != nil {
+		return c.open()
 	}
 	return true
 }
@@ -154,7 +154,7 @@ func (a *App) memberHealthAnswers() func(context.Context) dto.MemberAnswers {
 		// the proof's readiness margin, while its database node has lost the
 		// majority, and while its background business read is not ready
 		// (ADR 0109 decisions 3, 10 and 14).
-		ready := service.BusinessReady && !a.heldInProofGrace() && runtime.forward.businessRefusal() == "" && runtime.gate.proofReady() && !nodeLost && !runtime.forward.readinessNodeCatchingUp() && runtime.forward.readsReady()
+		ready := !a.standby.Fenced() && service.BusinessReady && !a.heldInProofGrace() && runtime.forward.businessRefusal() == "" && runtime.gate.proofReady() && !nodeLost && !runtime.forward.readinessNodeCatchingUp() && runtime.forward.readsReady()
 		answers := dto.MemberAnswers{
 			Live:           service.Live,
 			BusinessReady:  ready,

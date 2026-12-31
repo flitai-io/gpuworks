@@ -149,7 +149,10 @@ func (a *App) businessWorkerPlan() (leaderterm.Plan, error) {
 	if a.obs != nil {
 		workers = append(workers,
 			leaderterm.Every("ops_statistics", "flushes this member's quality and GPU deltas to the replicated store, imports legacy local stats.db rows once, and maintains this member's local stats.db (analytics card time), metrics.db and logs.db (ADR 0120 decisions 4.3 and 4.4)", a.ops.Run),
-			leaderterm.Every("usage_flush", "adds the token usage of the requests this member served each minute as one metering writer, each member its own increments, so an hour closes once every member has written it", a.ops.RunTokenWrites),
+			leaderterm.Every("usage_flush", "adds the token usage of the requests this member served each minute as one metering writer, each member its own increments, so an hour closes once every member has written it", func(ctx context.Context) {
+				a.ops.StartTokenWrites(ctx, a.localMemberID)
+				a.ops.RunTokenWrites(ctx)
+			}),
 			// The server's own error-level slog records become searchable
 			// server-source logs instead of living only in the process's
 			// rotated file.
@@ -241,11 +244,6 @@ func (a *App) startBusinessWorkers(ctx context.Context) *businessWorkers {
 		// assembleBusiness refuses such a plan, so this is not reached; no
 		// worker runs without a placement.
 		a.log.Error("background workers not started", "err", err)
-	}
-	if a.obs != nil {
-		// This process's metering writer row, before the gateway takes a
-		// request: an hour stays open until this process has written it.
-		a.ops.StartTokenWrites(ctx, a.localMemberID)
 	}
 	for _, worker := range plan.EveryMember() {
 		w.bg.start(func() { worker.Run(ctx) })

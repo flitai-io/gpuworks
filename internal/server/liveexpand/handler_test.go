@@ -26,6 +26,16 @@ func (f *fakeHooks) Promote(ctx context.Context, req PromoteRequest) (PromoteRes
 	return f.promoteFn(ctx, req)
 }
 
+type testRouteMux struct{ *http.ServeMux }
+
+func (m testRouteMux) Get(pattern string, h http.HandlerFunc) {
+	m.HandleFunc("GET "+pattern, h)
+}
+
+func (m testRouteMux) Post(pattern string, h http.HandlerFunc) {
+	m.HandleFunc("POST "+pattern, h)
+}
+
 func TestPeerCredServerAndLiveExpandProtocol(t *testing.T) {
 	dir := t.TempDir()
 	euid := uint32(os.Geteuid())
@@ -53,8 +63,8 @@ func TestPeerCredServerAndLiveExpandProtocol(t *testing.T) {
 			}, nil
 		},
 	}
-	mux := http.NewServeMux()
-	Mount(mux, hooks)
+	mux := testRouteMux{http.NewServeMux()}
+	RegisterHandlers(mux, hooks)
 	srv, err := StartPeerCredServer(dir, SocketName, func(uid uint32) bool { return uid == euid }, mux, 10*time.Second, nil)
 	if err != nil {
 		t.Fatalf("StartPeerCredServer: %v", err)

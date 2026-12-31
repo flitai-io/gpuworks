@@ -35,6 +35,11 @@ type HotSwapTransportParams struct {
 // dqlite helper in place with an mTLS cluster-address helper while keeping the
 // existing *Database SQL pools (SQL, Read, Scheduling, Readiness) open and
 // usable without restarting the server process.
+//
+// No sync.Mutex is held across blocking subprocess, disk, or network I/O:
+// concurrent swaps are rejected via atomic CompareAndSwap, and new SQL Connect
+// calls wait on a context-aware swapBarrier that respects caller deadlines and
+// StopDeadline.
 func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotSwapTransportParams) (Member, error) {
 	if err := ctx.Err(); err != nil {
 		return Member{}, err
@@ -46,8 +51,11 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 	if !ok || hs == nil {
 		return Member{}, ErrUnavailable
 	}
-	hs.mu.Lock()
-	defer hs.mu.Unlock()
+	if !hs.swapping.CompareAndSwap(false, true) {
+		return Member{}, errors.New("database transport hot-swap is already in progress")
+	}
+	defer hs.swapping.Store(false)
+
 	if d.closed.Load() {
 		return Member{}, errors.New("database is closed")
 	}
@@ -55,7 +63,15 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 	if old == nil {
 		return Member{}, ErrUnavailable
 	}
-	if d.transportClusterID != "" || old.cfg.ListenTLS != nil || len(old.cfg.Seeds) != 0 {
+	// Idempotent resume: if a previous attempt swapped the transport to this
+	// exact cluster identity and address before a later step failed, reuse it.
+	if curID, curPin := d.TransportIdentity(); curID != "" {
+		if curID == params.ClusterID && curPin == params.CAFingerprint && d.CurrentAddress() == params.Address {
+			return Member{ID: d.ID, Address: params.Address, Role: "voter"}, nil
+		}
+		return Member{}, errors.New("transport hot-swap requires an unconfigured single-member loopback database")
+	}
+	if old.cfg.ListenTLS != nil || len(old.cfg.Seeds) != 0 {
 		return Member{}, errors.New("transport hot-swap requires an unconfigured single-member loopback database")
 	}
 	if !isLoopbackAddress(old.self.Address) {
@@ -97,15 +113,6 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 	}
 	_ = probeLn.Close()
 
-	origInfoBytes, err := os.ReadFile(filepath.Join(dir, "info.yaml"))
-	if err != nil {
-		return Member{}, fmt.Errorf("read current info.yaml: %w", err)
-	}
-	origClusterBytes, err := os.ReadFile(filepath.Join(dir, "cluster.yaml"))
-	if err != nil {
-		return Member{}, fmt.Errorf("read current cluster.yaml: %w", err)
-	}
-
 	started := time.Now()
 	releaseWriter, err := hs.normalConn.acquireWriter(ctx)
 	if err != nil {
@@ -120,25 +127,8 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 	}
 	defer releaseWriterOnce()
 
-	hs.swapGate.Lock()
-	gateReleased := false
-	releaseGateOnce := func() {
-		if !gateReleased {
-			gateReleased = true
-			hs.swapGate.Unlock()
-		}
-	}
-	defer releaseGateOnce()
-
-	// Invalidate all idle connections across all 4 pools so database/sql
-	// opens fresh wires on the swapped helper after swapGate unlocks.
-	hs.swapGen.Add(1)
-	old.stopPollers()
-	old.connTracker.closeAll()
-	old.localTracker.closeAll()
-	if stopErr := stopDatabaseNode(old.process, old.cfg.stopWait()); stopErr != nil {
-		return Member{}, fmt.Errorf("stop loopback database helper: %w", stopErr)
-	}
+	leaveBarrier := hs.swapBarrier.enter()
+	defer leaveBarrier()
 
 	var reconfigured bool
 	var owner *identity.RuntimeTransportPolicy
@@ -152,27 +142,42 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 		_ = os.RemoveAll(dir + ".helper-tls")
 		rbCtx, rbCancel := context.WithTimeout(context.Background(), 30*time.Second)
 		defer rbCancel()
-		var rbErr error
 		if reconfigured {
-			rbErr = errors.Join(rbErr, retryHelperLockBusy(rbCtx, func() error {
+			if rbErr := retryHelperLockBusy(rbCtx, func() error {
 				return reconfigureSingleVoter(rbCtx, dir, old.self)
-			}))
+			}); rbErr != nil {
+				return Member{}, errors.Join(cause, fmt.Errorf("rollback reconfigure single voter: %w", rbErr))
+			}
+			if rbErr := writeSingleMemberIdentityFiles(dir, old.self.ID, old.self.Address); rbErr != nil {
+				return Member{}, errors.Join(cause, fmt.Errorf("rollback persist identity files: %w", rbErr))
+			}
 		}
-		rbErr = errors.Join(rbErr,
-			writeConversionFile(filepath.Join(dir, "info.yaml"), origInfoBytes),
-			writeConversionFile(filepath.Join(dir, "cluster.yaml"), origClusterBytes),
-		)
 		restored, startErr := startDatabaseRuntime(rbCtx, old.cfg)
 		if startErr != nil {
-			return Member{}, errors.Join(cause, rbErr, fmt.Errorf("rollback restart loopback helper: %w", startErr))
+			return Member{}, errors.Join(cause, fmt.Errorf("rollback restart loopback helper: %w", startErr))
 		}
-		if err := hs.installRuntime(d, restored, nil, "", "", ""); err != nil {
+		hs.mu.Lock()
+		installErr := hs.installRuntime(d, restored, nil, "", "", "")
+		hs.mu.Unlock()
+		if installErr != nil {
 			_ = restored.process.stop(0)
-			return Member{}, errors.Join(cause, rbErr, fmt.Errorf("rollback install loopback runtime: %w", err))
+			return Member{}, errors.Join(cause, fmt.Errorf("rollback install loopback runtime: %w", installErr))
 		}
 		restored.startPollers()
 		restored.process.guard()
-		return Member{}, errors.Join(cause, rbErr)
+		return Member{}, cause
+	}
+
+	// Invalidate all idle connections across all 4 pools so database/sql
+	// opens fresh wires on the swapped helper after swapBarrier closes.
+	hs.swapGen.Add(1)
+	old.stopPollers()
+	old.connTracker.closeAll()
+	old.localTracker.closeAll()
+	if stopErr := stopDatabaseNode(old.process, old.cfg.stopWait()); stopErr != nil {
+		// stopDatabaseNode already killed and reaped old.process on timeout;
+		// restore the loopback helper so the running server is never left dead.
+		return rollback(fmt.Errorf("stop loopback database helper: %w", stopErr))
 	}
 
 	updated := client.NodeInfo{ID: old.self.ID, Address: params.Address, Role: client.Voter}
@@ -225,14 +230,17 @@ func (d *Database) HotSwapSingleMemberTransport(ctx context.Context, params HotS
 		_ = nextRT.process.stop(0)
 		return rollback(fmt.Errorf("swapped database helper reported identity (%d, %q), want (%d, %q)", nextRT.self.ID, nextRT.self.Address, old.self.ID, params.Address))
 	}
-	if err := hs.installRuntime(d, nextRT, owner, params.ClusterID, params.CAFingerprint, memberCert.KeyFingerprint()); err != nil {
+	hs.mu.Lock()
+	installErr := hs.installRuntime(d, nextRT, owner, params.ClusterID, params.CAFingerprint, memberCert.KeyFingerprint())
+	hs.mu.Unlock()
+	if installErr != nil {
 		_ = nextRT.process.stop(0)
-		return rollback(fmt.Errorf("install mTLS database runtime: %w", err))
+		return rollback(fmt.Errorf("install mTLS database runtime: %w", installErr))
 	}
 	nextRT.startPollers()
 	nextRT.process.guard()
 
-	releaseGateOnce()
+	leaveBarrier()
 	releaseWriterOnce()
 
 	if err := d.SQL.PingContext(ctx); err != nil {

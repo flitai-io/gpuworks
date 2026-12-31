@@ -48,12 +48,15 @@ func newStandbyAPITestServer(t *testing.T, initialFenced bool) (http.Handler, *s
 		AgentConnect: func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusTeapot)
 		},
+		InstallSh: func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(http.StatusTeapot)
+		},
 		ProxyV1: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 			_, _ = w.Write([]byte(`{"ok":true}`))
 		}),
 	}
-	ctrl, err := standbyfence.Wire(group, st, string(store.SettingStandbyFence), string(store.SettingWriteFreeze), log, &deps)
+	ctrl, err := standbyfence.Wire(group, st, string(store.SettingStandbyFence), string(store.SettingWriteFreeze), log, &deps, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -202,5 +205,147 @@ func TestMaintenanceWriteFreezeBlocksWritesButKeepsInferenceAndAgentsLive(t *tes
 	}
 	if r := doAuthReq(h, http.MethodPost, "/api/v1/nodes", token, `{"name":"n1","server_url":"http://127.0.0.1:8800"}`); r.Code != http.StatusCreated {
 		t.Fatalf("post-unfreeze POST /api/v1/nodes = %d body=%s", r.Code, r.Body.String())
+	}
+}
+
+func TestStandbyFenceStrictBlockingRBACGenericSettingsAndIdempotency(t *testing.T) {
+	h, st, adminToken, ctrl := newStandbyAPITestServer(t, true)
+	var activatedCount int
+	ctrl.SetOnActivate(func() { activatedCount++ })
+
+	// Create a regular non-admin member user to verify RBAC.
+	memberUser, err := st.InTenant(store.DefaultTenantID).CreateLocalUser(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "member1", "Member One", "password123")
+	if err != nil {
+		t.Fatalf("CreateLocalUser: %v", err)
+	}
+	memberLogin := doAuthReq(h, http.MethodPost, "/api/v1/auth/login", "", `{"username":"`+memberUser.Username+`","password":"password123"}`)
+	if memberLogin.Code != http.StatusOK {
+		t.Fatalf("member login = %d %s", memberLogin.Code, memberLogin.Body.String())
+	}
+	var memberBody struct {
+		Token string `json:"token"`
+	}
+	if err := json.Unmarshal(memberLogin.Body.Bytes(), &memberBody); err != nil || memberBody.Token == "" {
+		t.Fatalf("member token = %s err=%v", memberLogin.Body.String(), err)
+	}
+
+	// Anonymous -> 401; non-admin member -> 403 on standby & write-freeze routes.
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodGet, "/api/v1/cluster/standby", ""},
+		{http.MethodPost, "/api/v1/cluster/standby/activate", ""},
+		{http.MethodGet, "/api/v1/maintenance/write-freeze", ""},
+		{http.MethodPut, "/api/v1/maintenance/write-freeze", `{"frozen":true}`},
+	} {
+		if r := doAuthReq(h, tc.method, tc.path, "", tc.body); r.Code != http.StatusUnauthorized {
+			t.Errorf("anon %s %s = %d, want 401", tc.method, tc.path, r.Code)
+		}
+		if r := doAuthReq(h, tc.method, tc.path, memberBody.Token, tc.body); r.Code != http.StatusForbidden {
+			t.Errorf("member %s %s = %d, want 403", tc.method, tc.path, r.Code)
+		}
+	}
+
+	// Standby blocks all node install/check/enroll scripts with 503 CLUSTER_STANDBY_FENCED.
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodGet, "/install.sh"},
+		{http.MethodGet, "/kube/manifest.yaml"},
+		{http.MethodGet, "/kube/check.sh"},
+		{http.MethodGet, "/slurm/setup.sh"},
+		{http.MethodGet, "/slurm/check.sh"},
+		{http.MethodGet, "/slurm/token-status"},
+		{http.MethodPost, "/api/v1/kube/enroll"},
+		{http.MethodPost, "/api/v1/slurm/enroll"},
+	} {
+		r := doAuthReq(h, tc.method, tc.path, "", "")
+		if r.Code != http.StatusServiceUnavailable || !strings.Contains(r.Body.String(), messages.ErrorClusterStandbyFenced) {
+			t.Errorf("fenced %s %s = %d body=%s, want 503 CLUSTER_STANDBY_FENCED", tc.method, tc.path, r.Code, r.Body.String())
+		}
+	}
+
+	// Standby blocks reducing writes and mutating recovery routes like write-freeze.
+	for _, tc := range []struct{ method, path, body string }{
+		{http.MethodDelete, "/api/v1/nodes/nonexistent", ""},
+		{http.MethodPut, "/api/v1/maintenance/write-freeze", `{"frozen":true}`},
+	} {
+		r := doAuthReq(h, tc.method, tc.path, adminToken, tc.body)
+		if r.Code != http.StatusForbidden || !strings.Contains(r.Body.String(), messages.ErrorClusterStandbyFenced) {
+			t.Errorf("fenced %s %s = %d body=%s, want 403 CLUSTER_STANDBY_FENCED", tc.method, tc.path, r.Code, r.Body.String())
+		}
+	}
+
+	// Activate once -> onActivate fires once, UpdatedAt recorded.
+	act1 := doAuthReq(h, http.MethodPost, "/api/v1/cluster/standby/activate", adminToken, "")
+	if act1.Code != http.StatusOK {
+		t.Fatalf("first activate = %d %s", act1.Code, act1.Body.String())
+	}
+	var st1 dto.StandbyFenceStatus
+	if err := json.Unmarshal(act1.Body.Bytes(), &st1); err != nil {
+		t.Fatal(err)
+	}
+	if activatedCount != 1 {
+		t.Fatalf("onActivate count = %d, want 1", activatedCount)
+	}
+
+	// Idempotent second activate: preserves UpdatedAt and does NOT re-fire onActivate.
+	act2 := doAuthReq(h, http.MethodPost, "/api/v1/cluster/standby/activate", adminToken, "")
+	if act2.Code != http.StatusOK {
+		t.Fatalf("second activate = %d %s", act2.Code, act2.Body.String())
+	}
+	var st2 dto.StandbyFenceStatus
+	if err := json.Unmarshal(act2.Body.Bytes(), &st2); err != nil {
+		t.Fatal(err)
+	}
+	if st2.UpdatedAt != st1.UpdatedAt || activatedCount != 1 {
+		t.Fatalf("idempotent activate mutated state: st1=%+v st2=%+v activatedCount=%d", st1, st2, activatedCount)
+	}
+
+	// Generic settings routes must hide and refuse standby_fence / write_freeze.
+	for _, key := range []string{string(store.SettingStandbyFence), string(store.SettingWriteFreeze)} {
+		r := doAuthReq(h, http.MethodPut, "/api/v1/settings/"+key, adminToken, `{"value":"{}"}`)
+		if r.Code != http.StatusBadRequest || !strings.Contains(r.Body.String(), api.ErrorSettingHasOwnRoute) {
+			t.Errorf("PUT /api/v1/settings/%s = %d %s, want 400 SETTING_HAS_OWN_ROUTE", key, r.Code, r.Body.String())
+		}
+	}
+	allSettings := doAuthReq(h, http.MethodGet, "/api/v1/settings", adminToken, "")
+	if allSettings.Code != http.StatusOK {
+		t.Fatalf("GET /api/v1/settings = %d %s", allSettings.Code, allSettings.Body.String())
+	}
+	if strings.Contains(allSettings.Body.String(), string(store.SettingStandbyFence)) || strings.Contains(allSettings.Body.String(), string(store.SettingWriteFreeze)) {
+		t.Errorf("GET /api/v1/settings leaked reserved keys: %s", allSettings.Body.String())
+	}
+
+	// Omitted frozen field -> 400 FIELD_INVALID.
+	missingFrozen := doAuthReq(h, http.MethodPut, "/api/v1/maintenance/write-freeze", adminToken, `{"reason":"missing bool"}`)
+	if missingFrozen.Code != http.StatusBadRequest || !strings.Contains(missingFrozen.Body.String(), api.ErrorFieldInvalid) {
+		t.Fatalf("omitted frozen = %d %s, want 400 FIELD_INVALID", missingFrozen.Code, missingFrozen.Body.String())
+	}
+
+	// Enable write-freeze, verify idempotency and strict blocking of reducing/notices/standby-activate writes.
+	fr1 := doAuthReq(h, http.MethodPut, "/api/v1/maintenance/write-freeze", adminToken, `{"frozen":true,"reason":"cutover"}`)
+	if fr1.Code != http.StatusOK {
+		t.Fatalf("freeze 1 = %d %s", fr1.Code, fr1.Body.String())
+	}
+	var wf1 dto.WriteFreezeStatus
+	if err := json.Unmarshal(fr1.Body.Bytes(), &wf1); err != nil {
+		t.Fatal(err)
+	}
+	fr2 := doAuthReq(h, http.MethodPut, "/api/v1/maintenance/write-freeze", adminToken, `{"frozen":true,"reason":"cutover"}`)
+	if fr2.Code != http.StatusOK {
+		t.Fatalf("freeze 2 = %d %s", fr2.Code, fr2.Body.String())
+	}
+	var wf2 dto.WriteFreezeStatus
+	if err := json.Unmarshal(fr2.Body.Bytes(), &wf2); err != nil {
+		t.Fatal(err)
+	}
+	if wf2.UpdatedAt != wf1.UpdatedAt {
+		t.Fatalf("redundant freeze overwrote UpdatedAt: %+v vs %+v", wf1, wf2)
+	}
+	for _, tc := range []struct{ method, path string }{
+		{http.MethodDelete, "/api/v1/nodes/nonexistent"},
+		{http.MethodPost, "/api/v1/cluster/standby/activate"},
+	} {
+		r := doAuthReq(h, tc.method, tc.path, adminToken, "")
+		if r.Code != http.StatusForbidden || !strings.Contains(r.Body.String(), messages.ErrorMaintenanceWriteFrozen) {
+			t.Errorf("frozen %s %s = %d %s, want 403 MAINTENANCE_WRITE_FROZEN", tc.method, tc.path, r.Code, r.Body.String())
+		}
 	}
 }

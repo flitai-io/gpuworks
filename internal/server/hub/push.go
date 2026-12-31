@@ -104,7 +104,7 @@ func (s *Session) omitCachedAssetContent(instances []proto.InstanceDesiredState)
 // (RPCImagePreviewPath) keep their explicit scan deadline.
 func (s *Session) Call(ctx context.Context, method string, params any) (json.RawMessage, error) {
 	timeout := rpccontext.Timeout(ctx, 30*time.Second)
-	if s.hub != nil && s.hub.clusterMember && boundedClusterReadRPC(method) {
+	if s.hub != nil && s.hub.clusterMember.Load() && boundedClusterReadRPC(method) {
 		if budget, ok := rpccontext.AdmissionWait(ctx); ok && budget < timeout {
 			callCtx, cancel := context.WithTimeout(ctx, budget)
 			defer cancel()

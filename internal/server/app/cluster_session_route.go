@@ -36,7 +36,7 @@ func (a *App) memberSessions() memberSessionHub {
 	}
 	// A member that was never enrolled in a cluster has no certificate for
 	// the route and nobody to hand a request to.
-	if runtime, ok := a.ha.(*memberRuntime); ok && runtime.forward != nil && runtime.bundle != nil {
+	if runtime, ok := a.ha.(*memberRuntime); ok && runtime.forward != nil && runtime.activeBundle() != nil {
 		return runtime.forward
 	}
 	return nil

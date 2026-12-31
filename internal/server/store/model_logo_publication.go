@@ -18,7 +18,7 @@ func (s *Store) WithModelLogoPublication(ctx context.Context, name, owner string
 		return LogoReservation{}, ErrLogoGCInvalid
 	}
 	check := func() error { return ctx.Err() }
-	if b := s.businessWriteBarrier; b != nil {
+	if b := s.businessWriteBarrier.Load(); b != nil {
 		release, err := b.acquire()
 		if err != nil {
 			// Refused before any work.

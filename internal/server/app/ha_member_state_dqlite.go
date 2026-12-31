@@ -53,7 +53,9 @@ type memberState struct {
 	// freshly restored from backup); nil on standalone servers without
 	// enrollment and on closed multi-member runtimes (which use
 	// materialEligibility instead).
-	singleMemberTrust *singleMemberTrustClosure
+	singleMemberTrust atomic.Pointer[singleMemberTrustClosure]
+	lnsClosing        bool
+	liveLnsWG         sync.WaitGroup
 	// proofGrace keeps the installed generation through a proof that ran
 	// out with no verdict, refusing business and holding its controller
 	// stopped meanwhile (closed_business_grace.go). Each generation's
@@ -87,3 +89,6 @@ func (a *App) materialPointers() memberMaterialPointers {
 func (a *App) currentMaterialCompletion() *materials.Completion {
 	return a.materials.CurrentCompletion()
 }
+
+func (m *memberState) markListenersClosing() { m.lnsClosing = true }
+func (m *memberState) waitLiveListeners()    { m.liveLnsWG.Wait() }

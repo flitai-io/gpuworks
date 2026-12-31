@@ -161,20 +161,27 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	set.closed = true
 	set.plugins = pluginAdmin{plugins.bridge}
 	set.routes = newPluginRoutes(plugins.bridge).Dynamic()
-	if released, err := a.store.ReleaseUnownedHolds(); err != nil {
-		return fmt.Errorf("release scheduling holds no extension owns: %w", err)
-	} else if len(released) > 0 {
-		a.log.Info("released nodes held by an extension this server does not run", "nodes", len(released))
+	if deps.Extensions, err = set.apiDeps(); err != nil {
+		return err
+	}
+	if a.standby, err = standbyfence.Wire(a.replicated, a.store, string(store.SettingStandbyFence), string(store.SettingWriteFreeze), a.log, deps, a.hub.NoteObservationStart); err != nil {
+		return err
+	}
+	if !a.standby.Fenced() {
+		if released, err := a.store.ReleaseUnownedHolds(); err != nil {
+			return fmt.Errorf("release scheduling holds no extension owns: %w", err)
+		} else if len(released) > 0 {
+			a.log.Info("released nodes held by an extension this server does not run", "nodes", len(released))
+		}
 	}
 	if set.holders > 0 {
-		held, released, err := a.store.ApplySchedulingHolds()
-		if err != nil {
-			return fmt.Errorf("apply extension scheduling holds: %w", err)
+		if !a.standby.Fenced() {
+			held, released, err := a.store.ApplySchedulingHolds()
+			if err != nil {
+				return fmt.Errorf("apply extension scheduling holds: %w", err)
+			}
+			a.log.Info("applied extension scheduling holds", "held", len(held), "released", len(released))
 		}
-		a.log.Info("applied extension scheduling holds", "held", len(held), "released", len(released))
-		// A pass writes the holds into the replicated store.
-		// Each term begins with a pass over the whole fleet: the holds were
-		// last applied by whichever member led before.
 		holds := set.holds
 		set.services = append(set.services, leaderterm.Leader("extension_scheduling_holds",
 			leaderterm.Resumes("the holds in the store: each term begins with a pass over the whole fleet"),
@@ -182,12 +189,6 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 				holds.Request()
 				holds.Run(ctx)
 			}))
-	}
-	if deps.Extensions, err = set.apiDeps(); err != nil {
-		return err
-	}
-	if a.standby, err = standbyfence.Wire(a.replicated, a.store, string(store.SettingStandbyFence), string(store.SettingWriteFreeze), a.log, deps); err != nil {
-		return err
 	}
 	if b := a.storageHeadroomBannerSource(); b != nil {
 		deps.Extensions.Banners = append(deps.Extensions.Banners, b)

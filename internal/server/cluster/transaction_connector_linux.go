@@ -57,10 +57,11 @@ type transactionSQLConnector struct {
 	freshConnector         func() (driver.Connector, error)
 	connectorIdentityEpoch uint64
 	leadership             *nodeLeadership
-	// swapGate, when set, pauses new Connect calls while an in-process single-
-	// member transport hot-swap replaces the underlying dqlite helper.
-	swapGate *sync.RWMutex
-	swapGen  *atomic.Uint64
+	// swapBarrier, when set, pauses new Connect calls while an in-process single-
+	// member transport hot-swap replaces the underlying dqlite helper, respecting
+	// caller context cancellation and StopDeadline without holding a lock across I/O.
+	swapBarrier *swapBarrier
+	swapGen     *atomic.Uint64
 
 	writer chan struct{}
 	// connectSlots caps concurrent in-flight/abandoned Connector.Connect

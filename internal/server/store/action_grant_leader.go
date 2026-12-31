@@ -11,10 +11,13 @@ func (s *Store) ObservedActionLeader(ctx context.Context) (uint64, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err
 	}
-	if s.currentClusterLeader == nil {
+	s.clusterMu.RLock()
+	fn := s.currentClusterLeader
+	s.clusterMu.RUnlock()
+	if fn == nil {
 		return 0, errors.New("live action leader observation unavailable")
 	}
-	id, err := s.currentClusterLeader(ctx)
+	id, err := fn(ctx)
 	if err != nil {
 		return 0, err
 	}

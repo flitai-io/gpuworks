@@ -323,19 +323,22 @@ func bindNativeRuntimeCallbacks(st *Store, db *cluster.Database) {
 }
 
 func bindNativeClusterIdentity(st *Store, db *cluster.Database, expected ClusterIdentity, ctx context.Context) {
+	addr := db.CurrentAddress()
 	st.bindTransportAuthorization(expected, db.TransportMemberKey(), db.ApplyTransportPolicySnapshot, db.TransportPolicySnapshot)
 	st.bindClusterMembership(expected, db.Members)
-	st.bindInferenceMembership(expected, db.ID, db.Address, db.TransportMemberKey())
+	st.bindInferenceMembership(expected, db.ID, addr, db.TransportMemberKey())
 	bindNativeActionLeader(st, db)
 	if db.ID != 0 {
 		node := db.MembershipNode()
+		st.clusterMu.Lock()
 		st.membershipNode = &node
-		st.NoteClusterSessionRoute(sessionRouteFromMembers(db.ID, db.Address, membersOrEmpty(ctx, db)))
+		st.clusterMu.Unlock()
+		st.NoteClusterSessionRoute(sessionRouteFromMembers(db.ID, addr, membersOrEmpty(ctx, db)))
 	}
 }
 
 func bindNativeActionLeader(st *Store, db *cluster.Database) {
-	st.currentClusterLeader = func(ctx context.Context) (uint64, error) {
+	fn := func(ctx context.Context) (uint64, error) {
 		leader, err := db.Leader(ctx)
 		if err != nil {
 			return 0, err
@@ -345,6 +348,9 @@ func bindNativeActionLeader(st *Store, db *cluster.Database) {
 		}
 		return leader.ID, nil
 	}
+	st.clusterMu.Lock()
+	st.currentClusterLeader = fn
+	st.clusterMu.Unlock()
 }
 
 // JoinedTransportAuthorizationRefresher binds a still-running join session to

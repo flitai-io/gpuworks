@@ -13,7 +13,7 @@ func (s *Store) withBusinessFileWrite(ctx context.Context, work func(check func(
 	if ctx == nil {
 		ctx = context.Background()
 	}
-	b := s.businessWriteBarrier
+	b := s.businessWriteBarrier.Load()
 	if b != nil {
 		release, err := b.acquire()
 		if err != nil {

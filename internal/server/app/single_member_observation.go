@@ -19,7 +19,8 @@ import (
 // initialised and not yet given its address and certificate has none, and
 // is not served.
 func (a *App) singleMemberObservation(r *memberRuntime) enrollmentObservation {
-	if r.owner != nil || r.bundle == nil || a.store == nil {
+	bundle := r.activeBundle()
+	if r.owner != nil || bundle == nil || a.store == nil {
 		return nil
 	}
 	// The configured extensions, as an established member reports them: a
@@ -36,7 +37,7 @@ func (a *App) singleMemberObservation(r *memberRuntime) enrollmentObservation {
 		}
 		return a.hub.SessionCount(), true
 	}
-	bundle, cfg, log, generation := r.bundle, a.cfg, a.log, r.clusterGeneration
+	cfg, log, generation := a.cfg, a.log, r.activeClusterGeneration()
 	memberMaterials := func() *enrollment.ClusterMemberMaterials { return a.memberMaterialsObservation(time.Now()) }
 	build := func() enrollment.ClusterBuildResponse {
 		return enrollment.ClusterBuildResponse{Build: a.clusterBuildString(), BusinessOpen: true}

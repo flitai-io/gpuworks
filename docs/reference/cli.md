@@ -302,12 +302,14 @@ SQLite 主库的清单读的是一份私有副本，不碰安装目录里的库�
 | `--data DIR` | 无（必填） | 源 SQLite 数据目录（须含 `gpuworks.db` 和 `master.key`；开头 `~` 展开为主目录） |
 | `--out DIR` | 无（必填） | 目标目录，须不存在且位于 `--data` 之外（开头 `~` 展开为主目录） |
 | `--skip-auxiliary` | `false` | 跳过辅助 SQLite 库（`stats.db`、`ux.db`、`logs.db`、`metrics.db`）；当 `logs.db` 或 `metrics.db` 很大时使用，避免长时间读快照阻塞 WAL checkpoint |
+| `--include-assets` | `false` | 额外将控制面非 SQLite 资产（`ssh-hostkeys.json`、`model-logos/`、`benchmark-artifacts/`、`batch-files/`）以防符号链接方式导出到 `<out>/assets/` 并生成 `<out>/assets-manifest.json` |
 | `--json` | `false` | 以 JSON 输出快照路径、字节数、SHA-256 校验值与耗时 |
 
 行为要点：
 
 - 仅支持 SQLite 主库；数据目录里存在 `gpuworks.db.dqlite` 时直接拒绝。
 - 源 server 在快照期间保持运行不中断；若中途失败或被中断，只清理临时目录，不会在 `--out` 留下残缺快照。
+- 配合蓝绿无停服迁移时，可在源控制面开启维护写冻结（`PUT /api/v1/maintenance/write-freeze`，保留 `/v1/*` 推理与已连 agent 在线），对目标控制面启用待机围栏（`GET /api/v1/cluster/standby`、`/api/v1/readyz` 与 agent 连接返回 `503 CLUSTER_STANDBY_FENCED` / `X-Gpuworks-Refusal: standby_fenced`），就绪后通过 `POST /api/v1/cluster/standby/activate` 在线解除围栏。
 
 ## gpuworks reset-password
 

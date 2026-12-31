@@ -21,6 +21,6 @@ type WriteFreezeStatus struct {
 
 // WriteFreezeRequest is the body of PUT /api/v1/maintenance/write-freeze.
 type WriteFreezeRequest struct {
-	Frozen bool   `json:"frozen"`
+	Frozen *bool  `json:"frozen"`
 	Reason string `json:"reason,omitempty"`
 }

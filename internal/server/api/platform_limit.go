@@ -155,8 +155,8 @@ var platformRecoveryRoutes = map[string]bool{
 	"POST /api/v1/terminal/sessions/disconnect-all":     true,
 	// Standby activation and maintenance write-freeze toggle lift their own
 	// server-wide limits, so an administrator must always be able to invoke them.
-	"POST /api/v1/cluster/standby/activate":  true,
-	"PUT /api/v1/maintenance/write-freeze":   true,
+	"POST /api/v1/cluster/standby/activate": true,
+	"PUT /api/v1/maintenance/write-freeze":  true,
 }
 
 // platformRecoveryPrefixes are subtrees served under any limit: the
@@ -424,20 +424,29 @@ func (a *apiHandlers) platformGuard(routes chi.Routes) func(http.Handler) http.H
 			}
 			management := !public && strings.HasPrefix(pattern, "/api/v1/")
 			authenticated := false
-			if class == platformReducing {
-				if management {
-					if _, err := a.authenticateIdentity(r); err != nil {
-						a.writeManagementAuthError(w, err)
-						return
+			allowed := false
+			switch {
+			case a.standbyFenced():
+				allowed = standbyAllows(r.Method, pattern, signIn)
+			case a.writeFrozen() && limit.Access == featuregate.ReadOnly:
+				allowed = writeFreezeAllows(r.Method, pattern, class, signIn)
+			default:
+				if class == platformReducing {
+					if management {
+						if _, err := a.authenticateIdentity(r); err != nil {
+							a.writeManagementAuthError(w, err)
+							return
+						}
+						authenticated = true
 					}
-					authenticated = true
+					var reduces bool
+					if r, reduces = servedAsReducing(r, r.Method+" "+pattern, platformRefusal(limit)); !reduces {
+						class = platformChange
+					}
 				}
-				var reduces bool
-				if r, reduces = servedAsReducing(r, r.Method+" "+pattern, platformRefusal(limit)); !reduces {
-					class = platformChange
-				}
+				allowed = class.allows(limit.Access)
 			}
-			if class.allows(limit.Access) || (public && feature != "" && a.d.Extensions.Features.Access(feature) == featuregate.Hidden) {
+			if allowed || (public && feature != "" && a.d.Extensions.Features.Access(feature) == featuregate.Hidden) {
 				next.ServeHTTP(w, r)
 				return
 			}

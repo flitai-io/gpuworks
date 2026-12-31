@@ -127,7 +127,7 @@ func (s *Store) ackCommittedNotification(ctx context.Context, db *gorm.DB, note 
 		return res.Error
 	}
 	var err error
-	if b := s.businessWriteBarrier; b != nil && b.holding() {
+	if b := s.businessWriteBarrier.Load(); b != nil && b.holding() {
 		// Already inside the admitted call. Do not take a second admission:
 		// the commit that saved this notice may have closed the gate.
 		err = db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {

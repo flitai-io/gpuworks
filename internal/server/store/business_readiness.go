@@ -123,20 +123,36 @@ func (s *Store) DatabaseLocalLeadership() cluster.LocalLeadership {
 // the cluster membership (docs/adr/0137 decision 6); false on a store
 // without one.
 func (s *Store) ClusterMembershipNode() (cluster.MembershipNode, bool) {
-	if s == nil || s.storeState == nil || s.membershipNode == nil {
+	if s == nil || s.storeState == nil {
 		return cluster.MembershipNode{}, false
 	}
-	return *s.membershipNode, true
+	s.clusterMu.RLock()
+	node := s.membershipNode
+	s.clusterMu.RUnlock()
+	if node == nil {
+		return cluster.MembershipNode{}, false
+	}
+	return *node, true
 }
 
 // SetDatabaseHandoverNode installs the node DatabaseHandoverNode returns.
-func (s *Store) SetDatabaseHandoverNode(node cluster.HandoverNode) { s.handoverNode = &node }
+func (s *Store) SetDatabaseHandoverNode(node cluster.HandoverNode) {
+	s.clusterMu.Lock()
+	s.handoverNode = &node
+	s.clusterMu.Unlock()
+}
 
 // DatabaseHandoverNode is this member's own database node for a handover of
 // the leadership (ADR 0125 decision 9); false on a store without one.
 func (s *Store) DatabaseHandoverNode() (cluster.HandoverNode, bool) {
-	if s == nil || s.storeState == nil || s.handoverNode == nil {
+	if s == nil || s.storeState == nil {
 		return cluster.HandoverNode{}, false
 	}
-	return *s.handoverNode, true
+	s.clusterMu.RLock()
+	node := s.handoverNode
+	s.clusterMu.RUnlock()
+	if node == nil {
+		return cluster.HandoverNode{}, false
+	}
+	return *node, true
 }

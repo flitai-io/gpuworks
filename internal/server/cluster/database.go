@@ -174,6 +174,12 @@ func (d *Database) activeLeadership() *nodeLeadership {
 	return d.leadership
 }
 
+// CurrentAddress returns the database member's current network address safely
+// across concurrent transport hot-swaps.
+func (d *Database) CurrentAddress() string {
+	return d.currentAddress()
+}
+
 func (d *Database) currentAddress() string {
 	if d == nil {
 		return ""

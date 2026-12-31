@@ -21,9 +21,9 @@ func silentRPCHub(nodeUUID string, clusterMember bool) (*Hub, *Session) {
 	}
 	session.sendFn = func(_ string, _ uint64, _ any) error { return nil }
 	h := &Hub{
-		clusterMember: clusterMember,
-		sessions:      map[string]*Session{nodeUUID: session},
+		sessions: map[string]*Session{nodeUUID: session},
 	}
+	h.clusterMember.Store(clusterMember)
 	session.hub = h
 	return h, session
 }
