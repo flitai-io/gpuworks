@@ -264,7 +264,7 @@ func (w *worker) report(spec proto.ComputeContainer, st proto.ComputeContainerSt
 	st.SystemDiskBytes, st.VolumeBytes = w.disk.system, w.disk.volume
 	w.m.mu.Unlock()
 	st.VolumeQuota = w.limited
-	st.Unisolated = w.m.unisolated(w.m.ctx)
+	st.Unisolated = w.m.unisolated(w.m.ctx, spec)
 	if w.last != nil && reflect.DeepEqual(*w.last, st) {
 		return
 	}

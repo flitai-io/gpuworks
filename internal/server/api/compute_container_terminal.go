@@ -35,7 +35,7 @@ func (a *apiHandlers) computeContainerTerminal(w http.ResponseWriter, r *http.Re
 	}
 	cc, err := a.d.ComputeContainers.Allow(a.computeContainerCaller(r), chi.URLParam(r, "id"), computecontainer.ActionConnect)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	node, err := a.d.Store.NodeByID(cc.NodeID)
@@ -99,7 +99,7 @@ func (a *apiHandlers) openComputeContainerPort(w http.ResponseWriter, r *http.Re
 	}
 	cc, open, err := a.d.ComputeContainers.OpenPort(a.computeContainerCaller(r), id.claims.SessionID, chi.URLParam(r, "id"), pathPort(r))
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	// The way in is handed out only once that is recorded.

@@ -14,34 +14,36 @@ import (
 // ranks, the claim checks the cards.
 const fleetFor = 2 * time.Second
 
-// fleetView shares one look at the fleet among the requests of a moment.
-type fleetView struct {
-	look func(context.Context) ([]Node, error)
-	now  func() time.Time
+// usageFor is how long one look at the use of the cards serves: they are sampled
+// no more often.
+const usageFor = 10 * time.Second
 
-	mu    sync.Mutex
-	at    time.Time
-	nodes []Node
+// recent shares one look at something among the requests of a moment.
+type recent[T any] struct {
+	look  func(context.Context) (T, error)
+	now   func() time.Time
+	lasts time.Duration
+
+	mu   sync.Mutex
+	at   time.Time
+	seen T
 }
 
-func newFleetView(read func(context.Context) ([]Node, error), now func() time.Time) *fleetView {
-	return &fleetView{look: read, now: now}
-}
-
-// read returns nodes the caller must not change. Callers that find the look
-// too old wait for the one of them that takes a new one.
-func (v *fleetView) read(ctx context.Context) ([]Node, error) {
+// read returns what the caller must not change. Callers that find the look too
+// old wait for the one of them that takes a new one.
+func (v *recent[T]) read(ctx context.Context) (T, error) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
-	if !v.at.IsZero() && v.now().Sub(v.at) < fleetFor {
-		return v.nodes, nil
+	if !v.at.IsZero() && v.now().Sub(v.at) < v.lasts {
+		return v.seen, nil
 	}
-	nodes, err := v.look(ctx)
+	seen, err := v.look(ctx)
 	if err != nil {
-		return nil, err
+		var none T
+		return none, err
 	}
-	v.nodes, v.at = nodes, v.now()
-	return nodes, nil
+	v.seen, v.at = seen, v.now()
+	return seen, nil
 }
 
 // nodes looks at the whole fleet: the rows, and which agents are there.
@@ -53,7 +55,8 @@ func (c Config) nodes(ctx context.Context) ([]Node, error) {
 	out := make([]Node, 0, len(rows))
 	for _, n := range rows {
 		out = append(out, Node{Node: n, Capable: c.Nodes.HasCap(n.UUID, proto.CapComputeContainers),
-			Privileged: c.Nodes.HasCap(n.UUID, proto.CapPrivilegedComputeContainers)})
+			Privileged:  c.Nodes.HasCap(n.UUID, proto.CapPrivilegedComputeContainers),
+			HostNetwork: c.Nodes.HasCap(n.UUID, proto.CapHostNetworkComputeContainers)})
 	}
 	return out, nil
 }

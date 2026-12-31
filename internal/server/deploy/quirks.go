@@ -69,7 +69,7 @@ var quirks = []quirk{
 		// tensor-parallel sockets; on multi-NIC or host-network nodes, leaving
 		// them unset lets HCCL pick a non-loopback or down interface and fail
 		// with HCCL error code 19. Multi-node and PD launches set their own
-		// host interfaces through computeNetworkEnv, vllmPDEnv, or agent-side
+		// host interfaces through ComputeNetworkEnv, vllmPDEnv, or agent-side
 		// interface resolution, so this applies only to single-node non-PD
 		// launches. Ascend has no NCCL to point anywhere.
 		match: func(p Params) bool {

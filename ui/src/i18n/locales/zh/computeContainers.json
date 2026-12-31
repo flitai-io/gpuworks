@@ -11,7 +11,10 @@
     "size_memory_bytes": "内存",
     "hours": "时长",
     "limit_bytes": "容量上限",
+    "volume_id": "数据卷",
     "volume_limit_bytes": "数据卷容量上限",
+    "volume_hard_limit": "写满上限后不能再写入",
+    "members": "机器",
     "mounts": "挂载",
     "path": "路径",
     "ports": "端口",
@@ -39,7 +42,8 @@
     "gpus": "GPU",
     "compute_containers": "容器数",
     "volumes": "数据卷",
-    "saved_images": "保存的镜像"
+    "saved_images": "保存的镜像",
+    "machines": "机器数"
   },
   "privileged": {
     "name": "特权容器",
@@ -93,6 +97,7 @@
     "waiting": "排队中",
     "pending": "等待启动",
     "pulling": "拉取镜像",
+    "prepared": "就绪",
     "starting": "启动中",
     "running": "运行中",
     "stopping": "停止中",
@@ -283,7 +288,15 @@
     "memory": "内存",
     "cores": "核",
     "sizeRule": "默认 {{normal}}，最多 {{most}}",
-    "shortOfMemory": "按默认内存，节点最多只能用 {{count}} 张卡。请减少张数，或调低内存。"
+    "shortOfMemory": "按默认内存，节点最多只能用 {{count}} 张卡。请减少张数，或调低内存。",
+    "volumeNewShared": "新建共享盘",
+    "volumeExistingShared": "已有共享盘",
+    "volumeOwn": "非共享盘",
+    "noShared": "没有所有机器共用的存储，可以选非共享盘。",
+    "noOwn": "没有每台机器各自的存储，可以选共享盘。",
+    "volumeNameEach": "留空与组同名；每台机器一个，名称后加序号",
+    "volumeNameGroup": "留空与组同名",
+    "limitSoft": "；只统计用量，超过后仍能写入"
   },
   "port": {
     "number": "端口号",

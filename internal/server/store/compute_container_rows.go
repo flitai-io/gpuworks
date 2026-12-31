@@ -22,6 +22,7 @@ type computeContainerRows struct {
 	args   []ComputeContainerArg
 	nets   []ComputeContainerNetwork
 	envs   []ComputeContainerEnv
+	sets   []ComputeContainerSetEnv
 	mounts []ComputeContainerMount
 	ports  []ComputeContainerPort
 	keys   []ComputeContainerSSHKey
@@ -52,6 +53,9 @@ func loadComputeContainers(db *gorm.DB, rows []ComputeContainer) ([]ccrow.Comput
 			return err
 		}
 		if err := computeContainerChildren(db, chunk).Order("compute_container_id, pos").Find(&c.envs).Error; err != nil {
+			return err
+		}
+		if err := computeContainerChildren(db, chunk).Order("compute_container_id, pos").Find(&c.sets).Error; err != nil {
 			return err
 		}
 		if err := computeContainerChildren(db, chunk).Order("compute_container_id, pos").Find(&c.mounts).Error; err != nil {
@@ -104,6 +108,11 @@ func (c computeContainerRows) addTo(out []ccrow.ComputeContainer, at map[string]
 		w := &out[at[e.ComputeContainerID]]
 		w.Env = append(w.Env, ccrow.Env{Name: e.Name, Value: e.Value})
 	}
+	for _, e := range c.sets {
+		if set := out[at[e.ComputeContainerID]].Set; set != nil {
+			set.Env = append(set.Env, ccrow.Env{Name: e.Name, Value: e.Value})
+		}
+	}
 	for _, m := range c.mounts {
 		w := &out[at[m.ComputeContainerID]]
 		w.Mounts = append(w.Mounts, ccrow.Mount{Kind: m.Kind, RefID: m.RefID, Target: m.Target})
@@ -130,7 +139,7 @@ func (c computeContainerRows) addTo(out []ccrow.ComputeContainer, at map[string]
 }
 
 func (r ComputeContainer) ccrow() ccrow.ComputeContainer {
-	return ccrow.ComputeContainer{
+	out := ccrow.ComputeContainer{
 		ID: r.ID, TenantID: uint(r.TenantID), UserID: r.UserID, Name: r.Name, NodeID: r.NodeID, Template: r.Template,
 		Desired: r.Desired, State: r.State, Code: r.Code, Message: r.Message,
 		Generation: r.Generation, Binding: r.Binding, Start: r.StartSeq, Created: r.Created,
@@ -138,12 +147,16 @@ func (r ComputeContainer) ccrow() ccrow.ComputeContainer {
 		CPUMillis: r.CPUMillis, MemoryBytes: r.MemoryBytes, ShmBytes: r.ShmBytes,
 		Want: ccrow.Want{Vendor: r.WantVendor, Model: r.WantModel, Count: r.WantCount, NodeID: r.WantNodeID,
 			Size: ccrow.Size{CPUMillis: r.WantCPUMillis, MemoryBytes: r.WantMemoryBytes}},
-		WaitSince: r.WaitSince, WaitDeadline: r.WaitDeadline, IdleSince: r.IdleSince, KeepUntil: r.KeepUntil,
+		WaitSince: r.WaitSince, WaitDeadline: r.WaitDeadline, WaitNodeID: r.WaitNodeID, IdleSince: r.IdleSince, KeepUntil: r.KeepUntil,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, StartedAt: r.StartedAt, StoppedAt: r.StoppedAt,
 		Snapshot: ccrow.Snapshot{Seq: r.SnapshotSeq, Name: r.SnapshotName, State: r.SnapshotState,
 			Code: r.SnapshotCode, Message: r.SnapshotMessage, SizeBytes: r.SnapshotSizeBytes},
 		MovesFrom: r.MovesFrom, Reach: ccrow.Reach{Mode: r.NetworkMode},
 	}
+	if r.SetID != "" {
+		out.Set = &ccrow.Member{ID: r.SetID, Module: r.SetModule, Pos: r.SetPos, Address: r.SetAddress, RDMA: r.SetRDMA}
+	}
+	return out
 }
 
 // computeContainerChanged announces a committed change of compute container id

@@ -141,6 +141,8 @@ export interface Storage {
   nodes: StorageNodes;
   /** Whether any node can write to it (local storages: always). */
   writable: boolean;
+  /** Its files are the same on every node; otherwise each node has its own. */
+  shared: boolean;
   model_count: number;
   deployment_ids: number[];
   updated_at?: string;

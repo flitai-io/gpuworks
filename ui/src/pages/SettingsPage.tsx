@@ -15,6 +15,7 @@ import { NavItem, NavItemContent, NavItemLabel, NavItemTrailing, NavItemTrigger 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from "@/ui-kit/Select";
 import { Switch } from "@/ui-kit/Switch";
 import { TabItem, Tabs, TabsList } from "@/ui-kit/Tabs";
+import { followCard } from "./settings/followCard";
 import AccessAddressCard from "./settings/AccessAddressCard";
 import ServerListenCard from "./settings/ServerListenCard";
 import PlatformSSHKeyCard from "./settings/PlatformSSHKeyCard";
@@ -34,7 +35,7 @@ import AICard, { externalHost } from "./settings/AIConfigCard";
 import ExperienceCard, { EXPERIENCE_ANCHOR } from "./settings/ExperienceCard";
 import SettingsSearch from "./settings/SettingsSearchBox";
 import { anchorsOf, LEGACY_FRAGMENTS, SETTINGS_CARDS, SHOW_TEMPLATE_REPOSITORY_SETTINGS, type SearchItem } from "./settings/settingsSearch";
-import { SettingsActionsSlot } from "../extensions/settingsActions";
+import { PageActionsSlot } from "../extensions/pageActions";
 import { consoleExtensions, isExtensionTab, mergeSettingsCards, mergeSettingsTabs, type ResolvedSettingsCard, type ResolvedSettingsTab } from "../extensions";
 import { useExperienceAvailable } from "../extensions/featureAccess";
 import { FeatureSlot, useExtensionAvailability, useViewerIsAdmin } from "../extensions/shell";
@@ -255,14 +256,15 @@ export default function SettingsPage() {
     const fragment = hash.replace(/^#/, "");
     if (!fragment || categories.some((item) => item.key === fragment || (!isExtensionTab(item) && item.tabs?.some((inner) => inner.key === fragment)))) return;
     let frame = 0;
+    let stop: (() => void) | undefined;
     const deadline = Date.now() + 2000;
-    const jump = () => {
+    const find = () => {
       const card = document.getElementById(fragment);
-      if (card) card.scrollIntoView?.({ block: "start" });
-      else if (Date.now() < deadline) frame = requestAnimationFrame(jump);
+      if (card) stop = followCard(card);
+      else if (Date.now() < deadline) frame = requestAnimationFrame(find);
     };
-    jump();
-    return () => cancelAnimationFrame(frame);
+    find();
+    return () => { cancelAnimationFrame(frame); stop?.(); };
   }, [hash, categories]);
 
   const cards = (() => {
@@ -331,9 +333,9 @@ export default function SettingsPage() {
               </TabsList>
             </Tabs>
           )}
-          <SettingsActionsSlot.Provider value={actionsSlot}>
+          <PageActionsSlot.Provider value={actionsSlot}>
               <div key={activeTab ? `${active.key}/${activeTab.key}` : active.key} className="settings-cards" data-lead={lead || undefined} data-bare={bare || undefined}>{cards}</div>
-          </SettingsActionsSlot.Provider>
+          </PageActionsSlot.Provider>
         </section>
       </div>
     </div>

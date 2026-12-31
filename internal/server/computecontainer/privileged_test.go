@@ -67,7 +67,7 @@ func TestPrivilegedContainersGoOnlyWhereTheyMay(t *testing.T) {
 	p.Open = ccrow.OpenList
 	p.Nodes = []string{other.UUID}
 	nodes := []Node{allowed, other, old}
-	_, refused, _ := Candidates(p, nodes, ccrow.Want{Machine: true}, Files{}, nil)
+	_, refused, _ := Candidates(p, nodes, ccrow.Want{Machine: true, Privileged: true}, Files{}, nil)
 	if refused[1] != "" || refused[2] != NodeClosed || refused[3] != NodeAgent {
 		t.Errorf("a privileged one is refused by %v", refused)
 	}

@@ -43,6 +43,13 @@ func (e *GroupError) Error() string {
 	return fmt.Sprintf("node %s has no network that may carry compute traffic", e.Node.Name)
 }
 
+// ComputeOnManagement reports whether the node's management network may carry
+// compute traffic, so that ComputeGroup can fall back to it.
+func ComputeOnManagement(n Node) bool {
+	_, ok := managementFor(n, RoleCompute)
+	return ok
+}
+
 // ComputeGroup picks the network a multi-node group uses: the compute
 // network every node is on, else the management network when every node lets
 // it carry compute traffic. Nodes keep their order; the first is rank 0.

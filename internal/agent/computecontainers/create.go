@@ -72,6 +72,9 @@ func (w *worker) workload(ctx context.Context, spec proto.ComputeContainer, imag
 		Entrypoint: entrypoint,
 		Cmd:        cmd,
 	}
+	if spec.HostNetwork != nil {
+		w.m.useHostNetwork(ctx, &cc, *spec.HostNetwork)
+	}
 	if spec.Privileged {
 		cc.DockerArgs = append(cc.DockerArgs, "--privileged")
 		cc.Env[ccguest.DNSEnv] = w.m.nameservers(ctx)
@@ -170,7 +173,7 @@ func (w *worker) create(ctx context.Context, driver runtime.Driver, spec proto.C
 	}
 	cc.Mounts = withVolumes(cc.Mounts, mk.Volumes)
 	w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerStarting}, 0, 0)
-	if err := w.m.ensureNetwork(ctx, driver); err != nil {
+	if err := w.m.ensureNetworkFor(ctx, driver, spec); err != nil {
 		return err
 	}
 	w.limitVolume(ctx, spec)

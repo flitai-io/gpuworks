@@ -73,8 +73,12 @@ func (t *TenantStore) setComputeContainerPortVisibility(by *Audit, id string, po
 // AuditedTenantComputeContainers.KeepComputeContainerUntil.
 func (t *TenantStore) keepComputeContainerUntil(by *Audit, id string, until *time.Time) (ccrow.ComputeContainer, error) {
 	return t.changeComputeContainer(by, id, func(tx *gorm.DB, row *ComputeContainer) (computeContainerChange, error) {
-		row.KeepUntil = utcTime(until)
-		row.UpdatedAt = time.Now().UTC()
-		return rowChanged, t.saveComputeContainer(tx, row)
+		return t.keepRow(tx, row, until)
 	})
+}
+
+func (t *TenantStore) keepRow(tx *gorm.DB, row *ComputeContainer, until *time.Time) (computeContainerChange, error) {
+	row.KeepUntil = utcTime(until)
+	row.UpdatedAt = time.Now().UTC()
+	return rowChanged, t.saveComputeContainer(tx, row)
 }

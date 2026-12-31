@@ -60,6 +60,24 @@ func StopAt(p ccrow.Policy, cc ccrow.ComputeContainer) (time.Time, bool) {
 // stopsSoon reports whether a stop at at is so near that the owner is told.
 func stopsSoon(p ccrow.Policy, at, now time.Time) bool { return !now.Before(at.Add(-p.Notice())) }
 
+// setsToStop are the sets whose every running member is due to stop: one that is
+// idle may wait for the others.
+func setsToStop(running, due []ccrow.ComputeContainer) map[string]ccrow.ComputeContainer {
+	left := map[string]int{}
+	for _, cc := range running {
+		if cc.Set != nil {
+			left[cc.Set.ID]++
+		}
+	}
+	out := map[string]ccrow.ComputeContainer{}
+	for _, cc := range due {
+		if left[cc.Set.ID]--; left[cc.Set.ID] == 0 {
+			out[cc.Set.ID] = cc
+		}
+	}
+	return out
+}
+
 // Idle decides one pass over a running compute container. Without a full measurement
 // it changes nothing and stops nothing: a broken collector must not take
 // anybody's container.

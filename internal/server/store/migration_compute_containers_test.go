@@ -82,12 +82,12 @@ func TestMigration341(t *testing.T) {
 		t.Fatalf("data from 340: %q, %v", name, err)
 	}
 	// The columns later migrations add are their own.
-	for _, later := range []func(*gorm.DB) error{addComputeContainerSizeAndImageDeletion, addComputeContainerRunProgram, addComputeContainerSSHKeys, addComputeContainerVolumeFormat, addComputeContainerMoves, addComputeContainerPortPassword, addComputeContainerImagePush, addComputeContainerNetworks, addComputeContainerPrivileged} {
+	for _, later := range []func(*gorm.DB) error{addComputeContainerSizeAndImageDeletion, addComputeContainerRunProgram, addComputeContainerSSHKeys, addComputeContainerVolumeFormat, addComputeContainerMoves, addComputeContainerPortPassword, addComputeContainerImagePush, addComputeContainerNetworks, addComputeContainerPrivileged, addComputeContainerSets} {
 		if err := later(db); err != nil {
 			t.Fatal(err)
 		}
 	}
-	for _, model := range []any{&ComputeContainer{}, &ComputeContainerArg{}, &ComputeContainerEnv{}, &ComputeContainerMount{}, &ComputeContainerPort{}, &ComputeContainerBoundCard{},
+	for _, model := range []any{&ComputeContainer{}, &ComputeContainerArg{}, &ComputeContainerEnv{}, ComputeContainerEnv{}, &ComputeContainerSetEnv{}, &ComputeContainerMount{}, &ComputeContainerPort{}, &ComputeContainerBoundCard{},
 		&CardClaim{}, &ComputeContainerVolume{}, &ComputeContainerImage{}, &UserSSHKey{}, &ComputeContainerSSHKey{}, &ComputeContainerNetwork{}, &ComputeContainerSharedDir{}, &UserComputeContainerQuota{}} {
 		stmt := &gorm.Statement{DB: db}
 		if err := stmt.Parse(model); err != nil {

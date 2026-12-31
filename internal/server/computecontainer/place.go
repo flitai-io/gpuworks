@@ -14,6 +14,8 @@ type Node struct {
 	Capable bool
 	// Privileged: its agent also runs privileged ones.
 	Privileged bool
+	// HostNetwork: it also runs those on the node's own network.
+	HostNetwork bool
 }
 
 // Why a node cannot take a compute container.
@@ -53,11 +55,11 @@ func refuse(p ccrow.Policy, node Node, want ccrow.Want, files Files) string {
 	switch {
 	case want.NodeID != 0 && want.NodeID != node.ID:
 		return NodeNotSelected
-	case want.Machine && !p.Privileged.Has(node.UUID, node.Labels), !want.Machine && !p.Opens(node.UUID, node.Labels):
+	case want.Privileged && !p.Privileged.Has(node.UUID, node.Labels), !want.Machine && !p.Opens(node.UUID, node.Labels):
 		return NodeClosed
 	case !node.Online:
 		return NodeOffline
-	case !node.Capable, want.Machine && !node.Privileged:
+	case !node.Capable, want.Privileged && !node.Privileged, want.Set && !node.HostNetwork:
 		return NodeAgent
 	case node.Batch:
 		return NodeBatch

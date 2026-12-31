@@ -25,7 +25,7 @@ func Main(args []string) int {
 	case partSSH:
 		setName("gpuworks-ssh")
 		err = sshd.Serve(sshd.Config{
-			AuthorizedKeys: accessFile(FileAuthorizedKeys), HostKey: accessFile(FileHostKey),
+			AuthorizedKeys: accessFile(FileAuthorizedKeys), HostKey: accessFile(FileHostKey), Address: listenAddress(), PeerKey: accessFile(FilePeerKey),
 			SFTP: []string{self, Subcommand, partSFTP}, SCP: []string{Path, Subcommand, partSCP},
 			Started: expendable, Log: log,
 		})

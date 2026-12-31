@@ -37,6 +37,13 @@ const Path = "/etc/gpuworks/init"
 const (
 	FileAuthorizedKeys = "authorized_keys"
 	FileHostKey        = "ssh_host_key"
+
+	// Those of a container on its node's network: what ssh in it needs to reach
+	// its peers, and the address besides the loopback its SSH server listens on.
+	FileSSHConfig  = "ssh_config"
+	FileKnownHosts = "known_hosts"
+	FilePeerKey    = "peer_key"
+	FileListen     = "ssh_listen"
 )
 
 func accessFile(name string) string { return filepath.Join(proto.ComputeContainerAccessDir, name) }

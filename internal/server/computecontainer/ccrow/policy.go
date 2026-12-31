@@ -33,7 +33,8 @@ type NodeChoice struct {
 	Nodes []string `json:"nodes"` // node UUIDs
 }
 
-func (c NodeChoice) check() error {
+// Check refuses a choice that is not one.
+func (c NodeChoice) Check() error {
 	switch c.Open {
 	case OpenNone:
 	case OpenLabel:
@@ -172,11 +173,11 @@ var labelRE = regexp.MustCompile(`^[^=\s]{1,128}(=[^=\s]{0,128})?$`)
 // Check refuses a policy with a value out of its bounds.
 func (p Policy) Check() error {
 	if p.Open != OpenAll {
-		if err := p.open().check(); err != nil {
+		if err := p.open().Check(); err != nil {
 			return err
 		}
 	}
-	if err := p.Privileged.check(); err != nil {
+	if err := p.Privileged.Check(); err != nil {
 		return fmt.Errorf("privileged: %w", err)
 	}
 	for _, c := range []struct {

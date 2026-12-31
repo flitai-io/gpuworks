@@ -99,6 +99,9 @@ type LeaderHandover interface {
 | `CardFleet(ctx)` | 全部卡的保持事实（`store.CardHoldFacts`），按节点 id、再按卡的身份排序，读池上一次查询 |
 | `NodeIdentity(ctx, ids, salt)` | 指定节点的加盐硬件身份（`store.NodeIdentity`），原始序列号不出核心，见[节点身份与节点清单](#节点身份与节点清单) |
 | `NodeInventory(ctx, cursor, limit)` | 按加入顺序分页的节点清单（`store.NodeInventoryPage`）：名称、加入时间、自己的卡（序号、型号、有无序列号） |
+| `ComputeContainerSets()` | 本模块的一组组算力容器（`*computecontainer.Sets`），每个成员独占一台机器，见[一组算力容器](#一组算力容器) |
+| `ComputeContainerCaller(ctx, action)` | 本次请求的调用者（`computecontainer.Caller`），供 `ComputeContainerSets` 使用；它改动的每个容器以动作 `<模块>.<动词>` 记审计。没有调用者时返回 `HOST_READ_CALLER_REQUIRED` |
+| `NodeGroups()` | 哪些节点能互相通信、用什么（`planning.NodeGroups`）：`Among(ids)` 按共用的网络把节点分开，同一份里的节点可以一起选；`Of(ids)` 另外核对每台是否具备所用网络需要的东西，并给出一组节点共用的网络、各自在上面的地址、是否需要 RDMA 设备、给通信库的环境变量。规则与多机部署相同 |
 | `MarkAuditUnchanged(ctx)` | 处理函数说明这次写请求没有改动任何东西，核心就不为它补审计事件；没有启用审计时什么都不做 |
 | `ModuleAudit(ctx, action)` | 为 `Tables().WriteAudited` 构造带操作者与动作（`<模块>.<动词>`）的 `store.ModuleAudit`，见[审计事件的写入](#审计事件的写入) |
 | `AppendAudit(ctx, event)` | 在主库事务之外追加一条模块自己的 `store.ModuleEvent`（一次尝试，至多 2 秒），见[审计事件的写入](#审计事件的写入) |
@@ -234,6 +237,21 @@ h.FinishSignIn(w, r, "acme", acc.Outcome("acme", subject, profile, handle))
 - `NodeNamesByID(ctx, ids)` 返回每个仍存在的指定节点的显示名（运维起的名字，否则主机名），以 id 为键；不存在的节点（从未有过或已删除）不在结果里，重复的 id 只算一次。只为少数节点打标签时用它，不必翻 `NodeInventory`。`ids` 为空时返回空 map、不查询；去重后超过 500 个返回 `store.ErrNodeReadBatch`，不会被截断。它是读池上一次按主键的查询。
 - 规模：`NodeIdentity` 与 `NodeInventory`都是钉住的读，在读池上各两次带索引的查询（节点按主键查找或按主键范围、卡走 `gpus` 的 `(node_id, ident)` 索引），一次最多 500 个节点。按页面上显示的节点调用 `NodeIdentity`，不要在每个事件里对整个节点集合调用。身份的变化（新的主机 UUID、换卡）不在 `store.NodeFleetTopic` 上发布；需要跟上它的模块在读页面时重新读。
 - 插件：已安装的插件经宿主接口读同样的两项（`POST /host/v1/node-identity`、`GET /host/v1/nodes`，线上格式见[插件协议](../reference/plugin-protocol.md#节点读取)），需要 `read:node_identity` / `read:node_inventory` 权限与 `host.node_identity@1` / `host.nodes@1` 能力。插件的盐由 `pluginhost.IdentityKey` 绑定到包 id（`"pkg\0"+id+"\0"+盐` 作为 HMAC 密钥，盐至多 219 字节），所以两个包用同一个盐得到不同的 `H`，同一个包在不同的 server 上得到相同的 `H`；不加盐的 `Tail` 对所有调用方相同，仍允许跨包的弱关联。`app.PluginReads` 把 store 的结果转成线上对象，名称与型号超过 255 字节时按字符边界截断。
+
+### 一组算力容器
+
+设计见 [ADR 0174](../adr/0174-sets-of-compute-containers.md)。模块在 `Init` 里调用 `Host.ComputeContainerSets()` 并留住它；从此核心自己的列表不再列出这个模块的成员，对全体才有意义的动作也只能经模块做。核心负责占机器、起停和隔离，模块负责这一组是什么、谁能有、选哪几台。
+
+一次创建的顺序：
+
+1. `ComputeContainerCaller(ctx, "acme.create")` 取调用者。
+2. `Machines(ctx, caller, req)` 列出每个节点：卡、随整机给的 CPU 与内存、现在是否空闲（`Free`）、正被哪一组等着（`KeptFor`）、是否已有镜像，以及不能用的原因（`Refused`，`Node*` 常量）。哪些节点开放给这类用途由模块自己判断。
+3. `NodeGroups().Among(ids)` 说明候选节点里哪些能互相通信；选定后 `NodeGroups().Of(ids)` 给出每台的地址与环境变量，第一个是 0 号。
+4. `Create(ctx, caller, NewSet{ID, Request, Orders, SetLimits})`：`ID` 由模块起，在全部模块里唯一；`Orders` 是每个成员的节点、地址、RDMA 与环境变量；`Wait` 为真时机器不齐就排队。机器不齐时返回的错误包着 `*ccrow.BusyError`。
+
+排队中的一组由模块在 leader 上反复调用 `Claim`（`Waiting()` 按排队先后列出）（每次可以换别的节点），核心只负责到期结束等待。`Start`、`Stop`、`Restart`、`Delete`、`Keep`、`Replace` 对整组或其中一个成员做；`Members(caller, ids...)` 一次读多组，只返回调用者有权看的成员；`IDs()` 列出还有成员的组，供模块清理自己的记录；`GPUPercent` 给出成员的 GPU 平均利用率。处理函数用 `api.WriteComputeContainerError` 回答错误，状态码与核心的算力容器接口相同。
+
+`Machines` 读全部节点，核心把一次读取共用 2 秒；页面打开时或选机时调用，不要按事件调用。
 
 ### 管理 server 的主机身份
 
@@ -377,9 +395,11 @@ if err != nil {
 
 界面模块能放的入口：
 
-- 页面（`routes`）、侧边菜单项（`navItems`，必须带图标）、设置页的类目或页签（`settingsTabs`）、内置类目或页签里的卡片（`settingsCards`）、顶栏控件（`headerItems`）。
+- 页面（`routes`）、侧边菜单项（`navItems`，必须带图标）、设置页的类目或页签（`settingsTabs`）、内置类目或页签里的卡片（`settingsCards`）、内置页面的页签（`pageTabs`）、顶栏控件（`headerItems`）。
 - 设置页的位置：`group` 写设置页的分组（`common` 是不带组名的第一组，`sources` 是镜像与模型来源，`system` 是系统；不写或写别的值时进最后一组）；`before` 或 `after` 写同组里的某个类目，放在它前面或后面，都不写时排在该组末尾；`parent` 写一个带页签的内置类目（如 `pull`），入口成为它的最后一个页签，此时不看 `group`、`before`、`after`。`searchKeys` 与 `keywords` 让设置页的搜索也能找到它。类目页面的页面级操作（导入、保存）用 SDK 的 `SettingsActions` 放进类目标题那一行；列表用 SDK 导出的 `ResourceTable`。
 - 设置卡片：`settingsCards` 的每一项用 `tab` 指定放在哪里：一个不带页签的内置类目（`general`、`access`、`inference`、`integrations`、`sync`、`updates`、`data`、`diagnostics`），或一个内置页签（`pull` 下的 `pull-rules`、`pull-proxies`、`pull-credentials`）。卡片排在该处自己的卡片之后，多张卡片按扩展 id、再按各自的顺序排列。`key` 是卡片的片段：`/settings#<key>` 打开它所在的类目或页签并滚动到它（控制台用这个 id 包住卡片）；可选的 `labelKey`（未写时回退到 `key`）、`searchKeys` 与 `keywords` 让设置页的搜索也能找到已放置的卡片。放不下锁定卡片，锁定与隐藏一样不显示；只读时组件收到 `readOnly`。这些都是叠加构建的错误，直接报错：两个扩展（或一张卡片与一个扩展页签及其锚点）用了同一个片段，控制台启动时报错；`tab` 不是上面这些位置（例如带页签的 `pull` 本身）、`key` 与内置类目、页签或其锚点重名，打开设置页时报错。扩展自己的类目或页签由它自己的组件排版。
+- 页面页签：`pageTabs` 的一项用 `page` 指定页面，目前只有 `/compute-containers`；`key` 是地址里 `?tab=` 的值，不能与内置页签重复；`after` 写它跟在哪个页签后面，不写时排在最后。页签把自己的整页操作（例如新建）放进 `PageActions`，它们显示在页面标题右侧。
+- 算力容器的部件：`ComputeContainerForm` 是新建容器的表单，给出 `machines` 时用它代替 GPU 与规格的字段，数据卷改为全体共用或每台一个，提交到哪里由界面模块决定；`ComputeContainerAccess`、`ComputeContainerPorts`、`ComputeContainerLogs`、`ComputeContainerSaveImageDialog` 显示和操作一个容器。它们在第一次显示时才加载。
 - 设置页签代替内置页面：`settingsTabs` 的一项可以写 `serves`，声明它承担的事，内置页面据此把用户带过去。目前只有 `cluster-upgrade`：在控制面集群的成员上（服务端报 `self_upgrade_blocker` 为 `cluster_member`），「设置 → 版本与更新」不再只说本机不能升级，而是说明要到这个页签上传升级包，并给出链接。没有扩展声明它时照旧显示原来的提示。
 - 账户菜单项：`navItems` 的 `group` 写保留值 `account`，入口进右上角账户菜单，排在内置项之后、退出登录之前，按扩展 id 排序，只显示文字。账户菜单没有放锁定入口的位置，锁定与隐藏一样不显示。`account` 不能再用作新菜单分组的 id。
 - 仅管理员：以上每种入口都可标 `admin: true`，按会话检查时读到的用户角色显示。非管理员看不到菜单项、页签、卡片与控件，打开页面得到不存在页；读不到用户时同样按非管理员处理。这只影响显示，接口仍由服务端路由的访问级别把关。

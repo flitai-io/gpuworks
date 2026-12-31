@@ -94,9 +94,11 @@ type Want struct {
 	Indexes []int
 	// Size is the CPU and memory asked for; a zero field is the site's own.
 	Size Size
-	// Machine asks for the whole of a node a privileged container may have.
-	// The service then sets the rest; the store does not read it.
-	Machine bool
+	// Machine asks for the whole of a node; the service then sets the rest.
+	// Privileged narrows it to a node a privileged container may have, Set is
+	// for the member of a set, whose module says which nodes are open to it.
+	// The store reads none of the three.
+	Machine, Privileged, Set bool
 }
 
 // Size is a compute container's CPU and memory.
@@ -161,6 +163,8 @@ type ComputeContainer struct {
 
 	WaitSince    *time.Time
 	WaitDeadline *time.Time
+	// WaitNodeID is the node it keeps cards on while it waits, 0 for none.
+	WaitNodeID uint
 	// IdleSince is when it was last seen in use, nil while it is;
 	// KeepUntil: the user put the idle stop off until then.
 	IdleSince *time.Time
@@ -177,6 +181,9 @@ type ComputeContainer struct {
 	// it has them; MovingTo is the one that takes this one's now.
 	MovesFrom string
 	MovingTo  string
+
+	// Set is its place in a set, nil for one that is by itself.
+	Set *Member
 }
 
 // MaxName is how long the name of a compute container or a volume may be.
@@ -307,6 +314,7 @@ const (
 	QuotaComputeContainers = "compute_containers"
 	QuotaVolumes           = "volumes"
 	QuotaSavedImages       = "saved_images"
+	QuotaMachines          = "machines"
 )
 
 // QuotaError: the owner would pass the quota.
@@ -324,6 +332,9 @@ type Filter struct {
 	States []string // any of them; none for all
 	Search string   // contained in the name, the ID or the image
 	NodeID uint
+	// NotOf leaves out the members of these modules' sets. One that was replaced
+	// is in none.
+	NotOf  []string
 	Offset int
 	Limit  int
 }

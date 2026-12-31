@@ -313,13 +313,9 @@ func (s *Service) plan(ctx context.Context, policy ccrow.Policy, cc ccrow.Comput
 	if err != nil {
 		return p, err
 	}
-	pullable := true
-	if !cc.Created && proto.IsComputeContainerImage(cc.Image) {
-		source, err := s.imageSource(cc)
-		if err != nil {
-			return p, err
-		}
-		pullable = source != ""
+	pullable, err := s.pullable(cc)
+	if err != nil {
+		return p, err
 	}
 	bound := boundNode(cc, volume)
 	var able []Node
@@ -355,7 +351,7 @@ func (s *Service) plan(ctx context.Context, policy ccrow.Policy, cc ccrow.Comput
 		return p, err
 	}
 	files.There = reach.on
-	if asked.Machine = cc.Privileged; asked.Machine {
+	if asked.Machine, asked.Privileged = cc.Privileged, cc.Privileged; asked.Machine {
 		left, err := s.cardsLeft(cc.TenantID, cc.UserID, policy)
 		if err != nil {
 			return p, err
@@ -368,6 +364,16 @@ func (s *Service) plan(ctx context.Context, policy ccrow.Policy, cc ccrow.Comput
 	p.candidates, p.refused, p.free = Candidates(policy, able, p.want, files, images)
 	maps.Copy(p.refused, away)
 	return p, nil
+}
+
+// pullable reports whether a node without cc's image can get it: a saved one is
+// where it was saved unless it was pushed to a registry.
+func (s *Service) pullable(cc ccrow.ComputeContainer) (bool, error) {
+	if cc.Created || !proto.IsComputeContainerImage(cc.Image) {
+		return true, nil
+	}
+	source, err := s.imageSource(cc)
+	return source != "", err
 }
 
 // boundNode is the one node cc can run on, 0 for any: its container and a

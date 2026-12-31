@@ -16,17 +16,18 @@ export const limitRequest = ({ limitGiB, hardLimit }: VolumeLimitValues) => ({
   ...(hardLimit === null ? {} : { hard_limit: hardLimit }),
 });
 
-export function VolumeLimitFields<T extends FieldValues & VolumeLimitValues>({ form, site }: { form: UseFormReturn<T>; site: VolumeSite }) {
+/** With soft the volume cannot be one that stops at its limit. */
+export function VolumeLimitFields<T extends FieldValues & VolumeLimitValues>({ form, site, soft = false }: { form: UseFormReturn<T>; site: VolumeSite; soft?: boolean }) {
   const { t } = useTranslation("computeContainers");
   const usual = site.volume_limit_bytes === 0 ? t("create.limitNone") : t("create.limitEmpty", { size: site.volume_limit_bytes / GIB });
   return (
     <>
-      <FormField control={form.control} name={"limitGiB" as FieldPath<T>} label={t("create.limit")} description={usual}>
+      <FormField control={form.control} name={"limitGiB" as FieldPath<T>} label={t("create.limit")} description={soft ? `${usual}${t("create.limitSoft")}` : usual}>
         {(binding) => <NumberInput {...binding} min={0} unit="GiB" />}
       </FormField>
-      <FormField control={form.control} name={"hardLimit" as FieldPath<T>} label={<span className="sr-only">{t("create.hardLimit")}</span>} description={t("create.hardLimitHelp")}>
+      {!soft && <FormField control={form.control} name={"hardLimit" as FieldPath<T>} label={<span className="sr-only">{t("create.hardLimit")}</span>} description={t("create.hardLimitHelp")}>
         {(binding) => <Switch label={t("create.hardLimit")} checked={binding.value ?? site.volume_hard_limit} onCheckedChange={binding.onChange} />}
-      </FormField>
+      </FormField>}
     </>
   );
 }

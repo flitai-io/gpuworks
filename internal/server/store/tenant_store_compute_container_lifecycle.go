@@ -91,11 +91,16 @@ func (t *TenantStore) startComputeContainer(by *Audit, id string, claim ccrow.Cl
 		if err := tenantRefusalTx(tx, t.id); err != nil {
 			return unchanged, err
 		}
-		row.Desired, row.Code, row.Message = proto.ComputeContainerDesiredRunning, "", ""
-		row.StartSeq++
-		row.IdleSince, row.KeepUntil = nil, nil
+		started(row)
 		return bodyChanged, t.claimCards(tx, row, claim, false)
 	})
+}
+
+// started has row run again, for the claim that follows to give it cards.
+func started(row *ComputeContainer) {
+	row.Desired, row.Code, row.Message = proto.ComputeContainerDesiredRunning, "", ""
+	row.StartSeq++
+	row.IdleSince, row.KeepUntil = nil, nil
 }
 
 // ClaimWaitingComputeContainer claims for a waiting compute container in its
@@ -175,18 +180,20 @@ func (t *TenantStore) releaseWaitNode(id string) error {
 // restartComputeContainer is the write of
 // AuditedTenantComputeContainers.RestartComputeContainer.
 func (t *TenantStore) restartComputeContainer(by *Audit, id string) (ccrow.ComputeContainer, error) {
-	return t.changeComputeContainer(by, id, func(tx *gorm.DB, row *ComputeContainer) (computeContainerChange, error) {
-		switch {
-		case row.Desired != proto.ComputeContainerDesiredRunning, row.State == proto.ComputeContainerWaiting,
-			row.SnapshotState == proto.ComputeContainerSnapshotRunning:
-			return unchanged, ccrow.ErrState
-		}
-		row.StartSeq++
-		row.IdleSince = nil // who restarts it uses it
-		row.State, row.Code, row.Message = proto.ComputeContainerPending, "", ""
-		row.UpdatedAt = time.Now().UTC()
-		return bodyChanged, t.saveComputeContainer(tx, row)
-	})
+	return t.changeComputeContainer(by, id, t.restartRow)
+}
+
+func (t *TenantStore) restartRow(tx *gorm.DB, row *ComputeContainer) (computeContainerChange, error) {
+	switch {
+	case row.Desired != proto.ComputeContainerDesiredRunning, row.State == proto.ComputeContainerWaiting,
+		row.SnapshotState == proto.ComputeContainerSnapshotRunning:
+		return unchanged, ccrow.ErrState
+	}
+	row.StartSeq++
+	row.IdleSince = nil // who restarts it uses it
+	row.State, row.Code, row.Message = proto.ComputeContainerPending, "", ""
+	row.UpdatedAt = time.Now().UTC()
+	return bodyChanged, t.saveComputeContainer(tx, row)
 }
 
 // StopComputeContainer sets a compute container to be stopped, saying why in code and message
@@ -199,25 +206,29 @@ func (t *TenantStore) StopComputeContainer(id, code, message string) (ccrow.Comp
 
 func (t *TenantStore) stopComputeContainer(by *Audit, id, code, message string) (ccrow.ComputeContainer, error) {
 	return t.changeComputeContainer(by, id, func(tx *gorm.DB, row *ComputeContainer) (computeContainerChange, error) {
-		switch {
-		case row.Desired == proto.ComputeContainerDesiredDeleted, row.MovesFrom != "":
-			return unchanged, ccrow.ErrState
-		case row.Desired == proto.ComputeContainerDesiredStopped && row.State != proto.ComputeContainerFailed:
-			return unchanged, nil
-		}
-		now := time.Now().UTC()
-		atOnce := row.NodeID == 0 || row.State == proto.ComputeContainerWaiting || row.State == proto.ComputeContainerFailed
-		row.Desired, row.State, row.Code, row.Message, row.UpdatedAt = proto.ComputeContainerDesiredStopped, proto.ComputeContainerStopping, code, message, now
-		row.IdleSince, row.KeepUntil = nil, nil
-		if atOnce {
-			row.State, row.StoppedAt = proto.ComputeContainerStopped, &now
-			row.WaitSince, row.WaitDeadline, row.WaitNodeID = nil, nil, 0
-			if err := t.releaseComputeContainer(tx, row.ID); err != nil {
-				return unchanged, err
-			}
-		}
-		return bodyChanged, t.saveComputeContainer(tx, row)
+		return t.stopRow(tx, row, code, message)
 	})
+}
+
+func (t *TenantStore) stopRow(tx *gorm.DB, row *ComputeContainer, code, message string) (computeContainerChange, error) {
+	switch {
+	case row.Desired == proto.ComputeContainerDesiredDeleted, row.MovesFrom != "":
+		return unchanged, ccrow.ErrState
+	case row.Desired == proto.ComputeContainerDesiredStopped && row.State != proto.ComputeContainerFailed:
+		return unchanged, nil
+	}
+	now := time.Now().UTC()
+	atOnce := row.NodeID == 0 || row.State == proto.ComputeContainerWaiting || row.State == proto.ComputeContainerFailed
+	row.Desired, row.State, row.Code, row.Message, row.UpdatedAt = proto.ComputeContainerDesiredStopped, proto.ComputeContainerStopping, code, message, now
+	row.IdleSince, row.KeepUntil = nil, nil
+	if atOnce {
+		row.State, row.StoppedAt = proto.ComputeContainerStopped, &now
+		row.WaitSince, row.WaitDeadline, row.WaitNodeID = nil, nil, 0
+		if err := t.releaseComputeContainer(tx, row.ID); err != nil {
+			return unchanged, err
+		}
+	}
+	return bodyChanged, t.saveComputeContainer(tx, row)
 }
 
 // releaseComputeContainer gives up what a compute container holds while it

@@ -50,6 +50,7 @@ func (t *TenantStore) applyComputeContainerReport(r ccrow.Report) error {
 	var out reported
 	var before ComputeContainer
 	var savedImage string
+	var ready []string // the members of its set, once all may start
 	err := t.db().Transaction(func(tx *gorm.DB) error {
 		row, err := t.computeContainerRow(t.mark(tx), r.ID)
 		if errors.Is(err, ccrow.ErrNotFound) {
@@ -83,7 +84,13 @@ func (t *TenantStore) applyComputeContainerReport(r ccrow.Report) error {
 			}
 		}
 		out.row.UpdatedAt = time.Now().UTC()
-		return t.saveComputeContainer(tx, &out.row)
+		if err := t.saveComputeContainer(tx, &out.row); err != nil {
+			return err
+		}
+		if out.row.State == proto.ComputeContainerPrepared && out.row.SetID != "" {
+			ready, err = t.preparedSet(tx, out.row.SetID)
+		}
+		return err
 	})
 	if err != nil || !out.changes(before) {
 		return err
@@ -93,6 +100,9 @@ func (t *TenantStore) applyComputeContainerReport(r ccrow.Report) error {
 		return nil
 	}
 	t.s.computeContainerChanged(t.id, r.ID, out.bodyChanged(before))
+	for _, id := range ready {
+		t.s.publishOwned(t.id, ccrow.TopicDesired, id, ccrow.ChangeUpdated)
+	}
 	if savedImage != "" {
 		t.s.Bus.PublishChange("image", savedImage, "created")
 	}
@@ -100,7 +110,7 @@ func (t *TenantStore) applyComputeContainerReport(r ccrow.Report) error {
 }
 
 // observedStates are what a node may say of a container that is to run.
-var observedStates = []string{proto.ComputeContainerPending, proto.ComputeContainerPulling, proto.ComputeContainerStarting,
+var observedStates = []string{proto.ComputeContainerPending, proto.ComputeContainerPulling, proto.ComputeContainerPrepared, proto.ComputeContainerStarting,
 	proto.ComputeContainerRunning, proto.ComputeContainerStopping, proto.ComputeContainerSnapshotting}
 
 // applyReportedState moves row by the report and says whether the node no

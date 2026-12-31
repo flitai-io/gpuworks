@@ -73,7 +73,7 @@ func TestComputeNetworkEnvByType(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := computeNetworkEnv(tc.params); !reflect.DeepEqual(got, tc.want) {
+			if got := ComputeNetworkEnv(tc.params); !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("env = %v, want %v", got, tc.want)
 			}
 		})

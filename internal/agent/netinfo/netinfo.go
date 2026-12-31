@@ -52,6 +52,7 @@ func Collect() proto.NetInventory {
 var virtualPrefixes = []string{
 	"veth", "docker", "br-", "cni", "flannel", "cali", "virbr", "vxlan",
 	"tunl", "kube-ipvs", "nerdctl", "cilium", "weave", "lxc",
+	"gwcc", // the bridges of compute containers (ccnet.Bridge, ccnet.InnerBridge)
 }
 
 // Collect is best-effort: an unreadable source yields an empty, non-nil

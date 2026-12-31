@@ -122,7 +122,7 @@ func (f txClaimFacts) refusesOwner(row *ComputeContainer) error {
 
 func (f txClaimFacts) used(row *ComputeContainer) (int, error) {
 	var ids []string
-	if err := f.t.computeContainers(f.t.mark(f.db)).Where("user_id = ? AND id <> ?", row.UserID, row.ID).Pluck("id", &ids).Error; err != nil {
+	if err := f.t.computeContainers(f.t.mark(f.db)).Where("user_id = ? AND id <> ? AND set_module = ''", row.UserID, row.ID).Pluck("id", &ids).Error; err != nil {
 		return 0, err
 	}
 	used := int64(0)
@@ -159,6 +159,11 @@ func (t *TenantStore) claimCards(tx *gorm.DB, row *ComputeContainer, claim ccrow
 	if err != nil {
 		return err
 	}
+	return t.settleClaim(tx, row, claim, p, queued)
+}
+
+// settleClaim writes what p, the plan of claim, came to.
+func (t *TenantStore) settleClaim(tx *gorm.DB, row *ComputeContainer, claim ccrow.Claim, p claimPlan, queued bool) error {
 	want, on, picked, boundRows, volume, local := p.want, p.on, p.cards, p.bound, p.volume, p.local
 	row.WantVendor, row.WantModel, row.WantCount, row.WantNodeID = want.Vendor, want.Model, want.Count, want.NodeID
 	row.WantCPUMillis, row.WantMemoryBytes = want.Size.CPUMillis, want.Size.MemoryBytes
@@ -263,7 +268,7 @@ type waitingQueue struct {
 // by all of them.
 func readQueue(tx *gorm.DB) (waitingQueue, error) {
 	q := waitingQueue{named: map[string][]int{}}
-	if err := acrossTenants(tx).db.Model(&ComputeContainer{}).Select("id", "user_id", "want_vendor", "want_model", "want_count", "wait_node_id", "wait_since").
+	if err := acrossTenants(tx).db.Model(&ComputeContainer{}).Select("id", "user_id", "want_vendor", "want_model", "want_count", "wait_node_id", "wait_since", "set_id").
 		Where(whereWaiting).Order("wait_since, id").Find(&q.rows).Error; err != nil {
 		return q, err
 	}
@@ -288,24 +293,29 @@ func readQueue(tx *gorm.DB) (waitingQueue, error) {
 
 // before is what the waiting compute containers that come before row keep of want's
 // kind: every one for a new request, the earlier ones for a waiting one
-// (queued).
+// (queued). The other members of row's own set are none: they have or wait for
+// their cards together.
 func (q waitingQueue) before(row *ComputeContainer, want ccrow.Want, queued bool) claimQueue {
 	out := claimQueue{count: map[uint]int{}, named: map[uint]map[int]bool{}}
+	sets := map[string]bool{}
 	for _, w := range q.rows {
-		if w.ID == row.ID {
+		if w.ID == row.ID || (w.SetID != "" && w.SetID == row.SetID) {
 			continue
 		}
 		if queued && row.WaitSince != nil && w.WaitSince != nil &&
 			(w.WaitSince.After(*row.WaitSince) || (w.WaitSince.Equal(*row.WaitSince) && w.ID > row.ID)) {
 			continue
 		}
-		if w.UserID == row.UserID && w.WaitNodeID != 0 {
+		if w.UserID == row.UserID && w.WaitNodeID != 0 && w.SetID == "" {
 			out.own += w.WantCount
 		}
 		if !sameKind(w.WantVendor, w.WantModel, want) {
 			continue
 		}
-		out.ahead++
+		if w.SetID == "" || !sets[w.SetID] {
+			out.ahead++ // a set is one request
+			sets[w.SetID] = true
+		}
 		node := w.WaitNodeID
 		if node == 0 {
 			continue
@@ -425,27 +435,6 @@ type cardSource interface {
 	memoryGiven(node uint) (int64, error)
 }
 
-// memoryGiven is, by node, the memory the compute containers on nodes ids but self
-// have been given: those that hold their cards, or would if they had any.
-func memoryGiven(db *gorm.DB, ids []uint, self string) (map[uint]int64, error) {
-	var rows []struct {
-		NodeID uint
-		Given  int64
-	}
-	err := acrossTenants(db).db.Model(&ComputeContainer{}).Select("node_id, SUM(memory_bytes) AS given").
-		Where("node_id IN ? AND id <> ? AND state NOT IN ?", ids, self,
-			[]string{proto.ComputeContainerWaiting, proto.ComputeContainerStopped, proto.ComputeContainerFailed}).
-		Group("node_id").Find(&rows).Error
-	out := make(map[uint]int64, len(ids))
-	for _, id := range ids {
-		out[id] = 0
-	}
-	for _, r := range rows {
-		out[r.NodeID] = r.Given
-	}
-	return out, err
-}
-
 // candidateCards reads the free cards of a claim's candidates as they are
 // tried: the first one asked for alone, which most claims end with, the rest
 // by chunks, so that a claim nothing satisfies does not read node by node.
@@ -485,8 +474,11 @@ func (f *candidateCards) memoryGiven(node uint) (int64, error) {
 		return given, nil
 	}
 	f.weighed++
-	found, err := memoryGiven(f.tx, chunkFrom(f, node, f.weighed, f.memory), f.self)
-	maps.Copy(f.memory, found)
+	ids := chunkFrom(f, node, f.weighed, f.memory)
+	found, err := memoryGiven(f.tx, onNodes(ids), f.self)
+	for _, id := range ids {
+		f.memory[id] = found[id]
+	}
 	return f.memory[node], err
 }
 

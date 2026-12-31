@@ -68,7 +68,7 @@ func RequiresCollectiveInterface(p Params) bool {
 	return accelerator.RequiresCollectiveInterface(p.Vendor, p.NNodes, p.TensorParallel*pp*dp)
 }
 
-// computeNetworkEnv is the system-layer environment for a multi-node rank or
+// ComputeNetworkEnv is the system-layer environment for a multi-node rank or
 // a target whose single-node multi-device collective needs a real interface.
 // Host RDMA networks force the IB transport so a container that cannot see
 // the verbs devices fails at startup instead of silently falling back to TCP
@@ -78,7 +78,7 @@ func RequiresCollectiveInterface(p Params) bool {
 // to pick among a host's interfaces HCCL picks wrong and no rank reaches the
 // root (docs/adr/0024-network-objects.md); the data itself moves on the
 // cards' ports. Template and user environment layers still override every key.
-func computeNetworkEnv(p Params) map[string]string {
+func ComputeNetworkEnv(p Params) map[string]string {
 	n := p.ComputeNetwork
 	if n.Type == "" {
 		return nil

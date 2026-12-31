@@ -159,7 +159,8 @@ type ComputeContainerVolume struct {
 	Owner              string     `json:"owner"`
 	StorageID          uint       `json:"storage_id"`
 	Storage            string     `json:"storage"`
-	Shared             bool       `json:"shared"` // usable from every node of the storage
+	Shared             bool       `json:"shared"`   // usable from every node of the storage
+	Together           bool       `json:"together"` // containers on several nodes can mount it at once
 	NodeUUID           string     `json:"node_uuid"`
 	Node               string     `json:"node"`
 	LimitBytes         int64      `json:"limit_bytes"`

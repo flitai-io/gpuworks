@@ -55,6 +55,9 @@ type server struct {
 	hostKey ssh.PublicKey
 	login   ssh.Signer
 	private ed25519.PrivateKey
+	// peer logs in at peerAddress, where the container's peers do.
+	peer        ssh.Signer
+	peerAddress string
 }
 
 func newSigner(t *testing.T) (ssh.Signer, ed25519.PrivateKey) {
@@ -74,31 +77,43 @@ func newServer(t *testing.T) *server {
 	t.Helper()
 	dir := t.TempDir()
 	host, private := newSigner(t)
-	der, err := x509.MarshalPKCS8PrivateKey(private)
-	if err != nil {
-		t.Fatal(err)
-	}
-	hostFile := filepath.Join(dir, "host")
-	if err := os.WriteFile(hostFile, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+	hostFile, peerFile := filepath.Join(dir, "host"), filepath.Join(dir, "peer")
+	if err := os.WriteFile(hostFile, pemKey(t, private), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	s := &server{keys: filepath.Join(dir, "keys"), hostKey: host.PublicKey()}
 	s.login, s.private = newSigner(t)
 	other, _ := newSigner(t)
 	s.authorize(t, other, s.login)
+	s.peer, private = newSigner(t)
+	if err := os.WriteFile(peerFile, pemKey(t, private), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := Config{AuthorizedKeys: s.keys, HostKey: hostFile, PeerKey: peerFile, SFTP: []string{os.Args[0], sftpArgument},
+		SCP: []string{os.Args[0], scpArgument}, Log: slog.New(slog.DiscardHandler)}
+	s.address, s.peerAddress = serveHere(t, cfg, cfg.user), serveHere(t, cfg, cfg.peer)
+	return s
+}
+
+func serveHere(t *testing.T, cfg Config, allowed func(ssh.PublicKey) error) string {
+	t.Helper()
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	s.address = l.Addr().String()
 	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		_ = serve(l, Config{AuthorizedKeys: s.keys, HostKey: hostFile, SFTP: []string{os.Args[0], sftpArgument},
-			SCP: []string{os.Args[0], scpArgument}, Log: slog.New(slog.DiscardHandler)})
-	}()
+	go func() { defer close(done); _ = serve(l, cfg, allowed) }()
 	t.Cleanup(func() { _ = l.Close(); <-done })
-	return s
+	return l.Addr().String()
+}
+
+func pemKey(t *testing.T, key ed25519.PrivateKey) []byte {
+	t.Helper()
+	der, err := x509.MarshalPKCS8PrivateKey(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})
 }
 
 func (s *server) authorize(t *testing.T, keys ...ssh.Signer) {
@@ -112,8 +127,10 @@ func (s *server) authorize(t *testing.T, keys ...ssh.Signer) {
 	}
 }
 
-func (s *server) dial(key ssh.Signer) (*ssh.Client, error) {
-	return ssh.Dial("tcp", s.address, &ssh.ClientConfig{User: "root", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
+func (s *server) dial(key ssh.Signer) (*ssh.Client, error) { return s.dialAt(s.address, key) }
+
+func (s *server) dialAt(address string, key ssh.Signer) (*ssh.Client, error) {
+	return ssh.Dial("tcp", address, &ssh.ClientConfig{User: "root", Auth: []ssh.AuthMethod{ssh.PublicKeys(key)},
 		HostKeyCallback: ssh.FixedHostKey(s.hostKey), Timeout: 10 * time.Second})
 }
 
@@ -135,6 +152,24 @@ func newSession(t *testing.T, c *ssh.Client) *ssh.Session {
 	}
 	t.Cleanup(func() { _ = s.Close() })
 	return s
+}
+
+func TestPeersAndUsersLogInAtTheirOwnAddresses(t *testing.T) {
+	s := newServer(t)
+	for _, tc := range []struct {
+		who, address string
+		key          ssh.Signer
+		in           bool
+	}{{"a peer among peers", s.peerAddress, s.peer, true}, {"a user among peers", s.peerAddress, s.login, false},
+		{"a user", s.address, s.login, true}, {"a peer where the gateway comes in", s.address, s.peer, false}} {
+		c, err := s.dialAt(tc.address, tc.key)
+		if (err == nil) != tc.in {
+			t.Errorf("%s: %v", tc.who, err)
+		}
+		if err == nil {
+			_ = c.Close()
+		}
+	}
 }
 
 func TestOnlyTheKeysOfTheFileLogInAsItIsNow(t *testing.T) {

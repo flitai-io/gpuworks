@@ -41,8 +41,14 @@ func runInit(log *slog.Logger, program []string) int {
 		return 1
 	}
 	setName("gpuworks-init")
-	if err := prepareDocker(os.Getenv(VolumeDirEnv), os.Getenv(DNSEnv)); err != nil {
+	onHost := listenAddress() != ""
+	if err := prepareDocker(os.Getenv(VolumeDirEnv), os.Getenv(DNSEnv), onHost); err != nil {
 		log.Warn("Docker may not run in this container", "err", err)
+	}
+	if onHost {
+		if err := introducePeers(sshClientConfig); err != nil {
+			log.Warn("ssh does not know the other containers by name", "err", err)
+		}
 	}
 	i := &initProcess{log: log, spawn: spawn, signal: syscall.Kill, name: setName}
 	return i.run(program)

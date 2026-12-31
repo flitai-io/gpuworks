@@ -75,6 +75,14 @@ type ComputeContainer struct {
 	// NetworkMode is ccrow.Network*: "" for one that reaches what the site's
 	// policy says, any other for one with ComputeContainerNetwork rows of its own.
 	NetworkMode string `gorm:"size:16;not null;default:''"`
+	// SetID is the set it is a member of, "" for one by itself; the others are
+	// ccrow.Member, whose Env is the ComputeContainerSetEnv rows. One that
+	// another took the place of has SetModule alone, until it is gone.
+	SetID      string `gorm:"size:64;not null;default:''"`
+	SetModule  string `gorm:"size:64;not null;default:''"`
+	SetPos     int    `gorm:"not null;default:0"`
+	SetAddress string `gorm:"size:64;not null;default:''"`
+	SetRDMA    bool   `gorm:"column:set_rdma;not null;default:false"`
 }
 
 // The lists of ComputeContainerArg.List.
@@ -97,6 +105,17 @@ type ComputeContainerArg struct {
 //
 // Ownership: tenant, from ComputeContainer.
 type ComputeContainerEnv struct {
+	ComputeContainerID string `gorm:"primaryKey;size:16"`
+	Pos                int    `gorm:"primaryKey;autoIncrement:false"`
+	Name               string `gorm:"size:256;not null"`
+	Value              string `gorm:"size:4096;not null"`
+}
+
+// ComputeContainerSetEnv is one environment variable the module of its set gave
+// a compute container.
+//
+// Ownership: tenant, from ComputeContainer.
+type ComputeContainerSetEnv struct {
 	ComputeContainerID string `gorm:"primaryKey;size:16"`
 	Pos                int    `gorm:"primaryKey;autoIncrement:false"`
 	Name               string `gorm:"size:256;not null"`

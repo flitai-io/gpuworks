@@ -1639,6 +1639,12 @@
       }
     },
     {
+      "term_en": "Compute Container Set",
+      "translations": {
+        "zh": "一组算力容器"
+      }
+    },
+    {
       "term_en": "Metering Fact",
       "translations": {
         "zh": "计量事实"

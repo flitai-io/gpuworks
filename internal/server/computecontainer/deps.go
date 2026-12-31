@@ -21,6 +21,8 @@ type TenantStore interface {
 	ComputeContainers(f ccrow.Filter) ([]ccrow.ComputeContainer, int64, error)
 	ClaimWaitingComputeContainer(id string, claim ccrow.Claim) (ccrow.ComputeContainer, error)
 	StopComputeContainer(id, code, message string) (ccrow.ComputeContainer, error)
+	ClaimWaitingComputeContainerSet(set string, claim ccrow.SetClaim) error
+	StopComputeContainerSet(set, code, message string) error
 	// ArriveComputeContainer ends a move: the files are there. A nil claim
 	// leaves it stopped.
 	ArriveComputeContainer(id string, claim *ccrow.Claim) error
@@ -65,6 +67,15 @@ type TenantWrites interface {
 	RestartComputeContainer(id string) (ccrow.ComputeContainer, error)
 	StopComputeContainer(id, code, message string) (ccrow.ComputeContainer, error)
 	DeleteComputeContainer(id string) (gone bool, err error)
+
+	// CreateComputeContainerSet makes the members of a set, each with the volume
+	// at its position in volumes unless that is nil. The changes of a set are one
+	// transaction each.
+	CreateComputeContainerSet(members []ccrow.ComputeContainer, volumes []*ccrow.Volume, maxVolumes int, claim ccrow.SetClaim) error
+	StartComputeContainerSet(set string, claim ccrow.SetClaim) error
+	ChangeComputeContainerSet(set string, order ccrow.SetOrder) error
+	ReplaceComputeContainerSetMember(set string, r ccrow.Replacement) error
+
 	// RequestComputeContainerSnapshot refuses the owner more than most saved
 	// images (0: no limit); CreateComputeContainerVolume likewise volumes.
 	RequestComputeContainerSnapshot(id, name string, most int) (ccrow.ComputeContainer, error)
@@ -123,6 +134,12 @@ type Store interface {
 	// MovingComputeContainersAcrossTenants are those that take another's files.
 	MovingComputeContainersAcrossTenants() ([]ccrow.ComputeContainer, error)
 	NodeComputeContainersAcrossTenants(nodeID uint) (ccrow.NodeSet, error)
+	// SetMembersAcrossTenants are the members of sets, by set, in their order.
+	SetMembersAcrossTenants(sets []string) (map[string][]ccrow.ComputeContainer, error)
+	// SetsAcrossTenants are the sets of module that have members.
+	SetsAcrossTenants(module string) ([]string, error)
+	// SetNodesAcrossTenants are the nodes with a container on their own network.
+	SetNodesAcrossTenants() ([]uint, error)
 	ApplyComputeContainerReportAcrossTenants(r ccrow.Report) error
 	// SetComputeContainersIdleAcrossTenants stores since when each compute
 	// container is idle (nil: in use) in one transaction.
