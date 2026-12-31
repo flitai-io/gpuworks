@@ -115,15 +115,16 @@ func (p *cardPool) classifyHAMi(ctx context.Context, node kubeapi.Node, capacity
 			healthy++
 		}
 	}
-	if capacity[resource] == "" || capacity[resource] == "0" {
+	n, err := kubeapi.ParseQuantityInt(capacity[resource])
+	if err != nil || n <= 0 {
 		return refuseNamed("HAMi registered %d cards on this node but the node advertises no %s (HAMi's device plugin is not running here)", healthy, resource)
 	}
-	if n, _ := strconv.Atoi(capacity[resource]); n != shares {
+	if n != shares {
 		return refuseNamed("HAMi registered %d shares of %d cards on this node but the node advertises %s %d (a stale HAMi registration, a device plugin that registers fewer shares than it serves, or another plugin serves the node)", shares, healthy, resource, n)
 	}
 	var others []string
 	for name, qty := range capacity {
-		if k, _ := accelerator.ClassifyKubeResource(name); qty != "0" && k == accelerator.KubeResourceShared && !hamiOwnResource(resource, reg.word, name) {
+		if k, _ := accelerator.ClassifyKubeResource(name); kubeapi.QuantityPositive(qty) && k == accelerator.KubeResourceShared && !hamiOwnResource(resource, reg.word, name) {
 			others = append(others, name)
 		}
 	}

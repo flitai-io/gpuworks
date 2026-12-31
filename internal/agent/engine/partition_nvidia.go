@@ -17,6 +17,15 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
+// libvgpuDefaultEnv lists compatibility defaults injected alongside
+// libvgpu.so when the deployment has not explicitly overridden them.
+// HAMi-core's CUDA interposer does not support NCCL's CUDA VMM cuMemCreate
+// path across nodes and aborts with "Illegal device id" unless VMM is off.
+var libvgpuDefaultEnv = map[string]string{
+	"NCCL_CUMEM_ENABLE":      "0",
+	"NCCL_CUMEM_HOST_ENABLE": "0",
+}
+
 // nvidiaPartitionInjector implements the NVIDIA logical partition backend:
 // the embedded HAMi-core libvgpu.so is extracted to the state directory,
 // mounted into the container, and activated through LD_PRELOAD plus
@@ -78,6 +87,9 @@ func (nvidiaPartitionInjector) apply(e *Engine, _ context.Context, ws *agentrunt
 	if err := cacheFile.Close(); err != nil {
 		return false, "GPU partitioning requested but cache file cannot be closed: " + err.Error()
 	}
+	if ws.Env == nil {
+		ws.Env = map[string]string{}
+	}
 	for k := range ws.Env {
 		if accelerator.DGPULimitEnvKey(k, accelerator.DGPUComputeLimited(spec.SMLimitPct)) {
 			delete(ws.Env, k)
@@ -85,6 +97,11 @@ func (nvidiaPartitionInjector) apply(e *Engine, _ context.Context, ws *agentrunt
 	}
 	for k, v := range buildLibvgpuInjection(libInContainer, spec.UUID, accelerator.DGPUCacheTarget, len(spec.GPUIndexes), spec.VRAMLimitBytes, spec.SMLimitPct) {
 		ws.Env[k] = v
+	}
+	for k, v := range libvgpuDefaultEnv {
+		if _, set := ws.Env[k]; !set {
+			ws.Env[k] = v
+		}
 	}
 	ws.Mounts = append(ws.Mounts,
 		agentruntime.Mount{Source: libHost, Target: libInContainer, ReadOnly: true},

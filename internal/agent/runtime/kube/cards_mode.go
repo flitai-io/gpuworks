@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"sort"
-	"strconv"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
@@ -178,7 +177,7 @@ func (p *cardPool) classify(ctx context.Context) (cardView, error) {
 	}
 	var whole, parts []string
 	for name, qty := range capacity {
-		if qty == "0" {
+		if !kubeapi.QuantityPositive(qty) {
 			continue
 		}
 		switch kind, _ := accelerator.ClassifyKubeResource(name); kind {
@@ -202,7 +201,7 @@ func (p *cardPool) classify(ctx context.Context) (cardView, error) {
 		if err != nil {
 			return cardView{}, err
 		}
-		if n, _ := strconv.Atoi(capacity[v.resource]); len(byIndex) > 0 && n > len(byIndex) {
+		if n, err := kubeapi.ParseQuantityInt(capacity[v.resource]); err == nil && len(byIndex) > 0 && n > len(byIndex) {
 			v.mode = modeFractional
 			v.shared = fmt.Sprintf("Kubernetes advertises %d %s on %d cards (time-slicing replicas or MPS share them); the platform borrows whole cards only", n, v.resource, len(byIndex))
 		}

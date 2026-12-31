@@ -91,6 +91,7 @@ func TestWorkerReadinessTimeoutCarriesTheLastOutputAsEvidence(t *testing.T) {
 func TestOutputOfAContainerThatIsStillRunning(t *testing.T) {
 	const withError = "INFO loading\nRuntimeError: NPU graph capture failed\nINFO still waiting\nINFO still waiting\n"
 	const known = "INFO loading\nNCCL WARN socket timeout\nINFO still waiting\n"
+	const shmStall = "(Worker_TP0 pid=401) INFO 12-26 14:01:10 [gpu_model_runner.py:1602] Capturing CUDA graphs\n(EngineCore pid=380) INFO 12-26 14:02:10 [shm_broadcast.py:74] No available shared memory broadcast block found in 60 seconds.\n"
 	for name, tc := range map[string]struct {
 		logs         string
 		logsErr      error
@@ -104,6 +105,7 @@ func TestOutputOfAContainerThatIsStillRunning(t *testing.T) {
 		"unhealthy with an error line":        {logs: withError, wantEvidence: []string{"RuntimeError: NPU graph capture failed"}},
 		"timed out with a known failure":      {logs: known, timedOut: true, wantCauses: []string{enginelog.CodeNCCLFailure}},
 		"unhealthy with a known failure":      {logs: known, wantCauses: []string{enginelog.CodeNCCLFailure}},
+		"timed out on shm_broadcast deadlock": {logs: shmStall, timedOut: true, wantCauses: []string{enginelog.CodeSHMBroadcastStall}},
 		"timed out, output unreadable":        {logsErr: errors.New("configured logging driver does not support reading"), timedOut: true},
 		"timed out, no output":                {timedOut: true},
 		"timed out, only blank lines":         {logs: "\n \r\n\n", timedOut: true},

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strconv"
 	"strings"
 	"time"
 
@@ -215,7 +214,7 @@ func (p *cardPool) freeCount(ctx context.Context, resource string) (int, error) 
 	if err := p.api.Get(ctx, kubeapi.NodePath(p.node), &node); err != nil {
 		return 0, err
 	}
-	total, _ := strconv.Atoi(node.Status.Allocatable[resource])
+	total, _ := kubeapi.ParseQuantityInt(node.Status.Allocatable[resource])
 	allocs, err := p.kubelet.List(ctx)
 	if err != nil {
 		return 0, err

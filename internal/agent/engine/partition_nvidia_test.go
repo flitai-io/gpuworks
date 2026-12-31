@@ -146,3 +146,65 @@ func TestNvidiaPartitionIsTheDefaultBackend(t *testing.T) {
 		t.Fatalf("LD_PRELOAD=%q, want the NVIDIA libvgpu injection", ws.Env["LD_PRELOAD"])
 	}
 }
+
+func TestNvidiaPartitionDisablesNCCLCuMemByDefault(t *testing.T) {
+	newEngine := func(t *testing.T) *Engine {
+		t.Helper()
+		e := NewWithProber(nil, nil, nil, t.TempDir(), &gpu.FixedProber{VendorName: accelerator.VendorNVIDIA})
+		e.extractLibvgpu = func(path string) (string, error) {
+			if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+				return "", err
+			}
+			return path, os.WriteFile(path, []byte("fake"), 0o755)
+		}
+		return e
+	}
+
+	t.Run("defaults NCCL_CUMEM vars to 0 when libvgpu is injected", func(t *testing.T) {
+		e := newEngine(t)
+		ws := runtime.WorkloadSpec{Env: map[string]string{}}
+		ok, reason := e.applyPartition(context.Background(), &ws, proto.InstanceDesiredState{
+			UUID: "dgpu-nccl", GPUIndexes: []int{0}, VRAMLimitBytes: 4 << 30, PartitionBackend: accelerator.BackendNVIDIALogical,
+		})
+		if !ok {
+			t.Fatal(reason)
+		}
+		if ws.Env["NCCL_CUMEM_ENABLE"] != "0" || ws.Env["NCCL_CUMEM_HOST_ENABLE"] != "0" {
+			t.Fatalf("NCCL_CUMEM defaults missing: env=%v", ws.Env)
+		}
+	})
+
+	t.Run("preserves explicit user overrides", func(t *testing.T) {
+		e := newEngine(t)
+		ws := runtime.WorkloadSpec{Env: map[string]string{
+			"NCCL_CUMEM_ENABLE":      "1",
+			"NCCL_CUMEM_HOST_ENABLE": "1",
+		}}
+		ok, reason := e.applyPartition(context.Background(), &ws, proto.InstanceDesiredState{
+			UUID: "dgpu-nccl-override", GPUIndexes: []int{0}, VRAMLimitBytes: 4 << 30, PartitionBackend: accelerator.BackendNVIDIALogical,
+		})
+		if !ok {
+			t.Fatal(reason)
+		}
+		if ws.Env["NCCL_CUMEM_ENABLE"] != "1" || ws.Env["NCCL_CUMEM_HOST_ENABLE"] != "1" {
+			t.Fatalf("explicit NCCL_CUMEM overrides were clobbered: env=%v", ws.Env)
+		}
+	})
+
+	t.Run("does not inject NCCL_CUMEM vars in whole-card mode", func(t *testing.T) {
+		e := newEngine(t)
+		ws := runtime.WorkloadSpec{Env: map[string]string{}}
+		ok, reason := e.applyPartition(context.Background(), &ws, proto.InstanceDesiredState{
+			UUID: "whole-gpu", GPUIndexes: []int{0}, VRAMLimitBytes: 0, PartitionBackend: accelerator.BackendNVIDIALogical,
+		})
+		if !ok {
+			t.Fatal(reason)
+		}
+		if _, ok := ws.Env["NCCL_CUMEM_ENABLE"]; ok {
+			t.Fatalf("whole-card mode should not set NCCL_CUMEM_ENABLE: env=%v", ws.Env)
+		}
+		if _, ok := ws.Env["NCCL_CUMEM_HOST_ENABLE"]; ok {
+			t.Fatalf("whole-card mode should not set NCCL_CUMEM_HOST_ENABLE: env=%v", ws.Env)
+		}
+	})
+}

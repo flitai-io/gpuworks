@@ -37,7 +37,7 @@ type ackNode struct {
 // isACKSharing says the node is under ACK's GPU sharing: it advertises GiB of
 // card memory, or is labelled with a sharing policy.
 func isACKSharing(node kubeapi.Node, capacity map[string]string) bool {
-	if n, _ := strconv.Atoi(capacity[resACKMem]); n > 0 {
+	if kubeapi.QuantityPositive(capacity[resACKMem]) {
 		return true
 	}
 	switch node.Metadata.Labels[ackScheduleLabel] {
@@ -55,8 +55,8 @@ func (p *cardPool) classifyACK(ctx context.Context, node kubeapi.Node, capacity 
 		v.mode, v.shared = modeFractional, fmt.Sprintf(format, args...)+"; the platform borrows whole cards only"
 		return v, nil
 	}
-	mem, _ := strconv.Atoi(capacity[resACKMem])
-	count, _ := strconv.Atoi(capacity[resACKCount])
+	mem, _ := kubeapi.ParseQuantityInt(capacity[resACKMem])
+	count, _ := kubeapi.ParseQuantityInt(capacity[resACKCount])
 	if mem <= 0 || count <= 0 {
 		return refuse("ACK GPU sharing is on for this node (%s=%s) but it advertises %s=%q and %s=%q, which the platform needs to ask for a whole card",
 			ackScheduleLabel, node.Metadata.Labels[ackScheduleLabel], resACKMem, capacity[resACKMem], resACKCount, capacity[resACKCount])
@@ -78,7 +78,7 @@ func (p *cardPool) classifyACK(ctx context.Context, node kubeapi.Node, capacity 
 	if len(byIndex) > 0 && len(byIndex) != count {
 		return refuse("ACK GPU sharing counts %d cards on this node but the node's probe finds %d", count, len(byIndex))
 	}
-	if n, _ := strconv.Atoi(capacity[resACKCore]); n > 0 {
+	if kubeapi.QuantityPositive(capacity[resACKCore]) {
 		a.core = true
 	}
 	v.mode, v.resource, v.ack = modeACK, resACKMem, a

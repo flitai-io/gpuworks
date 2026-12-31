@@ -14,6 +14,7 @@ import (
 const (
 	CodeGLIBCTooOld             = "GLIBC_TOO_OLD"
 	CodeDGPUMemoryLimit         = "DGPU_MEMORY_LIMIT_EXCEEDED"
+	CodeDGPUIllegalDeviceID     = "DGPU_ILLEGAL_DEVICE_ID"
 	CodeHygonDriverLibMissing   = "HYGON_DRIVER_LIB_MISSING"
 	CodeKVCacheInsufficient     = "KV_CACHE_INSUFFICIENT"
 	CodeKVOffloadUnsupported    = "KV_OFFLOAD_UNSUPPORTED"
@@ -21,6 +22,7 @@ const (
 	CodeKVOffloadHMAConflict    = "KV_OFFLOAD_HMA_CONFLICT"
 	CodeCUDAOOM                 = "CUDA_OOM"
 	CodeSHMInsufficient         = "SHM_INSUFFICIENT"
+	CodeSHMBroadcastStall       = "SHM_BROADCAST_STALL"
 	CodeNCCLFailure             = "NCCL_FAILURE"
 	CodeDiskFull                = "DISK_FULL"
 	CodePortInUse               = "PORT_IN_USE"
@@ -104,6 +106,10 @@ func (c Cause) Fallback() string {
 		return "failed to allocate " + allocationSize(c.NeededBytes) + " of pinned host memory (" + c.NativeCode + ")"
 	case CodeGLIBCTooOld:
 		return "container glibc too old: missing " + c.GLIBC + "; Ascend dGPU images require glibc 2.33 or newer"
+	case CodeDGPUIllegalDeviceID:
+		return "dGPU interposer (HAMi-core libvgpu.so) rejected a CUDA device ID (often NCCL cuMemCreate); set NCCL_CUMEM_ENABLE=0 and NCCL_CUMEM_HOST_ENABLE=0 or run on whole GPUs"
+	case CodeSHMBroadcastStall:
+		return "vLLM shared memory broadcast stalled during startup or CUDA graph capture; increase /dev/shm or pass --enforce-eager"
 	case CodeDGPUMemoryLimit:
 		text := "dGPU memory limit reached"
 		if c.Device >= 0 {
@@ -141,6 +147,10 @@ type signature struct {
 	// match fires on any line it matches unless exclude also matches it.
 	match   *regexp.Regexp
 	exclude *regexp.Regexp
+	// clearedBy suppresses this signature when any line after the newest
+	// matching line shows the engine got past the transient condition (for
+	// example, a slow-startup INFO notice followed by startup completion).
+	clearedBy *regexp.Regexp
 	// params returns false when a line matches the pattern but its values
 	// do not support the diagnosis.
 	params func(match []string, c *Cause) bool
@@ -217,6 +227,14 @@ var signatures = []signature{
 		hypothesis: "The engine ran into the instance's dGPU memory limit: the interposer refused an allocation past it, or the engine found less memory than it needs on a device the limit sizes. Compare the limit with the weights per GPU plus KV cache; fixes are a larger dGPU memory limit, a lower gpu_memory_utilization or max_model_len, or a whole GPU.",
 	},
 	{
+		// HAMi-core (libvgpu.so) aborts with "Illegal device id" followed by a
+		// segfault when cross-node NCCL allocates via CUDA VMM (cuMemCreate)
+		// under LD_PRELOAD=libvgpu.so.
+		code:       CodeDGPUIllegalDeviceID,
+		match:      regexp.MustCompile(`(?i)HAMI-core ERROR[^\n]*Illegal device id`),
+		hypothesis: "The dGPU interposer (HAMi-core libvgpu.so) rejected a CUDA device ID, typically when cross-node NCCL invokes CUDA VMM cuMemCreate under LD_PRELOAD=libvgpu.so. Check that NCCL_CUMEM_ENABLE=0 and NCCL_CUMEM_HOST_ENABLE=0 are set (and not overridden to 1), or deploy with whole GPUs instead of dGPU slicing.",
+	},
+	{
 		code:       CodeHygonDriverLibMissing,
 		match:      re(`librocm_smi64\.so\.2:\s*cannot open shared object file`),
 		hypothesis: "A Hygon DTK 26.04 engine or PyTorch build could not open a host driver shared library (librocm_smi64.so.2 from /opt/hyhal/lib): the node's Hygon driver and /opt/hyhal userspace are older than DTK 26.04 requires (older HYHAL only ships librocm_smi64.so.1), /opt/hyhal was not mounted into the container, or a custom LD_LIBRARY_PATH / launch command overrode the /opt/hyhal library path (templates source /opt/hyhal/env.sh). Check the node's Hygon driver version, /opt/hyhal/lib on the host, the container's mounts, and LD_LIBRARY_PATH; fixes are upgrading the host Hygon driver and /opt/hyhal to a DTK 26.04-compatible release, using an image matching the node's current driver, or removing the custom LD_LIBRARY_PATH override.",
@@ -258,6 +276,18 @@ var signatures = []signature{
 		code:       CodeSHMInsufficient,
 		match:      re(`failed to extend /dev/shm|creating shared memory segment|/dev/shm has only|No space left on device.*shm|shm_open|unable to (allocate|open) shared memory|Bus error|shared memory.*(insufficient|too small|exhausted)`),
 		hypothesis: "Shared memory (/dev/shm) is too small for the engine's inter-process or NCCL traffic. Check the container's shm size; fixes are a larger --shm-size / ipc=host, or disabling NCCL shared-memory transport.",
+	},
+	{
+		// vLLM's shm_broadcast prints this INFO line whenever a rank waits
+		// 60s for a shared-memory broadcast slot. During slow compilation it
+		// can recover and complete startup, so clearedBy suppresses it once
+		// engine initialization or server startup finishes. When the instance
+		// exits or times out stuck on this line (common on non-NVLink PCIe
+		// large-TP CUDA graph capture), it points directly to the stall.
+		code:       CodeSHMBroadcastStall,
+		match:      re(`No available shared memory broadcast block found in 60 seconds`),
+		clearedBy:  re(`init engine \(.*\) took|Starting vLLM server on|Application startup complete\.|Uvicorn running on`),
+		hypothesis: "vLLM's shared-memory broadcast queue stalled during startup or CUDA graph capture (common on non-NVLink PCIe GPUs with high tensor parallelism). Check whether all ranks are progressing, increase /dev/shm well above 64 MiB, or pass --enforce-eager to skip CUDA graph capture.",
 	},
 	{
 		code:       CodeNCCLFailure,
@@ -372,6 +402,19 @@ func Match(lines []string) []Cause {
 		}
 		if len(ev) == 0 {
 			continue
+		}
+		if s.clearedBy != nil {
+			lastIdx := ev[len(ev)-1].Index
+			cleared := false
+			for i := lastIdx + 1; i < len(lines); i++ {
+				if s.clearedBy.MatchString(lines[i]) {
+					cleared = true
+					break
+				}
+			}
+			if cleared {
+				continue
+			}
 		}
 		if len(ev) > MaxEvidence {
 			ev = ev[len(ev)-MaxEvidence:]
