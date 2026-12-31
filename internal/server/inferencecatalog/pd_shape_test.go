@@ -165,7 +165,18 @@ func TestCallableMultiNodeManualCommandSatisfiesRequiredVariables(t *testing.T) 
 	if err == nil {
 		err = ValidateFlatCatalog(&cat2)
 	}
-	if err == nil || !strings.Contains(err.Error(), "${API_PORT}") {
-		t.Fatalf("callable manual_command without ${API_PORT} = %v, want refusal naming ${API_PORT}", err)
+	if err == nil || !strings.Contains(err.Error(), "${GPUWORKS_API_PORT}") {
+		t.Fatalf("callable manual_command without ${GPUWORKS_API_PORT} = %v, want refusal naming ${GPUWORKS_API_PORT}", err)
+	}
+
+	// Unprefixed ${API_PORT} in manual_command is never expanded by
+	// deploy.expandManualCommand and must be rejected at import.
+	barePort := strings.ReplaceAll(valid, "${GPUWORKS_API_PORT}", "${API_PORT}")
+	cat3, err := ParseYAML([]byte(barePort))
+	if err == nil {
+		err = ValidateFlatCatalog(&cat3)
+	}
+	if err == nil || !strings.Contains(err.Error(), "${GPUWORKS_API_PORT}") {
+		t.Fatalf("callable manual_command with bare ${API_PORT} = %v, want refusal naming ${GPUWORKS_API_PORT}", err)
 	}
 }

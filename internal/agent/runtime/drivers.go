@@ -28,6 +28,13 @@ const PlainRuntimeClass = "runc"
 // with a direct plain-runtime fallback inspect it via errors.Is.
 var ErrRuntimeClassLaunchFailed = errors.New("requested OCI runtime class failed during container creation")
 
+// ErrLaunchCancelled is the context cancellation cause used when an instance's
+// launch is intentionally canceled (stop, delete, or superseded desired state).
+// Drivers check context.Cause(ctx) against it so intentional teardown reclaims
+// unstarted workloads while an agent shutdown or connection drop leaves them
+// in place for adoption on reconnect.
+var ErrLaunchCancelled = errors.New("instance launch canceled")
+
 // DeviceView is which accelerator devices a container of a runtime sees,
 // and so how the vendor's library inside it counts them. A device backend
 // that grants cards differently per runtime reads it from the Target it is

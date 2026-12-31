@@ -53,8 +53,9 @@ func (c CardNetwork) ApplyCardTransport(env map[string]string, protocol string) 
 }
 
 // Ascend 910 cards each own a RoCE port, configured by hccn_tool and recorded
-// in /etc/hccn.conf. HCCL moves data between hosts on those ports only; it
-// has no switch that sends it over a host interface.
+// in /etc/hccn.conf. Cross-host TP/DP collectives use those card ports on an
+// accelerator network; intra-node TP with inter-node PP (DP == 1) can use the
+// host socket interface and address variables below over host Ethernet.
 var ascendCardNetwork = CardNetwork{
 	RailPrefix:   "npu",
 	AddressEnv:   []string{"HCCL_IF_IP"},

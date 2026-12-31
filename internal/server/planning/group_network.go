@@ -18,18 +18,22 @@ import (
 
 // A group's collectives run in the library its accelerators bring, and that
 // library decides which kind of network can carry them. Accelerators whose
-// cards own network ports (accelerator.CardNetworkOf: Ascend) move data
-// between hosts only on those ports: there is no switch that sends it over a
-// host interface and no fallback, so a group that starts on any other network
-// fails at its first collective (docs/adr/0030-network-objects.md).
+// cards own network ports (accelerator.CardNetworkOf: Ascend) normally move
+// cross-host collective traffic on those ports (docs/adr/0030-network-objects.md),
+// except when tensor parallelism stays strictly inside each host with DP == 1
+// and only pipeline stages cross hosts (IntraNodeTPAcrossHosts), which may
+// run over a host Ethernet compute network.
 
 // IntraNodeTPAcrossHosts reports whether a multi-node deployment with pipeline
-// parallelism pp keeps every tensor-parallel group strictly inside a single
-// host so only pipeline stages cross hosts. Because total cards = TP×PP and
-// each host holds TP×PP÷nnodes cards, every TP group stays intra-node iff
-// pp >= nnodes and pp%nnodes == 0.
-func IntraNodeTPAcrossHosts(nnodes, pp int) bool {
-	return nnodes >= 2 && pp >= nnodes && pp%nnodes == 0
+// parallelism pp and data parallelism dp keeps every tensor-parallel group
+// strictly inside a single host with no cross-host DP/EP collectives so only
+// pipeline stages cross hosts. Because world size = TP×PP×DP, DP must be 1
+// (unstated dp <= 0 defaults to 1), pp >= nnodes, and pp%nnodes == 0.
+func IntraNodeTPAcrossHosts(nnodes, pp, dp int) bool {
+	if dp <= 0 {
+		dp = 1
+	}
+	return nnodes >= 2 && dp == 1 && pp >= nnodes && pp%nnodes == 0
 }
 
 // CheckGroupNetwork reports why the network a multi-node group shares cannot
@@ -39,20 +43,21 @@ func IntraNodeTPAcrossHosts(nnodes, pp int) bool {
 // container, which udocker cannot. A single node has no collective across
 // hosts and always passes.
 func CheckGroupNetwork(nodes []store.Node, group netplan.Group) error {
-	return CheckGroupNetworkForParallel(nodes, group, 1)
+	return CheckGroupNetworkForParallel(nodes, group, 1, 1)
 }
 
 // CheckGroupNetworkForParallel is CheckGroupNetwork with the deployment's
-// pipeline-parallel degree. When pp keeps tensor parallelism strictly inside
-// each host (IntraNodeTPAcrossHosts), accelerators whose cards own network
-// ports (Ascend) may also run over a host Ethernet compute network (sending
-// only pipeline-stage traffic over Ethernet while TP stays on intra-node links).
-func CheckGroupNetworkForParallel(nodes []store.Node, group netplan.Group, pp int) error {
+// pipeline- and data-parallel degrees. When (pp, dp) keeps tensor parallelism
+// strictly inside each host with no cross-host DP collectives
+// (IntraNodeTPAcrossHosts), accelerators whose cards own network ports
+// (Ascend) may also run over a host Ethernet compute network (sending only
+// pipeline-stage traffic over Ethernet while TP stays on intra-node links).
+func CheckGroupNetworkForParallel(nodes []store.Node, group netplan.Group, pp, dp int) error {
 	if len(nodes) < 2 {
 		return nil
 	}
 	onCards := netplan.IsAccelerator(group.Network.Type)
-	ethernetPP := group.Network.Type == netplan.TypeHostEthernet && IntraNodeTPAcrossHosts(len(nodes), pp)
+	ethernetPP := group.Network.Type == netplan.TypeHostEthernet && IntraNodeTPAcrossHosts(len(nodes), pp, dp)
 	for _, node := range nodes {
 		if transport, ok := accelerator.CrossHostTransportOf(node.GPUVendor); ok {
 			if err := checkRankTransport(node, group, transport); err != nil {

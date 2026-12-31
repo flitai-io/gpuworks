@@ -238,9 +238,11 @@ func (nl *nodeLogs) runLogShipper(ctx context.Context, tick time.Duration, deps 
 	}
 }
 
-// drainInstanceLogs is the engine's LogDrain: called after a container has
-// stopped and before it is removed, it makes sure the output removal is about
-// to delete has reached the server.
+// drainInstanceLogs is the engine's LogDrain: called before container removal
+// destroys the container's output (after Stop on runtimes that keep stopped
+// containers, or before Stop on destructive-stop runtimes like Kubernetes
+// pods), it makes sure the output removal is about to delete has reached the
+// server.
 //
 // A follower that has the stream ships what is left and stops. Without one,
 // the container had no follower yet - the shipper ticks every few seconds, and

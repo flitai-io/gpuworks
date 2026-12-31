@@ -11,17 +11,25 @@ import (
 // ComputeGroup picks the network a group's ranks share and checks that it
 // can carry the group (planning.SharedNetwork).
 func (s *Service) ComputeGroup(nodes []*store.Node) (netplan.Group, error) {
-	return s.ComputeGroupForParallel(nodes, 1)
+	return s.ComputeGroupForParallel(nodes, 1, 1)
 }
 
 // ComputeGroupForParallel is ComputeGroup with the deployment's
-// pipeline-parallel degree (planning.SharedNetworkForParallel).
-func (s *Service) ComputeGroupForParallel(nodes []*store.Node, pp int) (netplan.Group, error) {
+// pipeline- and data-parallel degrees (planning.SharedNetworkForParallel).
+func (s *Service) ComputeGroupForParallel(nodes []*store.Node, pp, dp int) (netplan.Group, error) {
+	return planning.SharedNetworkForParallel(s.networks(), plainNodes(nodes), pp, dp)
+}
+
+func (s *Service) resolveRankNetworkGroup(nodes []*store.Node) (netplan.Group, error) {
+	return planning.ResolveSharedNetwork(s.networks(), plainNodes(nodes))
+}
+
+func plainNodes(nodes []*store.Node) []store.Node {
 	plain := make([]store.Node, len(nodes))
 	for i, n := range nodes {
 		plain[i] = *n
 	}
-	return planning.SharedNetworkForParallel(s.networks(), plain, pp)
+	return plain
 }
 
 func requestPP(req *dto.DeployRequest) int {

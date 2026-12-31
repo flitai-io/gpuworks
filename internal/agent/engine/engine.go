@@ -238,13 +238,20 @@ func (e *Engine) reclaimInstance(ctx context.Context, uuid string) error {
 // failAfterContainer reclaims a container that failed to start and reports
 // the failure, or reports it removing while the reclaim is pending.
 func (e *Engine) failAfterContainer(ctx context.Context, spec proto.InstanceDesiredState, failure proto.RuntimeFailure, message string, measured ...json.RawMessage) {
+	// Cancellation means either intentional teardown (finishEnsure reclaims
+	// and reports InstStopped) or agent shutdown/disconnect (leave the
+	// container for adoption). Only non-cancel failures (including an expired
+	// deadline) reclaim here and emit InstFailed.
+	if errors.Is(ctx.Err(), context.Canceled) {
+		return
+	}
 	var observation json.RawMessage
 	if len(measured) > 0 {
 		observation = measured[0]
 	}
 	ended := e.endedContainerID(spec.UUID)
 	cleanupCtx := ctx
-	if cleanupCtx.Err() != nil {
+	if errors.Is(cleanupCtx.Err(), context.DeadlineExceeded) {
 		var cancel context.CancelFunc
 		cleanupCtx, cancel = context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
 		defer cancel()

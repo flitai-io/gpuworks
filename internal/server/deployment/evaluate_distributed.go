@@ -20,21 +20,12 @@ func (r *evaluateState) prepareDistributed() bool {
 	if r.req.NNodes == 0 {
 		r.req.NNodes = 1
 	}
-	// A multi-node draft gets the structural preflight inline, computed before
-	// the distributed validation can stop the response, so the summary rides
-	// along with the field errors it explains. Deep network probing stays with
-	// the preflight RPC.
-	if r.req.NNodes > 1 {
-		r.resp.Preflight = r.s.evaluateInlinePreflight(r.req)
-		if !r.resp.Preflight.OK {
-			r.resp.OK = false
-		}
-	}
 	if r.req.NNodes > 1 {
 		recommend := !r.editing && needsDistributedRecommendation(r.req, r.resp.AutoPlaced)
 		normalized := cloneRequest(*r.req)
 		dp, err := deploy.PlacementDataParallel(r.eng.Name(), r.quick.DP, r.launch.TemplateResidual, r.launch.UserResidual)
 		if r.errs.add("data_parallel_size", err) {
+			r.resp.Preflight = r.s.evaluateInlinePreflight(r.req, 1)
 			r.writeFieldErrors()
 			return false
 		}
@@ -48,6 +39,12 @@ func (r *evaluateState) prepareDistributed() bool {
 			nodes, r.rankVariables, err = r.s.prepareDistributedTemplateRequest(r.ctx, &normalized, dp, draft)
 		}
 		if err != nil {
+			// Compute the structural preflight inline so the summary rides
+			// along with the field errors it explains.
+			r.resp.Preflight = r.s.evaluateInlinePreflight(r.req, dp)
+			if !r.resp.Preflight.OK {
+				r.resp.OK = false
+			}
 			field := distributedErrorField(err, r.placement)
 			r.errs.add(field, err)
 			if !isParallelismField(field) {
@@ -78,6 +75,12 @@ func (r *evaluateState) prepareDistributed() bool {
 				r.resp.FormValues["pp"] = pp
 			}
 			r.placement = evaluationPlacement(r.req)
+			// Run inline preflight after Placement is settled so defaults
+			// (such as PP == nnodes on Ascend Host Ethernet) are reflected.
+			r.resp.Preflight = r.s.evaluateInlinePreflight(r.req, dp)
+			if !r.resp.Preflight.OK {
+				r.resp.OK = false
+			}
 		}
 		for _, n := range nodes {
 			withGPUs, err := r.s.d.Store.NodeWithGPUs(n.UUID)

@@ -86,7 +86,21 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 		return nodes, variables, err
 	}
 
-	group, err := s.prepareRankNetwork(req, nodes)
+	group, err := s.resolveRankNetworkGroup(nodes)
+	if err == nil {
+		err = applyRankNetworkFields(req, nodes, group)
+	}
+	plain := plainNodes(nodes)
+	if err == nil {
+		// When PP is already fixed, check the network for that PP now. When PP
+		// is unstated, check whether even intra-node TP (PP == nnodes) can use
+		// this network so impossible networks still fail fast before trials.
+		checkPP := p.PP
+		if checkPP <= 0 {
+			checkPP = len(nodes)
+		}
+		err = planning.CheckGroupNetworkForParallel(plain, group, checkPP, dp)
+	}
 	if err != nil {
 		// A fixed layout reports its parallelism before the rank network.
 		if _, cause := nodeParallelism(nodes, p, dp); cause != nil {
@@ -94,13 +108,23 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 		}
 		return nil, nil, err
 	}
+	checkedFallback := func() ([]*store.Node, []map[string]any, error) {
+		outNodes, vars, fbErr := fallback()
+		if fbErr != nil {
+			return outNodes, vars, fbErr
+		}
+		if netErr := planning.CheckGroupNetworkForParallel(plain, group, requestPP(req), dp); netErr != nil {
+			return nil, nil, netErr
+		}
+		return outNodes, vars, nil
+	}
 	// A draft the trials cannot plan for a reason another check owns keeps
 	// the node-derived default, and that check reports the input as it does
 	// for a fixed layout: weights of unknown size, a container override, an
 	// image a node cannot run, or a partition backend a node cannot use.
 	overrides, overrideErr := RequestContainerOverrides(req.ContainerOverrides)
 	if overrideErr != nil || model.WeightBytes <= 0 && (selection.Spec == nil || max(selection.Spec.WeightBytes, selection.Spec.RuntimeWeightBytes) <= 0) {
-		return fallback()
+		return checkedFallback()
 	}
 	ranks := make([]planning.LaunchRequest, 0, len(nodes))
 	capacity := math.MaxInt
@@ -119,7 +143,7 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 		image := s.rankImage(eng.Name(), selection, req.Image, node)
 		backend, backendErr := ResolvePartitionBackend(node, req.VRAMLimitGiB, req.PartitionBackend)
 		if image.Blocking || backendErr != nil {
-			return fallback()
+			return checkedFallback()
 		}
 		capacity = min(capacity, len(node.OwnedGPUs()))
 		mount, components := previewComponentMounts(s.d.Store, selection.Components, node)
@@ -148,12 +172,17 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 	// came in the search.
 	var refused *rankRefusal
 	var failed error
+	var networkErr error
 	var commandConflict error
 	var accepted map[planning.ParallelismSpec][]map[string]any
 	if resolver != "" {
 		accepted = make(map[planning.ParallelismSpec][]map[string]any)
 	}
 	spec, err := planning.PlanDistributedParallelism(ctx, hint, capacity, layers, ranks[0].Selection.PlacementResolver() != "", func(candidate planning.ParallelismSpec) (planning.DistributedTrial, error) {
+		if netErr := planning.CheckGroupNetworkForParallel(plain, group, candidate.PP, candidate.DP); netErr != nil {
+			networkErr = netErr
+			return planning.DistributedTrial{}, netErr
+		}
 		trial, variables, err := s.trialDistributedRanks(ctx, ranks, candidate, accepted != nil)
 		if err == nil && accepted != nil {
 			accepted[candidate] = variables
@@ -185,6 +214,8 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 		return nodes, nil, commandConflict
 	case refused != nil:
 		return nodes, nil, refused.productError()
+	case networkErr != nil:
+		return nil, nil, networkErr
 	case errors.Is(err, planning.ErrNoDistributedLayout):
 		// Keep the original capacity and divisibility errors on their fields.
 		if _, cause := nodeParallelism(nodes, p, dp); cause != nil {
@@ -196,7 +227,7 @@ func (s *Service) recommendDistributed(ctx context.Context, req *dto.DeployReque
 	// - a hand-written command whose degrees match none of them, say. The
 	// draft keeps the node-derived default and that check reports it as it
 	// does for a fixed layout.
-	return fallback()
+	return checkedFallback()
 }
 
 // trialDistributedRanks plans candidate on every rank. A rank that refuses

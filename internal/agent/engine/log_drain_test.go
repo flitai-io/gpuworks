@@ -2,11 +2,14 @@ package engine
 
 import (
 	"context"
+	"errors"
 	"io"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
+	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -248,23 +251,111 @@ func TestLogDrainRunsBeforeDestructiveStop(t *testing.T) {
 	}
 }
 
-// failAfterContainer must still reclaim the container when the attempt context
-// was already canceled, rather than failing immediately with context.Canceled.
-func TestFailAfterContainerReclaimsUnderCanceledContext(t *testing.T) {
-	driver := newLivenessDriver()
-	e, log := newLivenessEngine(t, driver)
-	spec := runningSpec("canceled-reclaim", 1)
-	name := containerName(spec.UUID)
-	driver.containers[name] = &livenessContainer{running: true}
+// failAfterContainer reclaims and reports InstFailed when an attempt's
+// deadline expires, but skips both on context.Canceled so intentional stops
+// report InstStopped via finishEnsure and agent shutdowns leave workloads for
+// adoption.
+func TestFailAfterContainerDistinguishesDeadlineFromCancel(t *testing.T) {
+	t.Run("deadline exceeded reclaims and reports failed", func(t *testing.T) {
+		driver := newLivenessDriver()
+		e, log := newLivenessEngine(t, driver)
+		spec := runningSpec("deadline-reclaim", 1)
+		name := containerName(spec.UUID)
+		driver.containers[name] = &livenessContainer{running: true}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	cancel()
-	e.failAfterContainer(ctx, spec, proto.RuntimeFailure{Code: proto.ErrorContainerRunFailed, Phase: proto.PhaseContainerLaunch}, "run canceled")
+		ctx, cancel := context.WithDeadline(context.Background(), time.Now().Add(-time.Second))
+		defer cancel()
+		e.failAfterContainer(ctx, spec, proto.RuntimeFailure{Code: proto.ErrorContainerRunFailed, Phase: proto.PhaseContainerLaunch}, "start timed out")
 
-	if driver.exists(name) {
-		t.Fatal("container was left behind after failAfterContainer under canceled context")
+		if driver.exists(name) {
+			t.Fatal("container was left behind after failAfterContainer under expired deadline")
+		}
+		if states := log.states(proto.InstFailed); len(states) != 1 {
+			t.Fatalf("failed states = %+v, want 1", states)
+		}
+	})
+
+	t.Run("context canceled does not reclaim or emit InstFailed", func(t *testing.T) {
+		driver := newLivenessDriver()
+		e, log := newLivenessEngine(t, driver)
+		spec := runningSpec("cancel-no-fail", 1)
+		name := containerName(spec.UUID)
+		driver.containers[name] = &livenessContainer{running: true}
+
+		ctx, cancel := context.WithCancel(context.Background())
+		cancel()
+		e.failAfterContainer(ctx, spec, proto.RuntimeFailure{Code: proto.ErrorContainerRunFailed, Phase: proto.PhaseContainerLaunch}, "canceled")
+
+		if !driver.exists(name) {
+			t.Fatal("container was deleted under context.Canceled")
+		}
+		if states := log.states(proto.InstFailed); len(states) != 0 {
+			t.Fatalf("unexpected failed states under cancel: %+v", states)
+		}
+	})
+}
+
+type blockingRunDriver struct {
+	*livenessDriver
+	started chan struct{}
+	cause   chan error
+}
+
+func (d *blockingRunDriver) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, error) {
+	d.mu.Lock()
+	d.containers[spec.Name] = &livenessContainer{running: false}
+	d.mu.Unlock()
+	close(d.started)
+	<-ctx.Done()
+	d.cause <- context.Cause(ctx)
+	return "", ctx.Err()
+}
+
+// Stopping or deleting a starting deployment cancels Run with
+// runtime.ErrLaunchCancelled, reclaims the workload via finishEnsure, and
+// emits InstStopped without a spurious InstFailed.
+func TestStopDuringRunEmitsStoppedNotFailed(t *testing.T) {
+	base := newLivenessDriver()
+	driver := &blockingRunDriver{
+		livenessDriver: base,
+		started:        make(chan struct{}),
+		cause:          make(chan error, 1),
 	}
-	if states := log.states(proto.InstFailed); len(states) != 1 {
-		t.Fatalf("failed states = %+v, want 1", states)
+	e, log := newLivenessEngine(t, driver)
+	spec := runningSpec("stop-while-starting", 1)
+	name := containerName(spec.UUID)
+
+	e.SetDesiredFull(context.Background(), []proto.InstanceDesiredState{spec})
+	<-driver.started
+
+	e.SetDesiredFull(context.Background(), nil)
+
+	select {
+	case cause := <-driver.cause:
+		if !errors.Is(cause, runtime.ErrLaunchCancelled) {
+			t.Fatalf("Run cancel cause = %v, want runtime.ErrLaunchCancelled", cause)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("timed out waiting for Run cancellation")
+	}
+
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		if len(log.states(proto.InstStopped)) > 0 {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	if len(log.states(proto.InstStopped)) == 0 {
+		log.mu.Lock()
+		got := append([]proto.InstanceStatus(nil), log.all...)
+		log.mu.Unlock()
+		t.Fatalf("expected InstStopped after stop-while-starting, got states: %+v", got)
+	}
+	if failed := log.states(proto.InstFailed); len(failed) != 0 {
+		t.Fatalf("unexpected spurious InstFailed during intentional stop: %+v", failed)
+	}
+	if base.exists(name) {
+		t.Fatal("container was left behind after stop-while-starting")
 	}
 }

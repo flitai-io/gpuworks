@@ -425,21 +425,30 @@ func (d *Driver) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, er
 		return "", err
 	}
 	if err := d.o.API.Create(ctx, kubeapi.PodsPath(d.o.Namespace), pod, nil); err != nil {
+		if ctx.Err() != nil {
+			// The apiserver may have committed the Pod before the HTTP
+			// response reached the canceled caller. Keep the card settled so
+			// reapUsers releases it on sweep if absent and preserves it if
+			// committed; on intentional cancel/deadline, Remove (which ignores
+			// 404) deletes any committed Pod and releases the card immediately.
+			d.cards.settled(spec.Name)
+			if shouldCleanupLaunchCtx(ctx) {
+				d.cleanupPendingPod(ctx, spec.Name)
+			}
+			return "", ctx.Err()
+		}
 		undo()
 		return "", fmt.Errorf("create pod %s: %w", spec.Name, err)
 	}
 	d.cards.settled(spec.Name)
-	cleanupPending := func() {
-		cleanupCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 30*time.Second)
-		defer cancel()
-		_ = d.Remove(cleanupCtx, spec.Name)
-	}
 	deadline := time.Now().Add(d.o.StartTimeout)
 	for {
 		var p kubeapi.Pod
 		if err := d.o.API.Get(ctx, kubeapi.PodPath(d.o.Namespace, spec.Name), &p); err != nil {
 			if ctx.Err() != nil {
-				cleanupPending()
+				if shouldCleanupLaunchCtx(ctx) {
+					d.cleanupPendingPod(ctx, spec.Name)
+				}
 				return "", ctx.Err()
 			}
 			return spec.Name, fmt.Errorf("read pod %s: %w", spec.Name, err)
@@ -448,16 +457,18 @@ func (d *Driver) Run(ctx context.Context, spec runtime.WorkloadSpec) (string, er
 			return spec.Name, nil
 		}
 		if why := startFailure(p); why != "" {
-			cleanupPending()
+			d.cleanupPendingPod(ctx, spec.Name)
 			return "", fmt.Errorf("pod %s did not start: %s", spec.Name, why)
 		}
 		if time.Now().After(deadline) {
-			cleanupPending()
+			d.cleanupPendingPod(ctx, spec.Name)
 			return "", fmt.Errorf("pod %s did not start within %s (phase %s)", spec.Name, d.o.StartTimeout, p.Status.Phase)
 		}
 		select {
 		case <-ctx.Done():
-			cleanupPending()
+			if shouldCleanupLaunchCtx(ctx) {
+				d.cleanupPendingPod(ctx, spec.Name)
+			}
 			return "", ctx.Err()
 		case <-time.After(d.o.Poll):
 		}
@@ -485,28 +496,6 @@ func (d *Driver) Remove(ctx context.Context, id string) error {
 		d.cards.release(id)
 	}
 	return err
-}
-
-func (d *Driver) waitGone(ctx context.Context, id string, limit time.Duration) error {
-	deadline := time.Now().Add(limit)
-	for {
-		var p kubeapi.Pod
-		err := d.o.API.Get(ctx, kubeapi.PodPath(d.o.Namespace, id), &p)
-		if kubeapi.IsNotFound(err) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if time.Now().After(deadline) {
-			return fmt.Errorf("pod %s is still terminating after %s", id, limit)
-		}
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(d.o.Poll):
-		}
-	}
 }
 
 // Status implements runtime.Driver.

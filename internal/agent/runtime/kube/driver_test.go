@@ -465,36 +465,65 @@ func TestNodeExists(t *testing.T) {
 	}
 }
 
-// Canceling Run while a pod is still Pending must delete the unstarted pod and
-// release its borrowed card so it cannot hold cards indefinitely.
+// Canceling Run with runtime.ErrLaunchCancelled (intentional stop/delete) must
+// delete the Pending pod and release its borrowed card; canceling Run with a
+// plain context.Canceled (agent shutdown/disconnect) must leave the Pending
+// pod in place so the restarted agent can adopt it.
 func TestRunRemovesPendingPodAndReleasesCardOnCancel(t *testing.T) {
-	r := newRig(t, 1)
-	admit := r.srv.Kubelet
-	r.srv.Kubelet = func(p *kubeapi.Pod) {
-		if p.Metadata.Labels[LabelRole] == RoleHold {
-			admit(p)
-			return
+	t.Run("intentional launch cancel removes pending pod", func(t *testing.T) {
+		r := newRig(t, 1)
+		admit := r.srv.Kubelet
+		r.srv.Kubelet = func(p *kubeapi.Pod) {
+			if p.Metadata.Labels[LabelRole] == RoleHold {
+				admit(p)
+				return
+			}
+			// Keep the instance pod Pending so Run blocks until canceled.
 		}
-		// Keep the instance pod Pending so Run blocks until canceled.
-	}
-	ctx, cancel := context.WithCancel(context.Background())
-	go func() {
-		for r.srv.Pod(testNS, "gpuworks-eeeeeeeeeeee") == nil {
-			time.Sleep(time.Millisecond)
+		ctx, cancel := context.WithCancelCause(context.Background())
+		go func() {
+			for r.srv.Pod(testNS, "gpuworks-eeeeeeeeeeee") == nil {
+				time.Sleep(time.Millisecond)
+			}
+			cancel(runtime.ErrLaunchCancelled)
+		}()
+		id, err := r.d.Run(ctx, spec("gpuworks-eeeeeeeeeeee", 0))
+		if !errors.Is(err, context.Canceled) || id != "" {
+			t.Fatalf("Run on cancel = %q, %v; want empty id and context.Canceled", id, err)
 		}
-		cancel()
-	}()
-	id, err := r.d.Run(ctx, spec("gpuworks-eeeeeeeeeeee", 0))
-	if !errors.Is(err, context.Canceled) || id != "" {
-		t.Fatalf("Run on cancel = %q, %v; want empty id and context.Canceled", id, err)
-	}
-	if r.srv.Pod(testNS, "gpuworks-eeeeeeeeeeee") != nil {
-		t.Fatal("pending pod was left behind after Run cancellation")
-	}
-	// Card must be marked idle (no active users) so IdleReturn sweeps its hold pod.
-	r.now = r.now.Add(11 * time.Minute)
-	r.d.cards.sweep(context.Background())
-	if holds := r.holdPods(); len(holds) != 0 {
-		t.Fatalf("borrowed hold pods left behind after Run cancellation: %v", holds)
-	}
+		if r.srv.Pod(testNS, "gpuworks-eeeeeeeeeeee") != nil {
+			t.Fatal("pending pod was left behind after Run cancellation")
+		}
+		// Card must be marked idle (no active users) so IdleReturn sweeps its hold pod.
+		r.now = r.now.Add(11 * time.Minute)
+		r.d.cards.sweep(context.Background())
+		if holds := r.holdPods(); len(holds) != 0 {
+			t.Fatalf("borrowed hold pods left behind after Run cancellation: %v", holds)
+		}
+	})
+
+	t.Run("agent shutdown cancel leaves pending pod for adoption", func(t *testing.T) {
+		r := newRig(t, 1)
+		admit := r.srv.Kubelet
+		r.srv.Kubelet = func(p *kubeapi.Pod) {
+			if p.Metadata.Labels[LabelRole] == RoleHold {
+				admit(p)
+				return
+			}
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() {
+			for r.srv.Pod(testNS, "gpuworks-ffffffffffff") == nil {
+				time.Sleep(time.Millisecond)
+			}
+			cancel()
+		}()
+		id, err := r.d.Run(ctx, spec("gpuworks-ffffffffffff", 0))
+		if !errors.Is(err, context.Canceled) || id != "" {
+			t.Fatalf("Run on shutdown = %q, %v; want empty id and context.Canceled", id, err)
+		}
+		if r.srv.Pod(testNS, "gpuworks-ffffffffffff") == nil {
+			t.Fatal("agent shutdown deleted a Pending pod instead of leaving it for adoption")
+		}
+	})
 }

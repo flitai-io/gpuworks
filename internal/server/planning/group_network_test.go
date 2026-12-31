@@ -86,18 +86,21 @@ func TestCheckGroupNetworkForParallelAllowsAscendEthernetIntraNodeTP(t *testing.
 		nodes []store.Node
 		group netplan.Group
 		pp    int
+		dp    int
 		code  string
 	}{
-		"2 nodes PP=2 on host ethernet":    {twoAscend, ethTwo, 2, ""},
-		"2 nodes PP=4 on host ethernet":    {twoAscend, ethTwo, 4, ""},
-		"2 nodes PP=2 on management":       {twoAscend, networkGroup(netplan.TypeHostEthernet, map[uint][]string{1: nil, 2: nil}), 2, ""},
-		"2 nodes PP=1 on host ethernet":    {twoAscend, ethTwo, 1, messages.ErrorComputeNetworkAcceleratorRequired},
-		"2 nodes PP=3 splits TP on host":   {twoAscend, ethTwo, 3, messages.ErrorComputeNetworkAcceleratorRequired},
-		"4 nodes PP=2 splits TP on host":   {fourAscend, ethFour, 2, messages.ErrorComputeNetworkAcceleratorRequired},
-		"4 nodes PP=4 on host ethernet":    {fourAscend, ethFour, 4, ""},
-		"2 nodes PP=2 on host RDMA denied": {twoAscend, networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"mlx5_0:1"}, 2: {"mlx5_0:1"}}), 2, messages.ErrorComputeNetworkAcceleratorRequired},
+		"2 nodes PP=2 DP=1 on host ethernet":    {twoAscend, ethTwo, 2, 1, ""},
+		"2 nodes PP=2 DP=0 defaults to DP=1":    {twoAscend, ethTwo, 2, 0, ""},
+		"2 nodes PP=4 DP=1 on host ethernet":    {twoAscend, ethTwo, 4, 1, ""},
+		"2 nodes PP=2 DP=1 on management":       {twoAscend, networkGroup(netplan.TypeHostEthernet, map[uint][]string{1: nil, 2: nil}), 2, 1, ""},
+		"2 nodes PP=1 DP=1 on host ethernet":    {twoAscend, ethTwo, 1, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+		"2 nodes PP=2 DP=2 needs accelerator":   {twoAscend, ethTwo, 2, 2, messages.ErrorComputeNetworkAcceleratorRequired},
+		"2 nodes PP=3 splits TP on host":        {twoAscend, ethTwo, 3, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+		"4 nodes PP=2 splits TP on host":        {fourAscend, ethFour, 2, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+		"4 nodes PP=4 DP=1 on host ethernet":    {fourAscend, ethFour, 4, 1, ""},
+		"2 nodes PP=2 DP=1 on host RDMA denied": {twoAscend, networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"mlx5_0:1"}, 2: {"mlx5_0:1"}}), 2, 1, messages.ErrorComputeNetworkAcceleratorRequired},
 	} {
-		code, _ := productCodeAndParams(t, CheckGroupNetworkForParallel(tc.nodes, tc.group, tc.pp))
+		code, _ := productCodeAndParams(t, CheckGroupNetworkForParallel(tc.nodes, tc.group, tc.pp, tc.dp))
 		if code != tc.code {
 			t.Errorf("%s: code = %q, want %q", name, code, tc.code)
 		}
