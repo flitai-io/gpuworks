@@ -205,14 +205,13 @@ func (a *monitorInventoryAdapter) deploymentEventsIn(window store.EventWindow, d
 func deploymentRef(d *store.Deployment, instances []store.Instance) monitor.DeploymentRef {
 	ready, desired := 0, d.Replicas
 	placement := pdPlacement(d.Placement)
-	transfer := false
+	var mode pdmode.Mode
 	if placement != nil {
 		desired = placement.InstanceCount()
 		for _, role := range planning.PDStatusOf(placement, instances).Roles {
 			ready += role.Ready
 		}
-		mode, _ := pdmode.Lookup(placement.Mode)
-		transfer = mode.TransferBytesMetric != ""
+		mode, _ = pdmode.Lookup(placement.Mode)
 	} else {
 		incomplete := planning.GroupsIncomplete(instances)
 		for _, inst := range instances {
@@ -229,7 +228,8 @@ func deploymentRef(d *store.Deployment, instances []store.Instance) monitor.Depl
 	return monitor.DeploymentRef{
 		ID: d.ID, Name: d.Name, Engine: d.Engine, ReplicasDesired: desired, ReplicasReady: &ready,
 		ServedName: d.ServedName, SleepDesired: d.DesiredSleep, TensorParallel: deploymentTensorParallel(d.Engine, instances),
-		PD: placement != nil, PDTransferMetrics: transfer, HealthCheck: d.HealthCheck, HealthCheckThresholdSec: d.HealthCheckThresholdSec,
+		PD: placement != nil, PDTransferMetrics: mode.TransferBytesMetric != "", PDKVUsageRole: mode.KVUsageRole,
+		HealthCheck: d.HealthCheck, HealthCheckThresholdSec: d.HealthCheckThresholdSec,
 		// NodeNames is left empty: DeploymentRef.NodeNames is only a
 		// hint override, and monitor.resolveNodeNames already falls back
 		// to the deployment's actual instances' node UUIDs (resolved via

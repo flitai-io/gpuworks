@@ -43,6 +43,26 @@ const (
 	ErrorPDNodeGPUsInsufficient = "PD_NODE_GPUS_INSUFFICIENT"
 	ErrorPDVendorUnsupported    = "PD_VENDOR_UNSUPPORTED"
 	ErrorPDVendorMixed          = "PD_VENDOR_MIXED"
+	// ErrorPDNVLinkDeviceOverride rejects an argument that can override the GPU grant.
+	ErrorPDNVLinkDeviceOverride = "PD_NVLINK_DEVICE_OVERRIDE"
+	// ErrorPDNVLinkNamespace rejects a namespace that cannot carry CUDA IPC.
+	ErrorPDNVLinkNamespace = "PD_NVLINK_NAMESPACE"
+	// ErrorPDNVLinkExclusive requires platform-managed whole GPUs and awake workers.
+	ErrorPDNVLinkExclusive = "PD_NVLINK_EXCLUSIVE"
+	// ErrorPDNVLinkOtherTenant conceals the owner of a conflicting GPU group.
+	ErrorPDNVLinkOtherTenant = "PD_NVLINK_OTHER_TENANT"
+	// ErrorPDNVLinkBusy means another claim overlaps the requested group.
+	ErrorPDNVLinkBusy = "PD_NVLINK_BUSY"
+	// ErrorPDNVLinkOccupied distinguishes unavailable cards from a missing interconnect.
+	ErrorPDNVLinkOccupied = "PD_NVLINK_OCCUPIED"
+	// ErrorPDNVLinkRequired means the P/D cards must fit in one reported clique.
+	ErrorPDNVLinkRequired = "PD_NVLINK_REQUIRED"
+	// ErrorPDNVLinkGrantInvalid names a worker whose snapshot cannot describe its grant.
+	ErrorPDNVLinkGrantInvalid = "PD_NVLINK_GRANT_INVALID"
+	// ErrorPDNVLinkGPUUnavailable names a GPU that cannot be identified or granted.
+	ErrorPDNVLinkGPUUnavailable = "PD_NVLINK_GPU_UNAVAILABLE"
+	// ErrorPDNVLinkRebindRefused guards the compute identity of an active grant.
+	ErrorPDNVLinkRebindRefused = "PD_NVLINK_REBIND_REFUSED"
 	// ErrorPDMooncakeRuntime rejects a runtime without the vendor's capability.
 	ErrorPDMooncakeRuntime = "PD_MOONCAKE_RUNTIME"
 	// ErrorPDRDMAEndpoint means a node lacks a routable address or HCA.

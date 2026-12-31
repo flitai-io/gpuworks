@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/planning"
@@ -31,6 +32,14 @@ type pdRankLaunch struct {
 // any, and reports whether the generation was written.
 func (c *Controller) launchPDGeneration(ctx context.Context, deployment *unitDeployment, model *store.Model, slot planning.UnitSlot, nodes []*store.Node, attempt int) (bool, error) {
 	dep, pd := deployment.dep, deployment.pd
+	if pd.mode.NVLink {
+		for _, inst := range deployment.insts {
+			if inst.NVLinkGrantActive && (inst.State == proto.InstFailed || inst.State == proto.InstDraining || inst.State == proto.InstRemoving || inst.State == proto.InstPendingRemoval) {
+				c.q.addAfter(depKey(dep.ID), c.retryBackoff)
+				return false, nil
+			}
+		}
+	}
 	role := slot.Unit.Role
 	units := pd.placement.Units(role)
 	if surges := deployment.surgeUnits[role]; len(surges) > 0 {
@@ -167,6 +176,16 @@ func (c *Controller) planPDRank(ctx context.Context, deployment *unitDeployment,
 		return nil, planning.PDRecord{}, nil, err
 	}
 	pd.placement.RankLaunch(pd.mode, launch.role, launch.unit, launch.rank.Rank, topology, launch.ports).Apply(&req)
+	if pd.mode.NVLink {
+		if len(req.PD.NVLinkCards) < 2 || len(store.CardIdentsFor(node, req.Placement.GPUIndexes)) == 0 {
+			return nil, planning.PDRecord{}, nil, fmt.Errorf("NVLink group or role GPUs on %s have no stable identity", node.UUID)
+		}
+		// A disconnected agent has no negotiated capabilities. The planner
+		// uses nil for an offline preview; a real launch must fail closed.
+		if req.AgentCaps == nil {
+			req.AgentCaps = []string{}
+		}
+	}
 	plan, refusal, err := c.planInstanceLaunch(ctx, dep, node, req, templateLayer)
 	if err != nil {
 		return nil, planning.PDRecord{}, nil, err

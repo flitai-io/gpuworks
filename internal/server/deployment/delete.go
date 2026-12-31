@@ -2,9 +2,11 @@ package deployment
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -98,6 +100,10 @@ func (d *Deleter) ForceDelete(ctx context.Context, a store.Audit, id uint) error
 	// Read before the delete, which removes the instances too.
 	nodes := d.nodesRunning(id)
 	if err := d.store.DeleteDeploymentContext(ctx, a, id); err != nil {
+		var busy *messages.ProductError
+		if errors.As(err, &busy) && busy.Code() == messages.ErrorPDNVLinkBusy {
+			return conflict(err)
+		}
 		return internal(err)
 	}
 	for uuid := range nodes {

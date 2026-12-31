@@ -41,7 +41,7 @@ func occupantsOf(st deploymentReader, node *store.Node, insts []store.Instance, 
 		}
 		claim := instanceClaim(st, in, archFamily)
 		asleep := sleeper(in)
-		for _, index := range parseInts(in.GPUIndexes) {
+		for _, index := range in.ClaimedGPUIndexes(node) {
 			occupant := GPUOccupant{Instance: *in, Asleep: asleep, ClaimBytes: claim}
 			if claim <= 0 {
 				occupant.ClaimBytes = capacity[index]

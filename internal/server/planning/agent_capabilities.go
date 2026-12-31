@@ -28,6 +28,9 @@ func launchAgentCapabilities(launch deploy.ResolvedLaunch) []string {
 			break
 		}
 	}
+	if len(launch.NVLinkCards) != 0 {
+		caps = append(caps, proto.CapNVLinkGroup)
+	}
 	if launch.Peers != nil {
 		caps = append(caps, proto.CapPeersFile)
 	}

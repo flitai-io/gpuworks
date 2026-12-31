@@ -87,7 +87,7 @@ func (c *Controller) pinnedGPUsRefusal(dep *store.Deployment, pin pinnedCards) *
 		if inst.DeploymentID == dep.ID || !holdsCards(inst) {
 			continue
 		}
-		if !slices.ContainsFunc(parseInts(inst.GPUIndexes), func(index int) bool { return slices.Contains(pin.gpus, index) }) {
+		if !slices.ContainsFunc(inst.ClaimedGPUIndexes(pin.node), func(index int) bool { return slices.Contains(pin.gpus, index) }) {
 			continue
 		}
 		if !planning.SameTenant(inst.TenantID, dep.TenantID) {
@@ -130,10 +130,9 @@ func (c *Controller) pinnedGPUsRefusal(dep *store.Deployment, pin pinnedCards) *
 }
 
 // holdsCards reports whether an instance row still holds its cards in the
-// node's ledger: anything not stopped or failed, a sleeper included
-// (store.AwakeGPUHolders and the sleepers a launch may not take).
+// node's ledger, including sleepers and unconfirmed NVLink grants.
 func holdsCards(inst store.Instance) bool {
-	return inst.State != proto.InstStopped && inst.State != proto.InstFailed
+	return inst.NVLinkGrantActive || (inst.State != proto.InstStopped && inst.State != proto.InstFailed)
 }
 
 // holderState is the state a holder of pinned cards is named with: its

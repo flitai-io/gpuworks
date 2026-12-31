@@ -338,6 +338,13 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 		Template: cloneEnv(built.EnvLayers.Template),
 		User:     cloneEnv(overrides.Env),
 	}
+	if params.PD != nil && params.PD.mode().NVLink {
+		launch.NVLinkCards = params.PD.NVLinkCards
+		input.TemplateDockerArgs, err = nvlinkNamespaceArgs(input.TemplateDockerArgs, overrides.DockerArgs)
+		if err != nil {
+			return ResolvedLaunch{}, nil, err
+		}
+	}
 	engram := inspectEngramLaunch(launch.Entrypoint, launch.Argv)
 	engramShared := engram.state.shared
 	launch.DockerArgs = launchDockerArgs(input.TemplateDockerArgs, overrides.DockerArgs, params, input.TemplateMemlockUnlimited || engramShared)
