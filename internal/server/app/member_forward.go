@@ -157,7 +157,8 @@ type memberForward struct {
 	now      func() time.Time
 	// readiness is what readyz answers from beyond the proof (ADR 0109
 	// decision 14); nil leaves readyz to the business handler.
-	readiness *memberReadiness
+	readiness     *memberReadiness
+	liveReadiness atomic.Pointer[memberReadiness]
 	// entryProof answers GET /api/v1/entry-proof locally without forwarding
 	// and receives pre-registered checker nonces from /_member/entry-addresses
 	// (ADR 0153 decisions 4 and 5).

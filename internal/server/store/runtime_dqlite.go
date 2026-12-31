@@ -152,6 +152,7 @@ func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, mode 
 	st.writerGuard.opening.Store(true)
 	defer st.writerGuard.opening.Store(false)
 	bindNativeRuntimeCallbacks(st, db)
+	hasClusterIdentity := false
 	if clusterID, pin := db.TransportIdentity(); clusterID != "" {
 		current, identityErr := st.ClusterIdentity(ctx)
 		if identityErr != nil || current.ClusterID != clusterID || current.CAFingerprint != pin || current.Protocol != ClusterProtocolVersion {
@@ -159,8 +160,9 @@ func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, mode 
 			return nil, errors.Join(ErrClusterIdentityConflict, identityErr)
 		}
 		bindNativeClusterIdentity(st, db, ClusterIdentity{ClusterID: clusterID, CAFingerprint: pin, Protocol: ClusterProtocolVersion}, ctx)
-		bindSingleMemberDatabase(st, db, path+".dqlite")
+		hasClusterIdentity = true
 	}
+	bindSingleMemberDatabase(st, db, path+".dqlite", hasClusterIdentity)
 	switch mode {
 	case runtimeOpenRead:
 		return st, nil

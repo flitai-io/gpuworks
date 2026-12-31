@@ -151,8 +151,8 @@ func (f *memberForward) prepareMemberSessions(ln net.Listener) (func() error, er
 	if !f.withoutReach {
 		loops.Go(func() { f.probeLeaderRoute(ctx) })
 	}
-	if f.readiness.begin() {
-		loops.Go(func() { f.readiness.run(ctx) })
+	if mr := f.activeReadiness(); mr.begin() {
+		loops.Go(func() { mr.run(ctx) })
 	}
 	go func() {
 		defer close(done)

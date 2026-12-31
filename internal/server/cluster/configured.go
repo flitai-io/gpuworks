@@ -378,5 +378,10 @@ func transportSync(path string) error {
 // TransportIdentity returns the pinned identity selected before database startup.
 // Empty values identify the legacy private loopback transport.
 func (d *Database) TransportIdentity() (string, string) {
+	if d == nil {
+		return "", ""
+	}
+	d.metaMu.RLock()
+	defer d.metaMu.RUnlock()
 	return d.transportClusterID, d.transportCAFingerprint
 }

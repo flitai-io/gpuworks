@@ -43,7 +43,13 @@ func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *bus
 			a.log.Warn("forced HTTP shutdown", "err", err)
 		}
 	}
-	closeConns(lns) // Shutdown leaves hijacked websocket connections open.
+	a.lnMu.Lock()
+	activeLns := append([]*trackingListener(nil), a.lns...)
+	a.lnMu.Unlock()
+	if len(activeLns) == 0 {
+		activeLns = lns
+	}
+	closeConns(activeLns) // Shutdown leaves hijacked websocket connections open.
 	a.hub.StopSessions()
 	waitRequests()
 	workers.stop()

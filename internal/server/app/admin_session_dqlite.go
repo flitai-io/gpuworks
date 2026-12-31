@@ -3,27 +3,19 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"os"
-	"path/filepath"
-	"runtime"
 	"strings"
-	"sync"
-	"syscall"
 	"time"
-
-	"golang.org/x/sys/unix"
 
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/liveexpand"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -31,7 +23,7 @@ import (
 const (
 	// adminSessionSocketName is the member-local Unix socket under the data
 	// directory (registered in memberdata/registry.go).
-	adminSessionSocketName = "admin-session.sock"
+	adminSessionSocketName = liveexpand.SocketName
 	// LocalAdminSessionTTL is the fixed, non-renewable lifetime of a session
 	// issued by `gpuworks admin-session` (ADR 0109 decision 19).
 	LocalAdminSessionTTL = 15 * time.Minute
@@ -71,136 +63,40 @@ var (
 
 // adminSessionServer serves the member-local Unix socket for issuing
 // short-lived platform admin sessions while business is closed (ADR 0109
-// decision 19). It keeps dirFile open for the entire listener lifetime so
-// /proc/self/fd/<fd>/admin-session.sock remains valid for arbitrarily long
-// --data paths (>108 bytes).
+// decision 19) and for root-only live cluster expansion hooks.
 type adminSessionServer struct {
-	dirFile  *os.File
-	listener net.Listener
-	server   *http.Server
-	closeMu  sync.Mutex
-	closed   bool
+	srv liveexpand.PeerCredServer
 }
 
 func startAdminSessionServer(dataDir string, st *store.Store, memberLabel string, closure func() *messages.Refusal, log *slog.Logger) (*adminSessionServer, error) {
+	return startAdminSessionServerWithExpand(dataDir, st, memberLabel, closure, nil, log)
+}
+
+func startAdminSessionServerWithExpand(dataDir string, st *store.Store, memberLabel string, closure func() *messages.Refusal, hooks liveexpand.Hooks, log *slog.Logger) (*adminSessionServer, error) {
 	if strings.TrimSpace(dataDir) == "" || st == nil {
 		return nil, nil
 	}
-	if log == nil {
-		log = slog.Default()
-	}
-	dirFile, err := os.Open(dataDir)
-	if err != nil {
-		return nil, fmt.Errorf("open data directory for admin-session socket: %w", err)
-	}
-	// Remove any stale socket left by an earlier process (only called after
-	// this server already owns the data directory lock).
-	if err := unix.Unlinkat(int(dirFile.Fd()), adminSessionSocketName, 0); err != nil && !errors.Is(err, syscall.ENOENT) {
-		_ = dirFile.Close()
-		return nil, fmt.Errorf("remove stale admin-session socket: %w", err)
-	}
-	sockPath := fmt.Sprintf("/proc/self/fd/%d/%s", dirFile.Fd(), adminSessionSocketName)
-	rawListener, err := net.Listen("unix", sockPath)
-	if err != nil {
-		_ = dirFile.Close()
-		return nil, fmt.Errorf("listen on admin-session socket: %w", err)
-	}
-	ul, ok := rawListener.(*net.UnixListener)
-	if !ok {
-		_ = rawListener.Close()
-		_ = dirFile.Close()
-		return nil, errors.New("admin-session listener is not a Unix socket")
-	}
-	// Unlink explicitly via unlinkat before closing dirFile so the path never
-	// depends on /proc/self/fd during close.
-	ul.SetUnlinkOnClose(false)
-	if err := unix.Fchmodat(int(dirFile.Fd()), adminSessionSocketName, 0o600, 0); err != nil {
-		_ = ul.Close()
-		_ = unix.Unlinkat(int(dirFile.Fd()), adminSessionSocketName, 0)
-		_ = dirFile.Close()
-		return nil, fmt.Errorf("chmod admin-session socket: %w", err)
-	}
-	peerListener := &peerCredUnixListener{UnixListener: ul, allowed: adminSessionPeerAllowed}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/admin-session", adminSessionHandler(st, memberLabel, closure, log))
-	srv := &http.Server{
-		Handler:           mux,
-		ReadHeaderTimeout: 5 * time.Second,
-		ReadTimeout:       5 * time.Second,
-		WriteTimeout:      adminSessionWriteTimeout + 5*time.Second,
+	if hooks != nil {
+		liveexpand.Mount(mux, hooks)
 	}
-	s := &adminSessionServer{dirFile: dirFile, listener: peerListener, server: srv}
-	go func() {
-		if err := srv.Serve(peerListener); err != nil && !errors.Is(err, http.ErrServerClosed) && !errors.Is(err, net.ErrClosed) {
-			log.Warn("admin-session socket server stopped", "err", err)
-		}
-	}()
-	return s, nil
+	timeout := adminSessionWriteTimeout + 5*time.Second
+	if hooks != nil {
+		timeout = 2 * time.Minute
+	}
+	srv, err := liveexpand.StartPeerCredServer(dataDir, adminSessionSocketName, adminSessionPeerAllowed, mux, timeout, log)
+	if err != nil {
+		return nil, err
+	}
+	return &adminSessionServer{srv: srv}, nil
 }
 
 func (s *adminSessionServer) Close() error {
-	if s == nil {
+	if s == nil || s.srv == nil {
 		return nil
 	}
-	s.closeMu.Lock()
-	if s.closed {
-		s.closeMu.Unlock()
-		return nil
-	}
-	s.closed = true
-	s.closeMu.Unlock()
-	shutdownCtx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	err := s.server.Shutdown(shutdownCtx)
-	if err != nil {
-		err = errors.Join(err, s.server.Close())
-	}
-	if unlinkErr := unix.Unlinkat(int(s.dirFile.Fd()), adminSessionSocketName, 0); unlinkErr != nil && !errors.Is(unlinkErr, syscall.ENOENT) {
-		err = errors.Join(err, unlinkErr)
-	}
-	err = errors.Join(err, s.dirFile.Close())
-	runtime.KeepAlive(s.dirFile)
-	return err
-}
-
-// peerCredUnixListener checks SO_PEERCRED on every accepted Unix socket
-// connection and drops peers whose uid is not allowed (root, uid 0).
-type peerCredUnixListener struct {
-	*net.UnixListener
-	allowed func(uid uint32) bool
-}
-
-func (l *peerCredUnixListener) Accept() (net.Conn, error) {
-	for {
-		conn, err := l.AcceptUnix()
-		if err != nil {
-			return nil, err
-		}
-		uid, credErr := unixPeerUID(conn)
-		if credErr != nil || !l.allowed(uid) {
-			_ = conn.Close()
-			continue
-		}
-		return conn, nil
-	}
-}
-
-func unixPeerUID(conn *net.UnixConn) (uint32, error) {
-	raw, err := conn.SyscallConn()
-	if err != nil {
-		return 0, err
-	}
-	var cred *unix.Ucred
-	var optErr error
-	if ctrlErr := raw.Control(func(fd uintptr) {
-		cred, optErr = unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
-	}); ctrlErr != nil {
-		return 0, ctrlErr
-	}
-	if optErr != nil {
-		return 0, optErr
-	}
-	return cred.Uid, nil
+	return s.srv.Close()
 }
 
 func adminSessionHandler(st *store.Store, memberLabel string, closure func() *messages.Refusal, log *slog.Logger) http.HandlerFunc {
@@ -282,9 +178,7 @@ func adminSessionHandler(st *store.Store, memberLabel string, closure func() *me
 			"by", actor,
 			"member", memberLabel,
 			"expires_at", session.AbsoluteExpiresAt.UTC().Format(time.RFC3339))
-		w.Header().Set("Content-Type", "application/json")
-		w.Header().Set("Cache-Control", "no-store")
-		_ = json.NewEncoder(w).Encode(LocalAdminSessionResult{
+		liveexpand.WriteJSON(w, http.StatusOK, LocalAdminSessionResult{
 			Token:      raw,
 			CookieName: adminSessionCookieName,
 			User:       user.Username,
@@ -307,23 +201,10 @@ func writeLocalAdminAccountRefusal(w http.ResponseWriter, err error) bool {
 }
 
 func writeLocalAdminSessionError(w http.ResponseWriter, status int, code, fallback string, params map[string]any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.Header().Set("Cache-Control", "no-store")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(localAdminSessionErrorBody{Code: code, Error: fallback, Params: params})
+	liveexpand.WriteJSON(w, status, localAdminSessionErrorBody{Code: code, Error: fallback, Params: params})
 }
 
-// isClusterMemberDataDir reports whether dataDir holds a control-plane cluster
-// member's enrollment identity (initialized seed or joined member).
-func isClusterMemberDataDir(dataDir string) bool {
-	if _, err := os.Stat(filepath.Join(dataDir, "cluster-enrollment", "config.json")); err == nil {
-		return true
-	}
-	if _, err := os.Stat(filepath.Join(dataDir, "gpuworks.db.join", "config.json")); err == nil {
-		return true
-	}
-	return false
-}
+func isClusterMemberDataDir(dataDir string) bool { return liveexpand.IsClusterMemberDataDir(dataDir) }
 
 // RequestLocalAdminSession requests a short-lived platform admin session from
 // the running local cluster member over <dataDir>/admin-session.sock (ADR 0109
@@ -335,50 +216,19 @@ func RequestLocalAdminSession(ctx context.Context, dataDir, username, actor stri
 	if !isClusterMemberDataDir(dataDir) {
 		return LocalAdminSessionResult{}, messages.NewProductError(messages.ErrorAdminSessionNotAMember, "data directory is not a cluster member; use gpuworks reset-password on a standalone server", nil)
 	}
-	dirFile, err := os.Open(dataDir)
+	status, body, absent, err := liveexpand.PostAdminSocketJSON(ctx, dataDir, adminSessionSocketName, "/admin-session", adminSessionWriteTimeout+5*time.Second, localAdminSessionRequest{User: username, Actor: actor})
 	if err != nil {
-		return LocalAdminSessionResult{}, messages.NewProductError(messages.ErrorAdminSessionServerNotRunning, "member server is not running (cannot open data directory)", nil)
-	}
-	defer dirFile.Close()
-
-	sockPath := fmt.Sprintf("/proc/self/fd/%d/%s", dirFile.Fd(), adminSessionSocketName)
-	transport := &http.Transport{
-		DialContext: func(dialCtx context.Context, _, _ string) (net.Conn, error) {
-			return (&net.Dialer{Timeout: 5 * time.Second}).DialContext(dialCtx, "unix", sockPath)
-		},
-		DisableKeepAlives: true,
-	}
-	defer transport.CloseIdleConnections()
-	client := &http.Client{Transport: transport, Timeout: adminSessionWriteTimeout + 5*time.Second}
-
-	payload, err := json.Marshal(localAdminSessionRequest{User: username, Actor: actor})
-	if err != nil {
-		return LocalAdminSessionResult{}, err
-	}
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, "http://local/admin-session", bytes.NewReader(payload))
-	if err != nil {
-		return LocalAdminSessionResult{}, err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	resp, err := client.Do(req)
-	runtime.KeepAlive(dirFile)
-	if err != nil {
-		if errors.Is(err, syscall.ENOENT) || errors.Is(err, syscall.ECONNREFUSED) || errors.Is(err, os.ErrNotExist) || errors.Is(err, io.EOF) {
+		if absent {
 			return LocalAdminSessionResult{}, messages.NewProductError(messages.ErrorAdminSessionServerNotRunning, "member server is not running or admin-session socket is unavailable", nil)
 		}
 		return LocalAdminSessionResult{}, messages.WrapProductError(api.ErrorClusterUnavailable, "failed to reach local admin-session socket", nil, err)
 	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 64<<10))
-	if err != nil {
-		return LocalAdminSessionResult{}, messages.WrapProductError(api.ErrorClusterUnavailable, "failed to read admin-session response", nil, err)
-	}
-	if resp.StatusCode != http.StatusOK {
+	if status != http.StatusOK {
 		var errBody localAdminSessionErrorBody
 		if json.Unmarshal(body, &errBody) == nil && errBody.Code != "" {
 			return LocalAdminSessionResult{}, messages.NewProductError(errBody.Code, errBody.Error, errBody.Params)
 		}
-		return LocalAdminSessionResult{}, messages.NewProductError(api.ErrorClusterUnavailable, fmt.Sprintf("local admin-session request failed: HTTP %d", resp.StatusCode), nil)
+		return LocalAdminSessionResult{}, messages.NewProductError(api.ErrorClusterUnavailable, fmt.Sprintf("local admin-session request failed: HTTP %d", status), nil)
 	}
 	var result LocalAdminSessionResult
 	if err := json.Unmarshal(body, &result); err != nil || result.Token == "" {

@@ -95,12 +95,13 @@ func readQuorumSQL(ctx context.Context, first QuorumProof, open func(context.Con
 }
 
 func localQuorumLeader(d *Database, proof QuorumProof) bool {
-	if d.ID == 0 || d.Address == "" || proof.LeaderID != d.ID {
+	addr := d.currentAddress()
+	if d.ID == 0 || addr == "" || proof.LeaderID != d.ID {
 		return false
 	}
 	for _, member := range proof.Members {
 		if member.ID == d.ID {
-			return member.Address == d.Address && member.Role == "voter"
+			return member.Address == addr && member.Role == "voter"
 		}
 	}
 	return false

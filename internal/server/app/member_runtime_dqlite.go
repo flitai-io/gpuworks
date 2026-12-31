@@ -121,6 +121,10 @@ type memberRuntime struct {
 	// configuration normalization (ADR 0151 decision 6).
 	build    atomic.Pointer[string]
 	askBuild func(context.Context, store.ClusterTransportMember) (enrollment.ClusterBuildResponse, error)
+	signer   *auth.TokenSigner
+	catalog  *packages.Store
+	liveMu   sync.Mutex
+	liveStop func()
 }
 
 func (r *memberRuntime) ownBuild() string {
@@ -202,7 +206,7 @@ func (r *memberRuntime) generation() bool { return r.borrowed }
 func (r *memberRuntime) clusterMember() bool { return r.borrowed || r.bundle != nil }
 
 func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *packages.Store) error {
-	r.business = a
+	r.business, r.signer, r.catalog = a, signer, catalog
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	err := verifyEnrollmentState(ctx, a.store, r.bundle)
 	cancel()
@@ -376,40 +380,58 @@ func (r *memberRuntime) lendMemberState(f *memberForward) {
 // start runs what a single member keeps beside business. A generation is
 // never run: its closed member owns these loops.
 func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) (func(), error) {
-	stopSessions, err := a.routeClusterMemberSessions(ctx, a.memberSessions())
+	stopLoops, err := r.startMemberLoops(ctx, a, failed)
 	if err != nil {
 		return nil, err
 	}
-	closeSessions := func() {
-		if stopSessions == nil {
-			return
-		}
-		if err := stopSessions(); err != nil {
-			a.log.Warn("member session route did not close cleanly", "err", err)
-		}
-	}
 	var adminSock *adminSessionServer
-	if a.enrollment != nil {
-		if err := a.enrollment.Start(ctx); err != nil {
-			closeSessions()
-			return nil, err
-		}
+	if a.cfg.DataDir != "" && (a.enrollment != nil || a.store.SingleMemberDatabaseState().Present) {
 		memberLabel := a.cfg.DataDir
 		if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {
 			memberLabel = fmt.Sprintf("%d", route.ID)
 		}
 		var sockErr error
-		adminSock, sockErr = startAdminSessionServer(a.cfg.DataDir, a.store, memberLabel, r.managementClosure, a.log)
+		adminSock, sockErr = startAdminSessionServerWithExpand(a.cfg.DataDir, a.store, memberLabel, r.managementClosure, a.liveExpandHooks(ctx, r, failed), a.log)
 		if sockErr != nil {
-			a.stopEnrollment()
-			closeSessions()
+			stopLoops()
 			return nil, sockErr
+		}
+	}
+	stopHeadroom := r.startStorageHeadroom(ctx, a)
+	return func() {
+		r.liveMu.Lock()
+		stopLive := r.liveStop
+		r.liveStop = nil
+		r.liveMu.Unlock()
+		if stopLive != nil {
+			stopLive()
+		}
+		stopHeadroom()
+		_ = adminSock.Close()
+		stopLoops()
+	}, nil
+}
+
+func (r *memberRuntime) startMemberLoops(ctx context.Context, a *App, failed chan<- error) (func(), error) {
+	stopSessions, err := a.routeClusterMemberSessions(ctx, a.memberSessions())
+	if err != nil {
+		return nil, err
+	}
+	closeSessions := func() {
+		if stopSessions != nil {
+			if err := stopSessions(); err != nil {
+				a.log.Warn("member session route did not close cleanly", "err", err)
+			}
+		}
+	}
+	if a.enrollment != nil {
+		if err := a.enrollment.Start(ctx); err != nil {
+			closeSessions()
+			return nil, err
 		}
 	}
 	var control sync.WaitGroup
 	if bf := a.buildMemberIDBackfiller(); bf != nil {
-		// Synchronous first round before control loops and material replication
-		// start so initial grants see our MemberID (ADR 0137 decision 19).
 		bf.RunFirstRound(ctx)
 		control.Go(func() { bf.Run(ctx) })
 	}
@@ -419,16 +441,10 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 		if a.singleMemberTrust != nil {
 			refresh = a.closedTransportAuthorizationRefresh(refresh)
 		}
-		control.Go(func() {
-			runTransportAuthorization(ctx, refresh, a.log, time.Second, 5*time.Second)
-		})
+		control.Go(func() { runTransportAuthorization(ctx, refresh, a.log, time.Second, 5*time.Second) })
 	}
 	if a.enrollment != nil {
 		r.startCertificateRenewal(ctx, a, &control)
-	}
-	if a.enrollment != nil {
-		// The enrollment owner tracks every material iteration and bounds its
-		// shutdown. Waiting here could block forever in a filesystem sync.
 		go a.runMaterialReplication(ctx, time.Minute)
 		go func() {
 			err := a.enrollment.Wait()
@@ -448,12 +464,9 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	if r.routesMemberSessions(a.store) {
 		stopStall = r.startStallHandover(ctx, a)
 	}
-	stopHeadroom := r.startStorageHeadroom(ctx, a)
 	return func() {
-		stopHeadroom()
 		stopStall()
 		control.Wait()
-		_ = adminSock.Close()
 		closeSessions()
 		a.stopEnrollment()
 	}, nil

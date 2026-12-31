@@ -117,7 +117,7 @@ func (d *Database) HandoverNode() HandoverNode {
 			return voters, nil
 		},
 		Transfer: d.transfer,
-		Changes:  &LeaderChanges{leadership: d.leadership},
+		Changes:  &LeaderChanges{leadership: d.activeLeadership()},
 	}
 }
 
