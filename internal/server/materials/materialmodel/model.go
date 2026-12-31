@@ -452,6 +452,20 @@ type StoragePolicy struct {
 	ReserveFreeBytes int64 `json:"reserve_free_bytes"`
 }
 
+// Reserve is what is to stay free on a disk of diskTotal bytes.
+func (p StoragePolicy) Reserve(diskTotal int64) int64 {
+	if p.ReserveFreeBytes > 0 {
+		return p.ReserveFreeBytes
+	}
+	return DefaultReserveFreeBytes(diskTotal)
+}
+
+// Room is how much more a disk takes before it is down to the reserve,
+// negative when it is below: then it is low on space.
+func (p StoragePolicy) Room(diskTotal, available int64) int64 {
+	return available - p.Reserve(diskTotal)
+}
+
 // DefaultReserveFreeBytes is the reserve when the policy does not set one.
 func DefaultReserveFreeBytes(diskTotal int64) int64 {
 	const cap = 50 << 30

@@ -1,6 +1,12 @@
 package store
 
-import "slices"
+import (
+	"encoding/json"
+	"slices"
+	"strings"
+
+	"gpuworks.ai/gpuworks/internal/server/auth"
+)
 
 // The business settings a single server keeps in server.yaml and a member of
 // a control plane cluster keeps in the replicated database, one settings row
@@ -41,3 +47,54 @@ func ServerFileSettingKeys() []SettingKey {
 // IsServerFileSetting reports one of the server.yaml setting rows a cluster
 // keeps in the replicated database (ADR 0120 decision 6).
 func IsServerFileSetting(key SettingKey) bool { return slices.Contains(ServerFileSettingKeys(), key) }
+
+// ReadMCPEnabled reads SettingMCPEnabled and returns any database or decode
+// error so security checks can fail closed.
+func (s *Store) ReadMCPEnabled() (bool, error) {
+	raw, err := s.LookupSetting(SettingMCPEnabled)
+	if err != nil {
+		return false, err
+	}
+	if strings.TrimSpace(raw) == "" {
+		return false, nil
+	}
+	var enabled bool
+	if err := json.Unmarshal([]byte(raw), &enabled); err != nil {
+		return false, InvalidSettingError(SettingMCPEnabled, err)
+	}
+	return enabled, nil
+}
+
+// ReadAuthPolicy reads SettingAuthPolicy and returns its normalized value, or
+// any database or decode error.
+func (s *Store) ReadAuthPolicy() (auth.PolicySetting, error) {
+	raw, err := s.LookupSetting(SettingAuthPolicy)
+	if err != nil {
+		return auth.PolicySetting{}, err
+	}
+	if strings.TrimSpace(raw) == "" {
+		return (auth.PolicySetting{}).Normalized(), nil
+	}
+	p, err := auth.DecodePolicySetting(raw)
+	if err != nil {
+		return auth.PolicySetting{}, InvalidSettingError(SettingAuthPolicy, err)
+	}
+	return p.Normalized(), nil
+}
+
+// ReadSessionPolicy reads SettingSessionPolicy and reports whether a row was
+// stored, or any database or decode error.
+func (s *Store) ReadSessionPolicy() (auth.SessionPolicySetting, bool, error) {
+	raw, err := s.LookupSetting(SettingSessionPolicy)
+	if err != nil {
+		return auth.SessionPolicySetting{}, false, err
+	}
+	if strings.TrimSpace(raw) == "" {
+		return auth.SessionPolicySetting{}, false, nil
+	}
+	p, err := auth.DecodeSessionPolicySetting(raw)
+	if err != nil {
+		return auth.SessionPolicySetting{}, false, InvalidSettingError(SettingSessionPolicy, err)
+	}
+	return p.Normalized(), true, nil
+}

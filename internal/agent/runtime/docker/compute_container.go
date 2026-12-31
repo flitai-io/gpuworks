@@ -3,11 +3,15 @@ package docker
 import (
 	"context"
 	"fmt"
+	"log/slog"
+	"os"
+	"os/exec"
 	"strconv"
 	"strings"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
+	"gpuworks.ai/gpuworks/internal/commandlog"
 )
 
 // What compute containers need of docker (runtime/compute_container.go).
@@ -20,6 +24,7 @@ var (
 	_ runtime.ContainerSizer    = (*Driver)(nil)
 	_ runtime.ContainerStatser  = (*Driver)(nil)
 	_ runtime.ImageLayerCounter = (*Driver)(nil)
+	_ runtime.ImagePusher       = (*Driver)(nil)
 )
 
 // commitTimeout bounds a commit: a large writable layer takes minutes.
@@ -37,9 +42,39 @@ func (d *Driver) StartContainer(ctx context.Context, id string) error {
 
 // Commit commits a container to ref (docker commit --pause=<pause>).
 func (d *Driver) Commit(ctx context.Context, id, ref string, pause bool) error {
-	out, err := outputMutating(ctx, commitTimeout, "commit", "--pause="+strconv.FormatBool(pause), id, ref)
+	image, err := containerImage(ctx, id)
+	if err != nil {
+		return err
+	}
+	config, err := output(ctx, 30*time.Second, "image", "inspect", "--format", "{{json .Config}}", image)
+	if err != nil {
+		return err
+	}
+	changes, err := runtime.ImageCommandChanges(lastLine(config))
+	if err != nil {
+		return err
+	}
+	args := append([]string{"commit", "--pause=" + strconv.FormatBool(pause)}, changes...)
+	out, err := outputMutating(ctx, commitTimeout, append(args, id, ref)...)
 	if err != nil {
 		return fmt.Errorf("docker commit: %w: %s", err, strings.TrimSpace(out))
+	}
+	return nil
+}
+
+// PushImage pushes image (docker push). The daemon reaches the registry; the
+// login rides in a private configuration of this one command.
+func (d *Driver) PushImage(ctx context.Context, image string) error {
+	slog.Info("runtime command", "runtime", "docker", "args", commandlog.Argv([]string{"push", image}))
+	env, cleanup, err := runtime.PullAuthEnv(ctx, image, os.Environ())
+	if err != nil {
+		return err
+	}
+	defer cleanup()
+	cmd := exec.CommandContext(ctx, "docker", "push", image)
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		return fmt.Errorf("docker push: %w: %s", err, lastLine(string(out)))
 	}
 	return nil
 }
@@ -75,13 +110,19 @@ func (d *Driver) WritableLayerSize(ctx context.Context, id string) (int64, error
 	return n, nil
 }
 
+// containerImage is the image the container was created from.
+func containerImage(ctx context.Context, id string) (string, error) {
+	out, err := output(ctx, 10*time.Second, "container", "inspect", "--format", "{{.Image}}", id)
+	return lastLine(out), err
+}
+
 // ContainerImageLayers counts the layers of the container's image.
 func (d *Driver) ContainerImageLayers(ctx context.Context, id string) (int, error) {
-	out, err := output(ctx, 10*time.Second, "container", "inspect", "--format", "{{.Image}}", id)
+	image, err := containerImage(ctx, id)
 	if err != nil {
 		return 0, err
 	}
-	out, err = output(ctx, 30*time.Second, "image", "inspect", "--format", "{{len .RootFS.Layers}}", lastLine(out))
+	out, err := output(ctx, 30*time.Second, "image", "inspect", "--format", "{{len .RootFS.Layers}}", image)
 	if err != nil {
 		return 0, err
 	}

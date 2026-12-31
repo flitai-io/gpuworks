@@ -27,7 +27,7 @@
 .template-organization-sidebar > header > span:last-child { color: var(--fg-subtle); font-size: var(--font-size-label); }
 .template-organization-sidebar nav { max-height: 640px; overflow-y: auto; }
 .template-organization-sidebar nav > button { display: grid; grid-template-columns: 30px minmax(0, 1fr) 12px; align-items: center; gap: 10px; width: 100%; min-height: 48px; padding: 8px; margin-bottom: 4px; border: 1px solid transparent; border-radius: var(--radius-md); background: transparent; color: var(--fg-default); text-align: left; cursor: pointer; }
-.template-organization-sidebar nav > button.is-active { background: var(--selection); border-color: var(--brand); }
+.template-organization-sidebar nav > button.is-active { background: var(--brand-soft); border-color: var(--brand); }
 .template-organization-sidebar nav > button > span:nth-child(2) { display: flex; min-width: 0; flex-direction: column; }
 .template-organization-sidebar nav strong { font-size: var(--font-size-body); font-weight: 400; white-space: normal; overflow-wrap: anywhere; }
 .template-organization-sidebar nav small { color: var(--fg-subtle); font-size: var(--font-size-label); }
@@ -43,7 +43,7 @@
 .template-chip-picker nav button { display: flex; width: 100%; margin-bottom: 4px; padding-inline: 10px; }
 .template-chip-picker nav button [data-slot="button-content"],
 .template-chip-picker nav button [data-slot="button-label"] { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 6px; }
-.template-chip-vendor-count { flex: none; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-lg); background: var(--selection); color: var(--brand); font-size: 11px; line-height: 1; font-weight: 600; }
+.template-chip-vendor-count { flex: none; margin-left: auto; display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 18px; padding: 0 5px; border-radius: var(--radius-lg); background: var(--selection); color: var(--fg-brand); font-size: 11px; line-height: 1; font-weight: 600; }
 .template-chip-options-pane { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .template-chip-options-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 6px 12px; border-bottom: 1px solid var(--border-subtle); flex: none; }
 .template-chip-options { flex: 1; min-height: 0; padding: 0 12px 8px; overflow-y: auto; }

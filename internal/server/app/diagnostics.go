@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/server/memberdata"
 	"gpuworks.ai/gpuworks/internal/server/proxy"
+	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -31,18 +32,17 @@ import (
 // within the term that leads when it is asked for, reads its records through
 // it, so its reads end with the term (GWKS-1024). The checks of a request
 // made before anything starts read st.
-func newDiagnostics(cfg Config, st, term *store.Store, h *hub.Hub, prep deployment.ModelPreparation, obs *observability, px *proxy.Proxy, peers *diagnostics.PeerRouter, log *slog.Logger) api.Diagnostics {
+func newDiagnostics(cfg Config, st, term *store.Store, settings *replicated.Group, h *hub.Hub, prep deployment.ModelPreparation, obs *observability, px *proxy.Proxy, peers *diagnostics.PeerRouter, log *slog.Logger) api.Diagnostics {
 	if cfg.DebugLog == nil {
 		return nil
 	}
 	m := diagnostics.NewManager(filepath.Join(cfg.DataDir, "diagnostics"), cfg.DebugLog, h, st.DiagnosticsRepo(), log)
 	m.SetRecords(term.DiagnosticsRepo())
+	m.InitServer(cfg.RollingDebug, settings, st, store.SettingBackgroundDebugPolicy.String(), h)
 	px.SetRequestRecorder(m)
 	m.SetSources(diagnostics.ServerSources{
-		Store: term.DiagnosticsRepo(),
-		OpenNode: func(ctx context.Context, uuid string, sessions []string) (io.ReadCloser, error) {
-			return h.OpenDiagnosticsRead(ctx, uuid, sessions)
-		},
+		Store:    term.DiagnosticsRepo(),
+		OpenNode: h.OpenDiagnosticsRead, OpenRolling: h.OpenNodeRolling,
 		PreparationNodes: deployment.NewStoreRows(term, prep).PreparationNodeUUIDs,
 		DeploymentStates: func(ids []uint) (map[uint]string, error) { return deployment.EffectiveStatesByID(term, prep, ids) },
 		Logs:             obs.Logs(), UX: obs.UX(), LogFile: cfg.LogFile, DataDir: cfg.DataDir, BackupsDir: installBackupsDir(cfg),

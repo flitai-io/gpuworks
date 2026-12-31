@@ -24,7 +24,7 @@ type AttentionItem struct {
 	Code  string `json:"code"`
 	Count int    `json:"count"`
 	// List is the collection the things are in (nodes, gpus, deployments,
-	// providers, kube_clusters, slurm_clusters), and Filter the query
+	// providers, kube_clusters, slurm_clusters, storages), and Filter the query
 	// parameters its list API takes to list exactly them: that list's total
 	// is Count.
 	List   string     `json:"list"`
@@ -38,7 +38,7 @@ type AttentionItem struct {
 type AttentionObject struct {
 	// ID is what the list's detail opens by: a node's or a cluster entry's
 	// UUID, a card's UUID (empty for a card without one, which has no
-	// detail), a deployment's or an account's id.
+	// detail), a deployment's, an account's or a storage's id.
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	// ProviderID is the platform account a cluster entry was connected

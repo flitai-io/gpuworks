@@ -14,6 +14,8 @@ type DistributedPreflightRequest struct {
 	MasterAddr string   `json:"master_addr"`
 	Bandwidth  bool     `json:"bandwidth"`
 	Seconds    int      `json:"seconds"`
+	PP         int      `json:"pp,omitempty"`
+	DP         int      `json:"dp,omitempty"`
 }
 
 func ValidatePreflightRequest(req *DistributedPreflightRequest) error {
@@ -48,6 +50,12 @@ func ValidatePreflightRequest(req *DistributedPreflightRequest) error {
 	}
 	if req.Seconds < 1 || req.Seconds > 10 {
 		return productError(messages.ErrorPreflightDurationInvalid, "bandwidth duration must be between 1 and 10 seconds", map[string]any{"minimum": 1, "maximum": 10})
+	}
+	if req.PP < 0 {
+		return productError(messages.ErrorFieldInvalid, "pp must be non-negative", map[string]any{"field": "pp", "detail": "pp must be non-negative"})
+	}
+	if req.DP < 0 {
+		return productError(messages.ErrorFieldInvalid, "dp must be non-negative", map[string]any{"field": "dp", "detail": "dp must be non-negative"})
 	}
 	return nil
 }

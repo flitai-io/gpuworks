@@ -69,7 +69,7 @@ export default function AcceleratorChoice({ node, onUpdated }: { node: Accelerat
       </Select>
       {switching ? (
         <span className="inline-flex items-start gap-1" role="status">
-          <ConsoleIcon.history className="mt-1 text-fg-brand" />
+          <ConsoleIcon.history className="mt-1 text-fg-info" />
           <span>{t("accelerator.switching", { vendor: vendorName(preference) })}</span>
         </span>
       ) : (

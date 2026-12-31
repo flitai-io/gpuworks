@@ -25,13 +25,16 @@ import { Suspense, useCallback, useState } from "react";
 import { useTranslation } from "react-i18next";
 import SessionBoundary from "./components/SessionBoundary";
 import ClusterUpgradeBoundary from "./components/ClusterUpgradeScreen";
+import StepUpDialog from "./components/StepUpDialog";
+import { cancelStepUp } from "./stepUp";
 import UserMenu from "./components/UserMenu";
 import { StorageDetailRedirect } from "./pages/storage/storageLinks";
 import { NetworkDetailRedirect } from "./pages/networks/networkLinks";
 import AppErrorBoundary from "./components/AppErrorBoundary";
 import { signOutPlayground } from "./pages/playground/conversations/useConversations";
+import ColorModeSwitcher from "./components/ColorModeSwitcher";
 import LanguageSwitcher from "./components/LanguageSwitcher";
-import { BrandMark, useBranding, useDocumentBranding } from "./branding";
+import { HeaderBrandMark, useBranding, useDocumentBranding } from "./branding";
 import { extensionRoutes } from "./extensions";
 import { ExtensionHeaderItems, ExtensionRoutePage } from "./extensions/shell";
 import "./pages/evaluations/agenticWorkload.css";
@@ -82,6 +85,8 @@ const NetworkTopologyGuide = lazyPage(() => import("./pages/networks/topology/Ne
 const GPUPage = lazyPage(() => import("./pages/GPUPage"));
 const TerminalPage = lazyPage(() => import("./pages/TerminalPage"));
 const PlaygroundPage = lazyPage(() => import("./pages/playground/PlaygroundPage"));
+const ComputeContainersPage = lazyPage(() => import("./pages/computeContainers/ComputeContainersPage"));
+const ContainerTerminalPage = lazyPage(() => import("./pages/computeContainers/ContainerTerminalPage"));
 
 
 export default function App() {
@@ -89,6 +94,7 @@ export default function App() {
   // After signing out, a tenant's user lands on their tenant's sign-in page,
   // the path /auth/me gave; the default tenant's /login keeps the address.
   const signedOut = useCallback((signInPath?: string) => {
+    cancelStepUp();
     signOutPlayground();
     // The default tenant's page is where the console already goes; only a
     // path of this console is followed.
@@ -99,12 +105,16 @@ export default function App() {
       <FeedbackHost />
       <SessionBoundary onLogout={signedOut}>
         {(logout) => <AppErrorBoundary>
+          <StepUpDialog />
           <Routes>
             <Route path="/login" element={<Navigate to="/" replace />} />
             <Route path="/t/:slug/login" element={<Navigate to="/" replace />} />
             {/* The terminal uses the full viewport and shares the session gate. */}
             <Route element={<CoreRouteGuard action="nodes.terminal" />}>
               <Route path="/nodes/:uuid/terminal" element={<Suspense fallback={<PageLoading />}><TerminalPage /></Suspense>} />
+            </Route>
+            <Route element={<CoreRouteGuard action="compute_containers.connect" />}>
+              <Route path="/compute-containers/:id/terminal" element={<Suspense fallback={<PageLoading />}><ContainerTerminalPage /></Suspense>} />
             </Route>
             <Route path="*" element={<AuthenticatedShell onLogout={logout} />} />
           </Routes>
@@ -153,6 +163,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
           <NoticeBell />
           <ExtensionHeaderItems />
           <AssistantHeaderButton />
+          <ColorModeSwitcher light />
           <LanguageSwitcher light />
           <UserMenu onLogout={onLogout} />
         </div>
@@ -206,6 +217,7 @@ function AuthenticatedShell({ onLogout }: { onLogout: () => Promise<void> }) {
               <Route path="/scheduling" element={<SchedulingPage />} />
               <Route path="/batches" element={<BatchesPage />} />
               <Route path="/playground/*" element={<PlaygroundPage />} />
+              <Route path="/compute-containers" element={<ComputeContainersPage />} />
               <Route path="/evaluations" element={<EvaluationsPage />} />
               <Route path="/evaluations/compare" element={<EvaluationComparePage />} />
               <Route path="/evaluations/:id" element={<EvaluationDetailPage />} />
@@ -255,10 +267,9 @@ function AssistantHeaderButton() {
 
 // Brand is the logo, followed by the top bar title when one is set.
 function Brand({ title = "" }: { title?: string }) {
-  const { productName, logo } = useBranding();
   return (
     <div className="app-brand">
-      <BrandMark logo={logo} label={productName} />
+      <HeaderBrandMark />
       {title && <span className="app-brand-sep" aria-hidden="true" />}
       {title && <span className="app-brand-name">{title}</span>}
     </div>

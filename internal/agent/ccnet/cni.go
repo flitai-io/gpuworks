@@ -7,17 +7,16 @@ import (
 	"fmt"
 	"net/netip"
 	"os"
-	"path/filepath"
 	"strings"
 )
 
 // EnsureCNINetwork is EnsureNetwork for nerdctl, which takes neither a bridge
 // name nor an inter-container switch when it creates a network. It lets
-// nerdctl create the network and then sets both in the
-// CNI configuration nerdctl wrote in confDir, which it reads at every
-// container start. The firewall rules name the interface, and port isolation
-// keeps containers apart at layer 2 whatever the kernel's bridge filtering.
-func EnsureCNINetwork(ctx context.Context, run Runner, cli, confDir string, pool netip.Prefix) error {
+// nerdctl create the network and then sets both in the CNI configuration
+// nerdctl wrote, which it reads at every container start; file answers where
+// that is. The firewall rules name the interface, and port isolation keeps
+// containers apart at layer 2 whatever the kernel's bridge filtering.
+func EnsureCNINetwork(ctx context.Context, run Runner, cli string, file func(ctx context.Context, network string) (string, error), pool netip.Prefix) error {
 	if _, err := run(ctx, "", cli, "network", "inspect", Network); err != nil {
 		args, err := createArgs(ctx, run, pool)
 		if err != nil {
@@ -27,7 +26,11 @@ func EnsureCNINetwork(ctx context.Context, run Runner, cli, confDir string, pool
 			return fmt.Errorf("create network %s: %w: %s", Network, err, strings.TrimSpace(out))
 		}
 	}
-	return isolateBridge(filepath.Join(confDir, "nerdctl-"+Network+".conflist"))
+	path, err := file(ctx, Network)
+	if err != nil {
+		return fmt.Errorf("find the configuration of network %s: %w", Network, err)
+	}
+	return isolateBridge(path)
 }
 
 // isolateBridge rewrites the bridge plugin of a CNI configuration, leaving

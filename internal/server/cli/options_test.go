@@ -142,6 +142,7 @@ func TestBuiltinCommandsMatchTheDispatch(t *testing.T) {
 		"selfinstall.EditionCommand":                selfinstall.EditionCommand,
 		"pluginexec.Command":                        pluginexec.Command,
 		"databaseMigrationsCommand":                 databaseMigrationsCommand,
+		"snapshotSQLiteCommand":                     snapshotSQLiteCommand,
 	}
 	var dispatched []string
 	for _, decl := range file.Decls {

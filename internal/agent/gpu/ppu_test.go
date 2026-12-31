@@ -45,6 +45,41 @@ func TestParsePPUFrameworkVersion(t *testing.T) {
 	}
 }
 
+// TestParsePPUFrameworkVersionPrefersTheHGGCVersion: SDK 2.0 reports the
+// vendor-facing HGGC version and the runtime's own internal version as two
+// separate numbers. Only the former matches what vendor documentation and the
+// runner image tags call the HGGC version, so it is the one to display, while
+// the runtime line still decides whether a host runtime exists at all.
+func TestParsePPUFrameworkVersionPrefersTheHGGCVersion(t *testing.T) {
+	// Real ppu-smi 1.22 output on a ZW810E with SDK 2.0, abridged. Note the
+	// neighbouring HGGC keys that must not be mistaken for either line.
+	const sdk20 = `
+==============PPUSMI LOG==============
+
+Driver Version                              : 1.5.4-59b60e
+HGGC Version                                : 13.0
+hggc-memcheck Version                       : 2.0.0-715aa1-
+ppu-smi Version                             : 1.22
+HGGC Driver Version                         : 4.2
+HGGC Runtime Version                        : 3.0
+UKI Version                                 : 1.0
+`
+	if got := parsePPUFrameworkVersion(sdk20); got != "13.0" {
+		t.Fatalf("SDK 2.0 framework version = %q, want the HGGC version 13.0", got)
+	}
+	// No host runtime: the HGGC version alone does not make one installed.
+	if got := parsePPUFrameworkVersion("HGGC Version : 13.0\nHGGC Runtime Version : N/A\n"); got != "" {
+		t.Fatalf("framework version without a host runtime = %q", got)
+	}
+	// Views that carry no HGGC version line still report the runtime version.
+	if got := parsePPUFrameworkVersion("Driver Version : 1.5.4\nHGGC Runtime Version : V3.0\n"); got != "3.0" {
+		t.Fatalf("framework version without an HGGC version line = %q", got)
+	}
+	if got := parsePPUFrameworkVersion("HGGC Version : v13.0.1\nHGGC Runtime Version : 3.0\n"); got != "13.0.1" {
+		t.Fatalf("v-prefixed HGGC version = %q", got)
+	}
+}
+
 func TestParseLdconfigLibraryPath(t *testing.T) {
 	output := `123 libs found in cache /etc/ld.so.cache
 	libuki.so (libc6,x86-64) => /usr/lib64/libuki.so

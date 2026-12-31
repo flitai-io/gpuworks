@@ -136,6 +136,7 @@ var refusalsProvenElsewhere = map[refusalPair]string{
 	{"POST /api/v1/auth/login/mfa", "MFA_UNAVAILABLE"}:                                         "TestSecondFactorsWithoutTheKeyAreRefusalsBeforeWork",
 	{"POST /api/v1/auth/mfa/totp", "MFA_UNAVAILABLE"}:                                          "TestSecondFactorsWithoutTheKeyAreRefusalsBeforeWork",
 	{"POST /api/v1/auth/mfa/{method}/remove", "MFA_UNAVAILABLE"}:                               "TestSecondFactorsWithoutTheKeyAreRefusalsBeforeWork",
+	{"POST /api/v1/auth/step-up", "MFA_UNAVAILABLE"}:                                           "TestSecondFactorsWithoutTheKeyAreRefusalsBeforeWork",
 	{"GET /api/v1/storages/{id}/files", "STORAGE_FILE_DATA_LANE_UNAVAILABLE"}:                  "TestSharedStorageFilesNodeSelection",
 	{"GET /api/v1/storages/{id}/files/download", "STORAGE_FILE_DATA_LANE_UNAVAILABLE"}:         "TestDownloadStorageFileRefusals",
 	{"PUT /api/v1/storages/{id}/files/upload", "STORAGE_FILE_DATA_LANE_UNAVAILABLE"}:           "TestUploadStorageFilePrechecksBeforeReadingTheBody",

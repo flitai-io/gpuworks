@@ -28,7 +28,7 @@ func TestMixedVendorAutoKeepsExistingProberPriority(t *testing.T) {
 	for i, prober := range probers {
 		gotOrder[i] = prober.Vendor()
 	}
-	wantOrder := []string{"hygon", "ascend", "ppu", "kunlunxin", "metax", "mthreads", "nvidia", "apple", "amd", "iluvatar"}
+	wantOrder := []string{"hygon", "ascend", "ppu", "kunlunxin", "mars", "metax", "mthreads", "nvidia", "apple", "amd", "iluvatar"}
 	if len(gotOrder) != len(wantOrder) {
 		t.Fatalf("default prober count = %v, want %v", gotOrder, wantOrder)
 	}

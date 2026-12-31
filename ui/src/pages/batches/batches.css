@@ -19,7 +19,7 @@
 
 .batch-api-intro { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8px 16px; margin-bottom: 16px; }
 .batch-api-intro p { margin: 0; }
-.batch-api-intro a { color: var(--brand); }
+.batch-api-intro a { color: var(--fg-brand); }
 .batch-api-intro a:hover { text-decoration: underline; }
 .batch-api-drawer-steps { display: flex; flex-direction: column; gap: 20px; padding-top: 16px; }
 .batch-api-step { min-width: 0; }

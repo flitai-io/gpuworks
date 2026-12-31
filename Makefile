@@ -309,6 +309,8 @@ test-runner-image-scripts:
 	python3 -B build/runner-images/test_layer_check.py
 	python3 -B build/runner-images/test_ascend_reload_patch.py
 	python3 -B build/runner-images/test_cann_vllm_ascend_fixes.py
+	python3 -B build/runner-images/test_cann_ascendc_perf_patches.py
+	python3 -B build/runner-images/test_hybrid_native_kv_offload.py
 	python3 -B build/runner-images/test_hggc_sglang_fixes.py
 	python3 -B build/runner-images/test_maca_vllm032_fixes.py
 	python3 -B build/runner-images/test_xre_kunlun_perf_fixes.py
@@ -611,6 +613,14 @@ test-fleet-log-scale-processes:
 test-fleet-benchmark-processes:
 	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -count=1 -v -tags=multiproc -timeout 60m ./test/l2/ -run '^TestFleetServerOriginBenchmarkAcrossProcesses$$'
 
+.PHONY: test-fleet-scale-in-process
+## test-fleet-scale-in-process: the control plane's reads and passes over a
+## seeded fleet of 1000 nodes and 3000 instances, in process: scheduling
+## overview and activity, compute container claims, storage users, the node status settle and
+## the unit pool pass, each against its query, time or trial budget.
+test-fleet-scale-in-process:
+	GPUWORKS_TEST_PERF=1 CGO_ENABLED=0 $(GO) test -tags tenantguard -count=1 -v -p 1 -timeout 20m ./internal/server/api/ ./internal/server/store/ ./internal/server/controller/ -run '^(TestNodeStatusSettleAtThreeThousandDeployments|TestPoolPassIsBoundedAtAThousandNodes|TestComputeContainerStoreAtScale|TestStorageUsersBoundsReplicaReads|TestSchedulingOverviewAtFleetScale|TestSchedulingActivityAtFleetScale)$$'
+
 .PHONY: test-residency-overlap-scale
 ## test-residency-overlap-scale: the residency arbiter's look at the cards
 ## charged more than they hold, every tick over 1000 nodes and 3000 instances
@@ -695,6 +705,7 @@ check-ci-yaml:
 	python3 -B -m unittest discover -s scripts -p test_check_ci_yaml.py
 	python3 -B -m unittest discover -s scripts -p test_go_test_shard.py
 	python3 -B -m unittest discover -s scripts -p test_ci_seed_dind_images.py
+	python3 -B -m unittest discover -s scripts -p test_ci_apt_install.py
 	python3 -B -m unittest discover -s scripts -p test_ci_change_scope.py
 	python3 -B -m unittest discover -s scripts -p test_ha_guards.py
 
@@ -746,12 +757,13 @@ check-translations:
 ## page: the route action table of both pages (from the core route table),
 ## the source hashes at the end of docs-en/reference/api.md and the AI
 ## assistant's route catalogs internal/server/aihelper/apidocs_gen.go (GET
-## routes) and apidocs_writes_gen.go (the other methods). None is
+## routes), apidocs_posts_gen.go (POST) and apidocs_writes_gen.go (the other methods). None is
 ## merged by hand: when a merge or rebase conflicts in them, settle the text of
 ## the two pages, run this, and `git add` the results. It refuses while either
 ## page's text still has conflict lines, and starts the catalog from empty when
 ## the merge left it uncompilable.
 API_ROUTE_DOCS := internal/server/aihelper/apidocs_gen.go
+API_POST_ROUTE_DOCS := internal/server/aihelper/apidocs_posts_gen.go
 API_WRITE_ROUTE_DOCS := internal/server/aihelper/apidocs_writes_gen.go
 .PHONY: api-docs
 api-docs:
@@ -759,6 +771,7 @@ api-docs:
 	python3 -B docs-site/check_translations.py --write docs/reference/api.md >/dev/null
 	@CGO_ENABLED=0 $(GO) build ./internal/server/aihelper 2>/dev/null \
 	  || { printf 'package aihelper\n\nvar routeDocs = map[string]string{}\n' > $(API_ROUTE_DOCS); \
+	       printf 'package aihelper\n\nvar postRouteDocs = map[string]string{}\n' > $(API_POST_ROUTE_DOCS); \
 	       printf 'package aihelper\n\nvar writeRouteDocs = map[string]string{}\n' > $(API_WRITE_ROUTE_DOCS); }
 	CGO_ENABLED=0 $(GO) test ./internal/server/aihelper -count=1 -run '^TestRouteDocsMatchAPIReference$$' -update
 	CGO_ENABLED=0 $(GO) test ./internal/server/aihelper -count=1 -run '^TestRouteDoc'

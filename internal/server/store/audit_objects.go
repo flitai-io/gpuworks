@@ -52,6 +52,7 @@ const (
 	auditObjectBenchmark        = "benchmark"
 	auditObjectComputeContainer = "compute_container"
 	auditObjectVolume           = "compute_container_volume"
+	auditObjectSavedImage       = "compute_container_image"
 	auditObjectSSHKey           = "ssh_key"
 
 	auditObjectNode              = "node"
@@ -109,6 +110,7 @@ var auditObjectOwners = map[string]auditOwner{
 	auditObjectBenchmark:         auditOwnerTenant,
 	auditObjectComputeContainer:  auditOwnerTenant,
 	auditObjectVolume:            auditOwnerTenant,
+	auditObjectSavedImage:        auditOwnerTenant,
 	auditObjectSSHKey:            auditOwnerTenant,
 	auditObjectSharedDir:         auditOwnerPlatform,
 	auditObjectNode:              auditOwnerPlatform,
@@ -239,6 +241,11 @@ func ComputeContainerAuditObject(w ccrow.ComputeContainer) AuditObject {
 // ComputeContainerVolumeAuditObject is a compute container's data volume.
 func ComputeContainerVolumeAuditObject(v ccrow.Volume) AuditObject {
 	return AuditObject{kind: auditObjectVolume, id: v.ID, name: v.Name, tenant: TenantID(v.TenantID)}
+}
+
+// SavedImageAuditObject is an image saved from a compute container.
+func SavedImageAuditObject(image ccrow.SavedImage) AuditObject {
+	return AuditObject{kind: auditObjectSavedImage, id: auditID(image.ID), name: image.Name, tenant: TenantID(image.TenantID)}
 }
 
 // SSHKeyAuditObject is an account's SSH key.
@@ -534,7 +541,7 @@ func RequestedAuditObject(kind, id string) (AuditObject, bool) {
 	case auditObjectUser, auditObjectPlatformToken, auditObjectDeployment, auditObjectBenchmark, auditObjectModel,
 		auditObjectImage, auditObjectImageSeries, auditObjectInferenceTemplate, auditObjectTenant, auditObjectAgentUpgrade,
 		auditObjectProvider, auditObjectPullCredential, auditObjectPullProxy, auditObjectPullSourceRule, auditObjectSyncGroup, auditObjectStorage,
-		auditObjectAIConfig, auditObjectPluginOverride, auditObjectSSHKey, auditObjectSharedDir:
+		auditObjectAIConfig, auditObjectPluginOverride, auditObjectSSHKey, auditObjectSharedDir, auditObjectSavedImage, auditObjectTerminalSession:
 		n, err := strconv.ParseUint(id, 10, 64)
 		valid = err == nil && n != 0 && strconv.FormatUint(n, 10) == id // no "007", no "+7"
 	case auditObjectNetwork:

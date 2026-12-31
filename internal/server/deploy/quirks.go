@@ -32,8 +32,13 @@ var quirks = []quirk{
 	{
 		name: "deepseek-mla-fp8-kv",
 		// DeepSeek MLA runs its KV cache in fp8 (fp8_ds_mla); force kv-cache-dtype.
+		// Ascend and AMD RDNA 3 (gfx1100) lack native FP8 tensor/KV paths, so
+		// skip auto-injection there (an explicit kv_cache_dtype still passes through).
 		match: func(p Params) bool {
 			if vendorIs(p, accelerator.VendorAscend) {
+				return false
+			}
+			if vendorIs(p, accelerator.VendorAMD) && strings.EqualFold(strings.TrimSpace(p.ArchID), "gfx1100") {
 				return false
 			}
 			return deepSeekMLA.MatchString(p.ModelType) || deepSeekMLA.MatchString(p.Arch)
@@ -69,7 +74,7 @@ var quirks = []quirk{
 		// tensor-parallel sockets; on multi-NIC or host-network nodes, leaving
 		// them unset lets HCCL pick a non-loopback or down interface and fail
 		// with HCCL error code 19. Multi-node and PD launches set their own
-		// host interfaces through computeNetworkEnv, vllmPDEnv, or agent-side
+		// host interfaces through ComputeNetworkEnv, vllmPDEnv, or agent-side
 		// interface resolution, so this applies only to single-node non-PD
 		// launches. Ascend has no NCCL to point anywhere.
 		match: func(p Params) bool {

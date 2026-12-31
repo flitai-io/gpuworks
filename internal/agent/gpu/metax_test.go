@@ -48,6 +48,25 @@ func TestParseMetaXList(t *testing.T) {
 	}
 }
 
+// Captured from mx-smi 2.3.4 on a 2-card MetaX N260 host in December 2026
+// (UUIDs sanitized). Confirms MXN260 parses cleanly through validatedMetaXList
+// and keeps its model identity through NormalizeGPUName.
+func TestParseMetaXListN260(t *testing.T) {
+	gpus, ok := validatedMetaXList(metaxFixture(t, "mx-smi-list-n260.txt"))
+	if !ok || len(gpus) != 2 {
+		t.Fatalf("validatedMetaXList = %+v, ok=%v", gpus, ok)
+	}
+	if gpus[0].Index != 0 || gpus[0].Name != "MXN260" || gpus[0].PCIeBDF != "0000:00:0e.0" || gpus[0].Vendor != accelerator.VendorMetaX {
+		t.Fatalf("card 0 = %+v", gpus[0])
+	}
+	if gpus[1].Index != 1 || gpus[1].Name != "MXN260" || gpus[1].PCIeBDF != "0000:00:0f.0" || gpus[1].Vendor != accelerator.VendorMetaX {
+		t.Fatalf("card 1 = %+v", gpus[1])
+	}
+	if got := accelerator.NormalizeGPUName(gpus[0].Name); got != "MXN260" {
+		t.Fatalf("NormalizeGPUName(%q) = %q, want MXN260", gpus[0].Name, got)
+	}
+}
+
 // No unavailable output has been captured on hardware; these rows are synthetic.
 func TestParseMetaXListGradesUnavailableCard(t *testing.T) {
 	out := "GPU#0 MXC550 0000:0f:00.0 Unavailable (UUID: GPU-1, reason: ECC fault)\n" +

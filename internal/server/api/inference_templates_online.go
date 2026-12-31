@@ -303,6 +303,7 @@ func (a *apiHandlers) onlineTemplateDetail(w http.ResponseWriter, r *http.Reques
 		}
 		*target = string(data)
 	}
+	attachSpecGuides(&model)
 	w.Header().Set("Cache-Control", "private, no-store")
 	writeJSON(w, http.StatusOK, model)
 }

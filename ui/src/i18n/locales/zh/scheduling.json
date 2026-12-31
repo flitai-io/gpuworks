@@ -260,7 +260,7 @@
     "tipTitle": "{{node}} · GPU {{index}}",
     "tipModel": "{{model}} · {{memory}}",
     "tipShares": "使用中 {{awake}}% · 休眠 {{sleeping}}% · 空闲 {{free}}%",
-    "legendShade": "使用中，越深占用越多",
+    "legendShade": "使用中，颜色越醒目占用越多",
     "legendSwitching": "正在切换状态",
     "legendHit": "被搜索的部署占用"
   },

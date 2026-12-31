@@ -52,7 +52,7 @@ function AllocationTag({ part }: { part: MemoryPart }) {
   const { t } = useTranslation("scheduling");
   const color = part.deploymentID == null ? undefined : deploymentColor(part.deploymentID);
   const label = t(part.state === "awake" ? "states.awake" : "nodeChart.sleepingMemory");
-  return <Badge color={color ? { base: color, onStrong: "var(--fg-on-brand)" } : "gray"} size="sm" className="resident-tag">
+  return <Badge color={color ? { base: color, onStrong: "var(--fg-on-deployment)" } : "gray"} size="sm" className="resident-tag">
     <i aria-hidden="true" className="resident-marker" data-state={part.state} style={{ color }}/>
     <span>{label}{part.sleepLevel != null && ` L${part.sleepLevel}`}</span>
     {part.deploymentID == null ? t("nodeChart.unreportedDeployment") :

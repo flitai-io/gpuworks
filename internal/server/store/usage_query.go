@@ -92,6 +92,51 @@ func (r usageRange) rows(db *gorm.DB) *gorm.DB {
 	return db.Where(r.column+" >= ? AND "+r.column+" < ?", r.from, r.to)
 }
 
+// cardRows is rows for the metered card time.
+func (r usageRange) cardRows(db *gorm.DB) *gorm.DB {
+	if r.daily {
+		db = db.Model(&CardTimeDaily{})
+	} else {
+		db = db.Model(&CardTimeHourly{})
+	}
+	return db.Where(r.column+" >= ? AND "+r.column+" < ?", r.from, r.to)
+}
+
+// cardTimeSums adds up CardTimeCounts.
+const cardTimeSums = "SUM(card_ms) AS card_ms, SUM(whole_card_seconds) AS whole_card_seconds, SUM(instance_seconds) AS instance_seconds"
+
+// CardTimeAccount is the card time of an owner account's deployments, or of
+// its compute containers, in its tenant.
+type CardTimeAccount struct {
+	TenantID          TenantID
+	OwnerAccountID    uint
+	ComputeContainers bool
+	CardTimeCounts
+}
+
+// CardTimeByAccountAcrossTenants sums the metered card time of every tenant's
+// accounts from fromMS up to toMS.
+func (s *Store) CardTimeByAccountAcrossTenants(ctx context.Context, fromMS, toMS int64, deploymentID uint) ([]CardTimeAccount, error) {
+	return s.cardTimeByAccountAcrossTenants(ctx, usageHours(fromMS, toMS), deploymentID)
+}
+
+// CardTimeDayByAccountAcrossTenants is CardTimeByAccountAcrossTenants over
+// rolled-up days.
+func (s *Store) CardTimeDayByAccountAcrossTenants(ctx context.Context, fromDay, toDay int32, deploymentID uint) ([]CardTimeAccount, error) {
+	return s.cardTimeByAccountAcrossTenants(ctx, usageDays(fromDay, toDay), deploymentID)
+}
+
+func (s *Store) cardTimeByAccountAcrossTenants(ctx context.Context, r usageRange, deploymentID uint) ([]CardTimeAccount, error) {
+	q := r.cardRows(acrossTenants(s.reader().WithContext(ctx)).db)
+	if deploymentID != 0 {
+		q = q.Where("deployment_id = ?", deploymentID)
+	}
+	var out []CardTimeAccount
+	err := q.Select("tenant_id, owner_account_id, deployment_id = 0 AS compute_containers, " + cardTimeSums).
+		Group("tenant_id, owner_account_id, deployment_id = 0").Scan(&out).Error
+	return out, err
+}
+
 // The fleet views of usage analytics (GET /api/v1/analytics/usage and the
 // card time's tokens) read every tenant's usage through the cross-tenant
 // handle (ADR 0094 decision 5, kind 1): ADR 0099 decision 6 moves only the

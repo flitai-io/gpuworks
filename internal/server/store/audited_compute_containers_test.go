@@ -96,8 +96,12 @@ func TestAuditedComputeContainerWrites(t *testing.T) {
 	}, ccObject)
 	audited("add port", func() error { return errOf(ten.AddComputeContainerPort(w.ID, ccrow.Port{Port: 80, Name: "web"})) }, ccObject)
 	audited("port visibility", func() error {
-		return errOf(ten.SetComputeContainerPortVisibility(w.ID, 80, ccrow.VisibilityPublic))
+		return errOf(ten.SetComputeContainerPortVisibility(w.ID, 80, ccrow.VisibilityPublic, ""))
 	}, ccObject)
+	audited("network", func() error {
+		return errOf(ten.SetComputeContainerReach(w.ID, ccrow.Reach{Mode: ccrow.NetworkInternet}))
+	}, ccObject)
+	audited("SSH keys", func() error { return errOf(ten.SetComputeContainerSSHKeys(w.ID, f.alice, nil)) }, ccObject)
 	audited("remove port", func() error { return errOf(ten.RemoveComputeContainerPort(w.ID, 80)) }, ccObject)
 	until := time.Now().Add(time.Hour)
 	audited("keep", func() error { return errOf(ten.KeepComputeContainerUntil(w.ID, &until)) }, ccObject)
@@ -113,6 +117,25 @@ func TestAuditedComputeContainerWrites(t *testing.T) {
 		r := reportOf(f.get(t, w.ID), proto.ComputeContainerRunning)
 		r.Snapshot = &ccrow.SnapshotReport{Seq: 1, State: proto.ComputeContainerSnapshotFailed}
 		return f.s.ApplyComputeContainerReportAcrossTenants(r)
+	})
+	saved := func() ccrow.SavedImage {
+		t.Helper()
+		if err := errOf(ten.RequestComputeContainerSnapshot(w.ID, "kept")); err != nil {
+			t.Fatal(err)
+		}
+		r := reportOf(f.get(t, w.ID), proto.ComputeContainerRunning)
+		r.Snapshot = &ccrow.SnapshotReport{Seq: 2, State: proto.ComputeContainerSnapshotSucceeded}
+		f.apply(t, r)
+		images, err := ten.SavedImages(0)
+		if err != nil || len(images) != 1 {
+			t.Fatalf("%+v %v", images, err)
+		}
+		return images[0]
+	}
+	image := saved()
+	audited("push of an image", func() error { return ten.writes().PushSavedImage(image.ID, "r.example.com/a") }, func() AuditObject { return SavedImageAuditObject(image) })
+	silent("the end of a push", func() error {
+		return ten.EndSavedImagePush(image.ID, "r.example.com/a:"+w.ID+"-2", ccrow.ImagePushed, "")
 	})
 	audited("stop", func() error { return errOf(ten.writes().StopComputeContainer(w.ID, "", "")) }, ccObject)
 	silent("stopping what is stopping", func() error { return errOf(ten.writes().StopComputeContainer(w.ID, "", "")) })

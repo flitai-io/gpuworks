@@ -50,6 +50,9 @@ func (a *apiHandlers) putServerOutboundPolicy(w http.ResponseWriter, r *http.Req
 		writeProductError(w, http.StatusConflict, ErrorServerOutboundPolicyReadOnly, "the server was started without an editable configuration file", nil)
 		return
 	}
+	if !a.checkOutboundPolicyStepUp(w, r, manager, update) {
+		return
+	}
 	policy, err := manager.UpdateOutboundPolicy(r.Context(), a.audit(r), update)
 	if err != nil {
 		writeOutboundPolicyError(w, err, false)

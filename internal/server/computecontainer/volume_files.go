@@ -6,22 +6,15 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sync"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
-	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 )
 
-const (
-	// volumeFilesTimeout is how long a node may take to answer: it renames a
-	// directory, and erases in the background.
-	volumeFilesTimeout = 40 * time.Second
-	// volumeNodesAtOnce bounds the nodes asked at the same time, so that some
-	// that hang hold up no others.
-	volumeNodesAtOnce = 16
-)
+// volumeFilesTimeout is how long a node may take to answer: it renames a
+// directory, and erases in the background.
+const volumeFilesTimeout = 40 * time.Second
 
 // wantedFiles is where each unsettled state wants a volume's files.
 var wantedFiles = map[ccrow.VolumeState]string{
@@ -30,31 +23,7 @@ var wantedFiles = map[ccrow.VolumeState]string{
 	ccrow.VolumeDeleting:  proto.ComputeContainerVolumeErased,
 }
 
-// keepVolumeFiles moves and erases the files of deleted and restored volumes
-// until ctx ends, apart from Run's own loop: a slow storage must not hold up
-// the queue. What cannot be done now is tried again with the next pass.
-func (s *Service) keepVolumeFiles(ctx context.Context, b *bus.Bus) {
-	sub := b.Subscribe(eventBuffer, ccrow.TopicVolumeFiles)
-	defer sub.Close()
-	pass := time.NewTicker(passEvery)
-	defer pass.Stop()
-	for {
-		s.warn(ctx, "move the files of data volumes", s.settleVolumes(ctx))
-		select {
-		case <-ctx.Done():
-			return
-		case _, ok := <-sub.C():
-			if !ok {
-				return
-			}
-			for len(sub.C()) > 0 { // one pass does for all of them
-				<-sub.C()
-			}
-		case <-pass.C:
-		}
-	}
-}
-
+// settleVolumes moves and erases the files of deleted and restored volumes.
 func (s *Service) settleVolumes(ctx context.Context) error {
 	if err := s.Store.PurgeDueComputeContainerVolumesAcrossTenants(s.Now().UTC()); err != nil {
 		return err
@@ -67,23 +36,10 @@ func (s *Service) settleVolumes(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	var wg sync.WaitGroup
-	slots := make(chan struct{}, volumeNodesAtOnce)
-	for node, list := range byNode {
-		slots <- struct{}{}
-		wg.Add(1)
-		go func() {
-			defer func() { <-slots; wg.Done() }()
-			// One at a time: a node refuses two at once on a storage.
-			for _, v := range list {
-				if ctx.Err() != nil {
-					return
-				}
-				s.warn(ctx, "move the files of a data volume", s.settleVolume(ctx, node, v), "volume", v.ID, "state", v.State)
-			}
-		}()
-	}
-	wg.Wait()
+	// One at a time on a node: it refuses two at once on a storage.
+	eachNode(ctx, byNode, func(node string, v ccrow.Volume) {
+		s.warn(ctx, "move the files of a data volume", s.settleVolume(ctx, node, v), "volume", v.ID, "state", v.State)
+	})
 	return nil
 }
 
@@ -91,7 +47,7 @@ func (s *Service) settleVolumes(ctx context.Context) error {
 // notes it once they are there. Without a node there are no files.
 func (s *Service) settleVolume(ctx context.Context, node string, v ccrow.Volume) error {
 	if node != "" {
-		if done, err := s.moveVolumeFiles(ctx, node, v); err != nil || !done {
+		if done, err := s.askVolumeFiles(ctx, node, v, wantedFiles[v.State]); err != nil || !done {
 			return err
 		}
 	}
@@ -101,11 +57,12 @@ func (s *Service) settleVolume(ctx context.Context, node string, v ccrow.Volume)
 	return s.InTenant(v.TenantID).SettleComputeContainerVolume(v.ID, v.State)
 }
 
-func (s *Service) moveVolumeFiles(ctx context.Context, node string, v ccrow.Volume) (done bool, err error) {
+// askVolumeFiles has node bring v's files to where want says.
+func (s *Service) askVolumeFiles(ctx context.Context, node string, v ccrow.Volume, want string) (done bool, err error) {
 	ctx, cancel := context.WithTimeout(ctx, volumeFilesTimeout)
 	defer cancel()
 	raw, err := s.Nodes.CallNode(ctx, node, proto.RPCComputeContainerVolumeFiles,
-		proto.ComputeContainerVolumeFilesParams{StorageID: v.StorageID, VolumeID: v.ID, Want: wantedFiles[v.State]})
+		proto.ComputeContainerVolumeFilesParams{StorageID: v.StorageID, VolumeID: v.ID, Want: want})
 	if err != nil {
 		return false, err
 	}

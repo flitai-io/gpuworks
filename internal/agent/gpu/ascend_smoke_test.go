@@ -44,6 +44,47 @@ func TestAscendRuntimeSmokeUsesTheLogicalIDForTheSelectedPhysicalDie(t *testing.
 	}
 }
 
+func TestAscendHostPlatformFailureDoesNotWithdrawAnotherDie(t *testing.T) {
+	oldFinder, oldLogical, oldCommand := ascendSmokeTargetFinder, ascendSmokeLogicalDevice, ascendSmokeCommand
+	t.Cleanup(func() {
+		ascendSmokeTargetFinder, ascendSmokeLogicalDevice, ascendSmokeCommand = oldFinder, oldLogical, oldCommand
+	})
+	ascendSmokeTargetFinder = func() (ascendSmokeTarget, bool) { return ascendSmokeTarget{}, true }
+	ascendSmokeLogicalDevice = func(id string) (string, error) { return id, nil }
+
+	const platform = "[ERROR] TDT [GetPlatformInfo] get device info by halGetDeviceInfo failed, errorCode[87] deviceId[0]\n"
+	const manager = "[ERROR] TDT [TsdOpenEx] Get ClientManager failed for open.\n"
+	const open = "[ERROR] RUNTIME TsdOpen failed. devId=3, tdt error=31\n"
+	const failure = "ASCEND_ACL_SMOKE_DIE_FAILED: aclrtSetDevice=507033\n"
+	const chain = platform + manager + open
+	for _, tc := range []struct {
+		name, visible, output string
+		host                  bool
+	}{
+		{"platform lookup on an absent peer", "3", chain + failure, true},
+		{"bare driver error", "3", failure, false},
+		{"failure on the card being checked", "0", platform + manager + strings.Replace(open, "devId=3", "devId=0", 1) + failure, false},
+		{"another target", "1", chain + failure, false},
+		{"unrelated platform warning", "3", platform + failure, false},
+		{"normal platform but TSD failed", "3", manager + open + failure, false},
+		{"failure creating context", "3", chain + strings.Replace(failure, "SetDevice", "CreateContext", 1), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ascendSmokeCommand = func(context.Context, string, ascendSmokeTarget) ([]byte, error) {
+				return []byte(tc.output), errors.New("exit status 1")
+			}
+			err := AscendRuntimeSmokeOn(t.Context(), tc.visible)
+			if err == nil || (HostRuntimeUnavailable(err) != "") != tc.host {
+				t.Fatalf("host unavailable = %v, want %v (error %v)", HostRuntimeUnavailable(err), tc.host, err)
+			}
+		})
+	}
+	err := (&AscendProber{}).ContainerSmokeVerdict(chain+failure, errors.New("exit status 1"))
+	if err == nil || HostRuntimeUnavailable(err) != "" {
+		t.Fatalf("an in-container failure must still count against the assigned die: %v", err)
+	}
+}
+
 func TestAscendRuntimeSmokeMappingFailureIsHostInconclusive(t *testing.T) {
 	previousFinder, previousLogical := ascendSmokeTargetFinder, ascendSmokeLogicalDevice
 	t.Cleanup(func() {
@@ -109,12 +150,15 @@ func TestEnvironmentWithReplacesRatherThanDuplicates(t *testing.T) {
 func TestAscendSmokeEnvExposesOnlyTheNamedDie(t *testing.T) {
 	target := ascendSmokeTarget{Home: "/usr/local/Ascend/ascend-toolkit/latest", Library: "/usr/local/Ascend/ascend-toolkit/latest/aarch64-linux/lib64/libascendcl.so"}
 	env := map[string]string{}
-	for _, entry := range ascendSmokeEnv([]string{"PATH=/usr/bin", "LD_LIBRARY_PATH=/opt/other/lib", "ASCEND_RT_VISIBLE_DEVICES=0,1,2"}, "7", target) {
+	for _, entry := range ascendSmokeEnv([]string{"PATH=/usr/bin", "LD_LIBRARY_PATH=/opt/other/lib", "ASCEND_RT_VISIBLE_DEVICES=0,1,2", "ASCEND_SLOG_PRINT_TO_STDOUT=0", "ASCEND_GLOBAL_LOG_LEVEL=0"}, "7", target) {
 		name, value, _ := strings.Cut(entry, "=")
 		if _, duplicate := env[name]; duplicate {
 			t.Fatalf("%s appears twice; the child would read the wrong one", name)
 		}
 		env[name] = value
+	}
+	if env["ASCEND_SLOG_PRINT_TO_STDOUT"] != "1" || env["ASCEND_GLOBAL_LOG_LEVEL"] != "3" {
+		t.Fatal("the host check needs CANN errors in the same process output as the ACL result")
 	}
 	if env["ASCEND_RT_VISIBLE_DEVICES"] != "7" {
 		t.Fatalf("visible devices = %q, want only the die under test", env["ASCEND_RT_VISIBLE_DEVICES"])

@@ -140,7 +140,7 @@ func (c *nodeCards) vendorChecks(gpus []proto.GPUInfo, cliAnswered bool, now tim
 }
 
 // occupancyChecks records whether somebody outside the platform uses each card.
-func (c *nodeCards) occupancyChecks(gpus []proto.GPUInfo, now time.Time, round checkRound) {
+func (c *nodeCards) occupancyChecks(gpus []proto.GPUInfo, now time.Time, round checkRound, skipped map[string]string) {
 	if _, ok := c.deps.prober().(gpu.ComputeProcessLister); !ok {
 		return
 	}
@@ -150,7 +150,11 @@ func (c *nodeCards) occupancyChecks(gpus []proto.GPUInfo, now time.Time, round c
 			continue
 		}
 		if len(card.ForeignProcesses) == 0 {
-			round.put(ident, accelerator.CheckOccupancy, checkResult{status: proto.CheckPass, at: now})
+			if code := skipped[ident]; code != "" {
+				round.put(ident, accelerator.CheckOccupancy, checkResult{status: proto.CheckSkip, code: code, at: now})
+			} else {
+				round.put(ident, accelerator.CheckOccupancy, checkResult{status: proto.CheckPass, at: now})
+			}
 			continue
 		}
 		evidence := make([]accelerator.HealthField, 0, len(card.ForeignProcesses))

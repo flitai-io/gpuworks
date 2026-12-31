@@ -33,35 +33,43 @@ func (s *Store) DeleteImageAudited(ctx context.Context, by Audit, id uint) error
 		if !deletableImageSource(image.Source) {
 			return fmt.Errorf("%w: official image versions cannot be deleted", ErrCatalogManaged)
 		}
-		kinds, err := imageReferenceKinds(tx, []string{image.ImageRef})
-		if err != nil {
+		if err := deleteImageTx(tx, &image); err != nil {
 			return err
-		}
-		if refused := imageInUse(kinds); refused != nil {
-			return refused
-		}
-		if err := tx.Where("image_version_id = ?", id).Delete(&ImageNode{}).Error; err != nil {
-			return err
-		}
-		if err := deleteSavedImagesTx(tx, []uint{id}); err != nil {
-			return err
-		}
-		if err := tx.Delete(&Image{}, id).Error; err != nil {
-			return err
-		}
-		var remaining int64
-		if err := tx.Model(&Image{}).Where("series_id = ?", image.SeriesID).Count(&remaining).Error; err != nil {
-			return err
-		}
-		if remaining == 0 {
-			if err := tx.Delete(&ImageSeries{}, image.SeriesID).Error; err != nil {
-				return err
-			}
 		}
 		ref := image.ImageRef
 		rec.afterCommit(func() { s.Bus.PublishChange("image", ref, "deleted") })
 		return rec.ok(ImageAuditObject(&image))
 	})
+}
+
+// deleteImageTx deletes the row of image with its node rows, and its series
+// when this was the last version. An image something refers to is refused
+// (*InUseError).
+func deleteImageTx(tx *gorm.DB, image *Image) error {
+	kinds, err := imageReferenceKinds(tx, []string{image.ImageRef})
+	if err != nil {
+		return err
+	}
+	if refused := imageInUse(kinds); refused != nil {
+		return refused
+	}
+	if err := tx.Where("image_version_id = ?", image.ID).Delete(&ImageNode{}).Error; err != nil {
+		return err
+	}
+	if err := deleteSavedImagesTx(tx, []uint{image.ID}); err != nil {
+		return err
+	}
+	if err := tx.Delete(&Image{}, image.ID).Error; err != nil {
+		return err
+	}
+	var remaining int64
+	if err := tx.Model(&Image{}).Where("series_id = ?", image.SeriesID).Count(&remaining).Error; err != nil {
+		return err
+	}
+	if remaining > 0 {
+		return nil
+	}
+	return tx.Delete(&ImageSeries{}, image.SeriesID).Error
 }
 
 // DeleteImageSeriesAudited deletes a custom/community image series and all its

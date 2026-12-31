@@ -16,7 +16,10 @@ func (s *Service) Stop(c Caller, id string) (ccrow.ComputeContainer, error) {
 
 // Restart starts the container again with the cards it holds.
 func (s *Service) Restart(c Caller, id string) (ccrow.ComputeContainer, error) {
-	return s.change(c, id, ActionRestart, func(t TenantWrites, _ ccrow.ComputeContainer) (ccrow.ComputeContainer, error) {
+	return s.change(c, id, ActionRestart, func(t TenantWrites, cc ccrow.ComputeContainer) (ccrow.ComputeContainer, error) {
+		if err := s.hostOpen(cc.Privileged); err != nil {
+			return cc, err
+		}
 		return t.RestartComputeContainer(id)
 	})
 }
@@ -37,8 +40,9 @@ func (s *Service) Save(c Caller, id, name string) (ccrow.ComputeContainer, error
 	if err := checkName("name", name); err != nil {
 		return ccrow.ComputeContainer{}, err
 	}
+	most := s.Store.ComputeContainerPolicy().MaxSavedImages
 	return s.change(c, id, ActionSave, func(t TenantWrites, _ ccrow.ComputeContainer) (ccrow.ComputeContainer, error) {
-		return t.RequestComputeContainerSnapshot(id, name)
+		return t.RequestComputeContainerSnapshot(id, name, most)
 	})
 }
 
@@ -62,10 +66,7 @@ func (s *Service) AddPort(c Caller, id string, req dto.ComputeContainerPortReque
 	if err := publicAllowed(s.Store.ComputeContainerPolicy(), p); err != nil {
 		return ccrow.ComputeContainer{}, err
 	}
-	return s.change(c, id, ActionPorts, func(t TenantWrites, cc ccrow.ComputeContainer) (ccrow.ComputeContainer, error) {
-		if len(cc.Ports) >= MaxPorts {
-			return cc, invalid("ports", ReasonTooMany)
-		}
+	return s.change(c, id, ActionPorts, func(t TenantWrites, _ ccrow.ComputeContainer) (ccrow.ComputeContainer, error) {
 		return t.AddComputeContainerPort(id, p)
 	})
 }
@@ -77,21 +78,22 @@ func (s *Service) RemovePort(c Caller, id string, port int) (ccrow.ComputeContai
 	})
 }
 
-// SetPortVisibility opens a port to everyone or to its owner only.
-func (s *Service) SetPortVisibility(c Caller, id string, port int, visibility string) (ccrow.ComputeContainer, error) {
+// SetPortVisibility opens a port to everyone, to whoever knows password, or to
+// its owner only.
+func (s *Service) SetPortVisibility(c Caller, id string, port int, visibility, password string) (ccrow.ComputeContainer, error) {
 	return s.change(c, id, ActionPorts, func(t TenantWrites, cc ccrow.ComputeContainer) (ccrow.ComputeContainer, error) {
 		for _, p := range cc.Ports {
 			if p.Port != port {
 				continue
 			}
-			changed, err := Port(dto.ComputeContainerPortRequest{Port: p.Port, Name: p.Name, Protocol: p.Protocol, Visibility: visibility})
+			changed, err := Port(dto.ComputeContainerPortRequest{Port: p.Port, Name: p.Name, Protocol: p.Protocol, Visibility: visibility, Password: password})
 			if err != nil {
 				return cc, err
 			}
 			if err := publicAllowed(s.Store.ComputeContainerPolicy(), changed); err != nil {
 				return cc, err
 			}
-			return t.SetComputeContainerPortVisibility(id, port, changed.Visibility)
+			return t.SetComputeContainerPortVisibility(id, port, changed.Visibility, changed.PasswordHash)
 		}
 		return cc, notFound("port")
 	})

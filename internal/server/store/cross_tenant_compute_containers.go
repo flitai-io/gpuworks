@@ -80,7 +80,7 @@ func (s *Store) ApplyComputeContainerReportAcrossTenants(r ccrow.Report) error {
 }
 
 // NodeComputeContainersAcrossTenants are the compute containers on node nodeID,
-// deleting ones included, with their volumes and their owners' keys. One that
+// deleting ones included, with their volumes. One that
 // waits for cards is there too: the node is to keep its container stopped.
 func (s *Store) NodeComputeContainersAcrossTenants(nodeID uint) (ccrow.NodeSet, error) {
 	db := s.reader()
@@ -94,15 +94,10 @@ func (s *Store) NodeComputeContainersAcrossTenants(nodeID uint) (ccrow.NodeSet, 
 		return set, err
 	}
 	var volumeIDs []string
-	owners := make([]uint, 0, len(rows))
 	for _, r := range rows {
-		owners = append(owners, r.UserID)
 		if r.VolumeID != "" {
 			volumeIDs = append(volumeIDs, r.VolumeID)
 		}
-	}
-	if set.Keys, err = s.SSHKeysOfAccountsAcrossTenants(owners); err != nil {
-		return set, err
 	}
 	err = inChunks(volumeIDs, func(chunk []string) error {
 		var volumes []ComputeContainerVolume

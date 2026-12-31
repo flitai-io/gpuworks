@@ -95,7 +95,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 		// Open to the sign-in page; it reveals nothing (see prefetchUpdates).
 		r.Post("/updates/prefetch", a.prefetchUpdates)
 		// Open to the sign-in page, which shows the product name and logo.
-		r.Get("/branding", a.getBranding)
+		r.Get("/branding", compressed(a.getBranding))
 		r.With(a.managementAuth).Get("/auth/me", a.me)
 		a.pluginRoutes(r)
 		a.computeContainerRoutes(r)
@@ -442,6 +442,8 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.With(sessionOnly).Get("/nodes/{uuid}/terminal", a.nodeTerminal)
 			r.Get("/nodes/{uuid}/terminal/settings", a.terminalSettings)
 			r.Get("/terminal/sessions", a.terminalSessionsList)
+			r.Post("/terminal/sessions/{id}/disconnect", a.disconnectTerminalSession)
+			r.Post("/terminal/sessions/disconnect-all", a.disconnectAllTerminalSessions)
 
 			// Pull settings: where nodes get images and models from.
 			r.Get("/pull/source-rules", a.listPullSourceRules)
@@ -479,7 +481,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Post("/telemetry/export/test", a.testTelemetryExport)
 			r.Get("/security/settings", a.getSecuritySettings)
 			r.Patch("/security/settings", a.patchSecuritySettings)
-			r.Patch("/branding", a.patchBranding)
+			a.brandingRoutes(r)
 			r.Get("/data-retention", a.getDataRetention)
 			r.Put("/data-retention", a.putDataRetention)
 			r.Get("/data-retention/status", a.getDataRetentionStatus)
@@ -499,13 +501,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			r.Get("/usage-report", a.getUsageReport)
 			r.Put("/usage-report/enabled", a.putUsageReportEnabled)
 			r.Get("/usage-report/preview", a.getUsageReportPreview)
-			r.Get("/diagnostics/debug-session", a.getDebugSession)
-			r.Post("/diagnostics/debug-session", a.postDebugSession)
-			r.Delete("/diagnostics/debug-session", a.deleteDebugSession)
-			r.Get("/diagnostics/bundles", a.getDiagnosticsBundles)
-			r.Post("/diagnostics/bundles", a.postDiagnosticsBundle)
-			r.Get("/diagnostics/bundles/{id}", a.getDiagnosticsBundle)
-			r.Get("/diagnostics/bundles/{id}/download", a.downloadDiagnosticsBundle)
+			a.diagnosticsRoutes(r)
 			r.Get("/experience", a.getExperience)
 			r.Put("/experience/enabled", a.putExperienceEnabled)
 			r.Post("/experience/reset", a.postExperienceReset)
@@ -563,13 +559,7 @@ func routerAt(d Deps, now func() time.Time, policies ...auth.SessionPolicy) http
 			// Playground stays inside management JWT auth. Its proxy may attach an
 			// encrypted external-provider key, so it must never be mounted at /v1.
 			r.Get("/playground/models", a.playgroundModels)
-			r.Get("/playground/openapi.json", a.withClaims(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				if d.PlaygroundV1 == nil {
-					http.NotFound(w, req)
-					return
-				}
-				d.PlaygroundV1.ServeHTTP(w, req)
-			})).ServeHTTP)
+			r.Get("/playground/openapi.json", a.withClaims(a.playgroundOpenAPI()).ServeHTTP)
 			if d.PlaygroundV1 != nil {
 				r.Handle("/playground/v1/*", a.withClaims(d.PlaygroundV1))
 			}

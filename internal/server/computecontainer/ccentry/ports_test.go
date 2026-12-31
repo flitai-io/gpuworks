@@ -54,10 +54,12 @@ func TestAPrivatePortFollowsTheConsoleLogin(t *testing.T) {
 	s := newSite(t)
 	web := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "jupyter") }))
 	defer web.Close()
-	addrs := Addresses{Keys: portgateway.NewKeys("master"), HTTP: serverconfig.HTTPEntry{Scheme: "http", Domain: "apps.example.com"}}
+	none := func() []int { return nil }
+	doors := NewDoors(Config{File: serverconfig.ComputeContainers{HTTPAddress: "http://*.apps.example.com"}, ServerPorts: none, Master: "master",
+		Accounts: s.st, Bus: s.st.Bus, Topics: []string{store.AccountStateTopic}, SettingsTopic: "setting", Log: slog.Default()})
 	svc := computecontainer.New(computecontainer.Config{Store: s.st, InTenant: computecontainer.InTenant(s.st.InTenant), Nodes: webNode{web: web.Listener.Addr().String()},
-		Metrics: noMetrics{}, Entry: addrs, ServerPorts: func() []int { return nil }})
-	doors := NewDoors(Config{Addresses: addrs, Containers: svc, Accounts: s.st, Bus: s.st.Bus, Topics: []string{store.AccountStateTopic}, Log: slog.Default()})
+		Metrics: noMetrics{}, Entry: doors, ServerPorts: none, HostKey: func(string) (string, error) { return "", nil }})
+	doors.Open(svc)
 	front := httptest.NewServer(doors.Wrap(http.NotFoundHandler()))
 	defer front.Close()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -145,7 +147,7 @@ func must[T any](v T, ok bool, err error) T {
 
 func TestAddressesOfPorts(t *testing.T) {
 	run := ccrow.ComputeContainer{ID: "cc-0123456789ab", State: proto.ComputeContainerRunning}
-	pool := serverconfig.HTTPEntry{Scheme: "https", Host: "fd00::5", First: 30000, Last: 30009}
+	pool := serverconfig.HTTPEntry{Scheme: "https", PortPool: serverconfig.PortPool{Host: "fd00::5", First: 30000, Last: 30009}}
 	http := ccrow.Port{Port: 8888, Protocol: ccrow.PortHTTP}
 	held := http
 	held.EntryPort = 30003
@@ -166,6 +168,122 @@ func TestAddressesOfPorts(t *testing.T) {
 			t.Errorf("%s: %q %q, want %q %q", name, address, code, tc.address, tc.code)
 		}
 	}
+}
+
+func TestAddressesOfTCPPorts(t *testing.T) {
+	run := ccrow.ComputeContainer{ID: "cc-0123456789ab", State: proto.ComputeContainerRunning}
+	a := Addresses{TCP: serverconfig.PortPool{Host: "fd00::5", First: 21000, Last: 21009}}
+	for name, tc := range map[string]struct {
+		cc            ccrow.ComputeContainer
+		entry         int
+		address, code string
+	}{
+		"held":      {run, 21003, "[fd00::5]:21003", ""},
+		"none free": {run, 0, "", "COMPUTE_CONTAINER_ENTRY_WAITING"},
+		"stopped":   {ccrow.ComputeContainer{State: proto.ComputeContainerStopped}, 21003, "", ""},
+	} {
+		if address, code := a.Port(tc.cc, ccrow.Port{Port: 5432, Protocol: ccrow.PortTCP, EntryPort: tc.entry}); address != tc.address || code != tc.code {
+			t.Errorf("%s: %q %q, want %q %q", name, address, code, tc.address, tc.code)
+		}
+	}
+}
+
+// A TCP port from the site's pool to the program, over a real store, and what
+// ends it.
+func TestATCPPortIsReachedThroughThePool(t *testing.T) {
+	s := newSite(t)
+	program, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer program.Close()
+	go func() {
+		for {
+			c, err := program.Accept()
+			if err != nil {
+				return
+			}
+			go func() { defer c.Close(); _, _ = io.Copy(c, c) }()
+		}
+	}()
+	none := func() []int { return nil }
+	entry := freePort(t)
+	doors := NewDoors(Config{File: serverconfig.ComputeContainers{TCPListen: fmt.Sprintf("127.0.0.1:%d", entry)}, ServerPorts: none, Master: "master",
+		Accounts: s.st, Bus: s.st.Bus, Topics: []string{store.AccountStateTopic}, SettingsTopic: "setting", Log: slog.New(slog.DiscardHandler)})
+	svc := computecontainer.New(computecontainer.Config{Store: s.st, InTenant: computecontainer.InTenant(s.st.InTenant), Nodes: webNode{web: program.Addr().String()},
+		Metrics: noMetrics{}, Entry: doors, ServerPorts: none, HostKey: func(string) (string, error) { return "", nil }})
+	doors.Open(svc)
+	ctx, cancel := context.WithCancel(t.Context())
+	served := make(chan struct{})
+	go func() { defer close(served); doors.Serve(ctx) }()
+	defer func() { cancel(); <-served }()
+	if _, err := s.writes().AddComputeContainerPort(s.container, ccrow.Port{Port: 8888, Name: "db", Protocol: ccrow.PortTCP, Visibility: ccrow.VisibilityPublic}); err != nil {
+		t.Fatal(err)
+	}
+	pools := doors.Pools()
+	if len(pools) != 1 || pools[0].Protocol != ccrow.PortTCP {
+		t.Fatalf("pools = %+v", pools)
+	}
+	if err := s.st.AssignComputeContainerEntryPortsAcrossTenants(pools[0]); err != nil {
+		t.Fatal(err)
+	}
+	address := func() (string, string) {
+		t.Helper()
+		cc, err := s.st.GetComputeContainerAcrossTenants(s.container)
+		if err != nil {
+			t.Fatal(err)
+		}
+		shown, err := svc.Show(computecontainer.Caller{PlatformAdmin: true}, cc)
+		if err != nil || len(shown) != 1 || len(shown[0].Ports) != 1 {
+			t.Fatalf("shown %+v %v", shown, err)
+		}
+		return shown[0].Ports[0].Address, shown[0].Ports[0].Unavailable
+	}
+	at, _ := address()
+	if at != fmt.Sprintf("127.0.0.1:%d", entry) {
+		t.Fatalf("shown at %q", at)
+	}
+	answers := func(c net.Conn) bool {
+		_ = c.SetDeadline(time.Now().Add(5 * time.Second))
+		_, _ = io.WriteString(c, "ping")
+		got := make([]byte, 4)
+		_, err := io.ReadFull(c, got)
+		return err == nil && string(got) == "ping"
+	}
+	var conn net.Conn
+	eventually(t, "it answers", func() bool {
+		c, err := net.Dial("tcp", at)
+		if err != nil {
+			return false
+		}
+		conn = c
+		return answers(c)
+	})
+	defer conn.Close()
+
+	// A site that opens nothing without a login has no TCP ports outside.
+	p := s.st.ComputeContainerPolicy()
+	p.PublicPorts = false
+	if err := s.st.AuditedComputeContainers(store.SystemAudit(store.AuditSourceSeed, "tests.prepare")).SetComputeContainerPolicy(p); err != nil {
+		t.Fatal(err)
+	}
+	if at, code := address(); at != "" || code != "COMPUTE_CONTAINER_PUBLIC_PORTS_OFF" {
+		t.Errorf("without public ports: %q %q", at, code)
+	}
+	if c, err := net.Dial("tcp", at); err == nil {
+		if answers(c) {
+			t.Error("without public ports it still answers")
+		}
+		_ = c.Close()
+	}
+	p.PublicPorts = true
+	if err := s.st.AuditedComputeContainers(store.SystemAudit(store.AuditSourceSeed, "tests.prepare")).SetComputeContainerPolicy(p); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.writes().RemoveComputeContainerPort(s.container, 8888); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "the connection ends with the port", func() bool { return !answers(conn) })
 }
 
 // An SSH connection is recorded, with its audit event, for the account whose

@@ -24,6 +24,9 @@ const DefaultRunTimeout = 120 * time.Second
 // before the CLI is killed.
 const defaultAbandonGrace = 10 * time.Minute
 
+// ErrRunClientKilled means the daemon may still create the container after the client exits.
+var ErrRunClientKilled = errors.New("run client was killed before container creation could be confirmed")
+
 // DetachedRun is one `<cli> ... run -d --name <Name> ...` invocation.
 type DetachedRun struct {
 	CLI  string   // executable, e.g. "docker" or "nerdctl"
@@ -105,7 +108,7 @@ func RunDetached(ctx context.Context, r DetachedRun) (string, error) {
 			slog.Warn("runtime command failed", "runtime", r.CLI, "args", commandlog.Argv(loggedArgs), "err", err, "stderr_tail", tailText(message, 400))
 			cleanupErr := errors.Join(recordErr, removeCreatedRun(r, createdID))
 			if r.CreatedID != nil && createdID == "" && runWasKilled(err) {
-				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%s run client was killed before container creation could be confirmed", r.CLI))
+				cleanupErr = errors.Join(cleanupErr, fmt.Errorf("%s %w", r.CLI, ErrRunClientKilled))
 			}
 			r.complete(createdID, cleanupErr)
 			return "", errors.Join(fmt.Errorf("%s run: %w: %s", r.CLI, err, message), cleanupErr)
@@ -158,6 +161,9 @@ func reapAbandonedRun(r DetachedRun, cmd *exec.Cmd, done <-chan error, stdout *l
 		createdID, err := r.CreatedID()
 		if err != nil {
 			slog.Warn("could not read the abandoned run's creation record", "runtime", r.CLI, "container", r.Name, "err", err)
+			if killed {
+				err = errors.Join(err, ErrRunClientKilled)
+			}
 			r.complete("", err)
 			return
 		}
@@ -167,7 +173,7 @@ func reapAbandonedRun(r DetachedRun, cmd *exec.Cmd, done <-chan error, stdout *l
 			target = createdID
 		} else if target == r.Name {
 			if killed {
-				r.complete("", fmt.Errorf("%s run client was killed before container creation could be confirmed", r.CLI))
+				r.complete("", fmt.Errorf("%s %w", r.CLI, ErrRunClientKilled))
 			} else {
 				r.complete("", nil)
 			}

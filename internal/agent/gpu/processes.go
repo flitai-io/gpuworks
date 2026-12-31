@@ -2,8 +2,10 @@ package gpu
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 )
@@ -27,9 +29,45 @@ type ComputeProcess struct {
 
 // ComputeProcessLister is implemented by probers whose vendor tool lists the
 // compute processes on each card. Doctor uses it to name what must stop
-// before a card can be reset.
+// before a card can be reset. A lister may return known processes together
+// with ErrPartialProcessList; those entries prove only that the returned
+// processes exist, not that no other process exists. Consumers should read
+// through ReadComputeProcesses.
 type ComputeProcessLister interface {
 	ComputeProcesses(ctx context.Context) ([]ComputeProcess, error)
+}
+
+// ErrPartialProcessList means ComputeProcesses could not establish a complete
+// process list, including when an observation arrived late or the returned
+// list is empty. Processes returned alongside it, possibly none, are still
+// evidence that those processes exist; the absence of other rows is not
+// evidence that none exist.
+var ErrPartialProcessList = errors.New("incomplete GPU process list")
+
+// ProcessList is one compute-process listing and the span over which it was
+// observed. Partial is set when the lister returned ErrPartialProcessList.
+type ProcessList struct {
+	Processes []ComputeProcess
+	Partial   bool
+	Began     time.Time
+	At        time.Time
+}
+
+// ReadComputeProcesses reads one process listing through the common timing
+// wrapper. A lister may return both processes and ErrPartialProcessList to
+// report known processes without claiming the list is complete.
+func ReadComputeProcesses(ctx context.Context, lister ComputeProcessLister) (ProcessList, error) {
+	listCtx, times := WithResultTime(ctx)
+	procs, err := lister.ComputeProcesses(listCtx)
+	partial := errors.Is(err, ErrPartialProcessList)
+	if err != nil && !partial {
+		return ProcessList{}, err
+	}
+	list := ProcessList{Processes: procs, Partial: partial, Began: times.Began(), At: times.Oldest()}
+	// The inner timer isolates this listing. Its age also contributes to
+	// any aggregate observation that requested it.
+	RecordResultSpan(ctx, list.Began, list.At)
+	return list, nil
 }
 
 // ComputeProcesses lists compute processes via ppu-smi.

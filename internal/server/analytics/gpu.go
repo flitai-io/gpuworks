@@ -163,7 +163,7 @@ func (s *Service) GPUs(ctx context.Context, q GPUQuery) (dto.GPUAnalytics, error
 		}
 		for k, c := range cards {
 			row := dto.GPUCardRow{NodeUUID: k.node, NodeName: sc.names[k.node], NodeDeleted: sc.deleted[k.node], GPUIndex: k.index, GPUUUID: k.uuid,
-				GPUModel: c.GPUModel, Present: sc.present[k], Deployments: sc.holders[k], GPUFigures: gpuFigures(c.GPU)}
+				GPUModel: c.GPUModel, Present: sc.present[k], Deployments: sc.holders.deployments[k], ComputeContainer: sc.holders.containers[k], GPUFigures: gpuFigures(c.GPU)}
 			if row.Deployments == nil {
 				row.Deployments = []string{}
 			}

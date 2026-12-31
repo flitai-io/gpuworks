@@ -140,7 +140,7 @@ export default function TemplateRecommendations({
                   <strong>
                     {template.display_title || template.model_id}
                   </strong>
-                  {selected && <DoneIcon className="size-4 text-brand" aria-hidden />}
+                  {selected && <DoneIcon className="size-4 text-fg-brand" aria-hidden />}
                 </span>
                 <span className="text-fg-muted">
                   {specDisplayName(profile, i18n.language)} · {profile.engine} ·{" "}

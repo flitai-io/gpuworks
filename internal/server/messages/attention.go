@@ -22,4 +22,7 @@ const (
 	// longer than provider.EnrollmentStalledAfter: the accounts such an
 	// entry was connected from, and the entries connected on their own.
 	AttentionClusterEnrollmentStalled = "CLUSTER_ENROLLMENT_STALLED"
+	// AttentionStorageLowSpace: storages with less free than the site's
+	// reserve on a connected node.
+	AttentionStorageLowSpace = "STORAGE_LOW_SPACE"
 )

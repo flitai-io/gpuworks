@@ -8,6 +8,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
 // A server that lost the key it seals second factors with refuses every
@@ -44,6 +45,9 @@ func TestSecondFactorsWithoutTheKeyAreRefusalsBeforeWork(t *testing.T) {
 		t.Fatalf("password sign-in = %d %s", step.Code, step.Body)
 	}
 
+	if err := rig.st.SetSecurityPolicy(store.SecurityPolicy{StepUpMode: store.StepUpModeTOTP}); err != nil {
+		t.Fatalf("set step_up_mode=totp: %v", err)
+	}
 	rig.st.SetSecretbox(nil)
 	watch := watchLedgers(t)
 	for _, tc := range []struct {
@@ -59,6 +63,9 @@ func TestSecondFactorsWithoutTheKeyAreRefusalsBeforeWork(t *testing.T) {
 			"the server cannot seal second factors"},
 		{"a sign-in's second step", "POST /api/v1/auth/login/mfa", "/api/v1/auth/login/mfa",
 			jsonBody(map[string]string{"ticket": next.Ticket, "method": "totp", "code": rig.code(t, e.Secret, 1)}), false,
+			"the server cannot check second factors"},
+		{"step-up verification", "POST /api/v1/auth/step-up", "/api/v1/auth/step-up",
+			jsonBody(map[string]string{"totp_code": rig.code(t, e.Secret, 1)}), true,
 			"the server cannot check second factors"},
 	} {
 		session := cookie

@@ -324,3 +324,57 @@ func TestUsageByDeploymentMatchesTheUsageGroups(t *testing.T) {
 		}
 	}
 }
+
+// The metered card time by account: a rolled day from its day rows, the days
+// after it from their hours, deployments and compute containers apart. The
+// compute containers' row in stats.db names no deployment.
+func TestGPUTimeByAccountAndOfComputeContainers(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	if err := f.st.DB().Exec(`UPDATE metering_periods SET hour_ms = ?`, f.at(21, 0)).Error; err != nil {
+		t.Fatal(err)
+	}
+	sample := func(day, hour int) {
+		t.Helper()
+		at := time.UnixMilli(f.at(day, hour)).Add(time.Minute)
+		if _, err := f.st.CommitMeteringMinute(ctx, store.MeteringMinute{Writer: "leader", NowMS: at.UnixMilli(), MinuteMS: at.UnixMilli(), Sampled: true,
+			Card: rollup.SampleCardTime(at, time.Hour, []rollup.CardHolding{
+				{TenantID: 1, OwnerAccountID: 404, DeploymentID: f.dep, Cards: []rollup.HeldCard{{Model: "H20", Share: 0.5}}},
+				{TenantID: 1, OwnerAccountID: 404, Cards: []rollup.HeldCard{{Model: "H20", Share: 1}, {Model: "H20", Share: 1}}},
+			})}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	sample(21, 9)
+	for h := range 24 {
+		if err := f.st.DB().Exec(`INSERT INTO metering_periods (hour_ms, card_samples, closed_at_ms) VALUES (?, 0, 1) ON CONFLICT (hour_ms) DO UPDATE SET closed_at_ms = 1`, f.at(21, h)).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.st.RollupUsageDay(ctx, 20261021, f.loc); err != nil {
+		t.Fatal(err)
+	}
+	sample(22, 9)
+	if err := f.stats.AddGPUTime(ctx, map[rollup.GPUTimeKey]rollup.GPUTime{
+		{HourMS: f.at(22, 9), GPUModel: "H20"}: {GPUSeconds: 7200, WholeGPUSeconds: 7200, InstanceSeconds: 3600, MaxInstances: 1},
+	}, nil); err != nil {
+		t.Fatal(err)
+	}
+	for _, g := range []string{Day, Hour} {
+		got, err := f.svc.GPUTime(ctx, Query{FromMS: f.at(21, 0), ToMS: f.at(23, 0), Granularity: g}, 0)
+		if err != nil || len(got.Accounts) != 1 || len(got.Rows) != 1 || len(got.Series) != 1 {
+			t.Fatalf("%s: %+v, %v", g, got, err)
+		}
+		a := got.Accounts[0]
+		if a.UserID != 404 || !a.UserDeleted || a.TenantID != 1 || a.TenantName == "" || a.DeploymentGPUHours != 1 || a.ComputeContainerGPUHours != 4 || a.GPUHours != 5 || a.WholeGPUHours != 6 {
+			t.Errorf("%s: account = %+v", g, a)
+		}
+		if !got.Rows[0].ComputeContainers || got.Rows[0].DeploymentDeleted || got.Rows[0].GPUHours != 2 || !got.Series[0].ComputeContainers {
+			t.Errorf("%s: compute containers = %+v, %+v", g, got.Rows[0], got.Series[0])
+		}
+	}
+	one, err := f.svc.GPUTime(ctx, Query{FromMS: f.at(21, 0), ToMS: f.at(23, 0), Granularity: Day}, f.dep)
+	if err != nil || len(one.Rows) != 0 || len(one.Accounts) != 1 || one.Accounts[0].GPUHours != 1 {
+		t.Errorf("of one deployment = %+v, %v", one, err)
+	}
+}

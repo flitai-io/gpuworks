@@ -71,7 +71,7 @@ article.live-card:hover {
   background: var(--surface-base);
 }
 .live-card[data-selected="true"] {
-  background: var(--info-surface);
+  background: var(--brand-soft);
 }
 .live-pick {
   display: grid;
@@ -170,7 +170,7 @@ article.live-card:hover {
   border-radius: 999px;
   font-size: var(--font-size-label);
 }
-.live-meta .model-task { background: var(--info-surface); color: var(--brand); }
+.live-meta .model-task { background: var(--info-surface); color: var(--fg-info); }
 .live-detail-container {
   min-width: 0;
   min-height: 0;

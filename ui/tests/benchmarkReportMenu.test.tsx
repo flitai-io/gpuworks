@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import palette from "../src/theme/palette.json";
 import { after, afterEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 import React from "react";
@@ -109,6 +111,34 @@ test("a historical attachment restores measured scatter points without interpret
 	assert.equal(data.length, 1);
 	const { seq, loadLabel, x, y, successRate } = data[0];
 	assert.deepEqual({ seq, loadLabel, x, y, successRate }, { seq: 3, loadLabel: "R=2", x: 19.75, y: 0, successRate: 95.5 });
+});
+
+test("offline interactions replace the captured selection using the light platform colours", async () => {
+	const { applyReportTheme } = await import("../src/pages/evaluations/downloadChartReport.ts");
+	const css = readFileSync(new URL("../src/pages/evaluations/report.css", import.meta.url), "utf8");
+	const { light } = palette.themeColors.cinnabar;
+	const offline = new JSDOM(`<style>.captured { color:${light["fg-on-brand"]};background:${light.brand} }${css}</style>
+		<div data-report-curve><div role="radiogroup"><label class="captured"><input type="radio" name="metric" checked>A</label>
+		<label><input type="radio" name="metric">B</label></div></div>
+		<table id="all-points"><tbody><tr class="captured"><td>A</td></tr><tr><td>B</td></tr></tbody></table>`);
+	const doc = offline.window.document;
+	applyReportTheme(doc, "cinnabar");
+	const style = doc.documentElement.style;
+	assert.equal(style.colorScheme, "light");
+	// JSDOM keeps var() in computed styles, so look up the exported values.
+	const value = (css: string) => css.replace(/var\((--[\w-]+)\)/g, (_, key) => style.getPropertyValue(key));
+	doc.querySelectorAll("input")[1].click();
+	const [a, b] = Array.from(doc.querySelectorAll("label"), label => offline.window.getComputedStyle(label));
+	assert.equal(value(a.color), palette.gray.light["fg-muted"]);
+	assert.equal(value(b.color), light["fg-on-brand"]);
+	assert.equal(value(b.background), light.brand);
+	const [first, second] = doc.querySelectorAll("tr");
+	second.toggleAttribute("data-offline-selected", true);
+	assert.equal(offline.window.getComputedStyle(first).backgroundColor, "rgba(0, 0, 0, 0)");
+	assert.equal(value(offline.window.getComputedStyle(second.cells[0]).background), light["brand-soft"]);
+	applyReportTheme(doc, "unknown");
+	assert.equal(style.getPropertyValue("--report-brand"), palette.themeColors.sky.light.brand);
+	offline.window.close();
 });
 
 test("interrupted transfers and invalid responses cannot save a partial or unrelated HTML file", async (t) => {

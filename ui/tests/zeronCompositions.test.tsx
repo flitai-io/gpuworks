@@ -93,7 +93,7 @@ test("progress exposes a bounded determinate value", () => {
   mount(<Progress label="Completed requests" value={120} />);
   assert.equal(screen.getByRole("progressbar").getAttribute("aria-valuenow"), "100");
 });
-test("progress fills in brand by default and in the tone the caller states", () => {
+test("progress uses chart blue by default and in the tone the caller states", () => {
   const fill = (tone?: "brand" | "warning" | "danger") => {
     const view = mount(<Progress label="Done" value={50} tone={tone} />);
     const bar = screen.getByRole("progressbar", { name: "Done" });
@@ -101,7 +101,7 @@ test("progress fills in brand by default and in the tone the caller states", () 
     view.unmount();
     return result;
   };
-  assert.deepEqual(fill(), ["brand", "bg-brand"]);
+  assert.deepEqual(fill(), ["brand", "bg-chart-1"]);
   assert.deepEqual(fill("warning"), ["warning", "bg-warning-strong"]);
   assert.deepEqual(fill("danger"), ["danger", "bg-danger-strong"]);
 });
@@ -119,6 +119,7 @@ test("segmented view switches with keyboard without selecting disabled choices",
 });
 test("timeline retains ordered events and timestamps", () => {
   mount(<Timeline label="History" items={[{ key: "a", title: "Created", time: "2026-11-06" }, { key: "b", title: "Completed", description: "All requests processed" }]} />);
+  for (const item of screen.getAllByRole("listitem")) assert.ok(item.querySelector(".bg-chart-1"));
   assert.deepEqual(screen.getAllByRole("listitem").map((item) => item.textContent), ["Created2026-11-06", "CompletedAll requests processed"]);
 });
 test("result keeps its explanatory text and recovery action", () => {
@@ -262,6 +263,9 @@ test("filter chips mark the chosen one pressed, show counts and report presses",
   assert.deepEqual([chat, embed].map((button) => button.getAttribute("aria-pressed")), ["false", "true"]);
   await user.click(chat);
   assert.deepEqual([chat, embed].map((button) => button.getAttribute("aria-pressed")), ["true", "false"]);
+  assert.ok(chat.classList.contains("[--secondary-action-active:var(--brand-soft)]"));
+  assert.ok(screen.getByText("3").classList.contains("text-fg-brand"));
+  assert.ok(!embed.classList.contains("[--secondary-action-active:var(--brand-soft)]"));
   assert.deepEqual(chosen, ["embed", "chat"]);
 });
 

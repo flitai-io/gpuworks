@@ -60,8 +60,11 @@ func TestReducingWritesAreTheDecidedOnes(t *testing.T) {
 		"POST /api/v1/nodes/{uuid}/evict",
 		"POST /api/v1/compute-containers",
 		"POST /api/v1/compute-containers/{id}/start",
+		"POST /api/v1/compute-containers/{id}/move",
 		"POST /api/v1/compute-containers/{id}/restart",
 		"POST /api/v1/compute-containers/{id}/images",
+		"POST /api/v1/compute-container-images/{id}/push",
+		"DELETE /api/v1/compute-container-images/{id}",
 		"DELETE /api/v1/compute-container-volumes/{id}",
 	} {
 		method, pattern, _ := strings.Cut(key, " ")

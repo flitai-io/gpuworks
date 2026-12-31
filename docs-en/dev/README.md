@@ -38,6 +38,7 @@ The root [`CLAUDE.md`](../../CLAUDE.md) is authoritative for development convent
 - [Code Map: Package Responsibilities](code-map.md)
 - [Extension Points: The Module Contract and Installable Extensions](extensions.md)
 - [Adding a New Accelerator Vendor](add-accelerator-vendor.md)
+- [Runtime Checks and Failure Diagnostics Rules](runtime-diagnostics.md)
 - [Local Development Environment](setup.md)
 - [Test Tiers and Cloud Strategy](testing.md)
 - [AMD support design: responsibilities, admission and compatibility](amd-support-design.md)
@@ -58,4 +59,4 @@ The root [`CLAUDE.md`](../../CLAUDE.md) is authoritative for development convent
 
 <!-- translation-source-sha256: f103d4e248e7d9def4aad41c74f50845f4a54811390b8ba5024a354b8abf1e41 ## Repository Map -->
 
-<!-- translation-source-sha256: edeba13d9a9279ac63a43e5f8739e4f09e00be0d7ccc2af7169a396e4046bb5e ## Next Steps -->
+<!-- translation-source-sha256: 2f50ae3aa3df8df7b800ca9d2dc403ded5bcd941d26c156f7614d4a99f00069b ## Next Steps -->

@@ -307,6 +307,22 @@ test("the heatmap names a cell on hover and moves with the arrow keys", async ()
   assert.ok(screen.getByText("X2/Y1: 1 (25%)", { selector: "span" }));
 });
 
+test("the keyboard cursor has contrasting outlines on a chart-primary heatmap cell", () => {
+  render(
+    <DistributionHeatmap cells={[{ x: 1, y: 1, n: 15 }, { x: 2, y: 1, n: 8 }]} height={200}
+      label="grid" xTitle="x" yTitle="y" xTick={String} yTick={String} xRange={String} yRange={String}
+      readout={(_, __, n) => String(n)} hint="hover" empty="nothing" />,
+  );
+  const grid = screen.getByRole("grid");
+  grid.focus();
+  fireEvent.keyDown(grid, { key: "ArrowRight" });
+  fireEvent.keyDown(grid, { key: "ArrowRight" });
+  const cursor = within(grid).getByRole("gridcell", { name: "8" });
+  assert.match(cursor.style.boxShadow, /var\(--fg-default\).*var\(--surface-floating\)/);
+  fireEvent.keyDown(grid, { key: "ArrowLeft" });
+  assert.equal(cursor.style.boxShadow, "");
+});
+
 test("the heatmap says so when there is nothing to draw", () => {
   render(
     <DistributionHeatmap cells={[]} height={200} label="grid" xTitle="x" yTitle="y" xTick={String} yTick={String} xRange={String} yRange={String} readout={() => ""} hint="" empty="nothing yet" />,
@@ -467,6 +483,8 @@ test("PD prefill, decode prefill and queue remain visually distinguishable", asy
   const { SEGMENT_STYLE } = await import("../src/pages/monitor/RequestRow.tsx");
   assert.equal(new Set([SEGMENT_STYLE.pd_prefill, SEGMENT_STYLE.prefill, SEGMENT_STYLE.queue]).size, 3);
   assert.notEqual(SEGMENT_STYLE.thinking, SEGMENT_STYLE.answering);
+  assert.equal(new Set([SEGMENT_STYLE.gateway, SEGMENT_STYLE.queue, SEGMENT_STYLE.tail]).size, 3);
+  for (const phase of [SEGMENT_STYLE.gateway, SEGMENT_STYLE.tail]) assert.doesNotMatch(phase, /--border/);
 });
 
 // In flight, a row leads its age with the TTFT once the first token came; one

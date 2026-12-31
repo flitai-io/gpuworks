@@ -15,7 +15,7 @@ import (
 //   - output: the container's last lines;
 //   - cards: memory in use and utilization of the cards the instance is on;
 //   - processes: CPU time, bytes read and written, major page faults, a
-//     process in disk wait, and the set of the container's processes,
+//     process in uninterruptible wait, and the set of the container's processes,
 //     without the process that traces the others (a PRoot shim's own CPU
 //     time says nothing about the engine it traces).
 //
@@ -230,12 +230,13 @@ func (w *stallWatch) processes() string {
 
 // processSample is what /proc says of a container's processes at one moment.
 type processSample struct {
-	pids     string // the processes counted, as a sorted list
-	cpuTicks uint64 // user+system time of all but the tracers
-	ioBytes  uint64 // bytes read and written, by all but the tracers
-	faults   uint64 // major page faults, by all but the tracers
-	blocked  bool   // one of them is in uninterruptible (disk) wait
-	states   []processState
+	pids       string // the processes counted, as a sorted list
+	cpuTicks   uint64 // user+system time of all but the tracers
+	ioBytes    uint64 // bytes read and written, by all but the tracers
+	faults     uint64 // major page faults, by all but the tracers
+	blocked    bool   // one of them is in uninterruptible wait
+	driverLock bool
+	states     []processState
 	// The tracers' own CPU time and how many processes they trace.
 	tracerTicks uint64
 	traced      int
@@ -278,7 +279,7 @@ func (p processSample) tracerShareSince(prev processSample, elapsed time.Duratio
 }
 
 var processStateNames = map[byte]string{
-	'R': "running", 'S': "sleeping", 'D': "in disk wait", 't': "in tracing stop", 'T': "stopped", 'Z': "zombie", 'I': "idle",
+	'R': "running", 'S': "sleeping", 'D': "in uninterruptible wait", 't': "in tracing stop", 'T': "stopped", 'Z': "zombie", 'I': "idle",
 }
 
 // summary groups the processes by state, most telling first, and names the
@@ -323,6 +324,9 @@ func (p processSample) summary() string {
 		parts = append(parts, part)
 	}
 	out := "processes: " + strings.Join(parts, ", ")
+	if p.driverLock {
+		out += "; driver lock wait observed"
+	}
 	if len(tracers) > 0 {
 		out += "; " + strings.Join(tracers, ", ")
 	}

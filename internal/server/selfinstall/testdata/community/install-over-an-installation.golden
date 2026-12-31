@@ -1,4 +1,4 @@
-report: {Layout:{Dir:<dir> DataDir:<dir>/data LogsDir:<dir>/logs BackupsDir:<dir>/backups UnitDir:<units> LaunchdDir:<launchd>} Mode:systemd ServiceUser:gpuworks AdminUser:admin Password: PasswordSource:unchanged URL:http://<addr> HealthURL:http://<addr>/healthz Credentials:<dir>/data/initial-credentials Adopted:true GroupHint:operator was added to the gpuworks group; new terminals get the access, this one needs `newgrp gpuworks` (or a re-login) first. ReleaseID:dev Listen:{Console:[<addr>] Agent:[] Gateway:[]} LayoutChecks:[{ID:install_binary_ownership Status:pass Code:INSTALL_BINARY_ROOT_OWNED Params:map[path:<dir>/gpuworks] Message:installed binary <dir>/gpuworks is root-owned (0755) with a single link} {ID:install_dir_ownership Status:pass Code:INSTALL_DIR_ROOT_OWNED Params:map[dir:<dir>] Message:install directory <dir> is owned by root (0755)}]}
+report: {Layout:{Dir:<dir> DataDir:<dir>/data LogsDir:<dir>/logs BackupsDir:<dir>/backups UnitDir:<units> LaunchdDir:<launchd>} Mode:systemd ServiceUser:gpuworks AdminUser:admin Password: PasswordSource:unchanged URL:http://<addr> HealthURL:http://<addr>/healthz Credentials:<dir>/data/initial-credentials Adopted:true GroupHint:operator was added to the gpuworks group; new terminals get the access, this one needs `newgrp gpuworks` (or a re-login) first. ReleaseID:dev Listen:{Console:[<addr>] Agent:[] Gateway:[]} LayoutChecks:[{ID:install_binary_ownership Status:pass Code:INSTALL_BINARY_ROOT_OWNED Params:map[path:<dir>/gpuworks] Message:installed binary <dir>/gpuworks is root-owned (0755) with a single link} {ID:install_dir_ownership Status:pass Code:INSTALL_DIR_ROOT_OWNED Params:map[dir:<dir>] Message:install directory <dir> is owned by root (0755)}] StoppedAt:2026-03-04 05:06:07 +0000 UTC StoppedPrior:false Downtime:0s ColdBackup:}
 error: <nil>
 commands:
   <dir>/gpuworks version
@@ -28,6 +28,7 @@ commands:
   sudo chmod 00755 <dir>
   sudo chown -h 0:0 <dir>/gpuworks
   sudo chmod 0755 <dir>/gpuworks
+  sudo systemctl is-active --quiet gpuworks
   sudo systemctl restart gpuworks
   sudo chown -R gpuworks:gpuworks <dir>/server-config
   sudo chmod -R g+rwX <dir>/server-config
@@ -52,7 +53,7 @@ stdout:
   created system user gpuworks
 stderr:
 history:
-  {"action":"install","result":"ok","release_id":"dev","mode":"systemd","by":"<user>","at":"2026-03-04T05:06:07Z"}
+  {"action":"install","result":"ok","release_id":"dev","mode":"systemd","by":"<user>","at":"2026-03-04T05:06:07Z","stopped_at":"2026-03-04T05:06:07Z","downtime_seconds":0}
 files:
   backups/
   data/

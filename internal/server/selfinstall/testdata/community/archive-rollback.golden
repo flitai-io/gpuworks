@@ -1,4 +1,4 @@
-report: {From:v1.0.0 To:v2.0.0 Commit:cafe1234 BuiltAt:2026-10-08T00:00:00Z Source: Mode:systemd Backup:<dir>/backups/v1.0.0-20260304T050607Z.tar.gz UpToDate:false AheadOfChannel:false Checked:false RolledBack:true FinishedRestore: LayoutChecks:[{ID:install_binary_ownership Status:pass Code:INSTALL_BINARY_ROOT_OWNED Params:map[path:<dir>/gpuworks] Message:installed binary <dir>/gpuworks is root-owned (0755) with a single link} {ID:install_dir_ownership Status:pass Code:INSTALL_DIR_ROOT_OWNED Params:map[dir:<dir>] Message:install directory <dir> is owned by root (0755)}]}
+report: {From:v1.0.0 To:v2.0.0 Commit:cafe1234 BuiltAt:2026-10-08T00:00:00Z Source: Mode:systemd Backup:<dir>/backups/v1.0.0-20260304T050607Z.tar.gz ColdBackup: StoppedAt:2026-03-04 05:06:07 +0000 UTC StoppedPrior:false Downtime:0s UpToDate:false AheadOfChannel:false Checked:false RolledBack:true FinishedRestore: LayoutChecks:[{ID:install_binary_ownership Status:pass Code:INSTALL_BINARY_ROOT_OWNED Params:map[path:<dir>/gpuworks] Message:installed binary <dir>/gpuworks is root-owned (0755) with a single link} {ID:install_dir_ownership Status:pass Code:INSTALL_DIR_ROOT_OWNED Params:map[dir:<dir>] Message:install directory <dir> is owned by root (0755)}]}
 error: upgrade to v2.0.0 failed and was rolled back to v1.0.0 (backup: <dir>/backups/v1.0.0-20260304T050607Z.tar.gz): http://<addr>/healthz did not become ready: connection refused
 commands:
   <dir>/gpuworks version
@@ -63,7 +63,7 @@ stderr:
   restoring <dir>/backups/v1.0.0-20260304T050607Z.tar.gz
   the previous version did not come back cleanly: http://<addr>/healthz did not become ready: connection refused
 history:
-  {"rolled_back":true,"action":"upgrade","result":"failed","release_id":"v2.0.0","previous_release_id":"v1.0.0","backup":"<dir>/backups/v1.0.0-20260304T050607Z.tar.gz","mode":"systemd","by":"<user>","at":"2026-03-04T05:06:07Z","error":"http://<addr>/healthz did not become ready: connection refused"}
+  {"rolled_back":true,"action":"upgrade","result":"failed","release_id":"v2.0.0","previous_release_id":"v1.0.0","backup":"<dir>/backups/v1.0.0-20260304T050607Z.tar.gz","mode":"systemd","by":"<user>","at":"2026-03-04T05:06:07Z","stopped_at":"2026-03-04T05:06:07Z","error":"http://<addr>/healthz did not become ready: connection refused"}
 snapshot v1.0.0-20260304T050607Z.tar.gz:
   bin/gpuworks = "old binary"
   data/gpuworks.db = "old database"

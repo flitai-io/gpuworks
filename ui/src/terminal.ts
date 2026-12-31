@@ -9,6 +9,18 @@ import { apiResponseError, type ProductMessage } from "./apiError";
 
 export interface TerminalPreflight {
   enabled: boolean;
+  max_mode?: "off" | "container" | "host";
+  host_allowed?: boolean;
+  host_reason?: string;
+  host_reason_code?: string;
+  host_fix?: string;
+  host_step_up_required?: boolean;
+  step_up_methods?: string[];
+  step_up_password_set?: boolean;
+  step_up_mfa_enrolled?: boolean;
+  container_allowed?: boolean;
+  container_reason_code?: string;
+  container_fix?: string;
   idle_timeout_min: number;
   max_per_node: number;
   max_global: number;
@@ -16,6 +28,7 @@ export interface TerminalPreflight {
   active_node: number;
   can_open: boolean;
   reason: string;
+  reason_code?: string;
   container_supported: boolean;
   container_reason: string;
   /** Runtime selected for this node (for diagnostics and UI messaging). */
@@ -69,6 +82,8 @@ export const TERMINAL_KEEPALIVE_IDLE_MS = TERMINAL_KEEPALIVE_INTERVAL_MS + TERMI
 
 export interface TerminalSocketOptions {
   nodeUUID: string;
+  /** A terminal that is not a node's: its path, used instead of the node's. */
+  path?: string;
   target?: TerminalTarget;
   ref?: string;
   rows: number;
@@ -92,6 +107,7 @@ export interface TerminalSocket {
 
 function socketURL(o: TerminalSocketOptions): string {
   const scheme = window.location.protocol === "https:" ? "wss:" : "ws:";
+  if (o.path) return `${scheme}//${window.location.host}${o.path}?${new URLSearchParams({ rows: String(o.rows), cols: String(o.cols) })}`;
   const params = new URLSearchParams({
     target: o.target ?? "host",
     rows: String(o.rows),

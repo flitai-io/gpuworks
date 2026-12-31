@@ -8,6 +8,7 @@ import { pareto as zh } from "../../i18n/locales/zh/evaluations.json";
 import { benchmarkCurveSeries, type CurveField, type CurveMetric } from "./benchmarkCurveSeries";
 import { buildParetoOption } from "./paretoOption";
 import type { ParetoDatum } from "./paretoUtils";
+import { chartOption } from "../../theme/chartTheme";
 import { format } from "./evaluationUtils";
 
 export interface ReportChartData {
@@ -46,7 +47,7 @@ function mountCurves(data: ReportChartData) {
 			seriesName: labels => data.names[labels.point], connectNulls: false,
 		});
 		if (initial && data.legend) Object.assign(option.legend!, data.legend);
-		chart.setOption(option, { notMerge: true });
+		chart.setOption(chartOption(option, "light"), { notMerge: true });
 	}
 	for (const input of card.querySelectorAll<HTMLInputElement>('input[type="radio"]')) {
 		input.checked = input.value === data.metric;
@@ -65,7 +66,7 @@ function mountPareto(data: ReportChartData) {
 	const chart = mountChart(host, "native-pareto");
 	const labels = document.documentElement.lang.startsWith("zh") ? zh : en;
 	function select(point: ParetoDatum, interactive: boolean) {
-		chart.setOption(buildParetoOption(data.pareto, point.seq, labels));
+		chart.setOption(chartOption(buildParetoOption(data.pareto, point.seq, labels), "light"));
 		if (!interactive) return;
 		const values = [`#${point.seq} · ${point.loadLabel}`, `${format(point.x)} tok/s/user`, `${format(point.y)} tok/s`, `${format(point.successRate)}%`];
 		card?.querySelectorAll<HTMLElement>("[data-slot='detail-list-value']").forEach((cell, i) => {

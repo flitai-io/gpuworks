@@ -353,3 +353,25 @@ func TestAListWhoseRunStartedBeforeTheTeardownDoesNotNameOurEngine(t *testing.T)
 		t.Fatal("the card is remembered as used outside the platform")
 	}
 }
+
+// A slow QueryVendorCLI can serve one successful answer to several polls.
+// Only distinct observations count toward the release delay (ADR 0068).
+func TestCachedEmptyProcessListCountsOnceTowardRelease(t *testing.T) {
+	_, job := sharedCardProcesses()
+	n := occupancyNode(t, twoOwnedCards(), []gpu.ComputeProcess{job}, nil)
+	p := n.prober.(*occupiedProber)
+	charge := proto.CardProcess{PID: job.PID, Name: job.Name, MemoryBytes: job.MemoryBytes}
+	p.at = time.Now().Add(-time.Minute)
+	checkCharge(t, n, charge)
+	p.procs = nil
+	p.at = p.at.Add(time.Second)
+	for range occupancyReleaseRounds {
+		checkCharge(t, n, charge)
+	}
+	for i := 1; i < occupancyReleaseRounds-1; i++ {
+		p.at = p.at.Add(time.Second)
+		checkCharge(t, n, charge)
+	}
+	p.at = p.at.Add(time.Second)
+	checkCharge(t, n)
+}

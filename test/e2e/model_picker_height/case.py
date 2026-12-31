@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Model selection stays one control line, including long names and revisions.
+"""Model options contain their text and the selected value stays on one line.
 
 Git prerequisite: fetch the MR target branch and use its local tracking ref.
 The example assumes upstream points to the target repository and master has
@@ -32,12 +32,15 @@ MODELS = '/api/v1/models'
 VIEWPORTS = ((1440, 900), (1024, 900), (390, 844))
 # DOMRects use fractional CSS pixels; allow only rounding, not an extra text line.
 PIXEL_TOLERANCE = 0.5
+# Two lines of text exactly fill the component's fixed row height; only a row
+# that grew with its content (theme/layers.css) leaves room around them.
+MIN_ROW_INSET = 2
 
 
 def prepare(server, token, run_id, report, holder, agent_bin, artifacts):
     prefix = 'e2e-' + run_id.lower()
     report['owned_model_repo'] = repo = prefix + '/model'
-    expected = {'name': prefix + '-long-model-name', 'source': 'huggingface',
+    expected = {'name': prefix + '-long-model-name-ending-in-its-quantization-FP8', 'source': 'huggingface',
                 'source_id': repo, 'revision': SHA}
     body = {**expected, 'browser_metadata': True, 'config_raw': CONFIG,
             'weight_bytes': WEIGHT_BYTES}
@@ -61,6 +64,50 @@ def prepare(server, token, run_id, report, holder, agent_bin, artifacts):
     report['evidence'].append({'layer': 'persistence', 'id': created['id'],
                                'expected': expected, 'independent_get': code})
     return {**expected, 'id': created['id'], 'second': {**second_expected, 'id': second['id']}}
+
+
+def option_geometry(options):
+    return options.evaluate_all("""items => items.map(item => {
+      const {left, right, top, bottom} = item.getBoundingClientRect();
+      const textLines = [];
+      const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+      const range = document.createRange();
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+        if (!node.textContent.trim()) continue;
+        range.selectNodeContents(node);
+        // Ranges include text beyond the revision's ellipsis.
+        const parent = node.parentElement;
+        const style = getComputedStyle(parent);
+        const ellipsis = style.textOverflow === 'ellipsis' && style.overflowX === 'hidden';
+        const end = ellipsis ? parent.getBoundingClientRect().right : Infinity;
+        for (const r of range.getClientRects()) {
+          textLines.push({text:node.textContent, left:r.left, right:Math.min(r.right, end),
+                          top:r.top, bottom:r.bottom});
+        }
+      }
+      return {left, right, top, bottom, textLines};
+    })""")
+
+
+def assert_option_bounds(rows):
+    previous_bottom = None
+    for index, row in enumerate(rows):
+        lines = row['textLines']
+        checked(bool(lines), f'option {index} has no rendered text')
+        for line in lines:
+            checked(line['top'] >= row['top'] - PIXEL_TOLERANCE
+                    and line['bottom'] <= row['bottom'] + PIXEL_TOLERANCE
+                    and line['left'] >= row['left'] - PIXEL_TOLERANCE
+                    and line['right'] <= row['right'] + PIXEL_TOLERANCE,
+                    f'option {index} text escapes its row: {line}; row={row}')
+        first_top = min(line['top'] for line in lines)
+        last_bottom = max(line['bottom'] for line in lines)
+        checked(min(first_top - row['top'], row['bottom'] - last_bottom) >= MIN_ROW_INSET,
+                f'option {index} fills its row edge to edge: text {first_top}-{last_bottom}; row={row}')
+        if previous_bottom is not None:
+            checked(first_top >= previous_bottom - PIXEL_TOLERANCE,
+                    f'adjacent option text overlaps at {index}: {first_top} < {previous_bottom}')
+        previous_bottom = last_bottom
 
 
 def selected_geometry(select):
@@ -129,7 +176,7 @@ def test_model_picker_height(page, context, server, artifacts, report, locale, d
         query = parse_qs(urlsplit(response.url).query, keep_blank_values=True)
         checked(query == {'page': ['1'], 'page_size': ['50']}, f'unexpected model lookup: {query}')
         report['evidence'].append({'layer': 'request', 'method': 'GET', 'path': MODELS,
-                                   'query': query, 'status': 200, 'candidates': [expected]})
+                                   'query': query, 'status': 200, 'candidates': [expected, second_expected]})
 
         control = page.locator('#model_id')
         select = page.locator('[data-model-picker]').filter(has=control)
@@ -142,11 +189,21 @@ def test_model_picker_height(page, context, server, artifacts, report, locale, d
         controls = control.get_attribute('aria-controls')
         checked(bool(controls), 'model picker has no associated popup')
         popup = page.locator('[id=' + json.dumps(controls) + ']').locator('..')
-        option = popup.get_by_role('option').filter(has_text=data['name'])
+        options = popup.get_by_role('option')
+        expect(options).to_have_count(2)
+        option = options.filter(has_text=data['name'])
         expect(option).to_have_count(1)
         expect(option.get_by_text(data['name'], exact=True)).to_be_visible()
         expect(option.get_by_text(revision, exact=True)).to_be_visible()
         expect(option.get_by_text(no_files, exact=True)).to_be_visible()
+        # Two models can differ only in the end of their names (-FP8, -AWQ).
+        name = option.get_by_text(data['name'], exact=True).evaluate(
+            'el => ({shown: el.clientWidth || el.getBoundingClientRect().width, full: el.scrollWidth})')
+        checked(name['full'] <= name['shown'] + PIXEL_TOLERANCE, f'option name loses its end: {name}')
+        rows = option_geometry(options)
+        layout = {'viewport': [width, height], 'empty_height': empty_height, 'options': rows}
+        report['layouts'].append(layout)
+        assert_option_bounds(rows)
         # 5.6: the arrow keys are required to move the active candidate, not merely to open the popup.
         # The active option is read from the popup's own active class, which is what the control
         # highlights and what Enter would commit - a walk that only opened the menu would pass without
@@ -172,7 +229,7 @@ def test_model_picker_height(page, context, server, artifacts, report, locale, d
         expect(summary.get_by_text(revision, exact=True)).to_be_visible()
         select.scroll_into_view_if_needed()
         geometry = selected_geometry(select)
-        report['layouts'].append({'viewport': [width, height], 'empty_height': empty_height, **geometry})
+        layout.update(geometry)
         assert_single_line(geometry, empty_height)
 
         with page.expect_response(lambda r: r.request.method == 'GET'
@@ -199,7 +256,7 @@ def main():
         helpers=('test/e2e/model_hub_fixture.py', 'test/e2e/model_hub_fixture_setup.py',
                  'test/e2e/image_catalog_runner.py', 'test/e2e/platform_token_read_revoke.py',
                  'ui/src/pages/deploy/ModelPicker.tsx', 'ui/src/pages/deploy/ModelRegistrationDetails.tsx',
-                 'ui/src/theme/tokens.ts', 'ui/src/styles.css'))
+                 'ui/src/theme/layers.css', 'ui/src/theme/tokens.ts', 'ui/src/styles.css'))
 
 
 if __name__ == '__main__':

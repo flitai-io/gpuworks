@@ -20,17 +20,16 @@ var getRow = regexp.MustCompile("^\\|\\s*GET\\s*\\|\\s*`([^`]+)`\\s*\\|\\s*(.*?)
 // writeRow is a non-GET row of the same tables.
 var writeRow = regexp.MustCompile("^\\|\\s*(POST|PUT|PATCH|DELETE)\\s*\\|\\s*`([^`]+)`\\s*\\|\\s*(.*?)\\s*\\|\\s*[^|]*\\|\\s*$")
 
-// referenceDocs reads the GET rows, keyed by normalized path, and the
-// non-GET rows, keyed "METHOD normalized path", of docs/reference/api.md.
-func referenceDocs(t *testing.T) (map[string]string, map[string]string) {
+// referenceDocs reads the GET rows, keyed by normalized path, and the POST and
+// other rows, keyed "METHOD normalized path", of docs/reference/api.md.
+func referenceDocs(t *testing.T) (gets, posts, writes map[string]string) {
 	t.Helper()
-	writes := map[string]string{}
+	gets, posts, writes = map[string]string{}, map[string]string{}, map[string]string{}
 	f, err := os.Open("../../../docs/reference/api.md")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer f.Close()
-	out := map[string]string{}
 	scan := bufio.NewScanner(f)
 	scan.Buffer(make([]byte, 1<<20), 1<<20)
 	generated := false
@@ -51,7 +50,11 @@ func referenceDocs(t *testing.T) (map[string]string, map[string]string) {
 		line := strings.ReplaceAll(scan.Text(), `\|`, "\x00")
 		if w := writeRow.FindStringSubmatch(line); w != nil {
 			if key := normalizeRoute(w[2]); strings.HasPrefix(key, "/api/v1/") {
-				writes[w[1]+" "+key] = strings.ReplaceAll(w[3], "\x00", "|")
+				of := writes
+				if w[1] == "POST" {
+					of = posts
+				}
+				of[w[1]+" "+key] = strings.ReplaceAll(w[3], "\x00", "|")
 			}
 			continue
 		}
@@ -63,19 +66,19 @@ func referenceDocs(t *testing.T) (map[string]string, map[string]string) {
 		if !strings.HasPrefix(key, "/api/v1/") {
 			continue
 		}
-		out[key] = strings.ReplaceAll(m[2], "\x00", "|")
+		gets[key] = strings.ReplaceAll(m[2], "\x00", "|")
 	}
 	if err := scan.Err(); err != nil {
 		t.Fatal(err)
 	}
-	return out, writes
+	return gets, posts, writes
 }
 
 // The assistant's route catalog is the API reference's own wording, so a
 // route documented for people is documented for the assistant too.
 func TestRouteDocsMatchAPIReference(t *testing.T) {
-	want, wantWrites := referenceDocs(t)
-	if len(want) < 80 || len(wantWrites) < 80 {
+	want, wantPosts, wantWrites := referenceDocs(t)
+	if len(want) < 80 || len(wantPosts) < 80 || len(wantWrites) < 80 {
 		t.Fatalf("read only %d GET rows from docs/reference/api.md; the row format changed", len(want))
 	}
 	if *updateRouteDocs {
@@ -109,24 +112,22 @@ func TestRouteDocsMatchAPIReference(t *testing.T) {
 			}
 		}
 		writeFile("apidocs_gen.go", "routeDocs", want)
+		writeFile("apidocs_posts_gen.go", "postRouteDocs", wantPosts)
 		writeFile("apidocs_writes_gen.go", "writeRouteDocs", wantWrites)
 		return
 	}
-	for k, v := range want {
-		if routeDocs[k] != v {
-			t.Fatalf("apidocs_gen.go is out of date with docs/reference/api.md at %s; regenerate: make api-docs", k)
+	for _, file := range []struct {
+		name       string
+		have, want map[string]string
+	}{{"apidocs_gen.go", routeDocs, want}, {"apidocs_posts_gen.go", postRouteDocs, wantPosts}, {"apidocs_writes_gen.go", writeRouteDocs, wantWrites}} {
+		for k, v := range file.want {
+			if file.have[k] != v {
+				t.Fatalf("%s is out of date with docs/reference/api.md at %s; regenerate: make api-docs", file.name, k)
+			}
 		}
-	}
-	if len(routeDocs) != len(want) {
-		t.Fatalf("apidocs_gen.go has %d routes, docs/reference/api.md %d; regenerate: make api-docs", len(routeDocs), len(want))
-	}
-	for k, v := range wantWrites {
-		if writeRouteDocs[k] != v {
-			t.Fatalf("apidocs_gen.go is out of date with docs/reference/api.md at %s; regenerate: make api-docs", k)
+		if len(file.have) != len(file.want) {
+			t.Fatalf("%s has %d routes, docs/reference/api.md %d; regenerate: make api-docs", file.name, len(file.have), len(file.want))
 		}
-	}
-	if len(writeRouteDocs) != len(wantWrites) {
-		t.Fatalf("apidocs_gen.go has %d write routes, docs/reference/api.md %d; regenerate: make api-docs", len(writeRouteDocs), len(wantWrites))
 	}
 }
 

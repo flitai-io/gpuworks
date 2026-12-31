@@ -2,7 +2,7 @@
 .net-topo {
   --topo-primary: var(--brand);
   --topo-primary-hover: var(--brand-hover);
-  --topo-primary-soft: var(--info-surface);
+  --topo-primary-soft: var(--brand-soft);
   --topo-ink: var(--fg-default);
   --topo-text: var(--fg-muted);
   --topo-muted: var(--fg-subtle);

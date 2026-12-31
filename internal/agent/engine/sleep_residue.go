@@ -193,11 +193,16 @@ func (e *Engine) cardsHaveSingleProcess(ctx context.Context, spec proto.Instance
 	if err != nil {
 		return nil, false
 	}
-	procs, err := lister.ComputeProcesses(ctx)
+	listed, err := gpu.ReadComputeProcesses(ctx, lister)
 	if err != nil {
 		e.log.Debug("sleep residue not measured: compute processes unavailable", "uuid", spec.UUID, "err", err)
 		return nil, false
 	}
+	if listed.Partial {
+		e.log.Debug("sleep residue not measured: compute process list is partial", "uuid", spec.UUID)
+		return nil, false
+	}
+	procs := listed.Processes
 	for _, p := range procs {
 		// A process row the listing could not tie to an address or a device
 		// index might be on one of this instance's cards, yet no card can

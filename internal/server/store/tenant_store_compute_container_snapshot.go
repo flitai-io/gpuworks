@@ -23,19 +23,43 @@ const (
 )
 
 // requestComputeContainerSnapshot is the write of the method of that name.
-func (t *TenantStore) requestComputeContainerSnapshot(by *Audit, id, name string) (ccrow.ComputeContainer, error) {
+func (t *TenantStore) requestComputeContainerSnapshot(by *Audit, id, name string, most int) (ccrow.ComputeContainer, error) {
 	return t.changeComputeContainer(by, id, func(tx *gorm.DB, row *ComputeContainer) (computeContainerChange, error) {
-		savable := []string{proto.ComputeContainerRunning, proto.ComputeContainerStopped}
-		if !row.Created || row.Desired == proto.ComputeContainerDesiredDeleted || !slices.Contains(savable, row.State) ||
-			row.SnapshotState == proto.ComputeContainerSnapshotRunning {
-			return unchanged, ccrow.ErrState
-		}
-		row.SnapshotSeq++
-		row.SnapshotName, row.SnapshotState = name, proto.ComputeContainerSnapshotRunning
-		row.SnapshotCode, row.SnapshotMessage, row.SnapshotSizeBytes = "", "", 0
-		row.UpdatedAt = time.Now().UTC()
-		return bodyChanged, t.saveComputeContainer(tx, row)
+		return bodyChanged, t.saveSystemDisk(tx, row, name, most)
 	})
+}
+
+// saveSystemDisk asks for row's container to be saved as the image name.
+func (t *TenantStore) saveSystemDisk(tx *gorm.DB, row *ComputeContainer, name string, most int) error {
+	savable := []string{proto.ComputeContainerRunning, proto.ComputeContainerStopped}
+	if !row.Created || row.Desired == proto.ComputeContainerDesiredDeleted || !slices.Contains(savable, row.State) ||
+		row.SnapshotState == proto.ComputeContainerSnapshotRunning {
+		return ccrow.ErrState
+	}
+	if err := settled(tx, row.ID); err != nil {
+		return err
+	}
+	if err := t.savedImagesLeft(tx, row.UserID, most); err != nil {
+		return err
+	}
+	row.SnapshotSeq++
+	row.SnapshotName, row.SnapshotState = name, proto.ComputeContainerSnapshotRunning
+	row.SnapshotCode, row.SnapshotMessage, row.SnapshotSizeBytes = "", "", 0
+	row.UpdatedAt = time.Now().UTC()
+	return t.saveComputeContainer(tx, row)
+}
+
+// savedImagesLeft refuses account userID one more saved image when it keeps
+// most (0: no limit), those being saved now included.
+func (t *TenantStore) savedImagesLeft(tx *gorm.DB, userID uint, most int) error {
+	var kept, saving int64
+	if err := t.savedImages(t.mark(tx)).Where("user_id = ? AND NOT deleting", userID).Count(&kept).Error; err != nil {
+		return err
+	}
+	if err := t.computeContainers(t.mark(tx)).Where("user_id = ? AND snapshot_state = ?", userID, proto.ComputeContainerSnapshotRunning).Count(&saving).Error; err != nil {
+		return err
+	}
+	return oneMore(ccrow.QuotaSavedImages, int(kept+saving), most)
 }
 
 // applySnapshotOutcome records on row the outcome of the snapshot it asked
@@ -78,35 +102,4 @@ func (t *TenantStore) registerSavedImage(tx *gorm.DB, row *ComputeContainer, r *
 	}
 	return ref, t.mark(tx).Create(&ComputeContainerImage{ImageID: image.ID, TenantID: t.id, UserID: row.UserID,
 		ComputeContainerID: row.ID, CreatedAt: time.Now().UTC()}).Error
-}
-
-// SavedImages are the images saved from the tenant's compute containers.
-func (t *TenantStore) SavedImages() ([]ccrow.SavedImage, error) {
-	var rows []ComputeContainerImage
-	if err := t.mark(t.reader()).Where("tenant_id = ?", t.id).Order("image_id").Find(&rows).Error; err != nil {
-		return nil, err
-	}
-	ids := make([]uint, len(rows))
-	for i, row := range rows {
-		ids[i] = row.ImageID
-	}
-	refs := map[uint]string{}
-	err := inChunks(ids, func(chunk []uint) error {
-		var images []Image
-		err := t.reader().Select("id", "image_ref").Where("id IN ?", chunk).Find(&images).Error
-		for _, image := range images {
-			refs[image.ID] = image.ImageRef
-		}
-		return err
-	})
-	if err != nil {
-		return nil, err
-	}
-	var out []ccrow.SavedImage
-	for _, row := range rows {
-		if ref, ok := refs[row.ImageID]; ok { // else deleted since
-			out = append(out, ccrow.SavedImage{ImageID: row.ImageID, UserID: row.UserID, Ref: ref})
-		}
-	}
-	return out, nil
 }

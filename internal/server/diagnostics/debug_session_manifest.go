@@ -1,7 +1,6 @@
 package diagnostics
 
 import (
-	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -24,10 +23,12 @@ func (m *Manager) sessionFromRecord(rec SessionRecord) DebugSession {
 		EndedAt:   rec.EndedAt,
 		Nodes:     []NodeDebug{},
 	}
-	manifest, ok := m.readSessionManifest(rec.ID)
-	if !ok {
+	manifest, err := m.readSession(rec.ID)
+	if err != nil {
+		out.RecordOnly = true
 		return out
 	}
+	out.DownloadAvailable = !out.Open && manifest.downloadableAt(m.now())
 	out.MaxBytes = manifest.MaxBytes
 	out.DeploymentIDs = manifest.DeploymentIDs
 	out.NodeUUIDs = manifest.NodeUUIDs
@@ -46,31 +47,12 @@ func (m *Manager) sessionFromRecord(rec SessionRecord) DebugSession {
 	return out
 }
 
-// readSessionManifest reads the on-disk session.json for id if present locally.
-func (m *Manager) readSessionManifest(id string) (DebugSession, bool) {
-	if !validID(id) {
-		return DebugSession{}, false
-	}
-	raw, err := os.ReadFile(filepath.Join(m.DebugDir(), id, "session.json"))
-	if err != nil {
-		return DebugSession{}, false
-	}
-	var s DebugSession
-	if json.Unmarshal(raw, &s) != nil {
-		return DebugSession{}, false
-	}
-	if s.ID != "" && s.ID != id {
-		return DebugSession{}, false
-	}
-	return s, true
-}
-
 // repairSessionManifest closes a local session.json left open by a process
 // that stopped before it could write its final manifest, refreshing its
 // counters from the files on disk.
 func (m *Manager) repairSessionManifest(id string, reason EndReason, endedAt time.Time) {
-	manifest, ok := m.readSessionManifest(id)
-	if !ok || !manifest.Open {
+	manifest, err := m.readSession(id)
+	if err != nil || !manifest.Open {
 		return
 	}
 	logBytes, reqBytes, reqCount := m.measureSessionDiskUsage(id)

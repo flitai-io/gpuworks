@@ -6,10 +6,16 @@ import { useEffect, useMemo, useState, type CSSProperties } from "react";
 import { useTranslation } from "react-i18next";
 import ReactCrop, { type PercentCrop } from "react-image-crop";
 import { FULL_CROP, LogoError, prepareLogo, squareCrop, type LogoCrop } from "../../brandingLogo";
+import type { ColorMode } from "../../theme/colorMode";
+import { themeTokens } from "../../theme/themeTokens";
 import { LOGO_BOX } from "../../branding";
 import { Notice } from "../../ui-kit/Notice";
 
-
+/** The logo's target surface is independent of the administrator's theme. */
+export function logoSurface(mode: ColorMode) {
+  const tokens = themeTokens[mode];
+  return { backgroundColor: tokens["surface-base"], borderColor: tokens.border, color: tokens["fg-default"], "--logo-checker": tokens.border } as CSSProperties;
+}
 
 const toPercent = (crop: LogoCrop): PercentCrop => ({
   unit: "%", x: crop.x * 100, y: crop.y * 100, width: crop.width * 100, height: crop.height * 100,
@@ -21,6 +27,7 @@ const toFraction = (crop: PercentCrop): LogoCrop => ({
 export interface LogoCropModalProps {
   /** The picked image; the dialog is open while it is set. */
   file: File | null;
+  mode?: ColorMode;
   onCancel: () => void;
   /** Receives the cropped, compressed logo as a data: URL. */
   onConfirm: (logo: string) => void;
@@ -33,7 +40,7 @@ export interface LogoCropModalProps {
  * selection starts as the whole image; "square" snaps it to the largest
  * centered square and keeps it square while it is moved or resized.
  */
-export default function LogoCropModal({ file, onCancel, onConfirm, prepare = prepareLogo }: LogoCropModalProps) {
+export default function LogoCropModal({ file, mode = "light", onCancel, onConfirm, prepare = prepareLogo }: LogoCropModalProps) {
   const { t } = useTranslation("settings");
   const { t: tCommon } = useTranslation("common");
   const [crop, setCrop] = useState<PercentCrop>(toPercent(FULL_CROP));
@@ -76,7 +83,7 @@ export default function LogoCropModal({ file, onCancel, onConfirm, prepare = pre
         <div className="flex flex-col gap-3" style={{ width: "100%" }}>
           <span className="text-fg-muted">{t("branding.crop.help")}</span>
           {unreadable && <Notice tone="danger" role="alert" title={t("branding.logoError.unreadable")} />}
-          <div className="logo-crop-stage">
+          <div className="logo-crop-stage" data-logo-mode={mode} style={logoSurface(mode)}>
             {url && (
               <ReactCrop
                 crop={crop}
@@ -119,7 +126,7 @@ export default function LogoCropModal({ file, onCancel, onConfirm, prepare = pre
             </label>
             <div className="flex items-center gap-2">
               <span className="text-fg-muted">{t("branding.crop.preview")}</span>
-              <span className="logo-crop-preview" data-testid="logo-crop-preview">
+              <span className="logo-crop-preview" data-logo-mode={mode} style={logoSurface(mode)} data-testid="logo-crop-preview">
                 {url && size && <span style={previewStyle(url, crop, size)} />}
               </span>
             </div>

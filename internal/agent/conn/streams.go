@@ -14,6 +14,7 @@ import (
 	"github.com/libp2p/go-yamux/v5"
 
 	"gpuworks.ai/gpuworks/internal/agent/terminal"
+	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -66,6 +67,8 @@ func (c *Conn) handleStream(ctx context.Context, stream *yamux.Stream) {
 		c.handleImageWrite(ctx, hdr.Dst, hdr.Ref, stream)
 	case proto.StreamLargeFileRead:
 		c.handleLargeFileRead(ctx, hdr.Dst, stream)
+	case proto.StreamRollingDebugRead:
+		c.handleRollingDebug(ctx, hdr, stream)
 	case proto.StreamDiagnosticsRead:
 		c.handleDiagnosticsRead(ctx, hdr.Ref, stream)
 	case proto.StreamAgentUpgrade:
@@ -98,7 +101,7 @@ func (c *Conn) handleTunnel(dst string, stream *yamux.Stream) {
 		return
 	}
 	var diag *tunnelDiagnostics
-	if debug {
+	if debug && debuglog.Detailed(context.Background(), c.log) {
 		diag = &tunnelDiagnostics{log: c.log, dst: dst, uploadDone: make(chan struct{})}
 	}
 	// The request body commonly reaches EOF long before a non-streaming
@@ -107,8 +110,14 @@ func (c *Conn) handleTunnel(dst string, stream *yamux.Stream) {
 	go func() {
 		if diag != nil {
 			defer close(diag.uploadDone)
+			diag.forward(local, stream, "tunnel", "engine")
+		} else {
+			n, err := io.Copy(local, stream)
+			// Closing both endpoints after the response unblocks a still-open upload.
+			if debug && err != nil && err != yamux.ErrStreamReset && !errors.Is(err, net.ErrClosed) {
+				c.log.Debug("tunnel copy ended", "dst", dst, "direction", "tunnel_to_engine", "bytes", n, "err", err)
+			}
 		}
-		diag.forward(local, stream, "tunnel", "engine")
 		if half, ok := local.(interface{ CloseWrite() error }); ok {
 			if err := half.CloseWrite(); err != nil && diag != nil {
 				if diag.closing.Load() && errors.Is(err, net.ErrClosed) {
@@ -118,7 +127,17 @@ func (c *Conn) handleTunnel(dst string, stream *yamux.Stream) {
 			}
 		}
 	}()
-	diag.forward(stream, local, "engine", "tunnel")
+	if diag != nil {
+		diag.forward(stream, local, "engine", "tunnel")
+	} else {
+		n, copyErr := io.Copy(stream, local)
+		if debug && (copyErr != nil || n == 0) {
+			if copyErr == nil {
+				copyErr = io.EOF
+			}
+			c.log.Debug("tunnel copy ended", "dst", dst, "direction", "engine_to_tunnel", "bytes", n, "err", copyErr)
+		}
+	}
 	// Closing both endpoints unblocks an upload waiting in Read or Write.
 	if diag != nil {
 		diag.closing.Store(true)
@@ -138,10 +157,6 @@ type tunnelDiagnostics struct {
 }
 
 func (d *tunnelDiagnostics) forward(dst io.Writer, src io.Reader, readSide, writeSide string) {
-	if d == nil {
-		_, _ = io.Copy(dst, src)
-		return
-	}
 	writer := tunnelWriter{Writer: dst}
 	n, err := io.Copy(&writer, struct{ io.Reader }{src})
 	if err == nil {
@@ -215,7 +230,24 @@ func (c *Conn) handleLogtail(ctx context.Context, ref string, stream *yamux.Stre
 func (c *Conn) handleTerminal(hdr proto.StreamHeader, stream *yamux.Stream) {
 	defer stream.Close()
 
-	if hdr.Target == proto.TermTargetContainer {
+	target := hdr.Target
+	if target == "" {
+		target = proto.TermTargetHost
+	}
+	var cancelCh <-chan string
+	if c.termPolicy != nil {
+		var untrack func()
+		var ok bool
+		cancelCh, untrack, ok = c.termPolicy.Track(target)
+		if !ok {
+			c.log.Warn("terminal session refused by local node policy", "target", target)
+			termFail(stream, proto.TermExitDisabledOnNode)
+			return
+		}
+		defer untrack()
+	}
+
+	if target == proto.TermTargetContainer {
 		prepareCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		argv, closeSession, err := c.containerTerminal(prepareCtx, hdr.Ref)
 		cancel()
@@ -225,7 +257,7 @@ func (c *Conn) handleTerminal(hdr proto.StreamHeader, stream *yamux.Stream) {
 		}
 		spec := terminal.Spec{
 			Rows: hdr.Rows, Cols: hdr.Cols, Grace: time.Duration(hdr.GraceSec) * time.Second, Argv: argv,
-			Dir: "/",
+			Dir: "/", Cancel: cancelCh,
 		}
 		if closeSession != nil {
 			spec.Cleanup = func() error {
@@ -247,9 +279,10 @@ func (c *Conn) handleTerminal(hdr proto.StreamHeader, stream *yamux.Stream) {
 		return
 	}
 	err := terminal.Serve(stream, terminal.Spec{
-		Rows:  hdr.Rows,
-		Cols:  hdr.Cols,
-		Grace: time.Duration(hdr.GraceSec) * time.Second,
+		Rows:   hdr.Rows,
+		Cols:   hdr.Cols,
+		Grace:  time.Duration(hdr.GraceSec) * time.Second,
+		Cancel: cancelCh,
 	})
 	if err != nil {
 		c.log.Warn("terminal session failed", "err", err)
@@ -423,4 +456,24 @@ func readLine(r io.Reader) ([]byte, error) {
 			return nil, err
 		}
 	}
+}
+
+func (c *Conn) handleRollingDebug(ctx context.Context, hdr proto.StreamHeader, stream *yamux.Stream) {
+	if c.rollingDebug == nil || hdr.FromUnixNano <= 0 || hdr.ToUnixNano < hdr.FromUnixNano {
+		_ = stream.Reset()
+		return
+	}
+	limit := hdr.MaxBytes
+	if limit == 0 {
+		limit = proto.DebugMaxAgentMiB << 20
+	}
+	cut, err := c.rollingDebug.WriteRecentLogs(ctx, time.Unix(0, hdr.FromUnixNano), time.Unix(0, hdr.ToUnixNano), stream, min(limit, proto.DebugMaxAgentMiB<<20))
+	if err == nil && cut && hdr.MaxBytes > 0 {
+		_, err = stream.Write([]byte{proto.RollingDebugTruncated})
+	}
+	if err != nil {
+		_ = stream.Reset()
+		return
+	}
+	_ = stream.Close()
 }

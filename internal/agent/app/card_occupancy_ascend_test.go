@@ -178,10 +178,8 @@ func TestAnAddresslessProcessWithoutAnNPUIsReportedNowhere(t *testing.T) {
 
 // partial reading with nothing of ours on the card: both holders are still
 // reported, but the tool's unknown figure stays unknown. The report cannot
-// pretend the first holder still holds its last 8 GiB here: readSharedCard is
-// the only path that carries a known holder's bytes forward, and with zero
-// platform slots this card never takes that path. Keeping the unknown figure
-// is what stops the server admitting a shared partition on stale bytes
+// carry forward the first holder's last 8 GiB on a card with no platform
+// slots. The unknown amount prevents admitting a partition on stale bytes
 // (store/card_foreign.go ForeignBytes).
 func TestUBOwnedAscendCardPartialMemoryStillReportsHolders(t *testing.T) {
 	n := occupancyNode(t, twoUBOwnedCards(), []gpu.ComputeProcess{
@@ -207,9 +205,8 @@ func TestUBOwnedAscendCardPartialMemoryStillReportsHolders(t *testing.T) {
 	}
 }
 
-// With a platform partition on the card, readSharedCard is the path that
-// reads the holders, and an unknown figure is filled in from the last one that
-// was known.
+// On a shared card a complete list can omit the memory figure for a
+// known foreign holder. ADR 0068 keeps the last known amount in this case.
 func TestUBOwnedAscendCardSharedWithAPartitionCarriesKnownMemoryForward(t *testing.T) {
 	const ident = "uuid:ascend-0"
 	n := occupancyNode(t, twoUBOwnedCards(), []gpu.ComputeProcess{

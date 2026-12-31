@@ -566,3 +566,9 @@ test("tapping the folded node list shows each node and replica count", async () 
   fireEvent.click(await screen.findByLabelText(all));
   assert.equal((await screen.findByRole("tooltip")).textContent, all);
 });
+
+test("the deployments list renders directly on the page without a Card wrapper clipping its search box", async () => {
+  renderPage(fakeServer(fleet.slice(0, 2)).serve);
+  const search = await screen.findByRole("search");
+  assert.equal(search.closest('[data-slot="card"]') === null, true);
+});

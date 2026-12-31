@@ -29,6 +29,8 @@ const (
 	WarningImageOverrideIncompatible       = "IMAGE_OVERRIDE_INCOMPATIBLE"
 	WarningImageEngineDefaultIncompatible  = "IMAGE_ENGINE_DEFAULT_INCOMPATIBLE"
 	WarningImageOverrideUnverified         = "IMAGE_OVERRIDE_UNVERIFIED"
+	WarningImageParserUnsupported          = "IMAGE_PARSER_UNSUPPORTED"
+	WarningReasoningParserTokensUnverified = "REASONING_PARSER_TOKENS_UNVERIFIED"
 	WarningImageDigestUnverified           = "IMAGE_DIGEST_UNVERIFIED"
 	WarningImageCatalogNoMatch             = "IMAGE_CATALOG_NO_MATCH"
 	WarningImageCatalogUnavailable         = "IMAGE_CATALOG_UNAVAILABLE"

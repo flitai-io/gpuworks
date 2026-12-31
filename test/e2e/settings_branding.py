@@ -13,7 +13,6 @@ private database/logs for scoped diagnosis (seven days).
 from __future__ import annotations
 
 import argparse
-import base64
 from datetime import datetime, timezone
 import json
 import os
@@ -25,15 +24,20 @@ import traceback
 from urllib.parse import urlsplit
 import uuid
 
-from playwright.sync_api import TimeoutError as PlaywrightTimeout, expect, sync_playwright
+from playwright.sync_api import expect, sync_playwright
 from local_browser_fixture import Artifacts, LocalServer, ROOT, digest
 from platform_token_read_revoke import button, check
 from settings_branding_fixture import watch_public_page
-from settings_branding_inventory import exercise_branding_conflict, exercise_branding_field_inventory
+from settings_branding_inventory import (
+    BRANDING, login, check_logo_reload, branding_doc, check_branding_options, exercise_appearance, exercise_description,
+    exercise_branding_conflict, exercise_branding_field_inventory, exercise_branding_name_keyboard,
+)
+from settings_branding_logos import (
+    exercise_branding_single_field, exercise_logo_draft, expect_pair, check_public_logo,
+)
 
 CONTRACT = "gpuworks/settings/branding"
 CASE = "设置 / 品牌外观 / 文字与图标保存、刷新回读、登录页与浏览器标题生效"
-BRANDING = "/api/v1/branding"
 
 
 def strings(locale):
@@ -43,178 +47,19 @@ def strings(locale):
     return settings, auth, common
 
 
-def branding_doc(response, label):
-    check(response.status == 200, f"{label} branding HTTP {response.status}")
-    return response.json()
-
-
-def _box(locator):
-    return locator.evaluate("""element => {
-        const rect = element.getBoundingClientRect();
-        return {left: rect.left, top: rect.top, right: rect.right, bottom: rect.bottom,
-                width: rect.width, height: rect.height};
-    }""")
-
-
-def _separated(first, second):
-    return (first["right"] <= second["left"] or second["right"] <= first["left"]
-            or first["bottom"] <= second["top"] or second["bottom"] <= first["top"])
-
-
-def exercise_branding_name_keyboard(page, card, branding, product_input, title_input,
-                                    description_input, save_button, patches):
-    """Product-name count, Tab through the three fields, Enter sends no PATCH."""
-    item = product_input.locator("..")
-    expect(item.get_by_text("0 / 32", exact=True)).to_have_text("0 / 32", timeout=12000)
-    card.scroll_into_view_if_needed()
-    view = page.viewport_size
-    check(view == {"width": 1440, "height": 900}, f"viewport {view}")
-    for locator in (product_input, title_input, description_input, save_button):
-        expect(locator).to_be_in_viewport(ratio=1)
-    product_box, save_box = _box(product_input), _box(save_button)
-    check(product_box["width"] > 0 and save_box["width"] > 0, "product name or Save has no box")
-    check(_separated(product_box, save_box), "product name overlaps Save")
-    upload = card.get_by_role(
-        "button", name=re.compile(re.escape(branding["uploadLogo"])))
-    upload.focus()
-    expect(upload).to_be_focused()
-    upload.press("Tab")
-    help_button = card.get_by_text(branding["logoHint"], exact=True).get_by_role("button")
-    expect(help_button).to_be_focused()
-    expect(page.get_by_role("tooltip")).to_have_text(branding["logoHelp"])
-    help_button.press("Tab")
-    expect(product_input).to_be_focused()
-    product_input.press("Tab")
-    expect(title_input).to_be_focused()
-    title_input.press("Tab")
-    expect(description_input).to_be_focused()
-    save_button.focus()
-    expect(save_button).to_be_focused()
-    product_input.focus()
-    expect(product_input).to_be_focused()
-    before = len(patches)
-    submitted = False
-    try:
-        with page.expect_request(lambda request: urlsplit(request.url).path == BRANDING
-                                  and request.method == "PATCH", timeout=1000):
-            product_input.press("Enter")
-        submitted = True
-    except PlaywrightTimeout:
-        submitted = False
-    check(not submitted, "Enter in the product name submitted branding")
-    expect(product_input).to_have_value("")
-    check(len(patches) == before, "Enter recorded a branding PATCH")
-    return {"count": "0 / 32",
-            "tab": ["upload", "product name", "header title", "sign-in text"],
-            "save_focused": True, "enter_submitted": False, "viewport": view,
-            "overlaps_save": False}
-
-
-def _svg(fill):
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">'
-            f'<rect width="32" height="32" fill="{fill}"/></svg>').encode()
-
-
-def _logo_url(raw):
-    return "data:image/svg+xml;base64," + base64.b64encode(raw).decode()
-
-
-def exercise_branding_single_field(page, card, branding, field_input, click_save, server_base):
-    """Change one stored branding field at a time, then return the card to empty."""
-    name_a, name_b, description = "AlphaName", "BetaName", "Sign-in line"
-    empty = {"product_name": "", "console_title": "", "login_description": "", "logo": ""}
-    expect(card.get_by_role("switch")).to_have_count(0, timeout=12000)
-    expect(card.locator("input[type=file]")).to_have_count(1, timeout=12000)
-    name = field_input(branding["productName"])
-    title = field_input(branding["consoleTitle"])
-    sign_in = field_input(branding["loginDescription"], "textarea")
-
-    def save_exact(body, label):
-        with page.expect_response(lambda response: urlsplit(response.url).path == BRANDING
-                                  and response.request.method == "PATCH") as saved:
-            click_save()
-        check(saved.value.status == 200, f"{label} HTTP {saved.value.status}")
-        sent = saved.value.request.post_data_json
-        check(sent == body, f"{label} body differs")
-        stored = branding_doc(page.request.get(server_base + BRANDING), label)
-        check(stored == body, f"{label} independent GET differs")
-        return stored
-
-    name.fill(name_a)
-    save_exact({**empty, "product_name": name_a}, "product name A")
-    expect(title).to_have_value("")
-    expect(sign_in).to_have_value("")
-    name.fill(name_b)
-    save_exact({**empty, "product_name": name_b}, "product name B")
-    expect(title).to_have_value("")
-    expect(sign_in).to_have_value("")
-    sign_in.fill(description)
-    save_exact({**empty, "product_name": name_b, "login_description": description},
-               "sign-in text set")
-    expect(name).to_have_value(name_b)
-    expect(title).to_have_value("")
-    sign_in.fill("")
-    save_exact({**empty, "product_name": name_b}, "sign-in text cleared")
-    expect(title).to_have_value("")
-
-    def accept_logo(raw, data_url):
-        upload = card.locator("input[type='file']")
-        expect(upload).to_have_count(1, timeout=12000)
-        upload.set_input_files({"name": "logo.svg", "mimeType": "image/svg+xml", "buffer": raw})
-        crop = page.get_by_role("dialog").last
-        expect(crop.get_by_text(branding["crop"]["title"], exact=True)).to_be_visible()
-        confirm = button(crop, branding["crop"]["confirm"])
-        expect(confirm).to_be_enabled(timeout=15000)
-        confirm.click()
-        expect(crop).to_be_hidden()
-        expect(card.locator("img.app-brand-logo")).to_have_attribute("src", data_url, timeout=12000)
-
-    logo_a, logo_b = _svg("#112233"), _svg("#445566")
-    url_a, url_b = _logo_url(logo_a), _logo_url(logo_b)
-    accept_logo(logo_a, url_a)
-    save_exact({**empty, "product_name": name_b, "logo": url_a}, "logo A")
-    expect(name).to_have_value(name_b)
-    expect(title).to_have_value("")
-    expect(sign_in).to_have_value("")
-    accept_logo(logo_b, url_b)
-    save_exact({**empty, "product_name": name_b, "logo": url_b}, "logo B")
-    expect(name).to_have_value(name_b)
-    expect(title).to_have_value("")
-    expect(sign_in).to_have_value("")
-    button(card, branding["restoreDefault"]).click()
-    # BrandMark always renders an <img> and falls back to the built-in wordmark,
-    # so "restored" is the fallback src rather than a missing element.
-    expect(card.locator("img.app-brand-logo")).to_have_attribute(
-        "src", "/assets/gpuworks-wordmark.svg")
-    save_exact({**empty, "product_name": name_b}, "logo cleared")
-    expect(title).to_have_value("")
-    expect(sign_in).to_have_value("")
-    name.fill("")
-    save_exact(empty, "single-field restore")
-    return {"switches": 0, "upload_selects": 1, "name_a": name_a, "name_b": name_b,
-            "description_cleared": True, "logo_replaced": True, "logo_cleared": True}
-
-
 # Contract: gpuworks/settings/branding
 # Mainline: 独立 server/SQLite → 登录页默认品牌 → 设置页拒绝非图片文件
-#           → 裁切弹窗确认后接受 SVG → 保存产品名/标题/登录文案/图标
+#           → 验证浅深 Logo 草稿、回退和离开恢复 → 裁切弹窗确认后接受 SVG → 保存产品名/标题/登录文案/图标
 #           → 产品名保存中文、英文、数字和标点；控制字符被拒绝且原值不变
 #           → 控制台标题、标签页与公开登录页生效 → 刷新/独立 GET 回读
 #           → 登录文案中的换行被保存 → 恢复默认并再次核对
 def test_branding(page, context, browser, server, artifacts, report, locale):
     settings, auth, common = strings(locale)
     branding = settings["branding"]
-    # The product has no default header title: consoleTitle defaults to "" and
-    # Brand renders the logo alone with no title span when it is empty. Reading
-    # a defaultConsoleTitle string out of the locale would be inventing a value
-    # the product never shows.
-    default_console_title = ""
+    modes = json.loads((ROOT / "ui/src/i18n/locales" / locale / "colorMode.json").read_text())
     product_name = f"e2e-{report['run_id'][-8:]}-brand"
     console_title = f"e2e-{report['run_id']}-console"
     login_description = f"Signed in to {report['run_id']}\nSecond line"
-    svg = (b'<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32">'
-           b'<rect width="32" height="32" fill="#0076f7"/></svg>')
-    logo = "data:image/svg+xml;base64," + base64.b64encode(svg).decode()
     page_errors, console_errors, bad_responses, patches = [], [], [], []
     authenticated = False
     page.on("pageerror", lambda error: page_errors.append(str(error)))
@@ -243,21 +88,7 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     page.on("response", response_seen)
     page.on("request", request_seen)
 
-    page.goto(server.base + "/login")
-    # With no configured product name the sign-in page shows the built-in logo
-    # and no visible name: ProductName is only rendered once an administrator
-    # has set one. The default name reaches the reader through the logo's alt
-    # text and the document title, so assert it there rather than as body text.
-    expect(page.locator(".auth-brand-panel img.app-brand-logo")).to_have_attribute(
-        "alt", "GPUWorks")
-    page.get_by_role("textbox", name=auth["username"], exact=True).fill("admin")
-    page.get_by_label(auth["password"], exact=True).fill("gpuworks-test-password-2026")
-    with page.expect_response(lambda r: urlsplit(r.url).path == "/api/v1/auth/login"
-                              and r.request.method == "POST") as logged_in:
-        button(page, auth["submit"]).click()
-    check(logged_in.value.status == 200, "browser login failed")
-    for cookie in context.cookies():
-        artifacts.remember(cookie["value"])
+    login(page, server, auth, artifacts)
     held_load = []
 
     def hold_get(route):
@@ -267,7 +98,11 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
         held_load.append(route)
 
     page.route("**" + BRANDING, hold_get)
-    page.goto(server.base + "/settings")
+    with page.expect_request(lambda r: urlsplit(r.url).path == BRANDING and r.method == "GET"):
+        with page.expect_response(lambda r: urlsplit(r.url).path == BRANDING + "/options"
+                                  and r.request.method == "GET") as options_read:
+            page.goto(server.base + "/settings")
+    check_branding_options(options_read.value.json())
     expect(page.get_by_role("heading", name=settings["page"]["title"], exact=True)).to_be_visible()
     authenticated = True
     report["preflight"] = "PASS"
@@ -281,11 +116,6 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     save_button = card.get_by_role("button", name=settings["common"]["save"], exact=True)
     expect(save_button).to_be_disabled()
     check(card.locator("input[type='password']").count() == 0, "branding card echoes a secret")
-    for _ in range(50):
-        if held_load:
-            break
-        page.wait_for_timeout(100)
-    expect(save_button).to_be_disabled()
     check(len(held_load) >= 1, f"branding load did not start ({len(held_load)})")
     for route in held_load:
         route.continue_()
@@ -294,7 +124,7 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
 
     initial = branding_doc(page.request.get(server.base + BRANDING), "initial")
     check(initial == {"product_name": "", "console_title": "",
-                      "login_description": "", "logo": ""},
+                      "login_description": "", "logo": "", "logo_dark": "", "theme_color": "", "theme_mode": ""},
           f"initial branding differs: {initial}")
 
     card = page.locator("#branding")
@@ -319,8 +149,8 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
 
     expect_description_autosize()
     report["branding_name_keyboard"] = exercise_branding_name_keyboard(
-        page, card, branding, product_input, title_input, description_input,
-        save_button, patches)
+        page, card, branding, common, product_input, title_input, description_input,
+        save_button, patches, modes)
     report["branding_inventory"] = exercise_branding_field_inventory(
         card, branding, patches, {
             "productName": "GPUWorks",
@@ -333,13 +163,18 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
         # the button re-renders into its loading state.
         target = card.get_by_role("button", name=settings["common"]["save"], exact=True)
         expect(target).to_be_enabled()
+        target.scroll_into_view_if_needed()
         box = target.bounding_box()
         check(box is not None, "branding save button has no box")
         page.mouse.click(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
 
+    report["last_step"] = "branding-appearance"
+    report["branding_appearance"] = exercise_appearance(
+        page, card, settings, modes, menu, general, server.base, BRANDING, patches, click_save)
+
     report["last_step"] = "branding-conflict"
     report["branding_conflict"] = exercise_branding_conflict(
-        page, card, branding, server.base, BRANDING, patches, click_save, default_console_title)
+        page, card, settings, modes, server, auth, artifacts, browser, locale, patches, click_save)
 
     # 2.4: one saved value covers Chinese, English, a digit and punctuation.
     # A following control character is forbidden on the single-line name.
@@ -386,7 +221,7 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     check(kept_name["product_name"] == mixed_name
           and kept_name["console_title"] == ""
           and kept_name["login_description"] == ""
-          and kept_name["logo"] == "",
+          and kept_name["logo"] == kept_name["logo_dark"] == "",
           f"the forbidden name changed stored branding: {kept_name}")
     expect(card.get_by_text(branding["title"], exact=True).first).to_be_visible(timeout=12000)
     expect(page.get_by_role("dialog")).to_have_count(0)
@@ -430,45 +265,19 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
                             "buffer": b"not an image"})
     expect(page.get_by_text(branding["logoError"]["notImage"], exact=True).first).to_be_visible()
     check(len(patches) == patches_before_logo, "a rejected logo submitted branding")
-    upload.set_input_files({"name": "logo.svg", "mimeType": "image/svg+xml", "buffer": svg})
-    crop = page.get_by_role("dialog").last
-    expect(crop.get_by_text(branding["crop"]["title"], exact=True)).to_be_visible()
-    expect(crop.locator(".logo-crop-image")).to_be_visible()
-    expect(crop.get_by_test_id("logo-crop-preview")).to_be_visible()
-    confirm_crop = button(crop, branding["crop"]["confirm"])
-    expect(confirm_crop).to_be_enabled(timeout=15000)
-    confirm_crop.click()
-    expect(crop).to_be_hidden()
-    expect(card.locator("img.app-brand-logo")).to_have_attribute("src", logo)
-    expect(button(card, branding["restoreDefault"])).to_be_visible()
+    report["last_step"] = "logo-preview"
+    logo, logo_dark = exercise_logo_draft(
+        page, card, settings, modes, menu, general, patches, server.base, stored_longest)
     report["branding_inventory"]["restore_after_logo"] = True
     report["last_step"] = "logo-cropped-and-validated"
 
-    # 2.6: paste, keyboard clear, then keyboard editing. The newline in the
-    # typed description is what the later save, reload and GET keep.
-    context.grant_permissions(["clipboard-read", "clipboard-write"])
-    pasted = "粘A1."
-    patches_before_edit = len(patches)
-    page.evaluate("(text) => navigator.clipboard.writeText(text)", pasted)
-    description_input.click()
-    description_input.press("Control+V")
-    expect(description_input).to_have_value(pasted)
-    description_input.press("Control+A")
-    description_input.press("Backspace")
-    expect(description_input).to_have_value("")
-    first_line, second_line = login_description.split("\n", 1)
-    description_input.press_sequentially(first_line)
-    description_input.press("Enter")
-    description_input.press_sequentially(second_line)
-    expect(description_input).to_have_value(login_description)
-    check(len(patches) == patches_before_edit, "editing the login description submitted branding")
-    report["last_step"] = "login-description-edited"
-    report["text_edit"] = {"pasted": pasted, "cleared": True, "keyboard": login_description}
-
+    exercise_description(page, context, description_input, login_description, patches, report)
     product_input.fill(product_name)
     title_input.fill(console_title)
+    card.get_by_role("radio", name=modes["dark"], exact=True).check()
+    card.get_by_role("radio", name=branding["themeColors"]["amber"], exact=True).check()
     expected_body = {"product_name": product_name, "console_title": console_title,
-                     "login_description": login_description, "logo": logo}
+                     "login_description": login_description, "logo": logo, "logo_dark": logo_dark, "theme_color": "amber", "theme_mode": "dark"}
     check({field["request_field"] for field in report["branding_inventory"]["fields"]}
           == set(expected_body),
           "the save body fields are not the inventoried branding fields")
@@ -485,6 +294,10 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     inflight = card.locator('button[aria-busy="true"]')
     expect(inflight).to_have_attribute("aria-busy", "true")
     expect(inflight).to_be_disabled()
+    expect(card.get_by_role("radio", disabled=True)).to_have_count(11)
+    for field in (product_input, title_input, description_input):
+        expect(field).to_be_disabled()
+    expect(card.get_by_role("button", name=common["picker"]["clear"], exact=True, disabled=True)).to_have_count(2)
     inflight.click(force=True)
     product_input.press("Enter")
     check(len(held) == 1, "duplicate create from a second click or Enter while the first request is held")
@@ -499,8 +312,10 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     expect(page.get_by_text(branding["saved"], exact=True).first).to_be_visible()
     expect(page.locator(".app-brand-name").first).to_have_text(console_title)
     check(page.title() == product_name, f"document title is {page.title()!r}")
-    saved_logo = page.locator("img.app-brand-logo").first
-    expect(saved_logo).to_have_attribute("src", logo)
+    expect(page.locator("html")).to_have_attribute("data-theme-color", "amber")
+    saved_logo = page.locator(".app-brand img.app-brand-logo")
+    expect(saved_logo).to_have_attribute("src", logo_dark)
+    expect(page.locator('link[rel~="icon"]')).to_have_attribute("href", logo)
     expect(saved_logo).to_be_visible()
     expect(saved_logo).to_have_js_property("complete", True)
     expect(saved_logo).to_have_js_property("naturalWidth", 32)
@@ -517,12 +332,10 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
         public_page.goto(server.base + "/login")
         expect(public_page.get_by_text(product_name, exact=True).first).to_be_visible()
         expect(public_page.get_by_text(login_description, exact=True)).to_be_visible()
-        public_logo = public_page.locator("img.app-brand-logo").first
-        expect(public_logo).to_have_attribute("src", logo)
-        expect(public_logo).to_be_visible()
-        expect(public_logo).to_have_js_property("complete", True)
-        expect(public_logo).to_have_js_property("naturalWidth", 32)
-        expect(public_logo).to_have_js_property("naturalHeight", 32)
+        expect(public_page.locator("html")).to_have_attribute("data-theme", "dark")
+        expect(public_page.locator("html")).to_have_attribute("data-theme-color", "amber")
+        check_logo_reload(public_page, logo_dark)
+        check_public_logo(public_page, modes, logo, logo_dark)
         check(public_page.title() == product_name,
               f"sign-in document title is {public_page.title()!r}")
     finally:
@@ -536,7 +349,11 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     expect(field_input(branding["consoleTitle"])).to_have_value(console_title)
     expect(field_input(branding["loginDescription"], "textarea")
            ).to_have_value(login_description)
-    expect(card.locator("img.app-brand-logo")).to_have_attribute("src", logo)
+    expect_pair(card, branding, logo, logo_dark)
+    expect(page.locator(".app-brand img")).to_have_attribute("src", logo_dark)
+    expect(page.locator('link[rel~="icon"]')).to_have_attribute("href", logo)
+    expect(card.get_by_role("radio", name=modes["dark"], exact=True)).to_be_checked()
+    expect(page.locator("html")).to_have_attribute("data-theme", "dark")
     persisted = branding_doc(page.request.get(server.base + BRANDING), "persisted")
     check(persisted == expected_body, f"persisted branding differs: {persisted}")
     check("\n" in persisted["login_description"]
@@ -548,16 +365,18 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     field_input(branding["productName"]).fill("")
     field_input(branding["consoleTitle"]).fill("")
     field_input(branding["loginDescription"], "textarea").fill("")
+    card.get_by_role("radio", name=modes["light"], exact=True).check()
+    card.get_by_role("radio", name=branding["themeColors"]["sky"], exact=True).check()
     with page.expect_response(lambda r: urlsplit(r.url).path == BRANDING
                               and r.request.method == "PATCH") as cleared:
         click_save()
     check(cleared.value.status == 200, f"branding clear HTTP {cleared.value.status}")
     check(cleared.value.request.post_data_json == {
-        "product_name": "", "console_title": "", "login_description": "", "logo": ""},
+        "product_name": "", "console_title": "", "login_description": "", "logo": "", "logo_dark": "", "theme_color": "", "theme_mode": ""},
         f"branding clear body differs: {cleared.value.request.post_data_json}")
     cleared_doc = branding_doc(page.request.get(server.base + BRANDING), "cleared")
     check(cleared_doc == {"product_name": "", "console_title": "",
-                          "login_description": "", "logo": ""},
+                          "login_description": "", "logo": "", "logo_dark": "", "theme_color": "", "theme_mode": ""},
           f"branding was not restored: {cleared_doc}")
     expect(page.locator(".app-brand-name")).to_have_count(0)
     check(page.title() == "GPUWorks", f"document title after restore is {page.title()!r}")
@@ -566,6 +385,7 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
     # The built-in brand is a wordmark image, not a lettered mark: the restored
     # state is the fallback wordmark carrying the default product name in alt.
     expect(page.locator("img.app-brand-logo").first).to_have_attribute("alt", "GPUWorks")
+    expect(page.locator('link[rel~="icon"]')).to_have_attribute("href", "/favicon.ico")
     report["last_step"] = "branding-restored"
     report["branding_single_field"] = exercise_branding_single_field(
         page, card, branding, field_input, click_save, server.base)
@@ -623,16 +443,22 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
         markup_context.close()
     report["html_escaping"] = {"markup": markup_name, "stored": True, "sign_in_text": True,
                                "settings_text": True, "injected_nodes": 0}
-    # Restore the name so the recorded evidence matches the original brand.
-    field_input(branding["productName"]).fill(product_name)
-    click_save()
-    expect(field_input(branding["productName"])).to_have_value(product_name)
+    # Leave the isolated server at its initial values, including the markup test's name.
+    field_input(branding["productName"]).fill("")
+    with page.expect_response(lambda r: urlsplit(r.url).path == BRANDING and r.request.method == "PATCH") as reset:
+        click_save()
+    check(reset.value.status == 200 and reset.value.request.post_data_json == {"product_name": ""}, "reset body differs")
+    cleared_doc = branding_doc(page.request.get(server.base + BRANDING), "final reset")
+    check(cleared_doc == initial, "final reset did not persist")
+    expect(field_input(branding["productName"])).to_have_value("")
     report["last_step"] = "browser-errors-clear"
 
     report["evidence"].extend([
         {"layer": "ui", "page": "/settings", "card": branding["title"],
          "logo_rejected": branding["logoError"]["notImage"],
          "logo_type": "image/svg+xml", "header_title": console_title,
+         "logo_draft": {"discarded": True, "dark_fallback": True, "dark_replaced": True},
+         "public_logo_modes": ["dark", "light"], "favicon_source": "logo",
          "document_title": product_name, "sign_in_description": "Second line",
          "accepted_name": report.get("character_class", {}).get("accepted"),
          "forbidden_name_status": report.get("character_class", {}).get("forbidden_status"),
@@ -642,19 +468,19 @@ def test_branding(page, context, browser, server, artifacts, report, locale):
          "single_field": report.get("branding_single_field"),
          "restored": branding["restoreDefault"]},
         {"layer": "request", "patch_bodies": [
-            {"product_name": item.get("product_name"),
-             "console_title": item.get("console_title"),
-             "login_description": item.get("login_description"),
-             "logo_type": item.get("logo", "").split(";")[0]} for item in patches]},
+            {key: value.split(";")[0] if key in ("logo", "logo_dark") else value
+             for key, value in item.items()} for item in patches]},
         {"layer": "persistence", "initial": initial,
          "saved": {"product_name": persisted["product_name"],
                    "console_title": persisted["console_title"],
                    "login_description": persisted["login_description"],
+                   "theme_mode": persisted["theme_mode"], "theme_color": persisted["theme_color"],
+                   "logo_dark_matches": persisted["logo_dark"] == logo_dark,
                    "logo_matches": persisted["logo"] == logo},
          "restored": cleared_doc},
         {"layer": "cleanup", "restored": cleared_doc == {
             "product_name": "", "console_title": "",
-            "login_description": "", "logo": ""}},
+            "login_description": "", "logo": "", "logo_dark": "", "theme_color": "", "theme_mode": ""}},
     ])
     report["browser_errors"] = {"page": page_errors, "console": console_errors,
                                 "http": bad_responses, "public_page": public_errors}
@@ -684,6 +510,8 @@ def main():
         "test_sha256": digest(Path(__file__)),
         "helper_sha256": digest(ROOT / "test/e2e/local_browser_fixture.py"),
         "branding_helper_sha256": digest(ROOT / "test/e2e/settings_branding_fixture.py"),
+        "branding_inventory_sha256": digest(ROOT / "test/e2e/settings_branding_inventory.py"),
+        "branding_logos_sha256": digest(ROOT / "test/e2e/settings_branding_logos.py"),
         "execution": "N/A: branding is rendered from the control-plane setting; no workload",
         "runtime": "N/A: no agent, container, GPU or engine",
         "not_covered": ["maximum-length boundaries and whitespace-only text",

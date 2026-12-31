@@ -80,16 +80,20 @@ func (s *Service) loadImageArchiveURL(ctx context.Context, image Image, target N
 		return nil, rowErr
 	}
 	sizeBytes := int64(0)
+	host := archive.URLHost(archiveURL)
 	client := archive.HTTPClient()
 	client.Transport = s.outboundTransport()
 	defer client.CloseIdleConnections()
 	if size, headErr := archive.URLSize(ctx, client, archiveURL); headErr == nil {
 		sizeBytes = size
 	} else {
-		s.log.Debug("image archive size unavailable", "image", image.ImageRef, "host", archive.URLHost(archiveURL), "err", headErr)
+		log := s.log
+		if status, ok := archive.UpstreamStatus(headErr); ok {
+			log = log.With("upstream_status", status)
+		}
+		log.Debug("image archive size unavailable", "image", image.ImageRef, "host", host)
 	}
 	transferID := auth.NewUUID()
-	host := archive.URLHost(archiveURL)
 	source, message := archive.FetchSourceURL, "downloading image archive from "+host
 	if fetch.Relay {
 		source, message = archive.FetchSourceURLRelay, "relaying image archive from "+host

@@ -282,7 +282,7 @@ export default function ImageImportDrawer({
                   }}>
                   <ComboboxChips className="min-w-0">
                     {field.value.map(source => <ComboboxChip key={source} removeAriaLabel={`${t("common:actions.remove")} ${source}`}>{source}</ComboboxChip>)}
-                    <ComboboxChipsInput id={field.id} ref={field.ref} aria-label={t("import.registrySources")} aria-describedby={field["aria-describedby"]}
+                    <ComboboxChipsInput data-no-suggestions id={field.id} ref={field.ref} aria-label={t("import.registrySources")} aria-describedby={field["aria-describedby"]}
                       placeholder="https://containerimages.example/runner.tar" onKeyDown={event => {
                         keepChoiceOnEscape(event);
                         if (event.key === "Enter" && !event.nativeEvent.isComposing) {

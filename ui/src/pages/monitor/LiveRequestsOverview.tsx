@@ -89,7 +89,7 @@ function PhaseBar({ data }: { data: MonitorRequests | null }) {
               />
             ) : null,
           )}
-        {counts && total === 0 && <span style={{ flexGrow: 1, background: colors.borderSoft }} />}
+        {counts && total === 0 && <span style={{ flexGrow: 1, background: colors.track }} />}
       </div>
       <div className="monitor-latency-legend">
         {LANES.map((lane) => (
@@ -221,7 +221,7 @@ function Swimlane({ data, replicas }: { data: MonitorRequests | null; replicas: 
       <svg viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img" aria-label={summary} style={{ display: "block" }} onMouseLeave={() => setHover(null)}>
         {LANES.map((lane) => (
           <g key={lane}>
-            <rect x={LEFT} y={TOP + LANES.indexOf(lane) * LANE_H + 2} width={W - LEFT - RIGHT} height={LANE_H - 4} rx={2} fill={colors.borderSoft} />
+            <rect x={LEFT} y={TOP + LANES.indexOf(lane) * LANE_H + 2} width={W - LEFT - RIGHT} height={LANE_H - 4} rx={2} fill={colors.track} />
             <text x={LEFT - 8} y={laneY(lane) + 3.5} textAnchor="end" fontSize={10} fill={colors.muted}>
               {t(`requests.phase.${lane}`)}
             </text>

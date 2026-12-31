@@ -5,23 +5,11 @@ import { useVendorDictionary } from "../hooks/useVendorDictionary";
 import { vendorBrand, vendorForFramework } from "../vendors";
 import { vendorName as vendorDisplayName } from "../vendorName";
 
-// The colour and letter of the drawn mark for vendors without artwork of
-// their own. A vendor the server lists and this table does not is drawn in
-// the neutral colour with the first letter of its name.
-const META: Record<string, { color: string; mark: string }> = {
-  nvidia: { color: "#76b900", mark: "N" },
-  amd: { color: "#ed1c24", mark: "A" },
-  ascend: { color: "#c8102e", mark: "A" },
-  ppu: { color: "#1677ff", mark: "P" },
-  hygon: { color: "#6b4fbb", mark: "H" },
-  kunlunxin: { color: "var(--brand)", mark: "K" },
-  iluvatar: { color: "#0b6fd6", mark: "I" },
-  metax: { color: "var(--brand)", mark: "M" },
-  apple: { color: "#555555", mark: "M" },
-  // The vendor's own mark ships under public/vendor-logos, so the letter is
-  // only the fallback: Apple already holds "M", hence T for 摩尔线程's Threads.
-  mthreads: { color: "#d6002a", mark: "T" },
-  unknown: { color: "#8c8c8c", mark: "?" },
+// Artwork keeps its original ink. Drawn initials use a categorical ring
+// independent of the console brand, or a neutral ring for an unknown vendor.
+const initials: Record<string, string> = {
+  nvidia: "N", amd: "A", ascend: "A", ppu: "P", hygon: "H", kunlunxin: "K",
+  iluvatar: "I", metax: "M", mars: "M", apple: "M", mthreads: "T",
 };
 export { vendorForFramework };
 
@@ -36,13 +24,13 @@ export function hasVendorMark(vendor: string) {
 
 // The vendor a logo is drawn for. A framework needs the server's dictionary
 // to be resolved; a vendor's own id does not when the console has artwork or
-// a colour for it, so marks stay when the dictionary has not arrived or the
+// an initial for it, so marks stay when the dictionary has not arrived or the
 // server does not serve one.
 export function logoVendor(name?: string): string {
   const vendor = vendorForFramework(name);
   if (vendor !== "unknown") return vendor;
   const id = (name || "").trim().toLowerCase();
-  return id !== "unknown" && (META[id] || hasVendorMark(id)) ? id : "unknown";
+  return id !== "unknown" && (Object.hasOwn(initials, id) || hasVendorMark(id)) ? id : "unknown";
 }
 
 // The shared wrapper selects the theme treatment from the artwork's ink tone.
@@ -74,7 +62,9 @@ export default function VendorLogo({
   useVendorDictionary();
   const vendor = logoVendor(vendorName ?? framework);
   const brand = vendorBrand(vendor);
-  const meta = META[vendor] ?? { color: META.unknown.color, mark: (brand ?? "?").charAt(0).toUpperCase() };
+  const initial = Object.hasOwn(initials, vendor) ? initials[vendor] : undefined;
+  const ring = initial ? "var(--chart-1)" : "var(--neutral)";
+  const mark = initial ?? (brand ?? "?").charAt(0).toUpperCase();
   const label = vendorDisplayName(vendor, t);
   return (
     <span
@@ -101,11 +91,11 @@ export default function VendorLogo({
           aria-label={label}
           role="img"
         >
-          <circle cx="12" cy="12" r="11" fill={meta.color} opacity="0.14" />
+          <circle cx="12" cy="12" r="11" fill={ring} opacity="0.08" />
           <path
             d="M12 2.5a9.5 9.5 0 1 0 0 19 9.5 9.5 0 0 0-0-19Z"
             fill="none"
-            stroke={meta.color}
+            stroke={ring}
             strokeWidth="1.5"
           />
           <text
@@ -114,9 +104,9 @@ export default function VendorLogo({
             textAnchor="middle"
             fontSize="12"
             fontWeight="700"
-            fill={meta.color}
+            fill="var(--fg-default)"
           >
-            {meta.mark}
+            {mark}
           </text>
         </svg>
       )}

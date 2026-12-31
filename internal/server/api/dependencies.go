@@ -394,6 +394,7 @@ type apiHandlers struct {
 
 	sessionPolicy        auth.SessionPolicy
 	loginThrottle        loginThrottle
+	stepUp               stepUpTracker
 	d                    Deps
 	ordersOnce           sync.Once
 	gpuCacheMu           sync.Mutex

@@ -47,7 +47,7 @@ func refuseSessionChecksInHandlers(t *testing.T, st *store.Store) (reads, refuse
 // on the request before the ledger opened (ADR 0147 decision 3 B: the
 // session check is in the middleware, before the ledger), so the session is
 // read once and the handler's ledger stays empty.
-func answerWithTheRoutesSignIn(t *testing.T, ctx context.Context, route string) {
+func answerWithTheRoutesSignIn(t *testing.T, route string) {
 	t.Helper()
 	key := http.MethodGet + " " + route
 	if !readRoutes[key] {
@@ -56,7 +56,12 @@ func answerWithTheRoutesSignIn(t *testing.T, ctx context.Context, route string) 
 	rig, auths := ledgerRig(t, store.PlatformTokenRead, func(d *Deps) { d.Bus = d.Store.Bus })
 	watch := watchLedgers(t)
 	reads, refused := refuseSessionChecksInHandlers(t, rig.st)
-	req := httptest.NewRequest(http.MethodGet, route, nil).WithContext(ctx)
+	req := httptest.NewRequest(http.MethodGet, route, nil)
+	if route == "/api/v1/events" {
+		ctx, cancel := context.WithTimeout(req.Context(), time.Second)
+		defer cancel()
+		req = req.WithContext(ctx)
+	}
 	req.AddCookie(auths[0].cookie)
 	rec := httptest.NewRecorder()
 	rig.h.ServeHTTP(rec, req)
@@ -79,7 +84,7 @@ func answerWithTheRoutesSignIn(t *testing.T, ctx context.Context, route string) 
 // account the route's check read, whatever the store says inside the
 // handler.
 func TestAuthMeAnswersWithTheSignInTheRouteChecked(t *testing.T) {
-	answerWithTheRoutesSignIn(t, context.Background(), "/api/v1/auth/me")
+	answerWithTheRoutesSignIn(t, "/api/v1/auth/me")
 }
 
 // The console's event stream opens on the sign-in the route's check read;
@@ -89,9 +94,7 @@ func TestEventsOpensWithTheSignInTheRouteChecked(t *testing.T) {
 	old := streamAuthRecheck
 	streamAuthRecheck = time.Hour
 	t.Cleanup(func() { streamAuthRecheck = old })
-	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
-	defer cancel()
-	answerWithTheRoutesSignIn(t, ctx, "/api/v1/events")
+	answerWithTheRoutesSignIn(t, "/api/v1/events")
 }
 
 // The web terminal is not a read route, so a store refusal inside its

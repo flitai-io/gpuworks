@@ -10,7 +10,7 @@ import (
 )
 
 // GPUTime answers the card time over a range, of one deployment when
-// deploymentID is not 0, with each deployment's tokens over the same range
+// deploymentID is not 0, by deployment and by account, with each deployment's tokens over the same range
 // for the GPU hours per million tokens.
 func (s *Service) GPUTime(ctx context.Context, q Query, deploymentID uint) (dto.GPUTimeAnalytics, error) {
 	sp, err := s.resolve(q)
@@ -87,7 +87,7 @@ func (s *Service) GPUTime(ctx context.Context, q Query, deploymentID uint) (dto.
 	for k, t := range rows {
 		n := names[k.dep]
 		tok := tokens[k.dep]
-		row := dto.GPUTimeRow{DeploymentID: k.dep, DeploymentName: n.Name, ServedName: n.ServedName, DeploymentDeleted: n.Deleted,
+		row := dto.GPUTimeRow{ComputeContainers: k.dep == 0, DeploymentID: k.dep, DeploymentName: n.Name, ServedName: n.ServedName, DeploymentDeleted: n.Deleted,
 			GPUModel: k.model, GPUHours: t.GPUSeconds / 3600, WholeGPUHours: t.WholeGPUSeconds / 3600,
 			AvgInstances: t.InstanceSeconds / seconds, MaxInstances: t.MaxInstances,
 			PromptTokens: tok.PromptTokens, CompletionTokens: tok.CompletionTokens}
@@ -106,7 +106,7 @@ func (s *Service) GPUTime(ctx context.Context, q Query, deploymentID uint) (dto.
 		return out.Rows[i].DeploymentID < out.Rows[j].DeploymentID
 	})
 	for dep, hours := range series {
-		out.Series = append(out.Series, dto.GPUTimeSeries{DeploymentID: dep, DeploymentName: names[dep].Name, GPUHours: hours})
+		out.Series = append(out.Series, dto.GPUTimeSeries{ComputeContainers: dep == 0, DeploymentID: dep, DeploymentName: names[dep].Name, GPUHours: hours})
 	}
 	sort.Slice(out.Series, func(i, j int) bool { return out.Series[i].DeploymentID < out.Series[j].DeploymentID })
 	for model, c := range capacity {
@@ -114,6 +114,9 @@ func (s *Service) GPUTime(ctx context.Context, q Query, deploymentID uint) (dto.
 			SchedulableHours: c.SchedulableGPUSeconds / 3600, AllocatedGPUHours: allocated[model] / 3600})
 	}
 	sort.Slice(out.Capacity, func(i, j int) bool { return out.Capacity[i].GPUModel < out.Capacity[j].GPUModel })
+	if out.Accounts, err = s.gpuTimeAccounts(ctx, sp, deploymentID); err != nil {
+		return out, err
+	}
 	earliest, err := s.earliest(ctx, sp, statsdb.KindGPUTime)
 	if err != nil {
 		return out, err

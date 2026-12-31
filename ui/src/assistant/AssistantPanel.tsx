@@ -381,7 +381,7 @@ function TurnView({ turn, first, last, onFollowUp }: { turn: Turn; first: boolea
         {turn.question ? (
           <div
             className="ml-auto max-w-[85%] self-end whitespace-pre-wrap rounded-lg rounded-br-xs px-2.5 py-1.5"
-            style={{ ...onBrandSelectionStyle, background: "#1f5fd6", color: "#fff" }}
+            style={{ ...onBrandSelectionStyle, background: "var(--primary-action)", color: "var(--fg-on-primary-action)" }}
           >
             {turn.question}
           </div>

@@ -75,7 +75,7 @@ function CancelDownload({ modelId, storageId, nodeUuid, onChanged }: { modelId: 
     }
   };
   const label = t("presenceAction.cancelDownload");
-  return <IconAction label={label} icon={ConsoleIcon.stop} onAction={cancel}
+  return <IconAction label={label} icon={ConsoleIcon.pause} onAction={cancel}
     confirm={{ title: t("presenceAction.cancelDownloadConfirm"), confirmText: label, cancelText: t("action.cancel") }} />;
 }
 
@@ -133,7 +133,7 @@ function NodeFileActions({ model, row, canDelete, canDistribute, onChanged }: { 
       onAction={() => run(() => api.downloadModel(model.id, row.node_uuid), t("presenceMessage.downloadStarted"))} />}
     {canDistribute && (row.state === "failed" || row.state === "download_required" || row.state === "canceled" || diskRetry) && <RetryButton onRetry={retry} />}
     {canDistribute && row.acquisition === "download" && (row.state === "pending" || row.state === "downloading") && <CancelDownload modelId={model.id} storageId={row.storage_id} nodeUuid={row.node_uuid} onChanged={onChanged} />}
-    {canDistribute && row.state === "syncing" && <IconAction label={t("presenceAction.cancelSync")} icon={ConsoleIcon.stop}
+    {canDistribute && row.state === "syncing" && <IconAction label={t("presenceAction.cancelSync")} icon={ConsoleIcon.cancel}
       confirm={{ title: t("presenceAction.cancelConfirm"), confirmText: t("presenceAction.cancelSync"), cancelText: t("presenceAction.continueSync") }}
       onAction={() => run(() => api.cancelModelSync(model.id, row.node_uuid), t("presenceMessage.syncCanceled"))} />}
     {canDelete && <ModelNodeFileDelete

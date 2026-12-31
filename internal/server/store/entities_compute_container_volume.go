@@ -11,13 +11,15 @@ import (
 //
 // Ownership: tenant.
 type ComputeContainerVolume struct {
-	ID         string   `gorm:"primaryKey;size:16"`
-	TenantID   TenantID `gorm:"not null;check:tenant_id > 0"`
-	UserID     uint     `gorm:"not null"`
-	Name       string   `gorm:"size:64;not null"`
-	StorageID  uint     `gorm:"not null"`
-	NodeID     uint     `gorm:"not null"`
-	LimitBytes int64    `gorm:"not null"`
+	ID        string   `gorm:"primaryKey;size:16"`
+	TenantID  TenantID `gorm:"not null;check:tenant_id > 0"`
+	UserID    uint     `gorm:"not null"`
+	Name      string   `gorm:"size:64;not null"`
+	StorageID uint     `gorm:"not null"`
+	NodeID    uint     `gorm:"not null"`
+	// Format is proto.ComputeContainerVolumeDirectory or Disk.
+	Format     string `gorm:"size:16;not null"`
+	LimitBytes int64  `gorm:"not null"`
 	CreatedAt  time.Time
 	UsedBytes  *int64
 	MeasuredAt *time.Time

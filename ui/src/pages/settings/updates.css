@@ -10,7 +10,7 @@
 }
 
 .gw-version.is-selected {
-  background: var(--info-surface);
+  background: var(--brand-soft);
   border-color: var(--focus-ring);
 }
 

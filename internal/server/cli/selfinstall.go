@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
@@ -36,6 +37,7 @@ func installCommand(ctx context.Context, args []string, opt Options) error {
 	fs.IntVar(&req.LogKeep, "log-keep", selfinstall.DefaultLogKeep, "rotated log files to keep")
 	fs.BoolVar(&req.Quiet, "quiet", false, "never prompt; generate a password unless one was given")
 	fs.BoolVar(&req.SkipCheck, "skip-check", false, "install even when the address is in use, space is short or the service account cannot reach the install directory (the run will likely fail)")
+	fs.StringVar(&req.ColdBackup, "cold-backup", "", "write a full cold backup (.tar.gz) of the existing binary, config and data directory (excluding images/ and catalog-packages/) while the service is stopped")
 	fs.BoolVar(&req.NoSystemd, "no-systemd", false, "run detached instead of installing a systemd unit (a launch daemon on macOS)")
 	fs.BoolVar(&autostart, "autostart", false, "install a systemd unit (a launch daemon on macOS) that starts the server at boot; the default on Linux, while macOS runs it detached unless this is given")
 	if err := fs.Parse(args); err != nil {
@@ -43,6 +45,9 @@ func installCommand(ctx context.Context, args []string, opt Options) error {
 	}
 	if fs.NArg() > 0 {
 		return fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+	if flagProvided(fs, "cold-backup") && strings.TrimSpace(req.ColdBackup) == "" {
+		return fmt.Errorf("--cold-backup needs a path")
 	}
 	autostartSet := flagProvided(fs, "autostart") || flagProvided(fs, "no-systemd")
 	if flagProvided(fs, "autostart") && flagProvided(fs, "no-systemd") && autostart == req.NoSystemd {
@@ -218,6 +223,12 @@ func printInstallReport(io *selfinstall.IO, r selfinstall.InstallReport) {
 	io.Say("  data        %s", r.Layout.DataDir)
 	io.Say("  logs        %s", r.Layout.LogFile())
 	io.Say("  backups     %s", r.Layout.BackupsDir)
+	if r.ColdBackup != "" {
+		io.Say("  cold backup %s", r.ColdBackup)
+	}
+	if !r.StoppedAt.IsZero() {
+		io.Say("  downtime    %s", formatDowntime(r.Downtime, r.StoppedAt, r.StoppedPrior))
+	}
 	io.Say("")
 	io.Say("  admin user  %s", r.AdminUser)
 	switch r.PasswordSource {
@@ -292,6 +303,7 @@ func upgradeCommand(ctx context.Context, args []string, opt Options) error {
 	fs.IntVar(&req.Keep, "keep", selfinstall.DefaultBackupKeep, "pre-upgrade backups to keep")
 	fs.BoolVar(&req.Force, "force", false, "replace a build without a release id (dev/dirty)")
 	fs.BoolVar(&req.AllowEditionChange, "allow-edition-change", false, "install a release of another edition than the installed one")
+	fs.StringVar(&req.ColdBackup, "cold-backup", "", "write a full cold backup (.tar.gz) of the existing binary, config and data directory (excluding images/ and catalog-packages/) while the service is stopped")
 	fs.BoolVar(&req.Check, "check", false, "report whether an update is available and exit")
 	fs.BoolVar(&req.Quiet, "quiet", false, "print only warnings and errors")
 	if err := fs.Parse(args); err != nil {
@@ -311,6 +323,9 @@ func upgradeCommand(ctx context.Context, args []string, opt Options) error {
 	}
 	if flagProvided(fs, "archive") && strings.TrimSpace(req.Archive) == "" {
 		return fmt.Errorf("--archive needs a path")
+	}
+	if flagProvided(fs, "cold-backup") && strings.TrimSpace(req.ColdBackup) == "" {
+		return fmt.Errorf("--cold-backup needs a path")
 	}
 	if flagProvided(fs, "base-url") && strings.TrimSpace(req.BaseURL) == "" {
 		return fmt.Errorf("--base-url needs a URL")
@@ -338,6 +353,9 @@ func upgradeCommand(ctx context.Context, args []string, opt Options) error {
 		// the operator which snapshot holds the pre-upgrade state.
 		if report.Backup != "" {
 			io.Warn("the pre-upgrade backup is at %s", report.Backup)
+		}
+		if report.ColdBackup != "" {
+			io.Warn("the pre-upgrade cold backup is at %s", report.ColdBackup)
 		}
 		return err
 	}
@@ -368,7 +386,24 @@ func printUpgradeReport(io *selfinstall.IO, r selfinstall.UpgradeReport) {
 			// up; this snapshot is the manual way back if it fails later.
 			io.Say("  backup      %s", r.Backup)
 		}
+		if r.ColdBackup != "" {
+			io.Say("  cold backup %s", r.ColdBackup)
+		}
+		if !r.StoppedAt.IsZero() {
+			io.Say("  downtime    %s", formatDowntime(r.Downtime, r.StoppedAt, r.StoppedPrior))
+		}
 	}
+}
+
+func formatDowntime(d time.Duration, stoppedAt time.Time, prior bool) string {
+	rounded := d.Round(100 * time.Millisecond)
+	if d > 0 && rounded == 0 {
+		rounded = 100 * time.Millisecond
+	}
+	if prior {
+		return fmt.Sprintf("%s (stopped since %s, before this command)", rounded, stoppedAt.UTC().Format(time.RFC3339))
+	}
+	return fmt.Sprintf("%s (stopped %s)", rounded, stoppedAt.UTC().Format(time.RFC3339))
 }
 
 // defaultListenAddr is the address the question offers: what the installation
@@ -471,10 +506,11 @@ var installedDirUsage = "install directory (default: the installation this binar
 const installUsage = `  gpuworks install [--dir DIR] [--data DIR] [--logs DIR] [--addr IP:PORT]
                    [--trusted-proxies CIDRS] [--password PW]
                    [--service-user gpuworks] [--log-max-size 10MB] [--log-keep 20]
+                   [--cold-backup FILE]
                    [--quiet] [--autostart | --no-systemd] [--skip-check]
   gpuworks upgrade [--dir DIR] [--channel nightly|release]
                    [--source URL ... | --base-url URL | --archive FILE] [--version ID]
-                   [--keep 3] [--force] [--check] [--quiet]
+                   [--keep 3] [--cold-backup FILE] [--force] [--check] [--quiet]
   gpuworks restart [--dir DIR]
   gpuworks stop [--dir DIR]
   gpuworks uninstall [--dir DIR] [--purge] [--keep-resources] [--yes|-y]

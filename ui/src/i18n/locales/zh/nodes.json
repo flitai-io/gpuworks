@@ -859,6 +859,16 @@
         "summary": "这台宿主有 RDMA 网卡，但未加载 peer memory 模块 {{module}}，网卡无法注册卡的显存。",
         "impact": "实例仍可正常运行，但经 RDMA 传 KV 的 PD 模式不能放到这个节点。在节点上执行证据中的修复命令（同时设置开机自动加载），然后重新诊断。"
       },
+      "DOCKER_SUBNETS_OVERLAP": {
+        "label": "Docker 可能占用内网地址",
+        "summary": "Docker 给新网络自动分配的地址段 {{pools}} 与本节点正在使用的地址 {{used}} 重叠。",
+        "impact": "新建 Docker 网络可能使它们不通。请把 daemon_json 并入 /etc/docker/daemon.json 后重启 Docker（会停止容器）。"
+      },
+      "LXCFS_HIDES_CPU": {
+        "label": "算力容器看到整机的 CPU 数",
+        "summary": "本节点的 lxcfs 没有开启 --enable-cfs。",
+        "impact": "算力容器里能看到自己的内存，CPU 仍显示整机的。把证据中的 drop_in 写入 {{path}}，再重载 systemd 并重启 lxcfs。"
+      },
       "MOUNT_TABLE_UNREADABLE": {
         "label": "未检查挂载",
         "summary": "读不到挂载表，没有检查任何路径是否挂成 noexec、只读或在容器层上。"

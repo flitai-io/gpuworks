@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/agent/ccguest"
 	"gpuworks.ai/gpuworks/internal/agent/ccnet"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -20,7 +21,7 @@ const (
 	envID         = "GPUWORKS_COMPUTE_CONTAINER_ID"
 	envName       = "GPUWORKS_COMPUTE_CONTAINER_NAME"
 	envGPUIndexes = "GPUWORKS_GPU_INDEXES"
-	envVolumeDir  = "GPUWORKS_VOLUME_DIR"
+	envVolumeDir  = ccguest.VolumeDirEnv
 )
 
 // checkLimits refuses a body that lacks one of the limits every compute
@@ -47,23 +48,48 @@ func (w *worker) workload(ctx context.Context, spec proto.ComputeContainer, imag
 	if err != nil {
 		return cc, nil, &failure{proto.ErrorComputeContainerMount, "write the access files: " + err.Error()}
 	}
-	w.setBound(sourcesOf(mounts))
+	guest, err := w.m.guest.path()
+	if err != nil {
+		return cc, nil, &failure{proto.ErrorComputeContainerMount, "write the program that runs in the container: " + err.Error()}
+	}
+	entrypoint, cmd, err := launchOf(ctx, w.m.cfg.Driver(), spec, image)
+	if err != nil {
+		return cc, nil, err
+	}
+	w.setBound(w.m.boundOn(spec, mounts))
 	cc = runtime.WorkloadSpec{
-		Name:       ContainerName(spec.ID),
-		Image:      image,
-		Env:        w.environment(spec),
-		Mounts:     append(mounts, runtime.Mount{Source: access, Target: proto.ComputeContainerAccessDir, ReadOnly: true}),
+		Name:  ContainerName(spec.ID),
+		Image: image,
+		Env:   w.environment(spec),
+		Mounts: append(mounts, runtime.Mount{Source: access, Target: proto.ComputeContainerAccessDir, ReadOnly: true},
+			runtime.Mount{Source: guest, Target: ccguest.Path, ReadOnly: true}),
 		ShmBytes:   spec.ShmBytes,
-		Resources:  runtime.ResourceLimits{CPUMillis: spec.CPUMillis, MemoryBytes: spec.MemoryBytes, PidsLimit: spec.PidsLimit},
+		Resources:  runtime.ResourceLimits{CPUMillis: spec.CPUMillis, MemoryBytes: spec.MemoryBytes, PidsLimit: spec.PidsLimit, OOMScoreAdj: ccguest.OOMScoreAdj},
 		Network:    runtime.Network(ccnet.Network),
 		Hostname:   hostname(spec),
 		KeepStdin:  true,
 		Labels:     w.labels(spec),
-		Entrypoint: slices.Clone(spec.Entrypoint),
-		Cmd:        slices.Clone(spec.Command),
+		Entrypoint: entrypoint,
+		Cmd:        cmd,
+	}
+	if spec.HostNetwork != nil {
+		w.m.useHostNetwork(ctx, &cc, *spec.HostNetwork)
+	}
+	if spec.Privileged {
+		cc.DockerArgs = append(cc.DockerArgs, "--privileged")
+		cc.Env[ccguest.DNSEnv] = w.m.nameservers(ctx)
 	}
 	granted, err = w.grant(&cc, spec, staleGrant)
 	return cc, granted, err
+}
+
+// nameservers are the node's DNS servers, separated by commas.
+func (m *Manager) nameservers(ctx context.Context) string {
+	var list []string
+	for _, addr := range ccnet.Resolvers(ctx, m.command(nil)) {
+		list = append(list, addr.String())
+	}
+	return strings.Join(list, ",")
 }
 
 // environment is the node's proxy and time zone, the body's variables over
@@ -147,10 +173,10 @@ func (w *worker) create(ctx context.Context, driver runtime.Driver, spec proto.C
 	}
 	cc.Mounts = withVolumes(cc.Mounts, mk.Volumes)
 	w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerStarting}, 0, 0)
-	if err := w.m.ensureNetwork(ctx, driver); err != nil {
+	if err := w.m.ensureNetworkFor(ctx, driver, spec); err != nil {
 		return err
 	}
-	w.applyQuota(spec)
+	w.limitVolume(ctx, spec)
 	next := mk
 	next.Generation, next.Binding, next.Creating, next.Created = spec.Generation, spec.Binding, true, false
 	next.Image, next.GrantEnv = image, granted

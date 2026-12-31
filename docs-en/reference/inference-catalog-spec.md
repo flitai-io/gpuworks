@@ -130,6 +130,25 @@ models:                       # FlatCatalog: a single top-level models list
 | `release_date` | `YYYY-MM-DD` and parseable | |
 | `unsupported[]` | `gpus` (same selector as below) + required `reason` + optional `quantization` | The UI displays the reason for unavailability when matched |
 
+### Guides for individual specs
+
+An unmarked README belongs to the whole model, including when a preview or import contains only one spec.
+
+To opt in, put `<!-- gpuworks:guides -->` on the first line. Put each directive on its own line and identify each spec by its exact `source:name`. Separate selectors with spaces to share a section.
+
+```markdown
+<!-- gpuworks:guides -->
+# Qwen
+
+<!-- gpuworks:spec upstream:plan-a upstream:plan-b -->
+TP = 2, PP = 1
+<!-- gpuworks:end -->
+```
+
+Use each selector at most once per language. Include the applicable workload, metric definitions, footnotes and link definitions in each section. Keep sections nonempty and flat. Reserve directive lines for this syntax, including inside examples. Seed tests check that each selector exists.
+
+Local and online details retain the full model text. For marked guides, `specs[].guide` contains localized `zh_cn` and `en` text. An empty object means the selected spec has no guide. Unmarked or malformed documents omit this field and remain model-level text. Clients should never infer ownership from headings, vendors or the number of returned specs.
+
 ## Spec-Level Fields
 
 | Field | Constraints | Description |
@@ -931,6 +950,8 @@ Warnings do not block import. A successful import response includes the same `wa
 <!-- translation-source-sha256: bbb5b289ae22be1b58ec985de63b4f2945c762c102c6ce21b5f1efb32dc39aed ## Overview -->
 
 <!-- translation-source-sha256: 9f15003e88c615e96a63c1d1845e3934dc087d9fea2439dce72d82f83928dd75 ## Model-Level Fields -->
+
+<!-- translation-source-sha256: 727be57f863113fafd4df4bc1c64d5b201a55e0db1912ee5d0bf2e0e7ff3ac57 ### Guides for individual specs -->
 
 <!-- translation-source-sha256: ff84a875b8a7b58e3d0c9eda72784b396cf9a7b128dee26cf27797e135073163 ## Spec-Level Fields -->
 

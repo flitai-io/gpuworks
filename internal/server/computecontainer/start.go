@@ -3,6 +3,7 @@ package computecontainer
 import (
 	"context"
 	"errors"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -16,11 +17,16 @@ import (
 
 // Create checks a request, stores the compute container and starts it.
 func (s *Service) Create(ctx context.Context, c Caller, req dto.ComputeContainerCreateRequest) (ccrow.ComputeContainer, error) {
+	if req.Privileged {
+		if err := s.mayPrivilege(c); err != nil {
+			return ccrow.ComputeContainer{}, err
+		}
+	}
 	cc, asked, err := s.requested(ctx, c, req)
 	if err != nil {
 		return cc, err
 	}
-	if cc.WebPasswordHash, err = webPassword(req.WebPassword); err != nil {
+	if cc.WebPasswordHash, err = passwordHash("web_password", req.WebPassword); err != nil {
 		return cc, err
 	}
 	policy := s.Store.ComputeContainerPolicy()
@@ -34,7 +40,7 @@ func (s *Service) Create(ctx context.Context, c Caller, req dto.ComputeContainer
 	if created == nil && volume != nil {
 		cc.VolumeID = volume.ID
 	}
-	p, err := s.plan(ctx, policy, cc, volume, asked)
+	p, err := s.plan(ctx, policy, cc, volume, asked, origin{})
 	if err != nil {
 		return cc, err
 	}
@@ -49,20 +55,25 @@ func (s *Service) Create(ctx context.Context, c Caller, req dto.ComputeContainer
 // Start starts a stopped compute container, with other cards when req asks for them.
 func (s *Service) Start(ctx context.Context, c Caller, id string, req dto.ComputeContainerStartRequest) (ccrow.ComputeContainer, error) {
 	cc, err := s.Allow(c, id, ActionStart)
+	if err == nil {
+		err = s.hostOpen(cc.Privileged)
+	}
 	if err != nil {
 		return cc, err
 	}
-	asked := cc.Want
-	if req.GPU != nil {
-		if asked, err = s.requestedCards(ctx, *req.GPU); err != nil {
-			return cc, err
-		}
+	if cc.MovesFrom != "" {
+		out, err := c.Writes(cc.TenantID).RetryComputeContainerMove(id, s.Store.ComputeContainerPolicy().MaxSavedImages)
+		return out, refusal(cc, err)
+	}
+	asked, err := s.askedAnew(ctx, cc, req.GPU, req.Size)
+	if err != nil {
+		return cc, err
 	}
 	volume, err := s.volumeOf(cc)
 	if err != nil {
 		return cc, err
 	}
-	p, err := s.plan(ctx, s.Store.ComputeContainerPolicy(), cc, volume, asked)
+	p, err := s.plan(ctx, s.Store.ComputeContainerPolicy(), cc, volume, asked, origin{})
 	if err != nil {
 		return cc, err
 	}
@@ -74,9 +85,31 @@ func (s *Service) Start(ctx context.Context, c Caller, id string, req dto.Comput
 	return out, s.startRefusal(cc, p, err)
 }
 
+// askedAnew is what cc asked for, with other cards or another size where a
+// request names them.
+func (s *Service) askedAnew(ctx context.Context, cc ccrow.ComputeContainer, gpu *dto.ComputeContainerGPURequest, size *dto.ComputeContainerSize) (ccrow.Want, error) {
+	asked := cc.Want
+	var err error
+	if cc.Privileged && size != nil {
+		return asked, invalid("size", ReasonConflict)
+	}
+	if gpu != nil {
+		if asked, err = s.requestedCards(ctx, *gpu, cc.Privileged); err != nil {
+			return asked, err
+		}
+		if asked.Count == cc.Want.Count && asked.Matches(cc.Want.Vendor, cc.Want.Model) {
+			asked.Size = cc.Want.Size // for other cards, the site's size again
+		}
+	}
+	if size != nil {
+		asked.Size, err = requestedSize(size)
+	}
+	return asked, err
+}
+
 // requested is the compute container a create request describes, and its cards.
 func (s *Service) requested(ctx context.Context, c Caller, req dto.ComputeContainerCreateRequest) (ccrow.ComputeContainer, ccrow.Want, error) {
-	cc := ccrow.ComputeContainer{TenantID: c.TenantID, UserID: c.UserID, Name: strings.TrimSpace(req.Name), Template: strings.TrimSpace(req.Template)}
+	cc := ccrow.ComputeContainer{TenantID: c.TenantID, UserID: c.UserID, Name: strings.TrimSpace(req.Name), Template: strings.TrimSpace(req.Template), Privileged: req.Privileged}
 	var asked ccrow.Want
 	if err := checkName("name", cc.Name); err != nil {
 		return cc, asked, err
@@ -91,6 +124,14 @@ func (s *Service) requested(ctx context.Context, c Caller, req dto.ComputeContai
 	if cc.Command, err = arguments("command", req.Command); err != nil {
 		return cc, asked, err
 	}
+	switch {
+	case len(cc.Entrypoint)+len(cc.Command) > 0: // whoever names a program wants it run
+		cc.RunProgram = true
+	case req.RunProgram != nil:
+		cc.RunProgram = *req.RunProgram
+	default:
+		cc.RunProgram = runsByDefault(cc.Image)
+	}
 	if cc.Env, err = environment(req.Env); err != nil {
 		return cc, asked, err
 	}
@@ -100,10 +141,17 @@ func (s *Service) requested(ctx context.Context, c Caller, req dto.ComputeContai
 	if cc.SSHUser, err = sshUser(req.SSHUser); err != nil {
 		return cc, asked, err
 	}
+	cc.Keys = requestedKeys(req.SSHKeyIDs)
 	if cc.Mounts, err = s.requestedMounts(req.Mounts); err != nil {
 		return cc, asked, err
 	}
-	asked, err = s.requestedCards(ctx, req.GPU)
+	if asked, err = s.requestedCards(ctx, req.GPU, cc.Privileged); err != nil {
+		return cc, asked, err
+	}
+	if cc.Privileged && req.Size != nil {
+		return cc, asked, invalid("size", ReasonConflict)
+	}
+	asked.Size, err = requestedSize(req.Size)
 	return cc, asked, err
 }
 
@@ -115,20 +163,26 @@ func (s *Service) requestedImage(c Caller, asked string) (string, error) {
 	if err != nil || !proto.IsComputeContainerImage(ref) {
 		return ref, err
 	}
-	saved, err := s.InTenant(c.TenantID).SavedImages()
+	saved, err := s.InTenant(c.TenantID).SavedImages(0)
 	if err != nil {
 		return "", err
 	}
 	for _, i := range saved {
-		if i.Ref == ref && (i.UserID == c.UserID || c.administers(c.TenantID)) {
+		if i.Ref == ref && !i.Deleting && (i.UserID == c.UserID || c.administers(c.TenantID)) {
 			return ref, nil
 		}
 	}
 	return "", notFound("image")
 }
 
-func (s *Service) requestedCards(ctx context.Context, g dto.ComputeContainerGPURequest) (ccrow.Want, error) {
-	out, err := want(g)
+// requestedCards are the cards g asks for; for a whole machine it names the
+// machine or the kind of its cards, or neither.
+func (s *Service) requestedCards(ctx context.Context, g dto.ComputeContainerGPURequest, machine bool) (ccrow.Want, error) {
+	read := want
+	if machine {
+		read = wantMachine
+	}
+	out, err := read(g)
 	if err != nil || g.NodeUUID == "" {
 		return out, err
 	}
@@ -220,8 +274,8 @@ func (s *Service) requestedVolume(c Caller, req dto.ComputeContainerCreateReques
 }
 
 func publicAllowed(p ccrow.Policy, list ...ccrow.Port) error {
-	if !p.PublicPorts && slices.ContainsFunc(list, func(port ccrow.Port) bool {
-		return port.Protocol == ccrow.PortHTTP && port.Visibility == ccrow.VisibilityPublic
+	if slices.ContainsFunc(list, func(port ccrow.Port) bool {
+		return port.Protocol == ccrow.PortHTTP && p.Visibility(port) != port.Visibility
 	}) {
 		return messages.NewProductError(messages.ErrorComputeContainerPublicPortsOff, "this site allows no public ports", nil)
 	}
@@ -239,32 +293,19 @@ type plan struct {
 	free       bool // some candidate seems to have the cards now
 }
 
+// origin is where a move starts: the node, and how much of the data volume is
+// copied to the other one. A start that is no move has none.
+type origin struct {
+	nodeID uint
+	bytes  int64
+}
+
 // plan reads the fleet for cc and ranks the nodes its start can use. An error
 // is the server's own; a start no node can take is a plan without candidates.
-func (s *Service) plan(ctx context.Context, policy ccrow.Policy, cc ccrow.ComputeContainer, volume *ccrow.Volume, asked ccrow.Want) (plan, error) {
+// from is the node a move gets away from.
+func (s *Service) plan(ctx context.Context, policy ccrow.Policy, cc ccrow.ComputeContainer, volume *ccrow.Volume, asked ccrow.Want, from origin) (plan, error) {
 	p := plan{cc: cc, policy: policy}
 	nodes, err := s.fleet.read(ctx)
-	if err != nil {
-		return p, err
-	}
-	bound := boundNode(cc, volume)
-	for _, n := range nodes {
-		if bound == 0 || n.ID == bound {
-			p.nodes = append(p.nodes, n)
-		}
-	}
-	if p.want, err = canonical(asked, nodes); err != nil {
-		return p, err
-	}
-	shared, err := s.sharedDirs()
-	if err != nil {
-		return p, err
-	}
-	var volumeStorage uint
-	if volume != nil {
-		volumeStorage = volume.StorageID
-	}
-	reach, err := s.reachOf(volumeStorage, cc.Mounts, shared)
 	if err != nil {
 		return p, err
 	}
@@ -272,8 +313,67 @@ func (s *Service) plan(ctx context.Context, policy ccrow.Policy, cc ccrow.Comput
 	if err != nil {
 		return p, err
 	}
-	p.candidates, p.refused, p.free = Candidates(policy, p.nodes, p.want, reach.on, images)
+	pullable, err := s.pullable(cc)
+	if err != nil {
+		return p, err
+	}
+	bound := boundNode(cc, volume)
+	var able []Node
+	away := map[uint]string{}
+	for _, n := range nodes {
+		if bound != 0 && n.ID != bound {
+			continue
+		}
+		p.nodes = append(p.nodes, n)
+		switch {
+		case n.ID == from.nodeID:
+			away[n.ID] = NodeSame
+		case !pullable && !images[n.ID]:
+			away[n.ID] = NodeImage // no registry has it
+		default:
+			able = append(able, n)
+		}
+	}
+	shared, err := s.sharedDirs()
+	if err != nil {
+		return p, err
+	}
+	var volumeStorage uint
+	files := Files{}
+	if volume != nil {
+		volumeStorage = volume.StorageID
+		if files.Room, err = s.roomFor(volumeStorage, from.bytes); err != nil {
+			return p, err
+		}
+	}
+	reach, err := s.reachOf(volumeStorage, cc.Mounts, shared)
+	if err != nil {
+		return p, err
+	}
+	files.There = reach.on
+	if asked.Machine, asked.Privileged = cc.Privileged, cc.Privileged; asked.Machine {
+		left, err := s.cardsLeft(cc.TenantID, cc.UserID, policy)
+		if err != nil {
+			return p, err
+		}
+		asked = wholeMachine(policy, able, asked, files, left)
+	}
+	if p.want, err = canonical(asked, nodes); err != nil {
+		return p, err
+	}
+	p.candidates, p.refused, p.free = Candidates(policy, able, p.want, files, images)
+	maps.Copy(p.refused, away)
 	return p, nil
+}
+
+// pullable reports whether a node without cc's image can get it: a saved one is
+// where it was saved unless it was pushed to a registry.
+func (s *Service) pullable(cc ccrow.ComputeContainer) (bool, error) {
+	if cc.Created || !proto.IsComputeContainerImage(cc.Image) {
+		return true, nil
+	}
+	source, err := s.imageSource(cc)
+	return source != "", err
 }
 
 // boundNode is the one node cc can run on, 0 for any: its container and a
@@ -358,8 +458,12 @@ func (s *Service) startRefusal(cc ccrow.ComputeContainer, p plan, err error) err
 	if !errors.As(err, &busy) {
 		return refusal(cc, err)
 	}
+	code, text := messages.ErrorComputeContainerNoCards, "the GPUs asked for are in use"
+	if busy.Memory {
+		code, text = messages.ErrorComputeContainerNoMemory, "the nodes that could run this have too little free memory"
+	}
 	return &NoCardsError{
-		ProductError: messages.WrapProductError(messages.ErrorComputeContainerNoCards, "the GPUs asked for are in use",
+		ProductError: messages.WrapProductError(code, text,
 			map[string]any{"count": p.want.Count, "model": p.want.Model, "ahead": busy.Ahead}, err),
 		Options: p.options(busy.Ahead),
 	}
@@ -369,6 +473,9 @@ func (s *Service) startRefusal(cc ccrow.ComputeContainer, p plan, err error) err
 // model, or start without one to reach the files.
 func (p plan) options(ahead int) []dto.ComputeContainerStartOption {
 	out := []dto.ComputeContainerStartOption{{Kind: dto.ComputeContainerStartWait, Ahead: ahead}}
+	if p.want.Machine {
+		return out
+	}
 	free := map[string]int{} // the most free cards of a model on one node
 	for _, n := range p.nodes {
 		if why := p.refused[n.ID]; why != "" && why != NodeCards && why != NodeNotSelected {

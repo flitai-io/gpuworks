@@ -2,7 +2,7 @@ import { keepChoiceOnEscape } from "../../ui-kit/comboboxKeys";
 import { useEffect, useState } from "react";
 import { useForm } from "react-hook-form";
 import { Button } from "../../components/ui/button";
-import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxItem, ComboboxList, useComboboxAnchor } from "../../components/ui/combobox";
+import { Combobox, ComboboxChip, ComboboxChips, ComboboxChipsInput, ComboboxContent, ComboboxEmpty, ComboboxItem, ComboboxList, useComboboxAnchor } from "../../components/ui/combobox";
 import { Input } from "../../components/ui/input";
 import { Switch } from "../../ui-kit/Switch";
 import { FormField } from "../../ui-kit/form/FormField";
@@ -168,7 +168,10 @@ export default function NetworkTestPanel({ network, onStarted, onChanged }: { ne
                 <ComboboxChips ref={nodeAnchor}>{(field.value ?? []).map(id => <ComboboxChip key={id} removeAriaLabel={`${t("common:actions.remove")} ${nodeNames.get(id) ?? id}`}>{nodeNames.get(id) ?? id}</ComboboxChip>)}
                   <ComboboxChipsInput onKeyDown={keepChoiceOnEscape} ref={field.ref} id={field.id} aria-label={t("test.nodes")} aria-required aria-invalid={field["aria-invalid"]} aria-describedby={field["aria-describedby"]} />
                 </ComboboxChips>
-                <ComboboxContent anchor={nodeAnchor}><ComboboxList>{(id: string) => <ComboboxItem key={id} value={id}>{nodeNames.get(id) ?? id}</ComboboxItem>}</ComboboxList></ComboboxContent>
+                <ComboboxContent anchor={nodeAnchor}>
+                  <ComboboxEmpty>{t("common:dataTable.empty")}</ComboboxEmpty>
+                  <ComboboxList>{(id: string) => <ComboboxItem key={id} value={id}>{nodeNames.get(id) ?? id}</ComboboxItem>}</ComboboxList>
+                </ComboboxContent>
               </Combobox>}
             </FormField>
           </div>}

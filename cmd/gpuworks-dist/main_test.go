@@ -117,8 +117,15 @@ func TestAssembleWritesASignedTree(t *testing.T) {
 	}
 	v7 := readTree(t, in.OutDir, index.ImageCatalogV7.Path)
 	if old, err := manifest.Parse(v7); err != nil || old.SchemaVersion != manifest.CapabilitiesSchema || old.CatalogVersion != index.ImageCatalogV7.Version || !old.IsLegacyProjection() ||
-		bytes.Contains(v7, []byte(`"download_size_bytes"`)) || bytes.Contains(v7, []byte(`"mooncake"`)) || !bytes.Contains(v7, []byte(`"dgpu": false`)) {
+		bytes.Contains(v7, []byte(`"download_size_bytes"`)) || bytes.Contains(v7, []byte(`"mooncake"`)) || bytes.Contains(v7, []byte(`"pd_ipc"`)) {
 		t.Fatalf("schema 7 projection lost compatibility: %v", err)
+	}
+	wantV7, err := manifest.CapabilitiesCatalog(in.ImageCatalog)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(v7, wantV7) {
+		t.Fatal("image_catalog_v7 differs from the seed's schema 7 projection")
 	}
 	v6 := readTree(t, in.OutDir, index.ImageCatalogV6.Path)
 	if old, err := manifest.Parse(v6); err != nil || old.SchemaVersion != manifest.OmniSchema || !old.IsLegacyProjection() ||
@@ -158,6 +165,41 @@ func TestAssembleWritesASignedTree(t *testing.T) {
 	}
 	if got := string(readTree(t, in.OutDir, "nightly/latest")); got != "abc123\n" {
 		t.Fatalf("latest = %q", got)
+	}
+}
+
+func TestAssembleProjectsDGPUDeclarations(t *testing.T) {
+	// ADR 0098 makes dGPU declarations optional. The shipped catalog can
+	// legitimately have no restrictions, so exercise all three states here.
+	in := realInput(t, distDir(t, "gpuworks-abc123-linux-amd64.tar.gz"))
+	in.ImageCatalog = []byte(`{"schema_version":10,"catalog_version":"2026-12-29.01234567",
+		"series":[{"name":"runner","versions":[
+			{"image_ref":"runner:restricted","capabilities":{"dgpu":false}},
+			{"image_ref":"runner:supported","capabilities":{"dgpu":true}},
+			{"image_ref":"runner:undeclared"}
+		]}]}`)
+	index, err := assemble(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v7, err := manifest.Parse(readTree(t, in.OutDir, index.ImageCatalogV7.Path))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]*bool{"runner:restricted": new(false), "runner:supported": new(true), "runner:undeclared": nil}
+	for _, v := range v7.Series[0].Versions {
+		expected, ok := want[v.ImageRef]
+		got := v.Capabilities.DGPU
+		if !ok || (got == nil) != (expected == nil) || got != nil && *got != *expected {
+			t.Fatalf("schema 7 changed the dGPU declaration for %s", v.ImageRef)
+		}
+		delete(want, v.ImageRef)
+	}
+	if len(want) != 0 {
+		t.Fatalf("schema 7 lost images: %v", want)
+	}
+	if bytes.Contains(readTree(t, in.OutDir, index.ImageCatalogV6.Path), []byte(`"capabilities"`)) {
+		t.Fatal("schema 6 must omit dGPU declarations")
 	}
 }
 

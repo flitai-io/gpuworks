@@ -54,6 +54,7 @@ afterEach(() => {
   apiModule.api.signInOptions = passwordOnly;
   globalThis.fetch = originalFetch;
   window.history.replaceState(null, "", "/");
+  window.localStorage.clear();
   resetBrandingForTest();
 });
 after(() => { apiModule.api.branding = originalBranding; apiModule.api.signInOptions = originalSignInOptions; });
@@ -169,12 +170,35 @@ test("the sign-in page shows the configured product name, logo and text", async 
   await waitFor(() => assert.equal(document.title, "Acme AI"));
 });
 
+test("a slow reload reserves custom artwork but never delays the default logo", async () => {
+  apiModule.api.prefetchUpdates = async () => {};
+  const logo = "data:image/png;base64,AA==";
+  const dark = "data:image/png;base64,AQ==";
+  const custom = { ...await defaultBranding(), theme_mode: "dark" as const, theme_color: "", logo, logo_dark: dark };
+  let finish!: () => void;
+  apiModule.api.branding = () => new Promise((resolve) => { finish = () => resolve(custom); });
+  const first = render(page());
+  assert.equal(first.container.querySelector(".auth-brand-panel img")?.getAttribute("src"), DEFAULT_LOGO);
+  finish();
+  await waitFor(() => assert.equal(first.container.querySelector(".auth-brand-panel img")?.getAttribute("src"), dark));
+  assert.equal(window.localStorage.getItem("gpuworks.hasCustomLogo"), "true");
+  first.unmount();
+  resetBrandingForTest();
+  const reload = render(page());
+  assert.equal(reload.container.querySelector(".auth-brand-panel img"), null);
+  assert.ok(reload.container.querySelector(".auth-brand-panel .app-brand-logo[aria-hidden=true]"));
+  finish();
+  await waitFor(() => assert.equal(reload.container.querySelector(".auth-brand-panel img")?.getAttribute("src"), dark));
+});
+
 test("the sign-in page keeps the built-in branding when it cannot be loaded", async () => {
+  window.localStorage.setItem("gpuworks.hasCustomLogo", "true");
   apiModule.api.prefetchUpdates = async () => {};
   let asked = 0;
   apiModule.api.branding = async () => { asked++; throw new Error("server unreachable"); };
   render(page());
   await waitFor(() => assert.equal(asked, 1));
+  assert.ok(await screen.findByRole("img", { name: "GPUWorks" }));
   assert.ok(await screen.findByRole("region", { name: "GPUWorks product information" }));
   assert.ok(screen.getByRole("button", { name: "Sign in" }));
 });

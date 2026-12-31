@@ -5,11 +5,14 @@ import (
 	"encoding/csv"
 	"fmt"
 	"log/slog"
+	"math"
 	"os"
+	"regexp"
 	"runtime"
 	"sort"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
@@ -17,13 +20,14 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
-const iluvatarDriverLibrary = "/usr/local/corex/lib64/libcuda.so.1"
-
-// iluvatarPlatformLibrary is the host's libixml, which ixformer's extension
-// modules load. The image ships Corex user space without it, so importing
-// ixformer fails and vLLM's Iluvatar platform plugin never registers: the
-// engine then stops with "Failed to infer device type".
-const iluvatarPlatformLibrary = "/usr/local/corex/lib64/libixml.so"
+const (
+	iluvatarSDKDir        = "/usr/local/corex"
+	iluvatarSDKCLI        = iluvatarSDKDir + "/bin/ixsmi"
+	iluvatarDriverLibrary = iluvatarSDKDir + "/lib64/libcuda.so.1"
+	// The image's ixformer modules need the host's libixml to register
+	// vLLM's Iluvatar platform plugin.
+	iluvatarPlatformLibrary = iluvatarSDKDir + "/lib64/libixml.so"
+)
 
 // iluvatarDriverLibraries are the host driver libraries every workload gets.
 var iluvatarDriverLibraries = []string{iluvatarDriverLibrary, iluvatarPlatformLibrary}
@@ -38,6 +42,11 @@ type IluvatarProber struct {
 	// seen is what each card was when ixsmi last listed it.
 	seen cardBaseline
 
+	// Concurrent callers share a single driver read. Each subsequent
+	// poll needs a new observation, even if the last listing was empty.
+	processMu        sync.Mutex
+	pendingProcesses *iluvatarProcessSample
+
 	// hostRoot is where the host's /sys is read for the PCI roster; empty
 	// means "/". A test sets it so the roster describes its fixture
 	// rather than whatever is in the machine running the test.
@@ -51,13 +60,11 @@ type IluvatarProber struct {
 }
 
 var _ DriverAwareInjector = (*IluvatarProber)(nil)
+var _ ComputeProcessLister = (*IluvatarProber)(nil)
 
 func (p *IluvatarProber) Vendor() string { return accelerator.VendorIluvatar }
 
 func (p *IluvatarProber) Available() bool {
-	if _, err := lookCLI("ixsmi"); err != nil {
-		return false
-	}
 	_, err := queryIluvatar(context.Background(), "--query-gpu=index", "--format=csv,noheader,nounits")
 	return err == nil
 }
@@ -65,7 +72,7 @@ func (p *IluvatarProber) Available() bool {
 const iluvatarInfoFields = "index,name,uuid,pci.bus_id,memory.total,gpu.current.power.limit,driver_version,ecc.errors.uncorrected.volatile,ecc.errors.uncorrected.aggregate"
 
 func (p *IluvatarProber) Probe(ctx context.Context) ([]proto.GPUInfo, error) {
-	_, err := lookCLI("ixsmi")
+	_, err := iluvatarCLI()
 	return probeCards(ctx, accelerator.VendorIluvatar, p.hostRoot, err == nil, p.list, &p.seen)
 }
 
@@ -91,7 +98,14 @@ func (p *IluvatarProber) DriverVersion(ctx context.Context) string {
 	return ""
 }
 
-func (p *IluvatarProber) Topology(context.Context) string { return "" }
+// Topology reports the link matrix and CPU and NUMA affinity from ixsmi.
+func (p *IluvatarProber) Topology(ctx context.Context) string {
+	out, err := queryIluvatar(ctx, "topo", "-m")
+	if err != nil {
+		return ""
+	}
+	return out
+}
 
 func (p *IluvatarProber) Metrics(ctx context.Context) ([]Metric, error) {
 	const fields = "index,uuid,memory.used,memory.total,utilization.gpu,temperature.gpu,gpu.power.draw"
@@ -269,8 +283,42 @@ func (p *IluvatarProber) inspect(path string) (os.FileInfo, error) {
 	return statTool(path)
 }
 
+// Prefer the operator's CLI. An agent started without a shell profile
+// may have neither the CoreX bin directory nor its libraries on its path.
+func iluvatarCLI() (vendorCLI, error) {
+	if _, err := lookCLI("ixsmi"); err == nil {
+		return vendorCLI{name: "ixsmi"}, nil
+	}
+	path, err := lookCLI(iluvatarSDKCLI)
+	if err != nil {
+		return vendorCLI{}, err
+	}
+	libraries := iluvatarSDKDir + "/lib64:" + iluvatarSDKDir + "/lib"
+	if existing := os.Getenv("LD_LIBRARY_PATH"); !CLIsOnHost() && existing != "" {
+		libraries += ":" + existing
+	}
+	return vendorCLI{name: path, env: []string{"LD_LIBRARY_PATH=" + libraries}}, nil
+}
+
 func queryIluvatar(ctx context.Context, args ...string) (string, error) {
-	return queryLogged(ctx, accelerator.VendorIluvatar, "ixsmi", args...)
+	cli, err := iluvatarCLI()
+	if err != nil {
+		return "", err
+	}
+	return cli.query(ctx, true, args...)
+}
+
+// ixsmi prints a full PCI address with a four to eight digit domain.
+// Normalize only after checking it: a partial address could miss the
+// matching card and make it appear idle.
+var iluvatarBDF = regexp.MustCompile(`^[[:xdigit:]]{4,8}:[[:xdigit:]]{2}:[01][[:xdigit:]]\.[0-7]$`)
+
+func iluvatarMemoryBytes(raw string) (int64, error) {
+	mib, err := strconv.ParseInt(raw, 10, 64)
+	if err != nil || mib < 0 || mib > math.MaxInt64>>20 {
+		return 0, fmt.Errorf("invalid MiB value")
+	}
+	return mib << 20, nil
 }
 
 // parseIluvatarInfo reads the rows of iluvatarInfoFields. A row with the
@@ -284,21 +332,24 @@ func parseIluvatarInfo(out string) ([]proto.GPUInfo, error) {
 	seenIndex := make(map[int]bool, len(rows))
 	seenBDF := make(map[string]bool, len(rows))
 	gpus := make([]proto.GPUInfo, 0, len(rows))
-	for _, f := range rows {
+	for row, f := range rows {
 		idx, err := strconv.Atoi(f[0])
-		if err != nil {
-			return nil, fmt.Errorf("ixsmi index %q: %w", f[0], err)
+		if err != nil || idx < 0 || f[1] == "" || f[2] == "" || !iluvatarBDF.MatchString(f[3]) {
+			return nil, fmt.Errorf("ixsmi inventory row %d has an invalid index, name, UUID or PCI address", row+1)
 		}
 		bdf := accelerator.NormalizeBDF(f[3])
 		if seenIndex[idx] || seenBDF[bdf] {
 			return nil, fmt.Errorf("ixsmi listed index %d or PCI %s twice", idx, bdf)
 		}
 		seenIndex[idx], seenBDF[bdf] = true, true
-		memMiB, _ := strconv.ParseInt(f[4], 10, 64)
+		memory, err := iluvatarMemoryBytes(f[4])
+		if err != nil || memory == 0 {
+			return nil, fmt.Errorf("ixsmi card %d has invalid total memory", idx)
+		}
 		name := accelerator.NormalizeGPUName(f[1])
 		gpu := proto.GPUInfo{
 			Index: idx, UUID: f[2], Name: name, ArchID: name,
-			MemoryTotalBytes: memMiB * 1024 * 1024, Vendor: accelerator.VendorIluvatar,
+			MemoryTotalBytes: memory, Vendor: accelerator.VendorIluvatar,
 			PCIeBDF: bdf, NUMANode: numaForBDF(bdf), DriverVersion: f[6],
 			PowerLimitWatts: iluvatarNumber(f[5]),
 		}

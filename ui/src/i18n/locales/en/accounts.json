@@ -49,6 +49,7 @@
   "moreActions": "More actions for {{username}}",
   "action": {
     "identities": "External identities",
+    "computeContainerQuota": "Compute container quota",
     "displayName": "Edit display name",
     "resetPassword": "Reset password",
     "lock": "Lock",
@@ -125,5 +126,17 @@
     "unlinkConfirm": "Unlink {{source}} from {{username}}?",
     "linked": "External identity linked.",
     "unlinked": "External identity unlinked."
+  },
+  "quotaDialog": {
+    "title": "Compute container quota of {{username}}",
+    "save": "Save",
+    "saved": "Compute container quota of {{username}} updated",
+    "used": "Using {{gpus}} GPUs, with {{containers}} containers in total.",
+    "own": "Set separately",
+    "ownHelp": "When off, the quota per person in the settings applies",
+    "gpus": "GPUs",
+    "containers": "Containers",
+    "zero": "0 means no limit",
+    "required": "Enter a number"
   }
 }

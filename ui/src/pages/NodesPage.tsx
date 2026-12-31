@@ -1,6 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Button } from "../components/ui/button";
-import { Card } from "../components/ui/card";
 import { Checkbox } from "../components/ui/checkbox";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import {
@@ -281,119 +280,117 @@ export default function NodesPage() {
       />
       <div className="empty:hidden mb-4"><RejectedAgentsNotice onAddNode={isAdmin ? () => setAddOpen(true) : undefined} /></div>
       {!error && <div className="empty:hidden mb-4"><AgentFleetNotice summary={data?.agent_fleet} failed={!!data && !data.agent_fleet} retry={refetch} fleetSearch={fleetSearch} onUpgradeAll={isAdmin ? () => setUpgradeAllRequest(n => n + 1) : undefined} /></div>}
-      <Card>
-        <ResourceTable<Node>
-          tableId={NODE_TABLE_ID}
-          rowKey="uuid"
-          columns={columns}
-          data={nodes}
-          loading={loading}
-          error={error}
-          onRefresh={refetch}
-          updatedAt={updatedAt}
-          pagination={pagination}
-          rowSelection={isAdmin ? {
-            selectedRowKeys: selectedNodeUUIDs,
-            preserveSelectedRowKeys: true,
-            onChange: (keys) => setSelectedNodeUUIDs(keys.map(String)),
-          } : undefined}
-          toolbarExtra={<>
-            {isAdmin && selectedNodeUUIDs.length > 0 && <div className="flex flex-wrap items-center gap-2">
-              <span>{t("batchUpgrade.selectedCount", { count: selectedNodeUUIDs.length })}</span>
-              <Button variant="link" onClick={() => setSelectedNodeUUIDs([])}>{t("batchUpgrade.clearSelection")}</Button>
-            </div>}
-            <AgentUpgradeManager isAdmin={isAdmin} requestedRunID={upgradeRunID} selectedNodeUUIDs={selectedNodeUUIDs} upgradeAllRequest={upgradeAllRequest} onStarted={onUpgradeStarted} />
-          </>}
-          sort={sort}
-          onSortChange={setSort}
-          onFiltersChange={(filters) => {
-            // The address is rewritten only when a choice changed: every filter change reports them all.
-            const nextStates = filters.state ?? [];
-            const next = filters.source ?? [];
-            if (nextStates.join(",") === states.join(",") && next.join(",") === sources.join(",")) return;
-            const params = new URLSearchParams(searchParams);
-            if (nextStates.length) params.set("state", nextStates.join(",")); else params.delete("state");
-            if (next.length) params.set("source", next.join(",")); else params.delete("source");
-            setSearchParams(params, { replace: true });
-          }}
-          search={{ label: t("page.search"), value: search, onChange: setSearch, emptyDescription: t("empty.filtered") }}
-          toolbar={
-            <>
-              <OptionSelect
-                prefix={<span className="text-body">{t("fleet.filter")}</span>}
-                aria-label={t("fleet.filter")}
-                value={fleetGroup}
-                options={(fleetGroup === "align" ? [...fleetGroups, "align"] : fleetGroups).map(value => ({ value, label: t(`fleet.status.${value}`) }))}
-                onChange={group => navigate({ search: fleetSearch(group) })}
-              />
-              <Combobox<string, true>
-                multiple autoHighlight filter={null}
-                items={shownLabels.flatMap(group => group.options.map(option => option.value))}
-                onItemHighlighted={setHighlightedLabel}
-                value={labelFilter}
-                onValueChange={next => { setLabelFilter(next); setLabelQuery(""); }}
-                inputValue={labelQuery}
-                onInputValueChange={(text, details) => { if (details.reason === "input-change" || details.reason === "clear-press") setLabelQuery(text); }}
-                onOpenChange={(open, details) => {
-                  if (details.reason === "item-press") details.cancel();
-                  else if (!open) { setLabelQuery(""); setHighlightedLabel(undefined); }
+      <ResourceTable<Node>
+        tableId={NODE_TABLE_ID}
+        rowKey="uuid"
+        columns={columns}
+        data={nodes}
+        loading={loading}
+        error={error}
+        onRefresh={refetch}
+        updatedAt={updatedAt}
+        pagination={pagination}
+        rowSelection={isAdmin ? {
+          selectedRowKeys: selectedNodeUUIDs,
+          preserveSelectedRowKeys: true,
+          onChange: (keys) => setSelectedNodeUUIDs(keys.map(String)),
+        } : undefined}
+        toolbarExtra={<>
+          {isAdmin && selectedNodeUUIDs.length > 0 && <div className="flex flex-wrap items-center gap-2">
+            <span>{t("batchUpgrade.selectedCount", { count: selectedNodeUUIDs.length })}</span>
+            <Button variant="link" onClick={() => setSelectedNodeUUIDs([])}>{t("batchUpgrade.clearSelection")}</Button>
+          </div>}
+          <AgentUpgradeManager isAdmin={isAdmin} requestedRunID={upgradeRunID} selectedNodeUUIDs={selectedNodeUUIDs} upgradeAllRequest={upgradeAllRequest} onStarted={onUpgradeStarted} />
+        </>}
+        sort={sort}
+        onSortChange={setSort}
+        onFiltersChange={(filters) => {
+          // The address is rewritten only when a choice changed: every filter change reports them all.
+          const nextStates = filters.state ?? [];
+          const next = filters.source ?? [];
+          if (nextStates.join(",") === states.join(",") && next.join(",") === sources.join(",")) return;
+          const params = new URLSearchParams(searchParams);
+          if (nextStates.length) params.set("state", nextStates.join(",")); else params.delete("state");
+          if (next.length) params.set("source", next.join(",")); else params.delete("source");
+          setSearchParams(params, { replace: true });
+        }}
+        search={{ label: t("page.search"), value: search, onChange: setSearch, emptyDescription: t("empty.filtered") }}
+        toolbar={
+          <>
+            <OptionSelect
+              prefix={<span className="text-body">{t("fleet.filter")}</span>}
+              aria-label={t("fleet.filter")}
+              value={fleetGroup}
+              options={(fleetGroup === "align" ? [...fleetGroups, "align"] : fleetGroups).map(value => ({ value, label: t(`fleet.status.${value}`) }))}
+              onChange={group => navigate({ search: fleetSearch(group) })}
+            />
+            <Combobox<string, true>
+              multiple autoHighlight filter={null}
+              items={shownLabels.flatMap(group => group.options.map(option => option.value))}
+              onItemHighlighted={setHighlightedLabel}
+              value={labelFilter}
+              onValueChange={next => { setLabelFilter(next); setLabelQuery(""); }}
+              inputValue={labelQuery}
+              onInputValueChange={(text, details) => { if (details.reason === "input-change" || details.reason === "clear-press") setLabelQuery(text); }}
+              onOpenChange={(open, details) => {
+                if (details.reason === "item-press") details.cancel();
+                else if (!open) { setLabelQuery(""); setHighlightedLabel(undefined); }
+              }}
+            >
+              <ComboboxChips ref={labelAnchor} className="min-w-[240px]">
+                <span className="text-fg-muted">{t("labelFilter.label")}</span>
+                {labelFilter.map(pair => <ComboboxChip key={pair} showRemove removeAriaLabel={t("common:picker.remove", { name: pair })}>{pair}</ComboboxChip>)}
+                <ComboboxChipsInput aria-label={t("labelFilter.aria")} onKeyDown={event => {
+                  if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventBaseUIHandler();
+                  else if (event.key === "Tab") selectOnTab(event, loading);
+                  else if (event.key === "Enter" && firstLabel && event.currentTarget.getAttribute("aria-expanded") === "true") {
+                    const pair = firstLabel;
+                    event.preventDefault();
+                    event.preventBaseUIHandler();
+                    setLabelFilter(labelFilter.includes(pair) ? labelFilter.filter(value => value !== pair) : [...labelFilter, pair]);
+                    setLabelQuery("");
+                  } else keepChoiceOnEscape(event);
                 }}
-              >
-                <ComboboxChips ref={labelAnchor} className="min-w-[240px]">
-                  <span className="text-fg-muted">{t("labelFilter.label")}</span>
-                  {labelFilter.map(pair => <ComboboxChip key={pair} showRemove removeAriaLabel={t("common:picker.remove", { name: pair })}>{pair}</ComboboxChip>)}
-                  <ComboboxChipsInput aria-label={t("labelFilter.aria")} onKeyDown={event => {
-                    if (event.nativeEvent.isComposing || event.keyCode === 229) event.preventBaseUIHandler();
-                    else if (event.key === "Tab") selectOnTab(event, loading);
-                    else if (event.key === "Enter" && firstLabel && event.currentTarget.getAttribute("aria-expanded") === "true") {
-                      const pair = firstLabel;
-                      event.preventDefault();
-                      event.preventBaseUIHandler();
-                      setLabelFilter(labelFilter.includes(pair) ? labelFilter.filter(value => value !== pair) : [...labelFilter, pair]);
-                      setLabelQuery("");
-                    } else keepChoiceOnEscape(event);
+                  placeholder={labelFilter.length ? undefined : t("labelFilter.placeholder")} />
+                {(labelFilter.length > 0 || labelQuery !== "") && <ComboboxClear keepMounted aria-label={t("common:picker.clear")} />}
+                {!labelFilter.length && !labelQuery && <ConsoleIcon.chevronDown aria-hidden size={16} className="pointer-events-none shrink-0 text-fg-muted" />}
+              </ComboboxChips>
+              <ComboboxContent anchor={labelAnchor}>
+                <ComboboxEmpty>{t("labelFilter.none")}</ComboboxEmpty>
+                <ComboboxList>
+                  {shownLabels.map(group => <ComboboxGroup key={group.label}>
+                    <ComboboxLabel>{group.label}</ComboboxLabel>
+                    {group.options.map(option => <ComboboxItem key={option.value} value={option.value} className={option.value === firstLabel ? "bg-hover text-fg-default" : undefined} title={option.label}>{option.label}</ComboboxItem>)}
+                  </ComboboxGroup>)}
+                </ComboboxList>
+              </ComboboxContent>
+            </Combobox>
+            {accessAddressStates.length > 0 && (
+              <span className="inline-flex items-center gap-1.5 rounded border border-border bg-surface-raised px-2 py-1 text-xs text-body">
+                <span>{accessAddressStates.map((st) => t(`settings:accessAddress.states.${st}`, { defaultValue: st })).join(", ")}</span>
+                <button
+                  type="button"
+                  className="text-muted hover:text-body"
+                  aria-label={t("common:actions.clear", { defaultValue: "Clear" })}
+                  onClick={() => {
+                    const next = new URLSearchParams(searchParams);
+                    next.delete("access_address");
+                    setSearchParams(next, { replace: true });
                   }}
-                    placeholder={labelFilter.length ? undefined : t("labelFilter.placeholder")} />
-                  {(labelFilter.length > 0 || labelQuery !== "") && <ComboboxClear keepMounted aria-label={t("common:picker.clear")} />}
-                  {!labelFilter.length && !labelQuery && <ConsoleIcon.chevronDown aria-hidden size={16} className="pointer-events-none shrink-0 text-fg-muted" />}
-                </ComboboxChips>
-                <ComboboxContent anchor={labelAnchor}>
-                  <ComboboxEmpty>{t("labelFilter.none")}</ComboboxEmpty>
-                  <ComboboxList>
-                    {shownLabels.map(group => <ComboboxGroup key={group.label}>
-                      <ComboboxLabel>{group.label}</ComboboxLabel>
-                      {group.options.map(option => <ComboboxItem key={option.value} value={option.value} className={option.value === firstLabel ? "bg-hover text-fg-default" : undefined} title={option.label}>{option.label}</ComboboxItem>)}
-                    </ComboboxGroup>)}
-                  </ComboboxList>
-                </ComboboxContent>
-              </Combobox>
-              {accessAddressStates.length > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded border border-border bg-surface-raised px-2 py-1 text-xs text-body">
-                  <span>{accessAddressStates.map((st) => t(`settings:accessAddress.states.${st}`, { defaultValue: st })).join(", ")}</span>
-                  <button
-                    type="button"
-                    className="text-muted hover:text-body"
-                    aria-label={t("common:actions.clear", { defaultValue: "Clear" })}
-                    onClick={() => {
-                      const next = new URLSearchParams(searchParams);
-                      next.delete("access_address");
-                      setSearchParams(next, { replace: true });
-                    }}
-                  >
-                    ×
-                  </button>
-                </span>
-              )}
-            </>
-          }
-          emptyDescription={t(reservingRunID ? "empty.inBatch" : filtering ? "empty.filtered" : "empty.all")}
-          emptyKind="nodes"
-          emptyAction={
-            reservingRunID ? <Button asChild><a href={`/nodes?agent_run=${reservingRunID}`}>{t("fleet.progress")}</a></Button>
-              : <Button onClick={() => setAddOpen(true)}>{t("action.add")}</Button>
-          }
-        />
-      </Card>
+                >
+                  ×
+                </button>
+              </span>
+            )}
+          </>
+        }
+        emptyDescription={t(reservingRunID ? "empty.inBatch" : filtering ? "empty.filtered" : "empty.all")}
+        emptyKind="nodes"
+        emptyAction={
+          reservingRunID ? <Button asChild><a href={`/nodes?agent_run=${reservingRunID}`}>{t("fleet.progress")}</a></Button>
+            : <Button onClick={() => setAddOpen(true)}>{t("action.add")}</Button>
+        }
+      />
       <NodeDetailDrawer
         isAdmin={isAdmin}
         node={detail}

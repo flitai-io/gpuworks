@@ -3,11 +3,13 @@ package proxy
 import (
 	"bufio"
 	"bytes"
+	"crypto/sha256"
 	"encoding/json"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -111,4 +113,99 @@ func (r *fileRecorder) Begin(deploymentID uint, requestID string) io.WriteCloser
 	f := &memFile{}
 	r.files[requestID] = f
 	return f
+}
+
+func TestCaptureKeepsAuthorizedBodiesAndMasksMetadata(t *testing.T) {
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Set-Cookie", "session=privateResponseCookie")
+		w.Header().Set("X-Vendor-Credential", "privateProviderSecret")
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		_, _ = io.WriteString(w, `{"answer":"authorized-reply"}`)
+	})
+	p, _, key, dep, done := newAccountingProxy(t, upstream)
+	defer done()
+	rec := &fileRecorder{dep: dep, files: map[string]*memFile{}}
+	p.SetRequestRecorder(rec)
+	req := httptest.NewRequest(http.MethodPost, "/v1/chat/completions?X-Amz-Signature=privateSignature&api_key=privateQueryKey", strings.NewReader(`{"model":"omni","prompt":"authorized-prompt"}`))
+	req.Header.Set("Authorization", "Bearer "+key)
+	req.Header.Set("Cookie", "session=privateRequestCookie")
+	req.Header.Set("X-Integration-Key", "privateCustomHeader")
+	req.Header.Set("Content-Type", "application/json")
+	out := httptest.NewRecorder()
+	p.Handler()(out, req)
+	if out.Code != 200 {
+		t.Fatalf("status=%d", out.Code)
+	}
+	f := rec.files[out.Header().Get("X-Request-ID")]
+	if f == nil {
+		t.Fatal("missing capture")
+	}
+	for _, private := range []string{key, "privateSignature", "privateQueryKey", "privateRequestCookie", "privateResponseCookie", "privateCustomHeader", "privateProviderSecret"} {
+		if strings.Contains(f.String(), private) {
+			t.Fatalf("credential reached captured metadata")
+		}
+	}
+	for _, want := range []string{"authorized-prompt", "authorized-reply", "application/json", `"query":"[redacted]"`} {
+		if !strings.Contains(f.String(), want) {
+			t.Fatalf("missing %s", want)
+		}
+	}
+}
+
+func TestCaptureSpillsLargeUnicodeBodyAndLeavesOversizeForwardingIntact(t *testing.T) {
+	var calls atomic.Int32
+	digests := make(chan [32]byte, 2)
+	upstream := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		calls.Add(1)
+		h := sha256.New()
+		if _, err := io.Copy(h, r.Body); err != nil {
+			t.Error(err)
+		}
+		digests <- [32]byte(h.Sum(nil))
+		_, _ = io.WriteString(w, "ok")
+	})
+	p, _, key, dep, done := newAccountingProxy(t, upstream)
+	defer done()
+	rec := &fileRecorder{dep: dep, files: map[string]*memFile{}}
+	p.SetRequestRecorder(rec)
+	for _, tc := range []struct {
+		size      int
+		truncated bool
+	}{{bodyMemoryThreshold + 113, false}, {17 << 20, true}} {
+		// Split through Unicode code points at the request recorder's chunk and spill boundaries.
+		body := strings.Repeat("界😀\n<", tc.size/9)
+		req := httptest.NewRequest(http.MethodPost, "/v1/upload?model=omni", strings.NewReader(body))
+		req.Header.Set("Content-Type", "application/octet-stream")
+		req.Header.Set("Authorization", "Bearer "+key)
+		out := httptest.NewRecorder()
+		p.Handler()(out, req)
+		if out.Code != 200 {
+			t.Fatalf("status=%d %s", out.Code, out.Body.String())
+		}
+		if got := <-digests; got != sha256.Sum256([]byte(body)) {
+			t.Fatal("capture changed forwarded bytes")
+		}
+		f := rec.files[out.Header().Get("X-Request-ID")]
+		if f == nil {
+			t.Fatal("missing capture")
+		}
+		var event struct {
+			Type   string `json:"t"`
+			Body   string `json:"body"`
+			Reason string `json:"reason"`
+		}
+		if err := json.NewDecoder(f).Decode(&event); err != nil {
+			t.Fatal(err)
+		}
+		if tc.truncated {
+			if event.Type != "truncated" || event.Reason != "request_limit" || len(event.Body) != 0 {
+				t.Fatalf("invalid oversized capture event %s", event.Type)
+			}
+		} else if event.Type != "request" || event.Body != body {
+			t.Fatalf("spilled request event %s has %d of %d bytes", event.Type, len(event.Body), len(body))
+		}
+	}
+	if calls.Load() != 2 {
+		t.Fatalf("upstream got %d requests", calls.Load())
+	}
 }

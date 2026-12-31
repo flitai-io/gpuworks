@@ -138,6 +138,9 @@ download_sizes:
   cann9.2-a3-vllm0.30.0-r1: {linux/amd64: 9210786089, linux/arm64: 8957558920}
   cann9.2-a3-vllm0.30.0rc2-r1: {linux/amd64: 9404443297, linux/arm64: 9086206042}
   cann9.2-a3-vllm0.32.0rc1-r1: {linux/amd64: 9945283436, linux/arm64: 9687743124}
+  cann9.3-910b-vllm0.34.0rc1-r3: {linux/amd64: 8669254498, linux/arm64: 8439455555}
+  cann9.3-a3-sglang1.0.2.dev1122-r2: {linux/arm64: 11226147955}
+  cann9.3-a3-vllm0.34.0rc1-r4: {linux/arm64: 8438725479}
   cuda12.8-sglang0.5.9-r1: {linux/amd64: 16982404208, linux/arm64: 10600956192}
   cuda12.8-systemone1.0-r1: {linux/amd64: 4282994433}
   cuda12.8-v100-vllm1cat1.5.1-r1: {linux/amd64: 10577130578}
@@ -155,6 +158,8 @@ download_sizes:
   cuda13.0-vllm0.33.0-r1: {linux/amd64: 10059978449}
   cuda13.0-vllm0.34.0-r1: {linux/amd64: 10358123871}
   cuda13.2-vllm0.35.0-r1: {linux/amd64: 9998252547}
+  cuda13.2-vllm0.35.0-r2: {linux/amd64: 9998252547, linux/arm64: 11513885988}
+  cuda13.2-vllm0.36.0-r1: {linux/amd64: 10151030484, linux/arm64: 11710261272}
   dtk26.04-sglang0.5.12-r2: {linux/amd64: 9129075661}
   dtk26.04-vllm0.18.1-r2: {linux/amd64: 32486666812}
   dtk26.04-vllm0.21.0-r4: {linux/amd64: 8474247684}
@@ -254,6 +259,17 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:51fd9f521af10b970890524991d9e2fbb7e622668de7dae656082225d433341f
     platforms: [linux/amd64]
     manual_only: true
+  # ALDRISE Engine (Aldrise/aldrise-qwen4-spark, Apache-2.0): the unmodified v8.3.2
+  # source compiled for sm_121 on the CUDA 13.0 runtime, with a launcher that runs
+  # the engine and its HTTP front end in one container (build/aldrise-runner).
+  # Serves Qwen4-35B-A3B on one GB10 only, so it stays out of the system catalog.
+  - id: cuda13.0-aldrise8.3.2
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    catalog: false
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:83119e953fed05f1961eee0e13a247d3f3e877121b19faedc267ce3864dabb6a
+    platforms: [linux/arm64]
   # qwen4_fast (chenwainuo/qwen4_fast, Apache-2.0): the official v0.4.0 linux
   # release binaries on the CUDA 12.8 runtime they are built against, with the
   # project's OpenAI-compatible server (build/qwen4fast-runner). Single-card
@@ -361,7 +377,9 @@ items:
       两个角色重试后退出（GWKS-1171）。
     backend: hggc
     builder: prebuilt
-    registry_sources: [quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1]
+    registry_sources:
+      - quay.io/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
+      - gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:7ec12ff4e3072c50a935ddb68d1fd7b95b658c94115bc3676908f4ced03712a3
     platforms: [linux/amd64]
   - id: hggc13.0-sglang0.5.23
@@ -499,6 +517,40 @@ items:
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:04f52716db051578df03808f38f37a1012afbbea12579c31206777e69d9c9f3e
     args: {ENGINE_VERSION: "0.25.1", FRAMEWORK_VERSION: "5.0.21.46"}
     note: Opt-in P800 OAM VF profiles with seeded host filtering.
+
+  - id: xre5.0.21.46-vllm0.25.1
+    revision: r4
+    backend: xre
+    builder: prebuilt
+    engine: vllm
+    catalog: false
+    registry_sources: []
+    platforms: [linux/amd64]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:4e0e0e9d14272f0a47f70a2cb012d36c7c57c8c96aef2cd92dc6c90d4c9d994a
+    args: {ENGINE_VERSION: "0.25.1", FRAMEWORK_VERSION: "5.0.21.46"}
+    note: >-
+      Kunlunxin P800 OAM (8x 96 GiB, driver 5.42.0.0), Linux amd64; r3 base plus single 0.02 MiB
+      opt-in vllm-kunlun-fixes hook layer (inert unless ENABLE_KUNLUN_PERF_PATCHES=1).
+      Verified natively on 2026-12-28 with Qwen3.8-27B TP8 (piecewise & MTP3) and
+      Qwen3.8-Flash-Next TP8 (NoMTP & MTP3) across C=1..64, 51K..205K needle recall, and
+      Phase-2 gates; SWR manifest verified via unauthenticated OCI v2 GET/HEAD on 2026-12-29.
+
+  - id: xre5.49.0.0-sglang0.5.22
+    revision: r2
+    backend: xre
+    builder: prebuilt
+    engine: sglang
+    catalog: false
+    registry_sources: []
+    platforms: [linux/amd64]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:9e8cec0996fe94ddfa4708fb66be188a560c1a1fc2de5e1340ac69196b718f02
+    args: {SGLANG_VERSION: "0.5.22", FRAMEWORK_VERSION: "5.49.0.0"}
+    note: >-
+      Kunlunxin P800 OAM (8x 96 GiB, driver 5.42.0.0), Linux amd64; SGLang 0.5.22 + Kunlun plugin
+      9c8b5d82 + XRE 5.49.0.0 plus single 0.01 MiB opt-in sglang-kunlun-fixes hook layer
+      (inert unless ENABLE_KUNLUN_SGLANG_PERF_PATCHES=1). Verified natively on 2026-12-28 with
+      DeepSeek-V4.1-Flash-1017-W4A8 TP8 + INT8-KV + DSPARK across C=1..64, 100K..488K needle recall,
+      and 4/4 Phase-2 gates; SWR manifest verified via unauthenticated OCI v2 GET/HEAD on 2026-12-29.
 
   # =======================================================================
   # AMD ROCm
@@ -894,6 +946,43 @@ items:
       真机证据：2026-12-22 在 8 × A100-SXM4-80GB（NV12 全互联，驱动 620.70.10）上原生运行同一镜像里的 vLLM，
       TP8 + DSpark，GSM8K 全量 1277/1319，思考与并行工具调用正常。2026-12-28 在 8 × H200 SXM（驱动 595.112.07）
       上同样原生运行，TP8 + DSpark 自适应验证，GSM8K 98/100，思考、工具调用与图片输入正常。
+
+  - id: cuda13.2-vllm0.35.0
+    revision: r2
+    capabilities:
+      vllm_omni: false  # 上游 vllm/vllm-openai:v0.35.0 原样发布，不含 vllm-omni。
+    backend: cuda
+    builder: prebuilt
+    engine: vllm
+    catalog: false
+    platforms: [linux/amd64, linux/arm64]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:626d4b152473e627bf5e90e91e4e37a654e9e3701c27926e89acec55a6cc3c56
+    args: {ENGINE_VERSION: "0.35.0", FRAMEWORK_VERSION: "13.2"}
+    note: >-
+      上游 vllm/vllm-openai:v0.35.0 的双架构索引原样发布（索引与平台清单摘要都相同），没有补丁和附加包。
+      amd64 与 r1 是同一份清单（sha256:2bc6605f…），r2 只为补上 arm64（sha256:4f8ede68…）。
+      CUDA 13.2，torch 2.14.0，Python 3.14，驱动需 ≥ 580。
+      vLLM 0.35.0 不认识 qwen4_moe（Qwen4-35B-A3B），也没有 qwen4 工具与思考解析器。
+      arm64 尚无真机验证，跑通之前不进系统镜像目录。
+
+  - id: cuda13.2-vllm0.36.0
+    revision: r1
+    capabilities:
+      vllm_omni: false  # 上游 vllm/vllm-openai:v0.36.0 原样发布，不含 vllm-omni。
+    backend: cuda
+    builder: prebuilt
+    engine: vllm
+    catalog: false
+    platforms: [linux/amd64, linux/arm64]
+    artifact: quay.io/gpuworks/gpuworks-runner@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
+    args: {ENGINE_VERSION: "0.36.0", FRAMEWORK_VERSION: "13.2"}
+    note: >-
+      上游 vllm/vllm-openai:v0.36.0 的双架构索引原样发布（索引与平台清单摘要都相同），没有补丁和附加包，
+      不含 0.33.0、0.34.0 两档加装的 decord2 与 moviepy。CUDA 13.2，torch 2.14.0，Python 3.14，驱动需 ≥ 580。
+      vLLM 0.36.0 支持 qwen4_moe（Qwen4-35B-A3B）及 qwen4 工具与思考解析器。
+      arm64 真机：2026-12-30，DGX Spark（GB10，SM121，128 GB 统一内存），内核 6.17.0-1029-nvidia，驱动 580.173.02，官方 FP8 权重、BF16 KV、
+      1M 上下文，996K token 单请求 5/5 成功，温度 1 的 4 路混合负载 10 分钟 142 请求无错误。
+      amd64 尚无真机验证，跑通之前不进系统镜像目录。
 
   - id: cuda13.0-vllm-omni0.30.0
     revision: r4
@@ -1387,8 +1476,6 @@ items:
 
   - id: cann9.2-910b-vllm0.32.0rc1
     revision: r1
-    capabilities:
-      dgpu: false
     backend: cann
     builder: prebuilt
     engine: vllm
@@ -1396,10 +1483,9 @@ items:
     args: {ENGINE_VERSION: "0.32.0rc1"}
     note: >-
       910B 的 vllm 0.32.0 档（vllm-ascend 0.32.0rc1），CANN 9.2，含 NPU 版 mooncake。
-      GWKS-544：2026-11-30 在 910B4 上复现。容器探针通过，但 vLLM worker
-      按 29.49 GiB 设备显存配置 KV，超出 8 GiB 的 dGPU 限额。
-      原始运行日志未记录内核；同两台节点 2026-12-03 上报内核为
-      4.19.90-89.46.v2401.ky10.aarch64 和 4.19.90-52.39.v2207.ky10.aarch64。
+      GWKS-666：2026-12-29 在 910B4（4.19.90-52.39.v2207.ky10.aarch64，nerdctl）上
+      使用已修复的 Agent 和切片库验证。vLLM 按 8 GiB 和 16 GiB 限额推理成功，
+      torch_npu 在 128 MiB 限额下申请 160 MiB 被拒绝。
 
   - id: cann9.2-910b-vllm0.32.0rc1
     revision: r3
@@ -1450,6 +1536,80 @@ items:
       与 400/400 次 mode=2 竞态回归（G=32/64，q=16/259，k=32768）；r1 基线于 2026-12-15 在
       8 × Ascend 910B3（64 GiB，aarch64，驱动 26.2.RC1，CANN 9.3.0.P257）验证 DeepSeek-V4.1-Flash-1214 W4A8
       （DP8+EP8+DSpark K=5+1M 上下文）：64/256 并发持续输出 4,034.5 / 8,507.9 tok/s，GSM8K-100 98/100，4K-285K NIAH 100%。
+
+  - id: cann9.3-910b-vllm0.34.0rc1
+    revision: r3
+    capabilities:
+      kv_offload:
+        memory_tier: supported
+    backend: cann
+    builder: prebuilt
+    engine: vllm
+    manual_only: true
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cann9.3-910b-vllm0.34.0rc1-r3]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:b54bc4e702b7a14085d94e2f3481f71121b5700923d5ae1d96c65077e8aa4334
+    args: {ENGINE_VERSION: "0.34.0rc1"}
+    note: >-
+      基于 cann9.3-910b-vllm0.34.0rc1-r2 多架构（linux/arm64 与 linux/amd64）追加 10.2 KiB 纯 Python 单层
+      （sha256:2a271aae8198...，总下载大小 arm64 8.44 GB / amd64 8.67 GB）：
+      内置混合原生 Host DRAM KV 卸载修复模块并经 sitecustomize V5 启动钩子自动注册，
+      修复上游 AscendOffloadingConnector 在混合 QSA/GDN 模型上开启原生 Host DRAM KV 卸载时的三个阻塞缺陷
+      （交错 K/V 分区合并与边界守卫、QSA_COMPRESSED 单张量 factor=5 步幅计算、多张量 CPU 池精确计容并在
+      connector/scheduler/worker 恢复未变更的 kv_cache_config），无需模板侧额外热补丁；
+      已以相同多架构摘要同步至华为 SWR 与 quay.io 公网仓库（双源匿名拉取 HTTP 200）；
+      标记为 manual_only 以免覆盖存量 CANN 9.1/9.2 机队的自动选档，由 qwen/qwen4-35b-a3b 昇腾 910B4 v0.34
+      模板固定引用。
+      真机证据：2026-12-30 在 Ascend 910B4（32 GiB，aarch64，主机驱动 26.1.1，内核
+      4.19.90-52.39.v2207.ky10.aarch64，CANN 9.3.0，vLLM 0.34.0rc1）直接拉取已发布 SWR r3 摘要验证：
+      (1) 单卡 Qwen4-35B-A3B W4A8 + DFlash2-TP1（72,557 HBM L1 tokens）启用原生 Host DRAM KV 卸载
+      （--kv-offloading-size 64，不带模板卸载补丁）：51 张 Host DRAM L2 张量分配成功，连续灌入 4 份独立
+      ~29.1K 文档全量驱逐 HBM 后重载 10 次，三针召回 10/10 且 100% 贪心逐 token 严格一致，重载 TTFT 由
+      4.094 s 均值冷预填降至 0.325 s（12.58× 稳态加速），解码 120.0 tok/s，思考、
+      工具调用与数学全通；
+      (2) 2 卡 TP2+EP2（PHB）完成多轮无损 RSI 调优（BF16 单次 Cast EP 掩码 -40 Cast/step 贪心逐位一致、
+      batched-tokens 6144、DFlash2 K=7 + BF16 GDN + block-size 768）：全能档 C=1 代码 119.0 tok/s / 12K
+      预填充 8,605 tok/s / C=64 1,654.5 out/s，极速档 C=1 代码 141.4 tok/s / 思考 212.5 tok/s（896K KV，
+      64 并发），并验证 2 卡原生 64 GiB Host DRAM KV 卸载；
+      (3) 4 卡 910B4 完成拓扑与 RSI 验证：DP4×TP1+EP4 吞吐档 C=128 持续输出 3,391.9 out/s（2.01× 双卡扩展）、
+      无缓存 ~4.5K/256 随机提示词 C=128 13,658 tot/s（2.12M 总 KV）；TP4+EP4 原生 1M 上下文档（1,614,497 统一 KV
+      tokens，1.54× 1M）真实文本 C=1 132.1 tok/s（TPOT 7.57 ms）、思考 178.0 tok/s、12K 预填充 9,021 tok/s 并通过
+      163,836 token（160K）三针召回（冷预填 8,284 tok/s，热命中 22.5× 逐位一致）。
+
+  - id: cann9.3-a3-vllm0.34.0rc1
+    revision: r4
+    backend: cann
+    builder: prebuilt
+    engine: vllm
+    platforms: [linux/arm64]
+    catalog: false
+    # Both docker.io/gpuworks/gpuworks-runner and swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner
+    # are published at sha256:ffe5aade558d... (verified HTTP 200); the 910C template pins both refs.
+    registry_sources: []
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:ffe5aade558d11d2f34bfee95ca0c80b992b41de5a55399c9960bd23756af5fc
+    args: {ENGINE_VERSION: "0.34.0rc1"}
+    note: >-
+      基于上游 quay.io/ascend/vllm-ascend:v0.34.0rc1-a3（linux/arm64，CANN 9.3.0.P257，
+      vLLM 0.34.0rc1）逐层叠加（相对上游 16 层基础镜像共新增 6 层、最大单层 5.78 MiB < 1 GB，
+      r4 在 r3 之上仅新增 199.3 KiB 纯 Python/Triton 叠层，共 22 层）：
+      完整包含 r2/r3 的 AscendC QLI v8、FQLIM v1、HcPost v1、RmsNormDynamicQuant v1、HcPre v3.1
+      与 910C 修复优化（Engram DP/THP 与跨流 TP 死锁修复、TP 对齐 FULL_DECODE_ONLY ACLGraph、
+      Indexer int32/npu_dynamic_quant、RmsNormDQ 融合、wo_b 原地 matmul、Triton D2N 融合、
+      异步 AI_CPU 重叠、Qwen4 PCP/DFlash2 与 Mooncake NHD），并新增解码补丁 #15–#21：
+      通过 direct_register_custom_op(PrivateUse1) 注册纯 AIV 融合 HcPre+RmsNorm（M<=24，1.81x）与
+      纯 AIV HcPost（M<=12，1.40x）解除 Dynamo 静态形状折叠、dspark int32 位移 slot_mapping、
+      Indexer DQ 复用（-24 kernel/step）、QSLI 元数据按 (data_ptr, shape) 去重（4x->1x AI_CPU/step）
+      及 lm_head FRACTAL_NZ。标记为 catalog: false 不进通用镜像目录，由 deepseek-ai/deepseek-v4.1-flash-1214
+      昇腾 910C 模板按摘要固定引用（Docker Hub 与华为 SWR 双源同摘要 HTTP 200）。
+      真机证据：2026-12-28–29 在 8 × Ascend 910C（64 GiB HBM3e，Atlas A3 SuperPod 2 节点 × 4 卡，
+      aarch64，Linux 5.10.0-285.0.0.188.oe2203sp4.aarch64，HDK 25.2.3，CANN 9.3.0.P257）直接拉取已发布
+      SWR r4 镜像冷启 1,604s（43.92 GiB/die 权重，5.83 GiB/die KV = 1.10M tok/DP = 2.20M 集群）验证
+      DeepSeek-V4.1-Flash-1214 W4A8（DP2×TP4×EP8+DSpark K=5+MegaMoe mc2=3+shared_expert_dp+weight_nz_mode=2
+      +enable_static_kernel=true+1M）：C=1 PMU 单步 30.48 ms/step（NPU 忙度 97.7%），55K 预填充 99.53% NPU 忙，
+      8 卡冷预填充 18,900 tok/s；CODE_512 T=0 133.87/133.53 tok/s（双 DP 逐位一致）；标准无缓存 random
+      1024/256（1,568/1,568 零错误）：C=1 60.05（64.65 tok/s/user）、C=32 886.76、C=64 1,261.07、
+      C=96 1,510.53、C=128 1,585.03、C=256 2,000.51 out（10,417 total tok/s）；multiturn C=128 1,961.03 out；
+      单 DP 128K–938K 冷/热针召回全通（938,768 tok Warm HIT 0.51s / 290.2x）；69.5 分钟连续混合长稳
+      累计 5,960/5,960 零错误（RAND128 首尾漂移 -0.08%，KV 精确回落 0.0%，DP0/DP1 日志 0 错误）。
 
   - id: cann9.3-910b-vllm0.35.0.dev1
     revision: r1
@@ -1633,6 +1793,37 @@ items:
     args: {SGLANG_VERSION: "0.5.23"}
     note: >-
       A3（910C）的 sglang 0.5.23 档，CANN 9.1，含 diffusion 依赖。
+
+  - id: cann9.3-a3-sglang1.0.2.dev1122
+    revision: r2
+    backend: cann
+    builder: prebuilt
+    engine: sglang
+    platforms: [linux/arm64]
+    catalog: false
+    # Both docker.io/gpuworks/gpuworks-runner and swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner
+    # are published at sha256:9dcc19c0c971... (verified HTTP 200); the 910C SGLang template pins both refs.
+    registry_sources: []
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:9dcc19c0c971b7896af78ed4b86f5feb45c4d789ab1d3685c20668908f9a7b32
+    args: {SGLANG_VERSION: "1.0.2.dev1122"}
+    note: >-
+      基于上游 quay.io/ascend/sglang:cann9.3.0-a3-20261228（linux/arm64，CANN 9.3.0.P250，
+      SGLang 1.0.2.dev1122，Python 3.12.16）单层叠加 113.1 KiB（共 37 层，最大新增层 113.1 KiB << 1 GB）：
+      合入 6 项 910C/DS1214 根因修复（model_config.py 识别 DeepseekV4ForCausalLM、
+      custom_all_reduce_v2.py 跨节点安全降级 HCCL、model_ops.py 移除 A3 不支持的
+      npu_fused_infer_attention_score_v2、ascend_dsv4_backend.py 放行 CANN 9.3 SWA bounded replay、
+      cuda_graph_setup.py ACLGraph 捕获前预热 HCCL 避免 AICPU 507018 崩溃、
+      engram_host_uva.py 2 MiB 对齐修复 aclrtHostRegisterV2 跨大页映射导致的 NaN）。
+      标记为 catalog: false 不进通用镜像目录，由 deepseek-ai/deepseek-v4.1-flash-1214
+      昇腾 910C SGLang 模板按摘要固定引用（Docker Hub 与华为 SWR HTTP 200）。
+      真机证据：2026-12-28–29 在 8 × Ascend 910C（64 GiB HBM3e，Atlas A3 SuperPod 2 节点 × 4 卡，
+      aarch64，Linux 5.10.0-285.0.0.188.oe2203sp4.aarch64，HDK 25.2.3，CANN 9.3.0.P250）验证
+      DeepSeek-V4.1-Flash-1214 W4A8（DP2×TP4×EP8+DSPARK K=5+prefill=allgather/decode=low_latency）：
+      单卡权重 47.57 GB、bs=2..64 ACLGraph 6.46 GB、KV 2.79 GB（每 DP 454K tokens = 908K 集群）；
+      CODE_512 T=0 111.89 tok/s；标准无缓存 random 1024/256（708/708 零错误）：C=1 52.75（56.92 tok/s/user，
+      TPOT 17.57 ms）、C=32 526.40、C=64 725.78、C=128 986.78、C=256 1,290.90 out（6,594.5 total tok/s）；
+      单 DP 冷预填充 128K/256K/384K 达 11,796/10,618/9,741 tok/s 且大海捞针全通；
+      数学 5/5、工具调用、16× 跨 DP 并发竞态（unique=1）与 8× 断流取消隔离回归全通。
 
   # Ascend 950PR Qwen4-35B-A3B optimized SGLang 0.5.21 layer appended onto
   # quay.io/ascend/sglang:cann9.2.0-950-B069.post5-amd64 (CANN 9.2.0, PyTorch

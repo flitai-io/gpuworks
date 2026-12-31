@@ -6,6 +6,8 @@ import (
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -49,10 +51,23 @@ func TestPorts(t *testing.T) {
 		{[]dto.ComputeContainerPortRequest{{Port: 80, Protocol: "udp"}}, ReasonFormat},
 		{[]dto.ComputeContainerPortRequest{{Port: 80, Protocol: "tcp", Visibility: "private"}}, ReasonConflict},
 		{[]dto.ComputeContainerPortRequest{{Port: 80}, {Port: 80, Name: "x"}}, ReasonDuplicate},
-		{make([]dto.ComputeContainerPortRequest, MaxPorts+1), ReasonTooMany},
+		{make([]dto.ComputeContainerPortRequest, ccrow.MaxPorts+1), ReasonTooMany},
 	} {
 		if _, err := ports(c.list); err == nil || reasonOf(t, err) != c.want {
 			t.Errorf("%+v: %v, want %s", c.list, err, c.want)
+		}
+	}
+}
+
+func TestAPortIsNamedFreely(t *testing.T) {
+	for name, want := range map[string]string{" TensorBoard ": "TensorBoard", "训练面板 2": "训练面板 2", "": "port-6006", strings.Repeat("板", 64): strings.Repeat("板", 64)} {
+		if got, err := Port(dto.ComputeContainerPortRequest{Port: 6006, Name: name}); err != nil || got.Name != want {
+			t.Errorf("%q: %q, %v", name, got.Name, err)
+		}
+	}
+	for name, reason := range map[string]string{"a\nb": ReasonFormat, "\xff": ReasonFormat, "a\x00": ReasonFormat, strings.Repeat("a", 65): ReasonTooLong} {
+		if _, err := Port(dto.ComputeContainerPortRequest{Port: 6006, Name: name}); err == nil || !strings.Contains(err.Error(), "ports.name is not valid ("+reason+")") {
+			t.Errorf("%q: err = %v", name, err)
 		}
 	}
 }
@@ -97,5 +112,27 @@ func TestEnvironmentHandsOutNoDevices(t *testing.T) {
 	}
 	if got, err := environment(map[string]string{"HF_HOME": "/workspace/hf"}); err != nil || len(got) != 1 {
 		t.Errorf("an ordinary variable: %v %v", got, err)
+	}
+}
+
+func TestAPortPasswordGoesWithItsVisibility(t *testing.T) {
+	ask := func(protocol, visibility, password string) (ccrow.Port, error) {
+		return Port(dto.ComputeContainerPortRequest{Port: 7860, Protocol: protocol, Visibility: visibility, Password: password})
+	}
+	got, err := ask("", ccrow.VisibilityPassword, "open sesame")
+	if err != nil || !auth.VerifyPassword("open sesame", got.PasswordHash) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	for _, c := range []struct{ protocol, visibility, password, want string }{
+		{"", ccrow.VisibilityPassword, "", "ports.password"},
+		{"", ccrow.VisibilityPassword, "short", "ports.password"},
+		{"", ccrow.VisibilityPublic, "open sesame", "ports.password"},
+		{"", ccrow.VisibilityPrivate, "open sesame", "ports.password"},
+		{"", "", "open sesame", "ports.password"},
+		{ccrow.PortTCP, ccrow.VisibilityPassword, "open sesame", "ports.visibility"},
+	} {
+		if got, err := ask(c.protocol, c.visibility, c.password); err == nil || !strings.Contains(err.Error(), c.want) || got.PasswordHash != "" {
+			t.Errorf("%+v: %+v %v", c, got, err)
+		}
 	}
 }

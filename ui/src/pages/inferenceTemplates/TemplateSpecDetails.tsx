@@ -4,6 +4,7 @@ import EmptyState from "../../components/EmptyState";
 import MarkdownContent from "../../components/MarkdownContent";
 import { Tabs, TabsList, TabItem, TabPanel } from "../../ui-kit/Tabs";
 import { SpecMonitoring } from "./SpecFacts";
+import SpecGuide from "./SpecGuide";
 import SpecRuntime from "./SpecRuntime";
 import SpecUsage from "./SpecUsage";
 
@@ -15,7 +16,8 @@ export default function TemplateSpecDetails({ model, spec, preview, loading = fa
   online?: boolean;
 }) {
   const { t, i18n } = useTranslation("inferenceTemplates");
-  const readme = i18n.language.startsWith("zh") ? model.readme_zh_cn_content : model.readme_en_content;
+  const readme = (i18n.language.startsWith("zh") ? model.readme_zh_cn_content : model.readme_en_content)
+    || model.readme_en_content || model.readme_zh_cn_content;
   return <Tabs defaultValue="details" variant="underline">
     <TabsList aria-label={t("flat.details")} className="mx-0 mb-4 gap-6 px-0">
       <TabItem value="details" label={t("detail.configuration")} className="px-0" />
@@ -23,9 +25,13 @@ export default function TemplateSpecDetails({ model, spec, preview, loading = fa
       <TabItem value="monitoring" label={t("facts.monitoring")} className="px-0" />
       <TabItem value="readme" label={t("detail.instructions")} className="px-0" />
     </TabsList>
-    <TabPanel value="details" keepMounted><SpecRuntime key={spec.id} spec={spec} preview={preview} loading={loading} online={online} /></TabPanel>
+    <TabPanel value="details" keepMounted><SpecRuntime key={`${spec.source}:${spec.name}`} spec={spec} preview={preview} loading={loading} online={online} /></TabPanel>
     <TabPanel value="usage" keepMounted><SpecUsage spec={spec} templateID={online ? undefined : model.id} /></TabPanel>
     <TabPanel value="monitoring"><SpecMonitoring spec={spec} /></TabPanel>
-    <TabPanel value="readme">{readme ? <MarkdownContent content={readme} /> : <EmptyState compact description={t("detail.noInstructions")} />}</TabPanel>
+    <TabPanel value="readme">
+      {readme ? <SpecGuide key={`${spec.source}:${spec.name}`} spec={spec} text={readme}>
+        {text => <MarkdownContent content={text} />}
+      </SpecGuide> : <EmptyState compact description={t("detail.noInstructions")} />}
+    </TabPanel>
   </Tabs>;
 }

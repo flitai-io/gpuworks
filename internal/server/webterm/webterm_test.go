@@ -453,6 +453,14 @@ func TestComputeContainerSessionsHaveTheirOwnLimit(t *testing.T) {
 		}
 		open = append(open, s)
 	}
+	for range 2 { // asking takes no slot
+		if err := m.Admits(in("cc-2")); err != nil {
+			t.Fatalf("another container is refused: %v", err)
+		}
+	}
+	if err := m.Admits(in("cc-1")); !errors.Is(err, ErrComputeContainerBusy) {
+		t.Fatalf("err = %v, want ErrComputeContainerBusy", err)
+	}
 	if _, err := m.Begin(in("cc-1")); !errors.Is(err, ErrComputeContainerBusy) {
 		t.Fatalf("err = %v, want ErrComputeContainerBusy", err)
 	}

@@ -21,13 +21,13 @@ func largestFleet() []Node {
 func BenchmarkCandidatesLargestFleet(b *testing.B) {
 	nodes, p := largestFleet(), open()
 	for b.Loop() {
-		Candidates(p, nodes, ccrow.Want{Vendor: "nvidia", Model: "H200", Count: 4}, anywhere, nil)
+		Candidates(p, nodes, ccrow.Want{Vendor: "nvidia", Model: "H200", Count: 4}, Files{}, nil)
 	}
 }
 
 func BenchmarkOffersLargestFleet(b *testing.B) {
 	nodes, p := largestFleet(), open()
 	for b.Loop() {
-		offers(p, nodes, nil)
+		offers(p, nodes, nil, false)
 	}
 }

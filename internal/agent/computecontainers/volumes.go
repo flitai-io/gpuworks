@@ -21,13 +21,14 @@ import (
 // never a path, works on nothing but that volume's two directories, and only
 // ever erases inside the trash.
 
-// volumeEraser is the volumes whose files are being removed now.
-type volumeEraser struct {
+// volumeHolds are the volumes whose files are being erased or copied now, by
+// one at a time.
+type volumeHolds struct {
 	mu   sync.Mutex
 	busy map[string]bool
 }
 
-func (e *volumeEraser) begin(id string) bool {
+func (e *volumeHolds) begin(id string) bool {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	if e.busy[id] {
@@ -40,7 +41,13 @@ func (e *volumeEraser) begin(id string) bool {
 	return true
 }
 
-func (e *volumeEraser) end(id string) {
+func (e *volumeHolds) held(id string) bool {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return e.busy[id]
+}
+
+func (e *volumeHolds) end(id string) {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	delete(e.busy, id)
@@ -52,8 +59,19 @@ func (m *Manager) VolumeFiles(p proto.ComputeContainerVolumeFilesParams) (proto.
 	if !proto.ValidComputeContainerVolumeID(p.VolumeID) {
 		return out, fmt.Errorf("%q is not a data volume's id", p.VolumeID)
 	}
-	if user := m.volumeUser(p.VolumeID); user != "" {
+	if user := m.volumeUser(p.VolumeID, false); user != "" {
 		return out, fmt.Errorf("compute container %s has data volume %s", user, p.VolumeID)
+	}
+	if p.Want == proto.ComputeContainerVolumeErased {
+		m.copies.cancelInto(p.VolumeID) // the erasing waits for its end
+		if err := (diskVolumes{m}).abandon(p.StorageID, p.VolumeID); err != nil {
+			return out, err
+		}
+	} else {
+		if !m.volumes.begin(p.VolumeID) {
+			return out, fmt.Errorf("data volume %s is being copied or erased", p.VolumeID)
+		}
+		defer m.volumes.end(p.VolumeID)
 	}
 	root, err := m.storageRoot(p.StorageID, true)
 	if err != nil {
@@ -71,17 +89,21 @@ func (m *Manager) VolumeFiles(p proto.ComputeContainerVolumeFilesParams) (proto.
 	default:
 		return out, fmt.Errorf("a data volume's files cannot be %q", p.Want)
 	}
-	if err := m.storageDo(p.StorageID, "compute_containers.volume", act); err != nil {
+	if err := m.storageDo(p.StorageID, "compute_containers.volume", mountTimeout, act); err != nil {
 		return proto.ComputeContainerVolumeFilesResult{}, fmt.Errorf("data volume %s on storage %d: %w", p.VolumeID, p.StorageID, err)
 	}
 	return out, nil
 }
 
-// volumeUser is a compute container of this node that has volume id, "" for none.
-func (m *Manager) volumeUser(id string) string {
+// volumeUser is a compute container of this node that has volume id, "" for
+// none. runs narrows it to those that run or are to.
+func (m *Manager) volumeUser(id string, runs bool) string {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	for _, w := range m.workers {
+		if runs && w.spec.Desired != proto.ComputeContainerDesiredRunning {
+			continue
+		}
 		for _, mount := range w.spec.Mounts {
 			if mount.Volume && path.Base(mount.Rel) == id {
 				return w.id
@@ -102,7 +124,7 @@ func (m *Manager) untrash(mount proto.ComputeContainerMount) error {
 	if err != nil {
 		return err
 	}
-	return m.storageDo(mount.StorageID, "compute_containers.volume", func() error {
+	return m.storageDo(mount.StorageID, "compute_containers.volume", mountTimeout, func() error {
 		return moveDir(root, proto.ComputeContainerVolumeTrashRel(id), mount.Rel)
 	})
 }

@@ -3,12 +3,11 @@ package computecontainer
 import (
 	"context"
 	"errors"
-	"slices"
+	"reflect"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
-	"gpuworks.ai/gpuworks/internal/server/sshkeys"
 )
 
 // Keeping nodes and rows in step: what a node is told, and what it answers.
@@ -20,12 +19,17 @@ func (s *Service) NodeState(nodeID uint) ([]proto.ComputeContainer, *proto.Compu
 		return nil, nil, err
 	}
 	policy := s.Store.ComputeContainerPolicy()
-	bodies, err := s.bodies(set, policy)
-	return bodies, network(policy, s.ServerPorts()), err
+	machines, err := s.setMachines()
+	if err != nil {
+		return nil, nil, err
+	}
+	bodies, err := s.bodies(set, policy, map[string]*peers{})
+	return bodies, network(policy, s.ServerPorts(), machines), err
 }
 
 // bodies renders the compute containers of set, all on one node or each on its own.
-func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy) ([]proto.ComputeContainer, error) {
+// seen are the sets the caller has read already; bodies adds to them.
+func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy, seen map[string]*peers) ([]proto.ComputeContainer, error) {
 	if len(set.ComputeContainers) == 0 {
 		return nil, nil // most nodes, when a fleet reconnects at once
 	}
@@ -33,8 +37,7 @@ func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy) ([]proto.Comput
 	if err != nil {
 		return nil, err
 	}
-	administrators, err := s.Store.AdministratorSSHKeysAcrossTenants()
-	if err != nil {
+	if err := s.peersOf(set.ComputeContainers, seen); err != nil {
 		return nil, err
 	}
 	models := map[uint]map[uint]string{} // by model, by node
@@ -43,9 +46,17 @@ func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy) ([]proto.Comput
 		if !placed(cc) {
 			continue
 		}
-		in := surroundings{Shared: shared, ModelPaths: map[uint]string{}, AuthorizedKeys: lines(set.Keys[cc.UserID], administrators[siteWide], administrators[cc.TenantID]), Policy: policy}
+		in := surroundings{Shared: shared, ModelPaths: map[uint]string{}, Policy: policy}
+		if cc.Set != nil {
+			in.Set = seen[cc.Set.ID]
+		}
+		if in.HostKey, err = s.HostKey(cc.ID); err != nil {
+			return nil, err
+		}
 		if v, ok := set.Volumes[cc.VolumeID]; ok {
 			in.Volume = &v
+		} else if in.Set != nil {
+			in.Volume = in.Set.volume
 		}
 		for _, m := range cc.Mounts {
 			if m.Kind != ccrow.MountModel {
@@ -61,7 +72,7 @@ func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy) ([]proto.Comput
 		if !cc.Created && cc.Desired == proto.ComputeContainerDesiredRunning {
 			// Only a first start pulls. A node with no way to pull says so
 			// itself, as a failure of the container.
-			if in.Pull, err = s.Nodes.ImagePullPlan(cc.NodeID, cc.Image); err != nil {
+			if in.Pull, err = s.pullPlan(cc); err != nil {
 				s.Log.Warn("plan the pull of a compute container's image", "compute_container", cc.ID, "err", err)
 			}
 		}
@@ -70,27 +81,9 @@ func (s *Service) bodies(set ccrow.NodeSet, policy ccrow.Policy) ([]proto.Comput
 	return out, nil
 }
 
-// siteWide is where the keys of the site's administrators are listed.
-const siteWide = 0
-
-// lines are the authorized_keys lines of every key once. A container's sshd
-// takes the keys of all who may log in; the gateway, the only way there,
-// decides at each login whether they still may.
-func lines(lists ...[]sshkeys.Key) []string {
-	out := []string{}
-	for _, keys := range lists {
-		for _, k := range keys {
-			if !slices.Contains(out, k.PublicKey) {
-				out = append(out, k.PublicKey)
-			}
-		}
-	}
-	return out
-}
-
 // push sends compute container id to its node. A node that is away gets it with its
-// next full state.
-func (s *Service) push(id string) error {
+// next full state. seen is that of bodies.
+func (s *Service) push(id string, seen map[string]*peers) error {
 	cc, err := s.Store.GetComputeContainerAcrossTenants(id)
 	if errors.Is(err, ccrow.ErrNotFound) {
 		s.live.Forget(id)
@@ -115,7 +108,7 @@ func (s *Service) push(id string) error {
 	if err != nil {
 		return err
 	}
-	bodies, err := s.bodies(set, s.Store.ComputeContainerPolicy())
+	bodies, err := s.bodies(set, s.Store.ComputeContainerPolicy(), seen)
 	if err != nil {
 		return err
 	}
@@ -124,7 +117,7 @@ func (s *Service) push(id string) error {
 
 // setOf is a NodeSet of one compute container.
 func (s *Service) setOf(cc ccrow.ComputeContainer) (ccrow.NodeSet, error) {
-	set := ccrow.NodeSet{ComputeContainers: []ccrow.ComputeContainer{cc}, Volumes: map[string]ccrow.Volume{}, Keys: map[uint][]sshkeys.Key{}}
+	set := ccrow.NodeSet{ComputeContainers: []ccrow.ComputeContainer{cc}, Volumes: map[string]ccrow.Volume{}}
 	volume, err := s.volumeOf(cc)
 	if err != nil {
 		return set, err
@@ -132,18 +125,21 @@ func (s *Service) setOf(cc ccrow.ComputeContainer) (ccrow.NodeSet, error) {
 	if volume != nil {
 		set.Volumes[volume.ID] = *volume
 	}
-	set.Keys[cc.UserID], err = s.InTenant(cc.TenantID).SSHKeys(cc.UserID)
-	return set, err
+	return set, nil
 }
 
 // networksChanged tells the connected nodes that run compute containers about their
-// network once the site's prefixes differ from told, those of the last look; nil
+// network once what they may reach differs from told, those of the last look; nil
 // is the first look, which sends nothing, as in keySync. A node that cannot be
 // told now reads them with its next full state.
-func (s *Service) networksChanged(ctx context.Context, told *[]string) {
-	p := s.Store.ComputeContainerPolicy()
-	now := append([]string{p.ContainerNetwork}, p.DenyNetworks...)
-	if *told == nil || slices.Equal(*told, now) {
+func (s *Service) networksChanged(ctx context.Context, told **proto.ComputeContainerNetwork) {
+	machines, err := s.setMachines()
+	if err != nil {
+		s.warn(ctx, "read the nodes with a container on their network", err)
+		return // looked at again with the next pass
+	}
+	now := network(s.Store.ComputeContainerPolicy(), s.ServerPorts(), machines)
+	if *told == nil || reflect.DeepEqual(*told, now) {
 		*told = now
 		return
 	}
@@ -152,7 +148,7 @@ func (s *Service) networksChanged(ctx context.Context, told *[]string) {
 		s.warn(ctx, "read the nodes to tell what compute containers may reach", err)
 		return // looked at again with the next pass
 	}
-	update := proto.StateUpdate{ComputeContainerNetwork: network(p, s.ServerPorts())}
+	update := proto.StateUpdate{ComputeContainerNetwork: now}
 	for _, n := range nodes {
 		if n.Capable {
 			s.warn(ctx, "tell a node what compute containers may reach", s.Nodes.PushToNode(n.UUID, update), "node", n.Name)

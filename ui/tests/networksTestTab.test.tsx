@@ -9,7 +9,7 @@ import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLButtonElement", "HTMLBodyElement", "HTMLHtmlElement", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot", "AbortController", "AbortSignal"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLInputElement", "HTMLButtonElement", "HTMLBodyElement", "HTMLHtmlElement", "SVGElement", "Element", "Node", "NodeFilter", "MutationObserver", "ShadowRoot", "AbortController", "AbortSignal"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -353,6 +353,21 @@ test("selecting nodes validates the minimum and submits the selected IDs", async
   await user.click(button);
   await waitFor(() => assert.equal(bodies.length, 1));
   assert.deepEqual((bodies[0] as { node_uuids: string[] }).node_uuids, detailFixture.nodes.slice(0, 2).map((node: { node_uuid: string }) => node.node_uuid));
+});
+
+test("Escape closes a node list without matches before the drawer", async () => {
+  stub("network", async () => ({ ...detailFixture, latest_test: null }));
+  const user = userEvent.setup();
+  let closes = 0;
+  renderAt("/", <NetworkDetailDrawer id={1} tab="test" onTab={() => {}} onClose={() => { closes++; }} onChanged={() => {}} />);
+  await screen.findByRole("button", { name: n.test.start });
+  await choose(user, n.test.scope, n.test.scopeNodes);
+  const nodes = await screen.findByRole("combobox", { name: n.test.nodes });
+  await user.type(nodes, "no-such-node");
+  assert.equal(nodes.getAttribute("aria-expanded"), "true");
+  await user.keyboard("{Escape}");
+  assert.equal(nodes.getAttribute("aria-expanded"), "false");
+  assert.equal(closes, 0, "first Escape must leave the drawer open");
 });
 
 test("an ethernet network runs TCP tests and keeps the throughput switch", async () => {

@@ -160,7 +160,7 @@ function PdPreview({
 }) {
   const { t } = useTranslation("deploy");
   const pd = result?.pd;
-  if (!pd) return null;
+  if (!pd?.roles?.length) return null;
   return (
     <div className="deploy-node-card" data-testid="pd-preview">
       <div className="deploy-node-card-head">

@@ -4,9 +4,9 @@ import { Spinner } from "../ui-kit/Spinner";
 import { navGroups, navGroupsFor, nonEmptyNavGroups, type NavGroup } from "../navigation";
 import { useSessionUser } from "../components/sessionUser";
 import { useConsoleActions, useFeatureResolver, type Availability } from "./featureAccess";
-import { accountMenuItems, consoleExtensions, entryAvailability, extensionHeaderItems, mergeNavGroups, needsManifest, type AccountMenuEntry } from "./index";
+import { accountMenuItems, consoleExtensions, entryAvailability, extensionHeaderItems, mergeNavGroups, mergePageTabs, needsManifest, type AccountMenuEntry, type ResolvedPageTab } from "./index";
 import { LockedFeature } from "./LockedFeature";
-import type { ExtensionRoute, LockedSlotProps, SlotProps } from "./types";
+import type { ExtensionRoute, LockedSlotProps, SlotProps, TabbedPage } from "./types";
 
 // The console frame's side of the overlay contract: it shows each extension
 // entry the way the server's manifest says (full, read-only, locked, hidden)
@@ -84,6 +84,12 @@ export function useConsoleNavGroups(): readonly NavGroup[] {
   const isAdmin = useViewerIsAdmin();
   const { manifest } = useConsoleActions();
   return useMemo(() => nonEmptyNavGroups(mergeNavGroups(navGroupsFor(navGroups, manifest), extensions, availabilityOf, isAdmin)), [extensions, availabilityOf, isAdmin, manifest]);
+}
+
+/** usePageTabs is a page's own tabs with the extensions' among them, as the viewer may see them. */
+export function usePageTabs<T extends { key: string }>(page: TabbedPage, base: readonly T[]): (T | ResolvedPageTab)[] {
+  const availabilityOf = useExtensionAvailability();
+  return mergePageTabs(page, base, consoleExtensions(), availabilityOf, useViewerIsAdmin());
 }
 
 /** useAccountMenuItems is the extensions' entries of the account menu, as the viewer may see them. */

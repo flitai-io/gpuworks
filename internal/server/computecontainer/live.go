@@ -47,8 +47,10 @@ func (l *liveReports) see(st proto.ComputeContainerStatus, report ccrow.Report) 
 	return !reflect.DeepEqual(r.stored, report), volume
 }
 
-// recordStep is the least change of a volume's size worth a write.
-const recordStep = 64 << 20
+// recordStep is the least change of a volume's size worth a write. A node measures
+// a volume every ten minutes at most, which bounds the writes of a fleet; a
+// larger step would show a volume with some files as empty.
+const recordStep = 1 << 20
 
 // grew reports a change of at least recordStep and a hundredth.
 func grew(from, to int64) bool {

@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/securefile"
 	"gpuworks.ai/gpuworks/internal/server/installcred"
@@ -39,6 +40,10 @@ type InstallRequest struct {
 	// run (address in use, free space, service account reach) into warnings.
 	// The guards that keep install from damaging the host still refuse.
 	SkipCheck bool
+	// ColdBackup, when set, writes a complete cold backup tar.gz of the
+	// existing binary, config and data directory (excluding images/ and
+	// catalog-packages/) while the service is stopped.
+	ColdBackup string
 
 	// The *Set fields record which settings the operator named explicitly. When
 	// one was left out, an existing installation's server.yaml wins, so running
@@ -85,6 +90,10 @@ type InstallReport struct {
 	ReleaseID      string
 	Listen         serverconfig.Listen
 	LayoutChecks   []LayoutCheckResult
+	StoppedAt      time.Time
+	StoppedPrior   bool
+	Downtime       time.Duration
+	ColdBackup     string
 }
 
 // Install copies this binary into place, writes server.yaml and the service
@@ -162,18 +171,27 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 	if err := i.preflightGroupSharing(pf); err != nil {
 		return InstallReport{}, err
 	}
+	coldBackupPath, err := i.preflightColdBackup(req.ColdBackup, hasPrevious)
+	if err != nil {
+		return InstallReport{}, err
+	}
 	for _, warning := range pf.Warnings {
 		i.io.Warn("warning: %s", warning)
 	}
-	if len(i.stoppedSteps) > 0 && fileExists(i.layout.Dir) {
-		// Steps may convert the data; an upgrade or console staging
-		// interleaved with them would snapshot or replace it mid-way
-		// (docs/adr/0093 amendment R3). Held until the install returns.
+	if (len(i.stoppedSteps) > 0 || coldBackupPath != "") && fileExists(i.layout.Dir) {
+		// Steps or a cold backup stop the service and read/convert the data;
+		// an upgrade or console staging interleaved with them would race on
+		// the data directory (docs/adr/0093 amendment R3). Held until return.
 		unlock, err := i.lockUpgrade(ctx)
 		if err != nil {
 			return InstallReport{}, err
 		}
 		defer unlock()
+	}
+	if coldBackupPath != "" {
+		if err := i.refuseClusterMember("install"); err != nil {
+			return InstallReport{}, err
+		}
 	}
 	stoppedWork, err := i.checkStoppedSteps(ctx)
 	if err != nil {
@@ -226,11 +244,13 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 	}
 
 	started := false
+	var stopObs StopObservation
 	if stoppedWork {
-		snap, err := i.stopForStoppedSteps(ctx, previous, hasPrevious)
+		snap, obs, err := i.stopForStoppedSteps(ctx, previous, hasPrevious, coldBackupPath)
 		if err != nil {
 			return InstallReport{}, err
 		}
+		stopObs = obs
 		i.supersedeConsoleUpgrade(ctx, previous.ReleaseID, ActionInstall)
 		// From here until the service starts, a failure leaves it stopped;
 		// every one says so and names the way back.
@@ -239,12 +259,74 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 			case resultErr != nil && !started:
 				// The rerun recognises the database as this run left it.
 				i.refreshRecordData(ctx)
+				if !stopObs.At.IsZero() {
+					mode := os.FileMode(0o600)
+					if policy, policyErr := i.sensitiveFilePolicy(); policyErr == nil {
+						mode = policy.Mode()
+					}
+					_ = i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
+						Action: ActionInstall, Result: "failed", ReleaseID: version.Version,
+						PreviousReleaseID: previous.ReleaseID, Backup: snap.path, ColdBackup: coldBackupPath,
+						Mode: pf.Mode, By: currentUserName(), At: stampNow(i.deps.now()),
+						StoppedAt: stampNow(stopObs.At), Error: i.historyError(resultErr),
+					}, mode)
+				}
 				resultErr = i.leftStopped(resultErr, snap)
 			case resultErr == nil:
 				// The install completed: the record's way back is no
 				// longer needed. A service that started but never became
 				// healthy keeps it for the next run.
 				i.forgetSnapshot()
+			}
+		}()
+	} else if coldBackupPath != "" && hasPrevious {
+		prevSvc := i.service(previous.Mode, previous.ServiceUser, i.unitConfig(previous.ServiceUser, previous.Mode))
+		wasActive := prevSvc.Active(ctx)
+		stopObs = i.observeStop(ctx, prevSvc, wasActive)
+		i.io.Say("stopping the service for cold backup")
+		if err := prevSvc.Stop(ctx); err != nil {
+			return InstallReport{}, fmt.Errorf("stop the service: %w", err)
+		}
+		if err := i.checkAddrsReleased(ctx, previous.Config, "install"); err != nil {
+			if wasActive {
+				if startErr := prevSvc.Start(context.WithoutCancel(ctx)); startErr != nil {
+					i.io.Warn("warning: could not start the previous service again: %v", startErr)
+				}
+			}
+			return InstallReport{}, fmt.Errorf("%w; nothing was changed", err)
+		}
+		i.io.Say("writing cold backup to %s", coldBackupPath)
+		if err := i.createColdBackup(ctx, coldBackupPath); err != nil {
+			if wasActive {
+				if startErr := prevSvc.Start(context.WithoutCancel(ctx)); startErr != nil {
+					i.io.Warn("warning: could not start the previous service again: %v", startErr)
+				}
+			}
+			return InstallReport{}, fmt.Errorf("create the cold backup: %w; nothing was changed", err)
+		}
+		// From here on the service is stopped and a cold backup exists; any
+		// failure records the original stop time and tells the operator where
+		// the cold backup was written.
+		defer func() {
+			if resultErr == nil {
+				return
+			}
+			if !stopObs.At.IsZero() {
+				mode := os.FileMode(0o600)
+				if policy, policyErr := i.sensitiveFilePolicy(); policyErr == nil {
+					mode = policy.Mode()
+				}
+				_ = i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
+					Action: ActionInstall, Result: "failed", ReleaseID: version.Version,
+					PreviousReleaseID: previous.ReleaseID, ColdBackup: coldBackupPath,
+					Mode: pf.Mode, By: currentUserName(), At: stampNow(i.deps.now()),
+					StoppedAt: stampNow(stopObs.At), Error: i.historyError(resultErr),
+				}, mode)
+			}
+			if !started {
+				resultErr = fmt.Errorf("%w; the service is stopped (cold backup preserved at %s)", resultErr, coldBackupPath)
+			} else {
+				i.io.Warn("cold backup preserved at %s", coldBackupPath)
 			}
 		}()
 	}
@@ -309,8 +391,11 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 	// before the new one tries to bind the same port; a unit or plist that no
 	// longer applies is removed, since its presence is what marks the mode.
 	if hasPrevious && previous.Mode != pf.Mode {
+		old := i.service(previous.Mode, previous.ServiceUser, i.unitConfig(previous.ServiceUser, previous.Mode))
+		if stopObs.At.IsZero() {
+			stopObs = i.observeStop(ctx, old, old.Active(ctx))
+		}
 		i.io.Say("stopping the previous %s installation", previous.Mode)
-		old := i.service(previous.Mode, "", cfg)
 		if err := old.Stop(ctx); err != nil {
 			return InstallReport{}, err
 		}
@@ -336,6 +421,10 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 			return InstallReport{}, err
 		}
 	}
+	if hasPrevious && stopObs.At.IsZero() {
+		prevSvc := i.service(previous.Mode, previous.ServiceUser, i.unitConfig(previous.ServiceUser, previous.Mode))
+		stopObs = i.observeStop(ctx, prevSvc, prevSvc.Active(ctx))
+	}
 	if err := svc.Start(ctx); err != nil {
 		return InstallReport{}, err
 	}
@@ -348,7 +437,7 @@ func (i *Installer) Install(ctx context.Context, req InstallRequest) (_ InstallR
 		i.io.Warn("the service did not become healthy; check %s", i.layout.LogFile())
 		return InstallReport{}, err
 	}
-	return i.finishInstall(ctx, config, pf, password, source, adopted, groupHint, probe)
+	return i.finishInstall(ctx, config, pf, password, source, adopted, groupHint, probe, stopObs, coldBackupPath)
 }
 
 // installConfig is server.yaml after this install: the previous file, with
@@ -386,7 +475,7 @@ func splitList(raw string) []string {
 }
 
 // finishInstall records the installation and assembles the summary.
-func (i *Installer) finishInstall(ctx context.Context, config serverconfig.File, pf Preflight, password, source string, adopted bool, groupHint, probe string) (InstallReport, error) {
+func (i *Installer) finishInstall(ctx context.Context, config serverconfig.File, pf Preflight, password, source string, adopted bool, groupHint, probe string, stopObs StopObservation, coldBackup string) (InstallReport, error) {
 	policy, policyErr := i.sensitiveFilePolicy()
 	if policyErr != nil {
 		return InstallReport{}, policyErr
@@ -400,9 +489,11 @@ func (i *Installer) finishInstall(ctx context.Context, config serverconfig.File,
 		return InstallReport{}, fmt.Errorf("protect completed installation: %w", err)
 	}
 	i.recordLayoutChanges(ctx, pf.Mode)
+	resumedAt := i.deps.now().UTC()
 	if err := i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
 		Action: ActionInstall, Result: "ok", ReleaseID: version.Version,
-		Mode: pf.Mode, By: currentUserName(), At: stampNow(i.deps.now()),
+		ColdBackup: coldBackup, Mode: pf.Mode, By: currentUserName(), At: stampNow(resumedAt),
+		StoppedAt: stampOptional(stopObs.At), DowntimeSeconds: downtimeSecondsPtr(stopObs.At, resumedAt),
 	}, policy.Mode()); err != nil {
 		i.io.Warn("warning: could not append to the install history: %v", err)
 	}
@@ -421,6 +512,10 @@ func (i *Installer) finishInstall(ctx context.Context, config serverconfig.File,
 		URL:            strings.TrimSuffix(probe, "/healthz"),
 		Listen:         config.Listen,
 		LayoutChecks:   i.copyLayoutChecks(),
+		StoppedAt:      stopObs.At,
+		StoppedPrior:   stopObs.Prior,
+		Downtime:       downtimeDuration(stopObs.At, resumedAt),
+		ColdBackup:     coldBackup,
 	}
 	if base := consoleURL(config.Listen); base != "" {
 		report.URL = base

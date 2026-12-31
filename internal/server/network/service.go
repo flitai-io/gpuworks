@@ -16,6 +16,7 @@ package network
 
 import (
 	"errors"
+	"net/netip"
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/netplan"
@@ -212,6 +213,37 @@ func (s *Service) ServingEndpoints() (map[string]ServingEndpoint, error) {
 		if ip := ips[node.ID]; ip != "" && ok {
 			out[node.UUID] = ServingEndpoint{IP: ip, NodeToken: token}
 		}
+	}
+	return out, nil
+}
+
+// Addresses are all addresses the named nodes reported, by node; the container
+// networks inside a node are not among them.
+func (s *Service) Addresses(ids []uint) (map[uint][]string, error) {
+	out := make(map[uint][]string, len(ids))
+	if len(ids) == 0 {
+		return out, nil
+	}
+	nodes, err := s.store.NodesForLabelsByID(ids, false)
+	if err != nil {
+		return nil, err
+	}
+	for _, n := range nodes {
+		var list []string
+		if at, ok := ManagementAddress(n); ok {
+			list = append(list, at.IP)
+		}
+		if inv := Inventory(n); inv != nil {
+			for _, i := range inv.Interfaces {
+				for _, address := range i.Addrs {
+					if prefix, err := netip.ParsePrefix(address); err == nil && !prefix.Addr().IsLinkLocalUnicast() {
+						list = append(list, prefix.Addr().String())
+					}
+				}
+			}
+		}
+		slices.Sort(list)
+		out[n.ID] = slices.Compact(list)
 	}
 	return out, nil
 }

@@ -21,6 +21,7 @@
       "mfa_enroll_confirm": "Turn on own two-factor authentication",
       "mfa_enroll_start": "Start setting up own two-factor authentication",
       "mfa_remove": "Remove own two-factor authentication",
+      "step_up": "Step-up identity verification",
       "mfa_sign_in": "Complete two-factor sign-in",
       "notices_read": "Mark notices as read",
       "password": "Change own password",
@@ -192,7 +193,8 @@
     "user": "User",
     "compute_container": "Compute container",
     "compute_container_shared_dir": "Shared directory",
-    "compute_container_volume": "Data volume"
+    "compute_container_volume": "Data volume",
+    "compute_container_image": "Saved image"
   },
   "result": {
     "ok": "Succeeded",

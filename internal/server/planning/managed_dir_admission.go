@@ -33,7 +33,7 @@ type managedDirNeed struct {
 
 // managedDirAdmission works out what the disk holding managed directories must
 // have free: the declared limits plus the disk reserve (the storage settings'
-// value, else store.DefaultReserveFreeBytes of that disk), plus the image to
+// value or the default for that disk, store.StoragePolicy.Reserve), plus the image to
 // unpack and the weights to download when the agent reports they land on the
 // same filesystem (proto.PathUsage.SharesDiskWith). The weights are charged
 // whenever the managed disk shares the models root's disk, even when the
@@ -49,12 +49,11 @@ func managedDirAdmission(policy storagePolicyReader, node *store.Node, dirBytes,
 		return managedDirNeed{DirBytes: dirBytes}
 	}
 	need := managedDirNeed{AvailBytes: usage.AvailableBytes, DirBytes: dirBytes, Path: usage.Path}
+	var reserve store.StoragePolicy
 	if !isNilReader(policy) {
-		need.ReserveBytes = policy.StoragePolicy().ReserveFreeBytes
+		reserve = policy.StoragePolicy()
 	}
-	if need.ReserveBytes <= 0 {
-		need.ReserveBytes = store.DefaultReserveFreeBytes(usage.TotalBytes)
-	}
+	need.ReserveBytes = reserve.Reserve(usage.TotalBytes)
 	if slices.Contains(usage.SharesDiskWith, "models") && weightNeedBytes > 0 {
 		need.WeightBytes = weightNeedBytes
 	}

@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -415,6 +416,50 @@ func TestDistributedDeployOnAscendNeedsAnAcceleratorNetwork(t *testing.T) {
 	_, code, params := prepare("npu-1", "npu-2")
 	if code != messages.ErrorComputeNetworkAcceleratorRequired || !reflect.DeepEqual(params, map[string]any{"node": "npu-1", "network": "management"}) {
 		t.Fatalf("on the management network: %s %v", code, params)
+	}
+
+	// Intra-node TP + inter-node PP (PP=2 across 2 nodes, DP=1) is allowed
+	// over a host Ethernet network without requiring Accelerator RDMA/HCCS/UB.
+	ppReq := dto.DeployRequest{NodeUUIDs: []string{"npu-1", "npu-2"}, NNodes: 2, Placement: &placement.Document{TP: intp(2), PP: intp(2)}}
+	if _, err := h.deployments().PrepareDistributedDeployRequest(&ppReq, 1); err != nil {
+		t.Fatalf("ascend TP2+PP2 on management ethernet refused: %v", err)
+	}
+	if ppReq.MasterAddr != "198.51.100.31" {
+		t.Fatalf("ascend TP2+PP2 master address = %q, want 198.51.100.31", ppReq.MasterAddr)
+	}
+	// Adding DP > 1 introduces cross-host DP/EP collectives and must still
+	// require an accelerator network on Ascend (TP=1, PP=2, DP=2 = 2 GPUs/node).
+	dpReq := dto.DeployRequest{NodeUUIDs: []string{"npu-1", "npu-2"}, NNodes: 2, Placement: &placement.Document{TP: intp(1), PP: intp(2)}}
+	var dpErr *messages.ProductError
+	if _, err := h.deployments().PrepareDistributedDeployRequest(&dpReq, 2); !errors.As(err, &dpErr) || dpErr.Code() != messages.ErrorComputeNetworkAcceleratorRequired {
+		t.Fatalf("ascend TP1+PP2+DP2 on management ethernet = %v, want %s", err, messages.ErrorComputeNetworkAcceleratorRequired)
+	}
+
+	// POST /api/v1/deployments/preflight must also respect pp and dp.
+	preflightHandlers := apiHandlers{d: Deps{
+		Store:  n.store,
+		Online: func(string) bool { return true },
+		CallNode: func(_ context.Context, _ string, method string, _ any) (json.RawMessage, error) {
+			if method == proto.RPCNetBenchStart {
+				return json.RawMessage(`{"port":29500}`), nil
+			}
+			return json.RawMessage(`{"reachable":true,"rtt_ms_p50":0.5,"rtt_ms_p99":0.8}`), nil
+		},
+	}}
+	runPreflight := func(body string) *httptest.ResponseRecorder {
+		req := httptest.NewRequest(http.MethodPost, "/api/v1/deployments/preflight", strings.NewReader(body))
+		rec := httptest.NewRecorder()
+		preflightHandlers.distributedPreflight(rec, req)
+		return rec
+	}
+	if rec := runPreflight(`{"node_uuids":["npu-1","npu-2"]}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorComputeNetworkAcceleratorRequired) {
+		t.Fatalf("preflight pp=1 on ascend ethernet = %d %s, want 400 %s", rec.Code, rec.Body.String(), messages.ErrorComputeNetworkAcceleratorRequired)
+	}
+	if rec := runPreflight(`{"node_uuids":["npu-1","npu-2"],"pp":2,"dp":2}`); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), messages.ErrorComputeNetworkAcceleratorRequired) {
+		t.Fatalf("preflight pp=2 dp=2 on ascend ethernet = %d %s, want 400 %s", rec.Code, rec.Body.String(), messages.ErrorComputeNetworkAcceleratorRequired)
+	}
+	if rec := runPreflight(`{"node_uuids":["npu-1","npu-2"],"pp":2}`); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok":true`) {
+		t.Fatalf("preflight pp=2 on ascend ethernet = %d %s, want 200 ok:true", rec.Code, rec.Body.String())
 	}
 
 	n.expect(n.admin, http.MethodPost, "/api/v1/networks", `{"name":"npu","roles":["compute"],"type":"accelerator_rdma"}`, http.StatusCreated)

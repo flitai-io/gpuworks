@@ -113,7 +113,7 @@ func TestStartDebugRefusesOutOfRangeAndUnknownScope(t *testing.T) {
 func TestDebugSessionLifecycle(t *testing.T) {
 	m, nodes, log := newManager(t)
 	nodes.online["n-off"] = false
-	s, err := m.StartDebug(context.Background(), DebugRequest{DeploymentIDs: []uint{7}, NodeUUIDs: []string{"n-pick", "n-off"}, StartedBy: "admin"})
+	s, err := m.StartDebug(context.Background(), DebugRequest{DeploymentIDs: []uint{7}, NodeUUIDs: []string{"n-pick", "n-off", "n-run", "n-old"}, StartedBy: "admin"})
 	if err != nil {
 		t.Fatal(err)
 	}

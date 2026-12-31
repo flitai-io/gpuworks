@@ -10,7 +10,9 @@ import (
 	"github.com/coder/websocket"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
 )
 
@@ -31,9 +33,12 @@ func (tw *termWriter) write(ctx context.Context, typ websocket.MessageType, b []
 }
 
 // terminalAccess re-checks, while a session lasts, that its caller may have it:
-// every so often, and on each of changes (nil for none).
+// every so often, and on each of changes (nil for none). policy, when set,
+// re-checks whether the platform kill switch and server.yaml ceiling still
+// allow the session.
 type terminalAccess struct {
 	check   func(context.Context) streamAccess
+	policy  func() bool
 	every   time.Duration
 	changes <-chan bus.Event
 }
@@ -84,6 +89,10 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 			if ctx.Err() != nil {
 				return
 			}
+			if access.policy != nil && !access.policy() {
+				sess.Kick(webterm.ReasonPolicyClosed)
+				return
+			}
 			if now := access.check(ctx); now != streamAllowed {
 				if ctx.Err() != nil {
 					return
@@ -96,6 +105,10 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 
 	for {
 		select {
+		case <-sess.Kicked():
+			reason := sess.KickReason()
+			endForKick(ctx, c, reason)
+			return reason
 		case now := <-accessFailed:
 			endForAccess(ctx, c, now)
 			return webterm.ReasonClientClosed
@@ -170,10 +183,25 @@ func pumpAgentToClient(ctx context.Context, tw *termWriter, stream net.Conn, ses
 				return webterm.ReasonShellExited
 			}
 			msg := termServerMsg{Type: "exit", Code: &code, Reason: reason}
-			if reason == proto.TermExitInputFailed {
+			switch reason {
+			case proto.TermExitInputFailed:
 				msg.Reason, msg.Cause = "", terminalInputFailed()
 				writeTermMsg(ctx, tw, msg)
 				return webterm.ReasonInputFailed
+			case proto.TermExitNodeWindowExpired:
+				msg.Reason, msg.Cause = "", &dto.ProductMessage{
+					Code:    messages.ErrorTerminalNodeWindowExpired,
+					Message: "the temporary web-terminal allow window on this node expired; re-authorize on the node with gpuworks-agent web-terminal to reconnect",
+				}
+				writeTermMsg(ctx, tw, msg)
+				return webterm.ReasonPolicyClosed
+			case proto.TermExitDisabledOnNode:
+				msg.Reason, msg.Cause = "", &dto.ProductMessage{
+					Code:    messages.ErrorWebTermDisabledOnNode,
+					Message: "web terminal was disabled on this node by local agent policy; run gpuworks-agent web-terminal on the node to re-enable",
+				}
+				writeTermMsg(ctx, tw, msg)
+				return webterm.ReasonPolicyClosed
 			}
 			writeTermMsg(ctx, tw, msg)
 			return webterm.ReasonShellExited

@@ -16,6 +16,7 @@ func TestResourceLimitsDockerArgs(t *testing.T) {
 	}{
 		{ResourceLimits{}, nil},
 		{ResourceLimits{CPUMillis: 2500, MemoryBytes: 64 << 30}, []string{"--cpus", "2.5", "--memory", "68719476736", "--memory-swap", "68719476736"}},
+		{ResourceLimits{PidsLimit: 9, OOMScoreAdj: -900}, []string{"--pids-limit", "9", "--oom-score-adj", "-900"}},
 		{ResourceLimits{CPUMillis: 4000}, []string{"--cpus", "4"}},
 		{ResourceLimits{CPUMillis: 1}, []string{"--cpus", "0.001"}},
 		{ResourceLimits{MemoryBytes: 1 << 30}, []string{"--memory", "1073741824", "--memory-swap", "1073741824"}},

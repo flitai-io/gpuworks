@@ -8,7 +8,7 @@ import { Segmented } from "../../ui-kit/Segmented";
 import BackfillNote, { leadingBackfilled } from "./backfill";
 import { SERIES_COLORS, stackedBarOption } from "./chartOptions";
 import { type CsvModel } from "./csv";
-import EChart from "./EChart";
+import EChart from "../../components/EChart";
 import { useExportModel } from "./exportContext";
 import { fmtCompact, fmtInt, fmtPct, ratio } from "./format";
 import { deploymentTitle, keyTitle } from "./names";

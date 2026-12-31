@@ -87,10 +87,18 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
   const [filtersOpen, setFiltersOpen] = useState(true);
   const [draft, setDraft] = useState(query.q ?? "");
   const timer = useRef<number | undefined>(undefined);
+  // The search text this box last asked for. The address catches up with it a
+  // render later, when more may have been typed: only a text that came from
+  // elsewhere (back, a link) replaces what is in the box.
+  const asked = useRef(query.q ?? "");
   useEffect(() => {
-    setDraft(search.get("q") ?? "");
-    return () => window.clearTimeout(timer.current);
+    const q = search.get("q") ?? "";
+    if (q === asked.current) return;
+    window.clearTimeout(timer.current);
+    asked.current = q;
+    setDraft(q);
   }, [search]);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   const { chips, chipsReady, savedCustomChips, catalogChips, detectedKeys, loadChips, saveChips } = useTemplateChips();
   const [chipError, setChipError] = useState(false);
   const [chipRetry, setChipRetry] = useState(0);
@@ -111,6 +119,7 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
   const [changed, setChanged] = useState(false);
   const open = useCallback((plan: CommunityCatalogItem) => {
     window.clearTimeout(timer.current);
+    setDraft(asked.current);
     const next = new URLSearchParams(listQuery);
     restoreFocus.current = releaseQuery(plan).toString();
     next.set("market_release", restoreFocus.current);
@@ -132,9 +141,14 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
     window.clearTimeout(timer.current);
     setChanged(false);
     const params = searchFor({ ...query, q: draft, ...patch, cursor: undefined, index_revision: undefined });
+    asked.current = params.get("q") ?? "";
     if (params.toString() === search.toString()) refresh();
     else setSearch(params, { replace: true });
   };
+  // The search timer applies the filters of the render it fires in, not of the
+  // one it was set in.
+  const applyLatest = useRef(apply);
+  applyLatest.current = apply;
   useEffect(() => {
     const controller = new AbortController();
     const request = query;
@@ -279,7 +293,7 @@ export default function TemplateMarket({ compact, addingChip, setAddingChip }: {
               const q = event.target.value;
               setDraft(q);
               window.clearTimeout(timer.current);
-              if (q !== (query.q ?? "")) timer.current = window.setTimeout(() => apply({ q }), 300);
+              if (q !== asked.current) timer.current = window.setTimeout(() => applyLatest.current({ q }), 300);
             }} onKeyDown={event => { if (event.key === "Enter" && !event.nativeEvent.isComposing) apply({}); }} />
         </InputGroup>
       </>}

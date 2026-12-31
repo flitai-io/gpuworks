@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"gpuworks.ai/gpuworks/internal/server/distribution"
 )
 
 // In-service upgrade (ADR 0040): the console asks the running server to
@@ -87,6 +89,11 @@ type InServiceDatabase struct {
 	// for it (ADR 0094 decision 7.4), before anything is backed up; nil
 	// allows every release.
 	ReleaseGuard func(release, builtAt string) error
+	// RequireSignature requires the archive to carry a valid RELEASE.sig
+	// verified against SignatureKeys (or distribution.TrustedKeys() when nil)
+	// before any binary in the archive is executed.
+	RequireSignature bool
+	SignatureKeys    distribution.Keys
 }
 
 // ErrAlreadyAtRelease is an archive holding the release that is running.
@@ -170,7 +177,7 @@ func (i *Installer) StageSelectedInService(ctx context.Context, from string, arc
 	defer func() { _ = os.Remove(archivePath) }()
 	staged := i.stagedBinary()
 	defer func() { _ = os.Remove(staged) }()
-	build, err := i.checkArchive(ctx, archivePath, staged)
+	build, err := i.checkArchiveWithSignature(ctx, archivePath, staged, db.RequireSignature, db.SignatureKeys)
 	if err != nil {
 		return InServiceUpgrade{}, err
 	}
@@ -231,7 +238,9 @@ func (i *Installer) StageSelectedInService(ctx context.Context, from string, arc
 		return InServiceUpgrade{}, fmt.Errorf("create the pre-upgrade backup: %w", err)
 	}
 
-	pending := PendingUpgrade{Attempt: attempt, From: from, To: build.ReleaseID, Backup: backup, By: by, StartedAt: stampNow(at), ReplicaPending: db.Replicated,
+	// Stamp StartedAt after the online snapshot/gzip completes so only the
+	// actual restart window counts as downtime.
+	pending := PendingUpgrade{Attempt: attempt, From: from, To: build.ReleaseID, Backup: backup, By: by, StartedAt: stampNow(i.deps.now()), ReplicaPending: db.Replicated,
 		DataDir: i.layout.DataDir}
 	if err := writePending(i.layout, pending); err != nil {
 		return InServiceUpgrade{}, err
@@ -243,15 +252,22 @@ func (i *Installer) StageSelectedInService(ctx context.Context, from string, arc
 	return InServiceUpgrade{From: from, To: build.ReleaseID, Commit: build.Commit, BuiltAt: build.BuiltAt, Backup: backup}, nil
 }
 
-// checkArchive unpacks the binary to staged and asks it what it is, refusing
-// what --archive refuses.
-func (i *Installer) checkArchive(ctx context.Context, archivePath, staged string) (binaryBuild, error) {
-	if err := extractBinary(archivePath, staged); err != nil {
+func (i *Installer) checkArchiveWithSignature(ctx context.Context, archivePath, staged string, requireSignature bool, keys distribution.Keys) (binaryBuild, error) {
+	binSum, err := extractBinarySum(archivePath, staged)
+	if err != nil {
 		return binaryBuild{}, &ArchiveError{Err: err}
 	}
 	goos, goarch := currentPlatform()
 	if err := checkBinaryMachine(staged, goarch); err != nil {
 		return binaryBuild{}, &ArchiveError{Err: fmt.Errorf("the gpuworks binary is not for this %s/%s host: %w", goos, goarch, err)}
+	}
+	var verified *distribution.ReleaseSignature
+	if requireSignature {
+		sig, err := verifyArchiveSignature(archivePath, binSum, goos, goarch, keys)
+		if err != nil {
+			return binaryBuild{}, err
+		}
+		verified = &sig
 	}
 	build, err := i.binaryBuild(ctx, staged)
 	if err != nil {
@@ -259,6 +275,11 @@ func (i *Installer) checkArchive(ctx context.Context, archivePath, staged string
 	}
 	if err := checkArchiveVersion(build.ReleaseID); err != nil {
 		return binaryBuild{}, &ArchiveError{Err: err}
+	}
+	if verified != nil && verified.ReleaseID != build.ReleaseID {
+		return binaryBuild{}, &SignatureInvalidError{
+			Reason: fmt.Sprintf("RELEASE.sig release_id %q does not match binary release %q", verified.ReleaseID, build.ReleaseID),
+		}
 	}
 	return build, nil
 }
@@ -418,9 +439,14 @@ func (i *Installer) rollBackStart(pending *PendingUpgrade, mode string, now time
 	if restoreErr != nil {
 		cause += "; restoring " + pending.Backup + " failed: " + restoreErr.Error()
 	}
+	stoppedAt, _ := parseRFC3339UTC(pending.StartedAt)
+	var downtimeSec *float64
+	if restoreErr == nil {
+		downtimeSec = downtimeSecondsPtr(stoppedAt, now.UTC())
+	}
 	_ = AppendHistory(i.layout.HistoryPath(), HistoryEntry{
 		Attempt: pending.Attempt, RolledBack: restoreErr == nil, Action: ActionUpgrade, Result: "failed", ReleaseID: pending.To, PreviousReleaseID: pending.From,
-		Backup: pending.Backup, Mode: mode, By: pending.By, At: stampNow(now), Error: cause,
+		Backup: pending.Backup, Mode: mode, By: pending.By, At: stampNow(now), StoppedAt: stampOptional(stoppedAt), DowntimeSeconds: downtimeSec, Error: cause,
 	}, 0o600)
 	if restoreErr != nil {
 		// Leave the marker counting: the operator restores by hand, and the
@@ -446,9 +472,10 @@ func (i *Installer) finishJournaledRestore(archive string, pending *PendingUpgra
 	guard := StartGuard{RolledBack: true, Finished: archive}
 	if pending != nil && filepath.Clean(pending.Backup) == filepath.Clean(archive) {
 		guard.Pending = pending
+		stoppedAt, _ := parseRFC3339UTC(pending.StartedAt)
 		_ = AppendHistory(i.layout.HistoryPath(), HistoryEntry{
 			Attempt: pending.Attempt, RolledBack: true, Action: ActionUpgrade, Result: "failed", ReleaseID: pending.To, PreviousReleaseID: pending.From,
-			Backup: pending.Backup, Mode: mode, By: pending.By, At: stampNow(now),
+			Backup: pending.Backup, Mode: mode, By: pending.By, At: stampNow(now), StoppedAt: stampOptional(stoppedAt), DowntimeSeconds: downtimeSecondsPtr(stoppedAt, now.UTC()),
 			Error: fmt.Sprintf("%s did not come up after %d starts", pending.To, maxUpgradeStarts),
 		}, 0o600)
 		_ = os.Remove(i.layout.PendingUpgradePath())
@@ -467,9 +494,11 @@ var ErrHistoryNotRecorded = errors.New("upgrade confirmed, but the install histo
 // cannot be written (a log an older install left to root) is reported as
 // ErrHistoryNotRecorded after the upgrade is confirmed.
 func ConfirmStart(layout Layout, pending PendingUpgrade, mode string, now time.Time, keep int) error {
+	stoppedAt, _ := parseRFC3339UTC(pending.StartedAt)
 	historyErr := AppendHistory(layout.HistoryPath(), HistoryEntry{
 		Attempt: pending.Attempt, Action: ActionUpgrade, Result: "ok", ReleaseID: pending.To, PreviousReleaseID: pending.From,
 		Backup: pending.Backup, Mode: mode, By: pending.By, At: stampNow(now),
+		StoppedAt: stampOptional(stoppedAt), DowntimeSeconds: downtimeSecondsPtr(stoppedAt, now.UTC()),
 	}, 0o600)
 	if err := os.Remove(layout.PendingUpgradePath()); err != nil && !errors.Is(err, os.ErrNotExist) {
 		return err

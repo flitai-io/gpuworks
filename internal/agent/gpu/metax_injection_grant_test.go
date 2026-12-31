@@ -340,6 +340,44 @@ func TestMetaXBadCardDoesNotBlockAHealthyGrant(t *testing.T) {
 	}
 }
 
+// Multi-card selection grants /dev/mxcd and every selected card's verified
+// render node, with compact 0..N-1 numbering for ViewGranted and host numbering
+// for ViewHost.
+func TestMetaXGrantsMultipleSelectedCards(t *testing.T) {
+	p := newMetaXGrantFixture().prober()
+	for _, tc := range []struct {
+		view        runtime.DeviceView
+		wantVisible string
+	}{
+		{runtime.ViewGranted, "0,1"},
+		{runtime.ViewHost, "0,3"},
+	} {
+		got := ResolveInjection(context.Background(), p, InjectionRequest{
+			Indexes: []int{0, 3},
+			Runtime: runtime.Target{Name: "docker", View: tc.view},
+		})
+		if got.UnsupportedReason != "" {
+			t.Fatalf("view %v refused: %s", tc.view, got.UnsupportedReason)
+		}
+		want := []runtime.Device{
+			{Path: "/dev/mxcd", Access: runtime.DeviceAccessAll},
+			{Path: "/dev/dri/renderD128", Access: runtime.DeviceAccessAll},
+			{Path: "/dev/dri/renderD131", Access: runtime.DeviceAccessAll},
+		}
+		if len(got.Grant.Devices) != len(want) {
+			t.Fatalf("view %v devices = %+v, want %+v", tc.view, got.Grant.Devices, want)
+		}
+		for i := range want {
+			if got.Grant.Devices[i] != want[i] {
+				t.Fatalf("view %v devices = %+v, want %+v", tc.view, got.Grant.Devices, want)
+			}
+		}
+		if got.Env[metaxVisibleDevices] != tc.wantVisible || got.Env[accelerator.EnvCUDAVisibleDevices] != tc.wantVisible {
+			t.Fatalf("view %v env = %+v, want %s", tc.view, got.Env, tc.wantVisible)
+		}
+	}
+}
+
 // Docker passes only the granted nodes, so MACA numbers the card 0 inside the
 // container; a runtime that shows the host's /dev keeps the host's number.
 func TestMetaXGrantNumbersTheCardAsTheRuntimeSeesIt(t *testing.T) {
@@ -389,7 +427,25 @@ func TestMetaXGrantRefusals(t *testing.T) {
 		want    string
 	}{
 		{
-			name:    "two cards: the container device view is verified for one",
+			name:    "duplicate card index",
+			indexes: []int{3, 3},
+			target:  metaxGrantedTarget(),
+			want:    proto.ErrorAcceleratorDeviceUnavailable,
+		},
+		{
+			name:    "negative card index",
+			indexes: []int{0, -1},
+			target:  metaxGrantedTarget(),
+			want:    proto.ErrorAcceleratorDeviceUnavailable,
+		},
+		{
+			name: "multi-card fails closed if one selected card is unhealthy",
+			prepare: func(f *metaxGrantFixture) {
+				f.list = `mx-smi  version: 3.100.0
+GPU#0    MXC550      0000:0f:00.0   Available (UUID: GPU-00000000-0000-4000-8000-000000000001)
+GPU#3    MXC550      0000:5a:00.0   Unavailable (UUID: GPU-00000000-0000-4000-8000-000000000004) (reason: ECC)
+`
+			},
 			indexes: []int{0, 3},
 			target:  metaxGrantedTarget(),
 			want:    proto.ErrorAcceleratorDeviceUnavailable,
@@ -471,6 +527,16 @@ GPU#3    MXC550      0000:5a:00.0   Available (UUID: GPU-00000000-0000-4000-8000
 			indexes: []int{3},
 			target:  metaxGrantedTarget(),
 			want:    proto.ErrorAcceleratorInventoryUnavailable,
+		},
+		{
+			name: "two selected cards resolving to the same render node",
+			prepare: func(f *metaxGrantFixture) {
+				f.dirs["/sys/bus/pci/devices/0000:5a:00.0/drm"] = []os.DirEntry{metaxFakeEntry{"card4"}, metaxFakeEntry{"renderD128"}}
+				f.files["/sys/bus/pci/devices/0000:5a:00.0/drm/renderD128/dev"] = "226:128\n"
+			},
+			indexes: []int{0, 3},
+			target:  metaxGrantedTarget(),
+			want:    proto.ErrorAcceleratorDeviceUnavailable,
 		},
 		{
 			name:    "a runtime the definition does not list",

@@ -8,6 +8,7 @@ import "testing"
 // too. The host is one the vendor runs on, so only the runtime decides.
 func TestVendorRuntimeAdmission(t *testing.T) {
 	linux := HostRuntime{OS: "linux", Arch: "amd64"}
+	linuxARM64 := HostRuntime{OS: "linux", Arch: "arm64"}
 	mac := HostRuntime{OS: "darwin", Arch: "arm64"}
 	containers := []string{"docker", "nerdctl", "udocker", "kube"}
 	for _, tc := range []struct {
@@ -20,6 +21,7 @@ func TestVendorRuntimeAdmission(t *testing.T) {
 		{VendorAscend, linux, containers},
 		{VendorPPU, linux, containers},
 		{VendorHygon, linux, containers},
+		{VendorMars, linuxARM64, nil},
 		{VendorMetaX, linux, []string{"docker"}},
 		{VendorKunlunxin, linux, []string{"docker", "nerdctl", "kube"}},
 		{VendorMooreThreads, linux, []string{"docker", "nerdctl", "udocker"}},
@@ -38,7 +40,7 @@ func TestVendorRuntimeAdmission(t *testing.T) {
 			}
 		}
 	}
-	if got := len(KnownVendors()); got != 10 {
-		t.Errorf("%d vendors are defined; the table above covers 10", got)
+	if got := len(KnownVendors()); got != 11 {
+		t.Errorf("%d vendors are defined; the table above covers 11", got)
 	}
 }

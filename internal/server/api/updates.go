@@ -15,6 +15,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/distribution"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/usagereport"
 	"gpuworks.ai/gpuworks/internal/version"
@@ -129,6 +130,11 @@ func (a *apiHandlers) getUpdates(w http.ResponseWriter, r *http.Request) {
 		Server:          dto.ServerUpdate{Current: version.Version, CurrentBuild: serverBuildInfo(version.Version, nil)},
 	}
 	blocker := a.serverSettings().SelfUpgradeBlocker()
+	consoleUpgrade := a.serverSettings().ConsoleUpgrade()
+	status.Server.ConsoleUpgrade = consoleUpgrade
+	if consoleUpgrade == consoleUpgradeOff && blocker != "cluster_member" {
+		blocker = "disabled_by_server_config"
+	}
 	status.Server.SelfUpgrade, status.Server.SelfUpgradeBlocker = blocker == "", blocker
 	status.Server.InstallDir = a.serverSettings().InstallDir()
 	status.Server.UpgradeCommand = hostUpgradeCommand(blocker, status.Server.InstallDir, hasChannel)
@@ -339,6 +345,13 @@ const serverDownloadTimeout = 10 * time.Minute
 // release (checked against the index) and upgrades the server with it. The
 // answer comes before the restart; the console then waits for the new version.
 func (a *apiHandlers) upgradeServerFromChannel(w http.ResponseWriter, r *http.Request) {
+	if a.serverSettings().ConsoleUpgrade() == consoleUpgradeOff {
+		writeConsoleUpgradeDisabled(w)
+		return
+	}
+	if !a.requireStepUp(w, r, "server_upgrade") {
+		return
+	}
 	target, valid := readUpgradeSelection(http.MaxBytesReader(w, r.Body, 4096))
 	if !valid {
 		writeProductError(w, http.StatusBadRequest, ErrorUpgradeSelectionInvalid, "select a channel and version", nil)
@@ -448,6 +461,13 @@ func writeDownloadFailed(w http.ResponseWriter, file distribution.File, err erro
 // upgradeServerFromUpload upgrades the server with an archive an
 // administrator uploads, for a server that cannot reach the channel.
 func (a *apiHandlers) upgradeServerFromUpload(w http.ResponseWriter, r *http.Request) {
+	if a.serverSettings().ConsoleUpgrade() == consoleUpgradeOff {
+		writeConsoleUpgradeDisabled(w)
+		return
+	}
+	if !a.requireStepUp(w, r, "server_upgrade") {
+		return
+	}
 	if blocker := a.serverSettings().SelfUpgradeBlocker(); blocker != "" {
 		writeServerUpgradeUnavailable(w, blocker)
 		return
@@ -456,7 +476,7 @@ func (a *apiHandlers) upgradeServerFromUpload(w http.ResponseWriter, r *http.Req
 		return
 	}
 	defer a.serverUpgradeMu.Unlock()
-	a.upgradeServer(w, r, http.MaxBytesReader(w, r.Body, maxServerArchiveBytes), dto.ServerUpgradeSelection{})
+	a.upgradeServer(w, r, http.MaxBytesReader(w, r.Body, maxServerArchiveBytes), dto.ServerUpgradeSelection{Uploaded: true})
 }
 
 func (a *apiHandlers) upgradeServer(w http.ResponseWriter, r *http.Request, archive io.Reader, target dto.ServerUpgradeSelection) {
@@ -500,6 +520,12 @@ func writeServerUpgradeUnavailable(w http.ResponseWriter, reason string) {
 	writeProductError(w, http.StatusConflict, ErrorServerUpgradeUnavailable, "this server cannot upgrade itself ("+reason+"); run gpuworks upgrade on its host", map[string]any{"reason": reason})
 }
 
+func writeConsoleUpgradeDisabled(w http.ResponseWriter) {
+	writeProductError(w, http.StatusForbidden, messages.ErrorConsoleUpgradeDisabledByServerConfig,
+		"console upgrades are disabled by server.yaml (console_upgrade: off); run `sudo gpuworks upgrade` (or `sudo gpuworks upgrade --archive <file>`) on the server host, or set `console_upgrade: signed_only` or `all` in server.yaml and restart the server",
+		map[string]any{"mode": consoleUpgradeOff})
+}
+
 // putUpdateChannel switches the channel this server follows; it is kept in
 // server.yaml, so `gpuworks upgrade` on the host follows it too. An edition
 // with no online channel has none to switch.
@@ -525,52 +551,4 @@ func (a *apiHandlers) putUpdateChannel(w http.ResponseWriter, r *http.Request) {
 	}
 	channel, _ := a.serverSettings().UpdateChannel()
 	writeJSON(w, http.StatusOK, map[string]string{"channel": channel})
-}
-
-// hostUpgradeCommand is the command the settings page offers for a server
-// that cannot upgrade itself, run as root on its host: from the channel or,
-// without one, from a downloaded archive. The page shows it as sent and
-// offers none when it is empty, so whether a command applies is decided here
-// (GWKS-944):
-//
-//   - a server that upgrades itself needs none;
-//   - a cluster member has none: the single-server upgrade refuses there too,
-//     and the cluster is upgraded as a whole;
-//   - an installed server nothing would restart has none: putting it behind
-//     its supervisor is the fix, not the CLI;
-//   - an install in the agent's shared root names its own binary, since
-//     that root is root's and the installation is not on the PATH's usual
-//     place (GWKS-919);
-//   - every other blocker gets the CLI on the PATH.
-func hostUpgradeCommand(blocker, installDir string, hasChannel bool) string {
-	var command string
-	switch {
-	case blocker == "", blocker == "cluster_member":
-		return ""
-	case blocker == "no_service_manager" && installDir != "":
-		return ""
-	case blocker == "shared_root" && installDir != "":
-		command = "sudo " + filepath.Join(installDir, "gpuworks") + " upgrade"
-	default:
-		command = "sudo gpuworks upgrade"
-	}
-	if !hasChannel {
-		command += " --archive <file>"
-	}
-	return command
-}
-
-// superviseCommands are the two commands the settings page offers an
-// installed server nothing would restart, the case hostUpgradeCommand gives
-// none for: on its host, restart hands it to its supervisor; in a container,
-// the supervised serve becomes the container's start command. Either puts it
-// where the console can upgrade it. Every other server gets neither, and the
-// page shows them as sent and builds none of its own (GWKS-975).
-func superviseCommands(blocker, installDir string) (host, container string) {
-	if blocker != "no_service_manager" || installDir == "" {
-		return "", ""
-	}
-	binary := filepath.Join(installDir, "gpuworks")
-	return binary + " restart --dir " + installDir,
-		binary + " serve --supervise --config " + filepath.Join(installDir, "server.yaml")
 }

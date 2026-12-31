@@ -168,3 +168,12 @@ test("explicit scheduling uses persistent enable/disable wording", async () => {
   await user.click(screen.getByRole("button", { name: "Enable scheduling" }));
   assert.ok(await screen.findByText("The platform judged this card unusable. Enabling scheduling permits new deployments until you disable it. Health and outside use remain visible. Enable scheduling?"));
 });
+
+test("a saved enable decision does not advertise a card the agent cannot grant", () => {
+  const gpu = card({ scheduling_allowed: true, schedulable: false, scheduling_actions: ["stopped"] });
+  render(<I18nextProvider i18n={i18n}><CardSchedulingTag gpu={gpu} /></I18nextProvider>);
+  show(gpu);
+  assert.ok(!screen.queryByText(cs.allowedTag));
+  assert.ok(screen.getByText(cs.state.blocked));
+  assert.ok(!screen.queryByText(cs.state.allowed));
+});

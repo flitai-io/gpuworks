@@ -6,43 +6,57 @@ import (
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 )
 
 // Offers are the kinds of card a caller can ask for now, with the nodes that
 // have them for whoever wants to pick cards by hand. Only nodes that could
 // take a compute container count, by the rule a start uses.
-func (s *Service) Offers(ctx context.Context) ([]dto.ComputeContainerOffer, error) {
+func (s *Service) Offers(ctx context.Context, c Caller) (dto.ComputeContainerOffers, error) {
 	nodes, err := s.fleet.read(ctx)
 	if err != nil {
-		return nil, err
+		return dto.ComputeContainerOffers{}, err
 	}
 	waiting, err := s.Store.WaitingComputeContainersAcrossTenants()
 	if err != nil {
-		return nil, err
+		return dto.ComputeContainerOffers{}, err
 	}
-	return offers(s.Store.ComputeContainerPolicy(), nodes, waiting), nil
+	p := s.Store.ComputeContainerPolicy()
+	var privileged *dto.ComputeContainerPrivilegedOffers
+	if c.PlatformAdmin && c.TenantID == auth.DefaultTenantID {
+		privileged = &dto.ComputeContainerPrivilegedOffers{HostAccess: s.HostAccess(), Items: []dto.ComputeContainerOffer{}}
+		if privileged.HostAccess {
+			privileged.Items, privileged.UsableNodes = offers(p, nodes, waiting, true)
+		}
+	}
+	items, usable := offers(p, nodes, waiting, false)
+	return dto.ComputeContainerOffers{Privileged: privileged, Items: items, UsableNodes: usable, PublicPorts: p.PublicPorts, MaxKeepHours: p.MaxKeepHours,
+		VolumeHardLimit: p.VolumeHardLimit, VolumeLimitBytes: p.VolumeLimitBytes, Images: officialImages,
+		CPUOnly: showSize(defaultSize(p, 0, 0)), MaxCPUOnly: showSize(maxSize(p, defaultSize(p, 0, 0)))}, nil
 }
 
-func offers(p ccrow.Policy, nodes []Node, waiting []ccrow.ComputeContainer) []dto.ComputeContainerOffer {
+// offers also counts the nodes that could take a compute container, with cards
+// or without; machine is for a privileged one, which has the node whole.
+func offers(p ccrow.Policy, nodes []Node, waiting []ccrow.ComputeContainer, machine bool) (items []dto.ComputeContainerOffer, usableNodes int) {
 	type kind struct{ vendor, model string }
 	byKind := map[kind]*dto.ComputeContainerOffer{}
 	for _, n := range nodes {
 		onNode := map[kind]*dto.ComputeContainerOfferNode{}
-		if refuse(p, n, ccrow.Want{}, func(uint) bool { return true }) != "" {
+		if refuse(p, n, ccrow.Want{Machine: machine}, Files{}) != "" {
 			continue
 		}
-		cpu, memory, _, ok := Size(p, n, 1)
-		if !ok {
-			continue
-		}
+		usableNodes++
 		for _, c := range n.Cards {
 			k := kind{c.Vendor, c.Model}
 			if byKind[k] == nil {
-				byKind[k] = &dto.ComputeContainerOffer{Vendor: c.Vendor, Model: c.Model, MemoryBytes: c.MemoryBytes}
+				normal := defaultSize(p, 1, c.MemoryBytes)
+				byKind[k] = &dto.ComputeContainerOffer{Vendor: c.Vendor, Model: c.Model, MemoryBytes: c.MemoryBytes,
+					PerGPU: showSize(normal), MaxPerGPU: showSize(maxSize(p, normal))}
 			}
 			if onNode[k] == nil {
-				onNode[k] = &dto.ComputeContainerOfferNode{UUID: n.UUID, Name: n.Name, CPUMillis: cpu, MemoryBytes: memory}
+				onNode[k] = &dto.ComputeContainerOfferNode{UUID: n.UUID, Name: n.Name,
+					GPUsByMemory: int(usable(p, n).MemoryBytes / byKind[k].PerGPU.MemoryBytes)}
 			}
 			onNode[k].GPUs = append(onNode[k].GPUs, dto.ComputeContainerOfferCard{Index: c.Index, Free: c.Free})
 		}
@@ -74,5 +88,5 @@ func offers(p ccrow.Policy, nodes []Node, waiting []ccrow.ComputeContainer) []dt
 	slices.SortFunc(out, func(a, b dto.ComputeContainerOffer) int {
 		return cmp.Or(cmp.Compare(a.Vendor, b.Vendor), cmp.Compare(a.Model, b.Model))
 	})
-	return out
+	return out, usableNodes
 }

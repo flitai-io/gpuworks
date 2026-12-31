@@ -6,7 +6,6 @@ import (
 	"sync"
 	"time"
 
-	"gpuworks.ai/gpuworks/internal/agent/dirsize"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
@@ -97,36 +96,34 @@ func (m *Manager) measureOne(ctx context.Context, spec proto.ComputeContainer, w
 			m.log.Warn("compute container writable layer not measured", "compute_container", spec.ID, "err", err)
 		}
 	}
-	for _, mount := range spec.Mounts {
-		if !mount.Volume {
-			continue
+	mount := volumeMount(spec)
+	if mount == nil {
+		return use
+	}
+	select {
+	case <-*walking:
+	case <-ctx.Done():
+		return use
+	}
+	done := make(chan struct{})
+	*walking = done
+	var used *int64
+	var err error
+	go func() {
+		defer close(done)
+		var format volumeFormat
+		if format, err = m.volumeFormat(*mount); err == nil {
+			used, err = format.used(ctx, *mount)
 		}
-		select {
-		case <-*walking:
-		case <-ctx.Done():
-			return use
+	}()
+	select {
+	case <-done:
+		if err == nil {
+			use.volume = used
+		} else if ctx.Err() == nil {
+			m.log.Warn("compute container volume not measured", "compute_container", spec.ID, "err", err)
 		}
-		done := make(chan struct{})
-		*walking = done
-		var size int64
-		var err error
-		go func() {
-			defer close(done)
-			var dir string
-			if dir, err = m.storageDir(mount, false, unknownUser); err == nil {
-				size, err = dirsize.Bytes(ctx, dir)
-			}
-		}()
-		select {
-		case <-done:
-			if err == nil {
-				use.volume = &size
-			} else if ctx.Err() == nil {
-				m.log.Warn("compute container volume not measured", "compute_container", spec.ID, "err", err)
-			}
-		case <-ctx.Done():
-		}
-		break
+	case <-ctx.Done():
 	}
 	return use
 }

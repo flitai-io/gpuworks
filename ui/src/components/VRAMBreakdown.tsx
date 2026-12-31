@@ -228,7 +228,7 @@ function Bar({
           height: 26,
           borderRadius: "var(--radius-md)",
           overflow: "hidden",
-          background: colors.borderSoft,
+          background: colors.track,
           border: `1px solid ${colors.border}`,
         }}
       >

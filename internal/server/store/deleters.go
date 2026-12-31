@@ -189,8 +189,11 @@ var deleters = []deleter{
 			{"compute_containers", "", rowsDeleted, "the root"},
 			{"compute_container_args", "compute_container_id", rowsDeleted, "its entrypoint and command"},
 			{"compute_container_envs", "compute_container_id", rowsDeleted, "its environment"},
+			{"compute_container_set_envs", "compute_container_id", rowsDeleted, "what its set adds to its environment"},
 			{"compute_container_mounts", "compute_container_id", rowsDeleted, "what it mounts"},
 			{"compute_container_ports", "compute_container_id", rowsDeleted, "its declared ports"},
+			{"compute_container_ssh_keys", "compute_container_id", rowsDeleted, "the keys that log in to it"},
+			{"compute_container_networks", "compute_container_id", rowsDeleted, "what it reaches"},
 			{"compute_container_bound_cards", "compute_container_id", rowsDeleted, "the cards its container was made with"},
 			{"card_claims", "compute_container_id", rowsDeleted, "the cards it holds and asked for"},
 			{"compute_container_images", "compute_container_id", rowsKept, "an image saved from it outlives it"},
@@ -223,8 +226,9 @@ var deleters = []deleter{
 		SetFunc:  "deleteSSHKeysTx",
 		Tables: []tableFate{
 			{"user_ssh_keys", "", rowsDeleted, "the root"},
+			{"compute_container_ssh_keys", "ssh_key_id", rowsDeleted, "it no longer logs in anywhere"},
 		},
-		Referrers: "nothing keeps a key",
+		Referrers: "nothing keeps a key; the compute containers it logged in to are told",
 	},
 	{
 		Resource: "compute_container_shared_dir",

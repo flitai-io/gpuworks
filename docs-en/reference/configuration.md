@@ -84,6 +84,9 @@ auth:
 | `usage_report` | Empty (participating) | Whether to join the [User Experience Improvement Program](usage-report.md): sends one anonymous daily report to the publisher and includes node counts and GPU models with automatic update checks (see "What update checks report" below). When `false`, daily reports stop and update checks omit node counts and GPU models. Automatic checks still include the installation identifier and versions; to stop sending this information entirely, also disable `auto_check_updates`. The "User experience improvement program" toggle in Settings writes this key and takes effect immediately; enabling it removes the key. **For private deployments, write `usage_report: false` before the server's first startup** (a report is sent immediately on first startup); the environment variable `GPUWORKS_USAGE_REPORT=off` also forces it off. The key is written only when disabled; earlier versions do not recognize it and refuse to start, so delete this line before downgrading | — |
 | `auth.local_password` | `all` | Who may sign in with a local password: with `all` every user may; with `local_admin` only administrators whose `local_admin` is true (the one created at installation, or restored with `gpuworks reset-password`) may, and everyone else signs in through an external identity ([ADR 0085](../adr/0085-external-identity-connectors.md)). The local administrator's password sign-in always works, so it stays reachable when every identity connector is down. Judged only after the password checks out, and refused with `403 LOCAL_PASSWORD_DISABLED`. Edit the file only; takes effect on restart. Earlier versions do not recognize the `auth` key and refuse to start, so remove the whole section before downgrading | — |
 | `auth.external.provision` | `auto` | When someone signs in through an identity connector and the external identity is linked to no account yet: `auto` creates an account with role `user` and no local password and links it; `existing` refuses the sign-in (`IDENTITY_NOT_PROVISIONED`), so only people an administrator linked beforehand can sign in (see [Accounts and external identities](api.md#accounts账号与外部身份)). An existing account is never matched by username or email. Edit the file only; takes effect on restart; any other value stops the server from starting | — |
+| `webterm_max_mode` | `host` | Machine-level ceiling for console Web Terminals: `off` (disables all Web Terminals), `container` (allows container terminals only and blocks host terminals), or `host` (default, allows host and container terminals). Edit the file only; takes effect on restart; any other value stops the server from starting | — |
+| `allow_container_host_access` | `false` | Machine-level ceiling for enabling `container_host_access` from the console. Defaults to `false`: refuses enabling `container_host_access` via API/UI and refuses host-access options from deployment overrides, custom user templates (`user`), and unsigned browser-uploaded official catalogs, and creates or starts no privileged compute container; trusted built-in templates (`upstream`) and already-stored deployments are unaffected. Edit the file only; takes effect on restart | — |
+| `console_upgrade` | `signed_only` | Console upgrade policy: `off` (disables console upgrades; upgrade on the server host via CLI), `signed_only` (default; online channel upgrades verify the signed index, and uploaded release archives must carry a valid official `RELEASE.sig` signature), or `all` (allows unsigned uploaded archives for local testing). Edit the file only; takes effect on restart; any other value stops the server from starting | — |
 | `plugins` | Empty | Trust and site policy for plugin packages: certificate issuers the host trusts and a policy that can only narrow, see [Plugin Trust and Site Policy](#插件的信任与站点策略) below. Edit the file only; the `gpuworks plugin` subcommands read it on every run. Earlier versions do not recognize the key and refuse to start, so remove the whole section before downgrading | `gpuworks plugin --config` |
 | `extensions.<name>` | Empty | Configuration for modules a separately built server adds: one section per module, keyed by the module name, which that module decodes strictly in its own format; every other top-level key is still refused when unknown. A section no module claims only logs a warning at startup and does not stop the server (this happens when a data directory moves between builds). The community build reads nothing in it; earlier versions do not recognize the `extensions` key and refuse to start, so remove the whole section before downgrading | — |
 
@@ -102,7 +105,7 @@ Login is rate-limited separately by client address and account: after 5 failures
 
 ### SSH gateway for compute containers
 
-All compute containers share one SSH entry. Turn it on in `server.yaml` and restart; without the section there is none:
+All compute containers share one SSH entry. Normally you turn it on in the console under **Settings → Compute containers**, which takes effect at once; it can also be written in `server.yaml`, which takes a restart. With a `compute_containers` section in the file, the file decides and neither the SSH nor the HTTP entry can be changed in the console. Without either there is no entry:
 
 ```yaml
 compute_containers:
@@ -146,7 +149,20 @@ Give `http_address` a host name other than the console's, one more DNS record fo
 container can write a cookie with the name of the console's sign-in, and the user has to sign in again. A port of the pool that
 the server could not listen on is given to no container.
 
-Whoever reaches the address of a public port can open it. A private port is opened from the console; connections that are open end within
+```yaml
+compute_containers:
+  tcp_listen: 0.0.0.0:21000-21099
+  tcp_address: gpu.example.com
+```
+
+**TCP port pool**: for databases and other services that are not HTTP. There is none by default, and it works beside either of the above. Ports
+are given out as in the HTTP pool, and the two ranges may not overlap. `tcp_address` is the host name or IP users connect to, without a port;
+without it the listen address is shown. A TCP connection does not say who opened it: whoever reaches the address can connect, and a site that
+allows no public ports opens none of these either. Without this entry SSH forwarding still works.
+
+Whoever reaches the address of a public port can open it. A port with a password shows a password page first, for people without an account on
+the platform: one address may try 10 times a minute, the right password lasts 12 hours, and a new password ends the old one at once. Behind a
+reverse proxy the tries are counted together, under the proxy's address. A private port is opened from the console; connections that are open end within
 30 seconds of signing out, of the account being disabled or of losing access. The platform takes its own cookies out of what it forwards to
 the container.
 
@@ -499,13 +515,13 @@ The following names appear in the code but are not user-configurable settings. D
 
 <!-- translation-source-sha256: ab89d916f53e3adc2e328c60371f3d5c40187b54bc830f11e32f97e91a18943f # Configuration Reference -->
 
-<!-- translation-source-sha256: a67a1033ec1ce77ff2a7d80d0c4d2571e85a4d823a9dab535dc7fbf11b89093d ## Server Configuration File server.yaml -->
+<!-- translation-source-sha256: 495a79b85f0f3841feb6a2eddf493aeafcd6831f971e8114169896aed826d423 ## Server Configuration File server.yaml -->
 
 <!-- translation-source-sha256: 934362a313ec8d5e8788abc767afd37e33f00874ee7c6dd78642341ef2950964 ### Management Sessions -->
 
-<!-- translation-source-sha256: c4512679907acfb406911aa1fb5d19966eb88c37d215161a85f0a855458a2f28 ### SSH gateway for compute containers -->
+<!-- translation-source-sha256: 849b5267e899bd1d61b15a41a261367c1e2bd2cd8feabbbf69549477fe6dff74 ### SSH gateway for compute containers -->
 
-<!-- translation-source-sha256: 41fc5724ede8b7c8bfdf798d781ee11faedf81e0cbefe773858be1d349bcd4e4 ### HTTP ports of compute containers -->
+<!-- translation-source-sha256: b7ea24413d90a700671ed3097356e510d4cd4164ef8c12f2341a77e359b92e0a ### HTTP ports of compute containers -->
 
 <!-- translation-source-sha256: b4b7537ec834f28badc079be352e1fbbd35c58bfe41c8f0d8b432a738119d30e ### Peer Relay Resource Limits -->
 

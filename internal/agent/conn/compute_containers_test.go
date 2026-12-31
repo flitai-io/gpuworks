@@ -185,3 +185,20 @@ func TestVolumeFilesAreAskedOfTheComputeContainers(t *testing.T) {
 		t.Fatal("a malformed request was answered")
 	}
 }
+
+func (f *fakeComputeContainers) ImageProgram(_ context.Context, p proto.ComputeContainerImageProgramParams) (proto.ComputeContainerImageProgramResult, error) {
+	f.calls = append(f.calls, p.Image)
+	return proto.ComputeContainerImageProgramResult{Cmd: []string{"serve"}}, nil
+}
+
+func TestAnImagesProgramIsAskedOfTheComputeContainers(t *testing.T) {
+	f := &fakeComputeContainers{}
+	c := (&Conn{}).WithComputeContainers(f)
+	got, err := c.rpc(t.Context(), proto.RPCComputeContainerImageProgram, []byte(`{"image":"x:1"}`))
+	if out, ok := got.(proto.ComputeContainerImageProgramResult); err != nil || !ok || len(out.Cmd) != 1 || len(f.calls) != 1 || f.calls[0] != "x:1" {
+		t.Fatalf("answered %v, %v after %v", got, err, f.calls)
+	}
+	if _, err := c.rpc(t.Context(), proto.RPCComputeContainerImageProgram, []byte(`[]`)); err == nil {
+		t.Fatal("a malformed request was answered")
+	}
+}

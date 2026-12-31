@@ -113,7 +113,7 @@ func (t *TenantStore) moveVolume(by *Audit, id string, allowed func(ccrow.Volume
 			return computeContainerVolumeWriteError(err)
 		}
 		t.volumeChanged(w, id, row.Name, ccrow.ChangeUpdated)
-		w.then(func() { t.s.publishOwned(t.id, ccrow.TopicVolumeFiles, id, ccrow.ChangeUpdated) })
+		w.then(func() { t.s.publishOwned(t.id, ccrow.TopicFiles, id, ccrow.ChangeUpdated) })
 		return nil
 	})
 }

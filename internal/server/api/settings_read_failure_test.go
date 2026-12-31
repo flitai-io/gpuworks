@@ -87,7 +87,7 @@ func TestASettingFormWhoseReadFailsChangesNothing(t *testing.T) {
 	})
 	t.Run("branding PATCH", func(t *testing.T) {
 		rig := newSettingReadFailureRig(t, store.SettingBranding)
-		saved := store.Branding{ProductName: "Acme AI", ConsoleTitle: "Acme", LoginDescription: "welcome"}
+		saved := store.Branding{ProductName: "Acme AI", ConsoleTitle: "Acme", LoginDescription: "welcome", ThemeColor: "iris", ThemeMode: "dark"}
 		if err := rig.st.SetBranding(saved); err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +103,7 @@ func TestASettingFormWhoseReadFailsChangesNothing(t *testing.T) {
 	})
 	t.Run("branding GET", func(t *testing.T) {
 		rig := newSettingReadFailureRig(t, store.SettingBranding)
-		if err := rig.st.SetBranding(store.Branding{ProductName: "Acme AI", ConsoleTitle: "Acme", LoginDescription: "welcome"}); err != nil {
+		if err := rig.st.SetBranding(store.Branding{ProductName: "Acme AI", ConsoleTitle: "Acme", LoginDescription: "welcome", ThemeColor: "iris", ThemeMode: "dark"}); err != nil {
 			t.Fatal(err)
 		}
 		rig.fail.Store(true)
@@ -114,7 +114,7 @@ func TestASettingFormWhoseReadFailsChangesNothing(t *testing.T) {
 		if rec.Code != http.StatusServiceUnavailable || !strings.Contains(rec.Body.String(), ErrorBrandingUnavailable) || strings.Contains(rec.Body.String(), "bad connection") {
 			t.Fatalf("GET over a failed read = %d %s, want 503 %s without the cause", rec.Code, rec.Body.String(), ErrorBrandingUnavailable)
 		}
-		if rec := rig.call(http.MethodGet, "/api/v1/branding", "", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Acme AI") {
+		if rec := rig.call(http.MethodGet, "/api/v1/branding", "", ""); rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), "Acme AI") || !strings.Contains(rec.Body.String(), `"theme_color":"iris"`) || !strings.Contains(rec.Body.String(), `"theme_mode":"dark"`) {
 			t.Fatalf("GET once the read succeeds = %d %s", rec.Code, rec.Body.String())
 		}
 	})

@@ -92,9 +92,15 @@ type InferenceMultiNode struct {
 	Replicas int `json:"replicas,omitempty"`
 }
 
+type InferenceSpecGuide struct {
+	ZHCN string `json:"zh_cn,omitempty"`
+	EN   string `json:"en,omitempty"`
+}
+
 type InferenceSpecDTO struct {
-	CatalogChannel string `json:"catalog_channel,omitempty"`
-	CatalogVersion string `json:"catalog_version,omitempty"`
+	Guide          *InferenceSpecGuide `json:"guide,omitempty"`
+	CatalogChannel string              `json:"catalog_channel,omitempty"`
+	CatalogVersion string              `json:"catalog_version,omitempty"`
 
 	PDPolicy  *InferencePDPolicy  `json:"pd_policy,omitempty"`
 	MultiNode *InferenceMultiNode `json:"multi_node,omitempty"`

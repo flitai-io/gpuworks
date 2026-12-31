@@ -9,7 +9,7 @@ After completing this guide, all ranks of a replica are ready, and you can compl
 - At least two online nodes, connected as described in [Connect Nodes](connect-nodes.md).
 - All nodes must share a compute network. Without a shared compute network, fallback to the management network is possible only if every node allows it to carry compute traffic. For network selection and RDMA settings, see [Configure Node Networks](configure-networks.md).
 - NVIDIA uses NCCL/UCX for communication on a host RDMA compute network. This network cannot be used on runveil (udocker driver) nodes.
-- Ascend nodes must share an Accelerator RDMA, HCCS or UB network. For UB, attach both nodes to the same direct 1DMESH network within one SuperPod.
+- Cross-node tensor parallelism (TP) on Ascend requires a shared Accelerator RDMA, HCCS, or UB network (for UB, attach both nodes to the same direct 1DMESH network within one SuperPod). When tensor parallelism stays strictly inside each host and only pipeline parallelism crosses hosts (PP is a positive multiple of the node count, such as TP=2, PP=2 or TP=8, PP=2 across 2 nodes), Ascend nodes may instead share a Host Ethernet compute network (or the management network when compute traffic is allowed); the platform sets `HCCL_SOCKET_IFNAME`, `GLOO_SOCKET_IFNAME`, and `HCCL_IF_IP` for that interface.
 - You are familiar with single-node deployment. See [Deploy Models, Select GPUs, and Interpret Scheduling Results](deploy-models.md).
 
 ## Deploy a Multi-Node Replica
@@ -112,13 +112,121 @@ The platform evaluates placement rank by rank using the deployment configuration
 
 **When a node is lost or drained**, automatic and manual deployments behave the same: the platform replaces nodes automatically, only the affected rank moves, and the replacement is chosen by the same rules (same compute network, same GPU vendor and architecture, free cards, trial plan fits) without spending retries. For the wait, selection rules, and undo, see [Reschedule Replicas on Node Loss](node-failover.md).
 
+## Example: Multi-Node llama.cpp RPC with a Manual Command
+
+GPUWorks does not ship a built-in parameter-dictionary engine adapter for `llama.cpp`, but multi-node GGUF serving with `llama.cpp`'s RPC backend (followers running `rpc-server`, rank 0 running `llama-server --rpc ...`) works directly in **manual command mode** (or a `callable` template) over standard Host Ethernet or the management network without RDMA:
+
+1. Prepare an image built with `-DGGML_RPC=ON` that includes both `llama-server` and `ggml-rpc-server` (named `rpc-server` in older builds; note that upstream `server-cuda` images do not enable `GGML_RPC` by default) and make the GGUF model directory accessible on the selected nodes.
+2. Create a multi-node deployment, list the nodes in rank 0…N-1 order, and set `placement.tp` to the total GPU count across all nodes (divisible by the node count, so each rank is allocated its local GPUs).
+3. Switch the command mode to **Manual** and enter the script below (replacing `<model.gguf>` with your GGUF filename). The script branches on `${GPUWORKS_HEADLESS}`, reads every follower's `node_addr` from the platform-mounted `${GPUWORKS_PEERS_FILE}` (`/gpuworks/peers.json`), waits for each follower to listen on `${GPUWORKS_MASTER_PORT}` (`ggml-rpc` does not retry its initial connection), and then starts `llama-server --rpc`:
+
+```sh
+RPC_PORT="${GPUWORKS_MASTER_PORT}"
+RPC_BIN="$(command -v ggml-rpc-server || command -v rpc-server || echo /app/ggml-rpc-server)"
+SERVER_BIN="$(command -v llama-server || echo /app/llama-server)"
+if [ "${GPUWORKS_HEADLESS}" = "1" ]; then
+  exec "${RPC_BIN}" -H "${GPUWORKS_NODE_ADDR}" -p "${RPC_PORT}"
+fi
+
+PEERS="$(
+  tr -d ' \t\r\n' < "${GPUWORKS_PEERS_FILE}" | tr '{}' '\n' | awk -v port="${RPC_PORT}" '
+    /"node_rank":[1-9]/ {
+      if (match($0, /"node_addr":"[^"]+"/)) {
+        addr = substr($0, RSTART + 13, RLENGTH - 14)
+        out = (out == "" ? addr ":" port : out "," addr ":" port)
+      }
+    }
+    END { print out }
+  '
+)"
+OLD_IFS="$IFS"; IFS=","
+for peer in $PEERS; do
+  host="${peer%:*}"; port="${peer##*:}"; i=0
+  while [ "$i" -lt 60 ]; do
+    bash -c "exec 3<>/dev/tcp/${host}/${port}" 2>/dev/null && break
+    i=$((i + 1)); sleep 1
+  done
+done
+IFS="$OLD_IFS"
+
+exec "${SERVER_BIN}" \
+  -m "${GPUWORKS_MODEL_PATH}/<model.gguf>" \
+  --alias "${GPUWORKS_SERVED_MODEL_NAME}" \
+  --host "${GPUWORKS_API_HOST}" \
+  --port "${GPUWORKS_API_PORT}" \
+  --rpc "${PEERS}" \
+  -ngl 999 -c 32768
+```
+
+Note: Multi-node scheduling checks model and image availability on every rank before launch, so follower nodes must also have access to the model path (or share an NFS storage). External requests still enter only rank 0 through the gateway under the deployment's service name.
+
+To reuse the same setup across deployments, you can also package it as a custom `callable` inference template using `multi_node` and `manual_command` (substituting your own `-DGGML_RPC=ON` image, model repository, and GGUF filename) and import it into your catalog:
+
+```yaml
+models:
+- model_id: example/my-model-gguf
+  source: user
+  specs:
+  - name: gguf-llamacpp-rpc-2nodes
+    engine: callable
+    image: <your-registry/llama.cpp-rpc:cuda>
+    multi_node: {nodes: 2, tp: 2}
+    gpus: {vendor: nvidia}
+    weights:
+      quantization: Q4_K
+      sources:
+      - huggingface:
+          repo_id: example/my-model-gguf
+    manual_command: |
+      set -eu
+      RPC_PORT="${GPUWORKS_MASTER_PORT}"
+      RPC_BIN="$(command -v ggml-rpc-server || command -v rpc-server || echo /app/ggml-rpc-server)"
+      SERVER_BIN="$(command -v llama-server || echo /app/llama-server)"
+      if [ "${GPUWORKS_HEADLESS}" = "1" ]; then
+        exec "${RPC_BIN}" -H "${GPUWORKS_NODE_ADDR}" -p "${RPC_PORT}"
+      fi
+      PEERS="$(
+        tr -d ' \t\r\n' < "${GPUWORKS_PEERS_FILE}" | tr '{}' '\n' | awk -v port="${RPC_PORT}" '
+          /"node_rank":[1-9]/ {
+            if (match($0, /"node_addr":"[^"]+"/)) {
+              addr = substr($0, RSTART + 13, RLENGTH - 14)
+              out = (out == "" ? addr ":" port : out "," addr ":" port)
+            }
+          }
+          END { print out }
+        '
+      )"
+      OLD_IFS="$IFS"; IFS=","
+      for peer in $PEERS; do
+        host="${peer%:*}"; port="${peer##*:}"; i=0
+        while [ "$i" -lt 60 ]; do
+          bash -c "exec 3<>/dev/tcp/${host}/${port}" 2>/dev/null && break
+          i=$((i + 1)); sleep 1
+        done
+      done
+      IFS="$OLD_IFS"
+      exec "${SERVER_BIN}" \
+        -m "${GPUWORKS_MODEL_PATH}/<model.gguf>" \
+        --alias "${GPUWORKS_SERVED_MODEL_NAME}" \
+        --host "${GPUWORKS_API_HOST}" \
+        --port "${GPUWORKS_API_PORT}" \
+        --rpc "${PEERS}" \
+        -ngl 999 -c 32768
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream
+```
+
 ## Limits
 
 - Automatic placement chooses nodes only, not cards: how many cards each node uses is fixed by TP × PP ÷ node count, and the scheduler picks which ones at launch. A multi-node replica cannot pin cards.
 - The platform judges whether nodes can reach each other from the compute network **declaration**, not from network test results. When the declaration does not match reality (for example a switch that does not route), a group that cannot talk can still be chosen, and the engine reports the failure after launch. For network selection and verification see [Configure Node Networks](configure-networks.md).
 - Automatic placement does not start some ranks while it waits for the rest: the ranks of a replica are created together or wait together.
 
-<!-- translation-source-sha256: da8ad579f8cb7c8875107020b79386e863d2d2a7f7f8c77c775d4652c806bc45 # Multi-Node Inference -->
+<!-- translation-source-sha256: 690d0e9efb46271c82cd5f803e7f23b05237c5e26711bba1d2efd85db79538c6 # Multi-Node Inference -->
 
 <!-- translation-source-sha256: 856d62bed43496e739df022bef95d303a5c1eec20cb6b658369c406d4eeffc77 ## Deploy a Multi-Node Replica -->
 
@@ -129,5 +237,7 @@ The platform evaluates placement rank by rank using the deployment configuration
 <!-- translation-source-sha256: 1190b04e9f68bc3368fe3c396bf8462ced3580f74f12555f461c67d9ed89978f ### Choosing Again When a Replica Starts -->
 
 <!-- translation-source-sha256: 17fb6fff7afc95b9de555925f58dad9ac46d50cf7d8b22bc0d26ae7e348dcf5a ## Add Replicas to an Existing Deployment -->
+
+<!-- translation-source-sha256: 0add4f1a5356b87e9367fc115d0608ba5cee83b0e1196798a0eec896512570b1 ## Example: Multi-Node llama.cpp RPC with a Manual Command -->
 
 <!-- translation-source-sha256: fb8061980c0ff4de1b07ae78da3ce80c63a086cd4bc721f94d5a581c866cfb81 ## Limits -->

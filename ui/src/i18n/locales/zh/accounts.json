@@ -49,6 +49,7 @@
   "moreActions": "{{username}} 的更多操作",
   "action": {
     "identities": "外部身份",
+    "computeContainerQuota": "算力容器配额",
     "displayName": "修改显示名",
     "resetPassword": "重置密码",
     "lock": "锁定",
@@ -125,5 +126,17 @@
     "unlinkConfirm": "取消 {{username}} 与 {{source}} 的链接？",
     "linked": "已链接外部身份。",
     "unlinked": "已取消外部身份链接。"
+  },
+  "quotaDialog": {
+    "title": "{{username}} 的算力容器配额",
+    "save": "保存",
+    "saved": "已更新 {{username}} 的算力容器配额",
+    "used": "正在使用 {{gpus}} 张 GPU，共有 {{containers}} 个容器。",
+    "own": "单独设置",
+    "ownHelp": "关闭时使用设置里的每人配额",
+    "gpus": "GPU 数",
+    "containers": "容器数",
+    "zero": "0 表示不限制",
+    "required": "请填写数字"
   }
 }

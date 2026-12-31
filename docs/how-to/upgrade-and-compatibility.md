@@ -8,8 +8,13 @@
 
 - 已安排维护窗口。升级会短暂中断控制台、网关和相应节点的连接，在途请求会断开，节点上的推理容器通常保留。
 - 尽量等模型下载、节点间同步和镜像同步等长动作结束后再升级。
+- 昇腾 910B 使用 `cann9.2-910b-vllm0.32.0rc1-r1` 和显存限额时，服务端启动会加载允许该组合的新目录。升级前请对尚未验证的候选节点停止调度，完成[显存限额验证](../explanation/dgpu.md)后再恢复。
 - 确认评测的发压位置与访问入口。server 重启会将尚未完成的 server 发压评测标为失败；agent 发压不受这条恢复规则影响，但网关、目标节点或发压节点中断仍可能影响评测。
 - 升级 server 时，控制面安装目录需有足够的备份空间。升级会自动备份主数据库、配置、主密钥和二进制，其他数据不全在备份中，详见[备份范围](../reference/install-layout.md#探活与备份)。
+- **容器宿主访问（`allow_container_host_access`）升级须知**：
+  - **影响范围**：升级前已在「设置 → 安全」中开启 `container_host_access` 的站点，以及使用含宿主访问参数（如 `--privileged`、`--ipc=host`、宿主目录挂载或设备开关环境变量）的**自定义推理模板**的站点。
+  - **行为变化**：升级后 `server.yaml` 新增机器级天花板 `allow_container_host_access` 且默认为 `false`，上述站点将无法新建或克隆含宿主访问项的部署。已存在的存量部署继续正常运行，内置可信模板（`upstream`）不受影响。
+  - **保留原有行为**：在控制面 `server.yaml` 中添加 `allow_container_host_access: true` 并重启 server，再确认「设置 → 网络与安全 → 安全」中的开关处于开启状态。
 
 ## 升级 server
 
@@ -45,7 +50,9 @@
    ./gpuworks upgrade
    ```
 
-3. 访问控制面的 `/healthz`，确认 `version` 为目标版本；命令报错时先检查日志与实际版本，再决定是否重试或[回退](#回滚)。
+3. 访问控制面的 `/healthz`，确认 `version` 为目标版本；命令输出会打印本次升级的 `downtime`（从停服到恢复健康的实际耗时，若之前已手动执行 `gpuworks stop` 或 `systemctl stop` 则从原停服时刻起算）并记录在 `<data>/install-history.jsonl` 中。命令报错时先检查日志与实际版本，再决定是否重试或[回退](#回滚)。
+
+需要同时保留 `stats.db`、`ux.db` 等辅助数据库的完整冷备份时，可在升级命令上直接加 `--cold-backup /root/gpuworks-pre-upgrade-$(date +%Y%m%d-%H%M%S).tgz`：备份在同一次停服窗口内完成（排除 `images/` 和 `catalog-packages/`），无需额外停启一次服务。
 
 更换更新渠道、使用内网发布站或限制目标版本时，按 [CLI 参数](../reference/cli.md#gpuworks-upgrade)设置，检查与执行使用相同参数。从发布渠道降级或替换本地构建时，需明确使用 `--force`；降级前先核对下文的[版本兼容](#版本不一致时会怎样)。
 

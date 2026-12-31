@@ -5,6 +5,8 @@ import { GridComponent, LegendComponent, MarkLineComponent, TooltipComponent } f
 import { CanvasRenderer } from "echarts/renderers";
 import { autoValueFmt, buildTimeSeriesOption, defaultSeriesName, type ChartMarkLine, type RightAxis } from "./timeSeriesOption";
 import type { MemberCoverage, MetricSeries } from "../api";
+import { chartOption } from "../theme/chartTheme";
+import { useColorMode } from "../theme/colorMode";
 import { colors } from "../theme/tokens";
 import EmptyState from "./EmptyState";
 import { MemberCoverageNotice } from "./MemberCoverageNotice";
@@ -68,6 +70,7 @@ export function applyChartGroup(chart: { group: string } | null | undefined, gro
 
 export default function TimeSeriesChart({ series, height = 200, unit, valueFmt = autoValueFmt, seriesName = defaultSeriesName, resetKey, group, markLines, yRange, xRange, integer, leftName, rightAxis, connectNulls, onSeriesClick, coverage }: Props) {
   const { t } = useTranslation("common");
+  const mode = useColorMode();
   const hostRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<ReturnType<typeof echarts.init> | null>(null);
   const previousResetKey = useRef(resetKey);
@@ -101,8 +104,8 @@ export default function TimeSeriesChart({ series, height = 200, unit, valueFmt =
       previousResetKey.current = resetKey;
     }
     const option = buildTimeSeriesOption(visibleSeries, { unit, valueFmt, seriesName, markLines, yRange, xRange, integer, leftName, rightAxis, connectNulls, triggerLineEvent: !!onSeriesClick });
-    chart.setOption(option, { notMerge: false, lazyUpdate: true, replaceMerge: ["series", "legend", "yAxis", "xAxis"] });
-  }, [resetKey, seriesName, unit, valueFmt, visibleSeries, markLines, yRange?.[0], yRange?.[1], xRange?.[0], xRange?.[1], integer, leftName, rightAxis, connectNulls, onSeriesClick]);
+    chart.setOption(chartOption(option, mode), { notMerge: false, lazyUpdate: true, replaceMerge: ["series", "legend", "yAxis", "xAxis"] });
+  }, [resetKey, seriesName, unit, valueFmt, visibleSeries, markLines, yRange?.[0], yRange?.[1], xRange?.[0], xRange?.[1], integer, leftName, rightAxis, connectNulls, onSeriesClick, mode]);
 
   useEffect(() => {
     const chart = chartRef.current;

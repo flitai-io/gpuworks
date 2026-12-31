@@ -10,6 +10,10 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/outbound"
 )
 
+// outboundPolicyCheckTimeout bounds one check over all its hosts. A variable so
+// a test of an unresponsive resolver need not wait it out.
+var outboundPolicyCheckTimeout = 10 * time.Second
+
 func (a *apiHandlers) checkServerOutboundPolicy(w http.ResponseWriter, r *http.Request) {
 	var request dto.ServerOutboundPolicyCheck
 	invalid := func(w http.ResponseWriter, _ error) {
@@ -31,7 +35,7 @@ func (a *apiHandlers) checkServerOutboundPolicy(w http.ResponseWriter, r *http.R
 		}
 		hosts = append(hosts, host)
 	}
-	ctx, cancel := context.WithTimeout(r.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(r.Context(), outboundPolicyCheckTimeout)
 	defer cancel()
 	transport := a.outboundTransport()
 	defer transport.CloseIdleConnections()

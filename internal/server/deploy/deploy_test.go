@@ -855,6 +855,26 @@ func TestQuirkDeepSeekKVSkippedForAscend(t *testing.T) {
 	}
 }
 
+func TestQuirkDeepSeekKVSkippedForAMDGfx1100(t *testing.T) {
+	r := BuildVLLM(Params{ModelPath: "/m", APIPort: 30000, ModelType: "deepseek_v4", Vendor: "amd", ArchID: "gfx1100"})
+	if argvHas(r.Argv, "--kv-cache-dtype", "fp8") {
+		t.Errorf("amd gfx1100 (RDNA 3) should not auto-inject fp8 kv: %v", r.Argv)
+	}
+	// AMD CDNA (e.g. MI300X gfx942) keeps the fp8 MLA KV quirk.
+	cdna := BuildVLLM(Params{ModelPath: "/m", APIPort: 30000, ModelType: "deepseek_v4", Vendor: "amd", ArchID: "gfx942"})
+	if !argvHas(cdna.Argv, "--kv-cache-dtype", "fp8") {
+		t.Errorf("amd gfx942 should keep fp8 kv quirk: %v", cdna.Argv)
+	}
+	// An explicit kv_cache_dtype on gfx1100 still passes through untouched.
+	explicit := BuildVLLM(Params{
+		ModelPath: "/m", APIPort: 30000, ModelType: "deepseek_v4", Vendor: "amd", ArchID: "gfx1100",
+		Quick: LaunchConfig{KVCacheDtype: "fp8"},
+	})
+	if !argvHas(explicit.Argv, "--kv-cache-dtype", "fp8") {
+		t.Errorf("explicit kv-cache-dtype on gfx1100 should be preserved: %v", explicit.Argv)
+	}
+}
+
 func TestAscendDoesNotOverrideUserKVCacheDtype(t *testing.T) {
 	r := BuildVLLM(Params{
 		ModelPath: "/m", APIPort: 30000, ModelType: "deepseek_v3", Vendor: "ascend", ArchID: "910B4",

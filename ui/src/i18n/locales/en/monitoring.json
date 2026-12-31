@@ -37,7 +37,7 @@
     "clusterTokensGeneration": "Generation tok/s",
     "inputOutput": "Input and output sizes",
     "help": {
-      "inputOutput": "Every request the gateway forwarded in the range, counted by prompt tokens (across) and completion tokens (up), as the engine reported them. Darker cells hold more requests; hover a cell or move over the grid with the arrow keys to read it."
+      "inputOutput": "Every request the gateway forwarded in the range, counted by prompt tokens (across) and completion tokens (up), as the engine reported them. Cells with a stronger color hold more requests; hover a cell or move over the grid with the arrow keys to read it."
     }
   },
   "signals": {

@@ -64,7 +64,7 @@ test("extension entries go to the end of their group; a new group sits before ad
   const keys = (id: string) => merged.find((group) => group.id === id)?.items.map((item) => item.key);
   assert.deepEqual(keys("governance"), ["/audit"]);
   assert.deepEqual(keys("admin"), ["/apikeys", "/logs", "/settings", "/tenants", "/accounts", "/quotas"]);
-  assert.deepEqual(keys("compute"), ["/providers", "/nodes", "/gpus", "/storage", "/networks", "/pools"]);
+  assert.deepEqual(keys("compute"), ["/providers", "/nodes", "/gpus", "/storage", "/networks", "/compute-containers", "/pools"]);
   assert.equal(merged.find((group) => group.id === "governance")?.labelKey, "audit:nav.group");
   // The built-in list is untouched.
   assert.deepEqual(navGroups.find((group) => group.id === "admin")?.items.map((item) => item.key), ["/apikeys", "/logs", "/settings", "/tenants", "/accounts"]);

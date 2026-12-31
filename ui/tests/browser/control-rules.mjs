@@ -249,6 +249,14 @@ export function controlFindings({ transient, dialogs: dialogSelector, centred: c
   };
 }
 
+// In the page: whether the console answers this address with its "page not
+// found" page (pages/NotFoundPage.tsx), the one full-page empty state that
+// shows the address. A page the target branch answers so is new, not changed.
+export function showsNotFound() {
+  return [...document.querySelectorAll('[data-slot="empty"][data-scope="page"][data-reason="informational"]')]
+    .some((empty) => empty.checkVisibility() && [...empty.querySelectorAll("span")].some((one) => one.textContent === location.pathname));
+}
+
 // The controls of one state on two builds: `before` is the target branch.
 // Each finding has an id, so one that was meant is confirmed like a style change.
 export function compareControls(before, after) {

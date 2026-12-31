@@ -1,0 +1,75 @@
+model_id: zai-org/glm-4-9b-hf
+source: user
+display_title: GLM-4-9B
+parameter_count: 9B
+architecture: dense
+input_modalities:
+- text
+model_config:
+  model_type: glm
+  num_hidden_layers: 40
+  hidden_size: 4096
+  num_attention_heads: 32
+  num_key_value_heads: 2
+  head_dim: 128
+  max_position_embeddings: 8192
+kv_bytes_per_token:
+  vllm: 40960
+  sglang: 40960
+context_length: 8192
+release_date: '2025-01-16'
+specs:
+- name: bf16-vllm-iluvatar-mr-v100
+  display_name_zh_cn: MR-V100 / MR-V100 DUO · BF16 · 单卡（上游权重，补全接口）
+  display_name_en: MR-V100 / MR-V100 DUO · BF16 · single card (upstream, completions)
+  scenario: balanced
+  engine: vllm
+  image: registry.iluvatar.com.cn:10443/release/vllm@sha256:7efd5d69061dfa8462c6578e95e5706c4e90097fedee888dc927d389c9ca66fa
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: zai-org/glm-4-9b-hf
+        revision: b44e98fcc8df0faba03a48b405356af6b91821e7
+    - modelscope:
+        repo_id: ZhipuAI/glm-4-9b-hf
+        revision: 6f58a24ed236c60a6056f37d4993de4a668e4863
+  weight_bytes: 18819980493
+  gpus:
+    vendor: iluvatar
+    name: '^MR-V100( DUO)?$'
+  entrypoint:
+  - /usr/local/bin/vllm
+  - serve
+  args:
+  - --trust-remote-code
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '2048'
+  - --max-num-seqs
+  - '1'
+  - --max-num-batched-tokens
+  - '256'
+  - --gpu-memory-utilization
+  - '0.7'
+  - --enforce-eager
+  env:
+    LD_LIBRARY_PATH: /usr/local/corex/lib64:/usr/local/openmpi/lib:/usr/local/lib
+    LIBRARY_PATH: /usr/local/corex/lib64
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.count != 1 or gpu.nnodes != 1:
+              return reject("requires exactly one whole MR-V100 or MR-V100 DUO GPU on one node")
+          if gpu.min_memory_gib < 32:
+              return reject("requires at least 32 GiB per GPU")
+          return {}
+  api:
+    health_endpoint: /health
+    operations:
+    - request_encoding: json
+      type: openai.completions
+      endpoint: /v1/completions
+      mode: stream

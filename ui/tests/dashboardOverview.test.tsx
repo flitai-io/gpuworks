@@ -318,6 +318,13 @@ test("attention reads the server's items once and shows no strip while loading o
   ok(!screen.queryByText(dashboard.overview.unavailable));
 });
 
+test("a storage low on space leads to its detail over the storages that are", async () => {
+  stub();
+  api.dashboardAttention = async () => attentionOf([item("STORAGE_LOW_SPACE", "storages", { space: ["low"] }, 1, [{ id: "3", name: "team-nfs" }])]);
+  renderPage();
+  await waitFor(() => assert.deepEqual(stripLinks(), [["Storageteam-nfsLow on space", "/storage?space=low&storage=3"]]));
+});
+
 test("attention stays below the page header and links each named thing to its detail over the filtered list", async () => {
   stub();
   api.dashboardAttention = async () => attentionOf([

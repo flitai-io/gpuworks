@@ -218,7 +218,7 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 		params.PriorityScheduling = false
 	}
 	built := input.Engine.Build(params)
-	for _, extra := range []map[string]string{computeNetworkEnv(params), runveilEnv(input.Engine.Name(), params), peersEnv(params)} {
+	for _, extra := range []map[string]string{ComputeNetworkEnv(params), runveilEnv(input.Engine.Name(), params), peersEnv(params)} {
 		if len(extra) == 0 {
 			continue
 		}
@@ -277,6 +277,9 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	// An empty value states nothing, and Ascend's runtime fails when its
 	// platform-owned keys are set at all (GWKS-965).
 	dropEmptyPlatformOwnedEnv(launch.Env)
+	if err := checkRankRailEnv(params, launch.Env, input.StoredLaunch); err != nil {
+		return ResolvedLaunch{}, nil, err
+	}
 	if err := validateVLLMSleepableEnv(input.Engine.Name(), params, launch.Env); err != nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch: %w", err)
 	}

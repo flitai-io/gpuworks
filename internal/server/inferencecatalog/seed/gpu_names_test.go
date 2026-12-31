@@ -40,6 +40,8 @@ var reportedGPUNames = []struct {
 	{"ppu", "PPU-ZW810E", ""},
 	{"ppu", "PPU-M890", ""},
 	{"mthreads", "MTT S4000", ""},
+	{"metax", "MXC550", ""},
+	{"metax", "MXN260", ""},
 }
 
 type namePredicate struct {

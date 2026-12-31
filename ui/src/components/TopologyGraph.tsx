@@ -1,7 +1,7 @@
 import type { JSX } from "react";
 import { Badge } from "./ui/badge";
 import type { GPU, Topology, TopoHighlight } from "../api";
-import { colors } from "../theme/tokens";
+import { colors, mix } from "../theme/tokens";
 import { useTranslation } from "react-i18next";
 import { spreadBadge } from "./TopologyMatrix";
 import type { TFunction } from "i18next";
@@ -149,6 +149,7 @@ export default function TopologyGraph({
   const gpuMap = new Map<number, GPU>();
   for (const gpu of gpus ?? []) gpuMap.set(gpu.index, gpu);
 
+  const highlightFill = mix(colors.chartPrimary, 14);
   const hlGpus = new Set(highlight?.gpus ?? []);
   const hlNuma = new Set(highlight?.numa ?? []);
   const hlLinks = new Set((highlight?.links ?? []).map(([a, b]) => (a < b ? `${a}-${b}` : `${b}-${a}`)));
@@ -214,7 +215,7 @@ export default function TopologyGraph({
       // A link through a PCIe switch (the server's tier) is drawn solid and
       // named: such pairs reach each other without the CPU.
       const viaSwitch = !fast && link.tier === "switch";
-      const stroke = hl ? colors.chartPrimary : fast ? colors.success : viaSwitch ? colors.chartTeal : colors.border;
+      const stroke = hl ? colors.chartPrimary : fast ? colors.success : viaSwitch ? colors.chartTeal : colors.neutral;
       const width = hl ? (fast ? 4.5 : 3.25) : fast ? 3.25 : viaSwitch ? 2 : 1.5;
       const dash = fast || viaSwitch ? undefined : "4 4";
       edges.push(
@@ -226,7 +227,7 @@ export default function TopologyGraph({
           strokeWidth={width}
           strokeLinecap="round"
           strokeDasharray={dash}
-          opacity={hl ? 0.98 : fast ? 0.9 : 0.7}
+          opacity={hl ? 0.98 : fast ? 0.9 : 1}
         />,
       );
 
@@ -240,7 +241,7 @@ export default function TopologyGraph({
             textAnchor="middle"
             fontSize={10}
             fontWeight={600}
-            fill={hl ? colors.chartPrimary : fast ? colors.successText : colors.chartTeal}
+            fill={hl ? colors.chartPrimary : fast ? colors.successText : colors.ink}
             style={{ paintOrder: "stroke", stroke: colors.white, strokeWidth: 3 }}
           >
             {fast ? fastLabel(link) : link.raw}
@@ -291,12 +292,12 @@ export default function TopologyGraph({
                 width={w}
                 height={h}
                 rx={3}
-                fill={isHl ? colors.primarySoft : colors.canvas}
+                fill={isHl ? highlightFill : colors.canvas}
                 stroke={isHl ? colors.chartPrimary : colors.chartGrid}
                 strokeWidth={isHl ? 1.5 : 1}
                 strokeDasharray={isHl ? undefined : "4 3"}
               />
-              <rect x={x} y={y} width={4} height={h} rx={2} fill={isHl ? colors.chartPrimary : colors.controlBorder} />
+              <rect x={x} y={y} width={4} height={h} rx={2} fill={isHl ? colors.chartPrimary : colors.neutral} />
             </g>
           );
         })}
@@ -317,7 +318,7 @@ export default function TopologyGraph({
                   width={bounds.w}
                   height={bounds.h}
                   rx={3}
-                  fill={anyHl ? colors.primarySoft : colors.successSoft}
+                  fill={anyHl ? highlightFill : colors.successSoft}
                   stroke={anyHl ? colors.chartPrimary : colors.success}
                   strokeWidth={1}
                   strokeDasharray="4 4"
@@ -341,7 +342,7 @@ export default function TopologyGraph({
 
         {/* Cross-band links run behind the heading, including its count. */}
         {layouts.map(({ group, x, y }) => (
-          <text key={group.key} x={x + 14} y={y + 17} style={{ paintOrder: "stroke", stroke: hlNuma.has(group.numa) ? colors.primarySoft : colors.canvas, strokeWidth: 4 }}>
+          <text key={group.key} x={x + 14} y={y + 17} style={{ paintOrder: "stroke", stroke: hlNuma.has(group.numa) ? highlightFill : colors.canvas, strokeWidth: 4 }}>
             <tspan fontSize={12} fontWeight={700} fill={colors.ink}>
               {laneTitle(group, t)}
             </tspan>
@@ -358,7 +359,7 @@ export default function TopologyGraph({
           // The server's verdict, as everywhere else: a card can be well
           // and still take no work.
           const healthy = gpu?.schedulable ?? true;
-          const fill = isHl ? colors.primarySoft : healthy ? colors.white : colors.dangerSoft;
+          const fill = isHl ? highlightFill : healthy ? colors.white : colors.dangerSoft;
           const stroke = isHl ? colors.chartPrimary : healthy ? colors.weak : colors.danger;
           const title = gpu ? `${gpu.name} · ${gpuMeta(gpu, t)}` : `GPU${idx}`;
           return (
@@ -423,7 +424,7 @@ function Legend() {
     <div style={{ marginTop: 10, display: "flex", flexWrap: "wrap", gap: 8, alignItems: "center" }}>
       {item(colors.success, 3.25, t("topology.legend.fast"))}
       {item(colors.chartTeal, 2, t("topology.legend.switch"))}
-      {item(colors.border, 1.5, t("topology.legend.other"))}
+      {item(colors.neutral, 1.5, t("topology.legend.other"))}
       {item(colors.chartPrimary, 3.25, t("topology.legend.selected"))}
       <span className="text-fg-muted text-label">
         {t("topology.legend.cardDescription")}

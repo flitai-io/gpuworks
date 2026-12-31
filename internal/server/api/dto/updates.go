@@ -94,6 +94,7 @@ type ServerUpdate struct {
 	// releases can be chosen, and none is offered as an update.
 	UnpublishedBuild          bool   `json:"unpublished_build,omitempty"`
 	Installable               bool   `json:"installable"`
+	ConsoleUpgrade            string `json:"console_upgrade,omitempty"`
 	SelfUpgrade               bool   `json:"self_upgrade"`
 	SelfUpgradeBlocker        string `json:"self_upgrade_blocker,omitempty"`
 	InstallDir                string `json:"install_dir,omitempty"`
@@ -112,10 +113,11 @@ type ServerUpgradeStarted struct {
 }
 
 type ServerUpgradeSelection struct {
-	Channel string `json:"channel"`
-	Version string `json:"version"`
-	SHA256  string `json:"sha256,omitempty"`
-	Attempt string `json:"attempt,omitempty"`
+	Channel  string `json:"channel"`
+	Version  string `json:"version"`
+	SHA256   string `json:"sha256,omitempty"`
+	Attempt  string `json:"attempt,omitempty"`
+	Uploaded bool   `json:"-"`
 }
 
 type ServerVersionChoices struct {

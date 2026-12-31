@@ -1,10 +1,10 @@
 import type { CSSProperties } from "react";
 import type { ITerminalOptions } from "@xterm/xterm";
-import { zeronTokens } from "./zeron.generated";
+import { themeTokens } from "./themeTokens";
 
 // Terminals have a fixed dark surface, independent of the console theme.
 // Preserve ANSI hue meanings; use the dark palette instead of xterm's dim defaults.
-const dark = zeronTokens.dark;
+const dark = themeTokens.dark;
 export const terminalOptions = {
   fontSize: Number.parseFloat(dark["font-size-body"]) * 16,
   fontFamily: '"SFMono-Regular", "JetBrains Mono", Menlo, Consolas, "Courier New", monospace',

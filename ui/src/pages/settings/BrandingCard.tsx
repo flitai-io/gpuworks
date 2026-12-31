@@ -1,17 +1,20 @@
-import { HelpTip } from "../../ui-kit/HelpTip";
 import { message } from "../../ui-kit/feedback";
 import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { AutoTextarea } from "../../ui-kit/AutoTextarea";
+import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
 import { Input } from "../../components/ui/input";
 import { Button } from "../../components/ui/button";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
-import { api, type Branding } from "../../api";
-import { apiErrorText } from "../../apiError";
+import { api, type Branding, type BrandingOptions } from "../../api";
+import { APIError, apiErrorText } from "../../apiError";
 import { useIsAdmin } from "../../components/useIsAdmin";
-import { BrandMark, DEFAULT_PRODUCT_NAME, setBranding } from "../../branding";
-import LogoCropModal from "./LogoCropModal";
+import { previewLogos, DEFAULT_PRODUCT_NAME, setBranding } from "../../branding";
+import { previewColorMode, useIsPreviewingColorMode } from "../../theme/colorMode";
+import { previewThemeColor } from "../../theme/themeColor";
+import BrandingLogoField from "./BrandingLogoField";
+import ThemeColorField from "./ThemeColorField";
 import SettingsSection from "./SettingsSection";
 
 
@@ -28,37 +31,68 @@ export default function BrandingCard() {
   const { t: tCommon } = useTranslation("common");
   const isAdmin = useIsAdmin();
   const [draft, setDraft] = useState<Branding>();
+  const [options, setOptions] = useState<BrandingOptions>();
+  const [saved, setSaved] = useState<Branding>();
   const [loadError, setLoadError] = useState("");
   const [saving, setSaving] = useState(false);
-  // The picked image waiting in the crop dialog.
-  const [picked, setPicked] = useState<File | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    Promise.all([api.branding(), api.brandingOptions()]).then(([value, choices]) => {
+      if (!active) return;
+      setOptions(choices);
+      setSaved(value);
+      setDraft(value);
+      setLoadError("");
+      setBranding(value);
+    }).catch((error) => { if (active) setLoadError(apiErrorText(tCommon, error)); });
+    return () => { active = false; };
+  }, [attempt]);
 
-  const load = () => api.branding()
-    .then((value) => { setDraft(value); setLoadError(""); })
-    .catch((error) => setLoadError(apiErrorText(tCommon, error)));
-  useEffect(() => { void load(); }, []);
+  const previewingMode = useIsPreviewingColorMode();
+  const modeChanged = draft?.theme_mode !== saved?.theme_mode;
+  const logoChanged = draft?.logo !== saved?.logo || draft?.logo_dark !== saved?.logo_dark;
+  const colorChanged = draft?.theme_color !== saved?.theme_color;
+  // Editing the colour must not reassert a mode the top bar has overridden.
+  useLayoutEffect(() => {
+    if (!modeChanged) return;
+    previewColorMode(draft?.theme_mode || "light");
+    return () => previewColorMode();
+  }, [modeChanged, draft?.theme_mode]);
+  useLayoutEffect(() => {
+    if (!colorChanged) return;
+    previewThemeColor(draft?.theme_color ?? "");
+    return () => previewThemeColor();
+  }, [colorChanged, draft?.theme_color]);
+
+  useLayoutEffect(() => {
+    if (!logoChanged) return;
+    previewLogos(draft?.logo, draft?.logo_dark);
+    return () => previewLogos();
+  }, [logoChanged, draft?.logo, draft?.logo_dark]);
 
   const edit = (patch: Partial<Branding>) => setDraft((current) => current && { ...current, ...patch });
   const product = useRef<HTMLInputElement>(null);
   const title = useRef<HTMLInputElement>(null);
-  const picker = useRef<HTMLInputElement>(null);
-  const disabled = !isAdmin || !draft;
-
-  const pickLogo = (file: File) => {
-    if (file.type.startsWith("image/")) setPicked(file);
-    else message.error(t("branding.logoError.notImage"));
-  };
+  const disabled = !isAdmin || !draft || saving;
 
   const save = async () => {
-    if (!draft) return;
+    if (!draft || !saved || saving) return;
     setSaving(true);
     try {
-      const saved = await api.updateBranding(draft);
-      setDraft(saved);
-      setBranding(saved);
+      // Leave fields edited in another session alone, including either logo.
+      // The server drops the dark logo when a new light one arrives alone, so name it even if it is the same file again.
+      const changes = Object.entries(draft).filter(([key, value]) =>
+        saved[key as keyof Branding] !== value || (key === "logo_dark" && value !== "" && draft.logo !== saved.logo));
+      const result = await api.updateBranding(Object.fromEntries(changes));
+      setSaved(result);
+      setDraft(result);
+      setBranding(result, modeChanged);
       message.success(t("branding.saved"));
     } catch (error) {
-      message.error(t("error.save", { detail: apiErrorText(tCommon, error) }));
+      const detail = apiErrorText(tCommon, error);
+      const field = error instanceof APIError && error.code.startsWith("BRANDING_SVG_") ? error.params?.field : undefined;
+      message.error(t("error.save", { detail: field === "logo" || field === "logo_dark" ? t(`branding.logoRefused.${field}`, { detail }) : detail }));
     } finally {
       setSaving(false);
     }
@@ -71,47 +105,16 @@ export default function BrandingCard() {
       extra={<Button loading={saving} disabled={disabled} onClick={() => void save()}>{t("common.save")}</Button>}
     >
       <div className="flex flex-col w-full gap-2 settings-fields">
-        {loadError && <Notice tone="danger" title={loadError} action={<Button variant="secondary" size="sm" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />}
+        {loadError && <Notice tone="danger" title={loadError} action={<Button variant="secondary" size="sm" onClick={() => setAttempt((n) => n + 1)}>{tCommon("actions.retry")}</Button>} />}
         {!isAdmin && <Notice tone="info" title={t("branding.adminOnly")} />}
         <div className="mt-2 flex flex-col gap-5">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-body" htmlFor="branding-logo">{t("branding.logo")}</label>
-            <div className="flex items-center flex-wrap gap-3">
-              <span className="branding-logo-preview"><BrandMark logo={draft?.logo ?? ""} /></span>
-              <input hidden id="branding-logo" ref={picker} type="file" disabled={disabled} accept="image/png,image/jpeg,image/webp,image/svg+xml"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  event.target.value = "";
-                  if (file) pickLogo(file);
-                }} />
-              <Button variant="secondary" leadingIcon={ConsoleIcon.upload} disabled={disabled}
-                onDragOver={(event) => event.preventDefault()}
-                onDrop={(event) => {
-                  event.preventDefault();
-                  const file = event.dataTransfer.files[0];
-                  if (!disabled && file) pickLogo(file);
-                }}
-                onClick={() => picker.current?.click()}>{t("branding.uploadLogo")}</Button>
-              {draft?.logo && <Button variant="secondary" disabled={disabled} onClick={() => edit({ logo: "" })}>{t("branding.restoreDefault")}</Button>}
-            </div>
-            <span className="text-label text-fg-muted">{t("branding.logoHint")} <HelpTip content={t("branding.logoHelp")} /></span>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-body" htmlFor="branding-productName">{t("branding.productName")}</label>
-            <div className="flex items-center gap-1">
-              <Input ref={product} id="branding-productName" disabled={disabled}
-                value={draft?.product_name ?? ""}
-                placeholder={DEFAULT_PRODUCT_NAME}
-                maxLength={PRODUCT_NAME_MAX}
-                onChange={(event) => edit({ product_name: event.target.value })}
-              />
-
-              {draft?.product_name && <Button variant="ghost" size="sm" disabled={disabled} aria-label={tCommon("picker.clear")}
-                iconOnly onClick={() => { edit({ product_name: "" }); product.current?.focus(); }}><ConsoleIcon.close /></Button>}
-              <span className="whitespace-nowrap text-label text-fg-muted">{draft?.product_name?.length ?? 0} / {PRODUCT_NAME_MAX}</span>
-            </div>
-            <span className="text-label text-fg-muted">{t("branding.productNameHint")}</span>
-          </div>
+          <BrandingLogoField logo={draft?.logo ?? ""} darkLogo={draft?.logo_dark ?? ""}
+            disabled={disabled} onChange={edit} />
+          {draft && options && <ThemeColorField
+            value={draft.theme_color} colors={options.theme_colors} onChange={(theme_color) => edit({ theme_color })}
+            mode={draft.theme_mode} modes={options.theme_modes} onModeChange={(theme_mode) => edit({ theme_mode })}
+            disabled={disabled} previewing={previewingMode || colorChanged}
+          />}
           <div className="flex flex-col gap-1.5">
             <label className="text-body" htmlFor="branding-consoleTitle">{t("branding.consoleTitle")}</label>
             <div className="flex items-center gap-1">
@@ -126,7 +129,24 @@ export default function BrandingCard() {
                 iconOnly onClick={() => { edit({ console_title: "" }); title.current?.focus(); }}><ConsoleIcon.close /></Button>}
               <span className="whitespace-nowrap text-label text-fg-muted">{draft?.console_title?.length ?? 0} / {CONSOLE_TITLE_MAX}</span>
             </div>
-            <span className="text-label text-fg-muted">{t("branding.consoleTitleHint")}</span>
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <div className="flex items-center gap-1">
+              <label className="text-body" htmlFor="branding-productName">{t("branding.productName")}</label>
+              <HelpTip content={t("branding.productNameHelp")} />
+            </div>
+            <div className="flex items-center gap-1">
+              <Input ref={product} id="branding-productName" disabled={disabled}
+                value={draft?.product_name ?? ""}
+                placeholder={DEFAULT_PRODUCT_NAME}
+                maxLength={PRODUCT_NAME_MAX}
+                onChange={(event) => edit({ product_name: event.target.value })}
+              />
+
+              {draft?.product_name && <Button variant="ghost" size="sm" disabled={disabled} aria-label={tCommon("picker.clear")}
+                iconOnly onClick={() => { edit({ product_name: "" }); product.current?.focus(); }}><ConsoleIcon.close /></Button>}
+              <span className="whitespace-nowrap text-label text-fg-muted">{draft?.product_name?.length ?? 0} / {PRODUCT_NAME_MAX}</span>
+            </div>
           </div>
           <div className="flex flex-col gap-1.5">
             <label className="text-body" htmlFor="branding-loginDescription">{t("branding.loginDescription")}</label>
@@ -142,11 +162,6 @@ export default function BrandingCard() {
           </div>
         </div>
       </div>
-      <LogoCropModal
-        file={picked}
-        onCancel={() => setPicked(null)}
-        onConfirm={(logo) => { edit({ logo }); setPicked(null); }}
-      />
     </SettingsSection>
   );
 }

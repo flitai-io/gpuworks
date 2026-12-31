@@ -172,6 +172,8 @@ var findingSummary = map[string]string{
 	proto.DoctorMacOSUnsupported:          "this macOS is older than Mac nodes support",
 	proto.DoctorPeerMemoryMissing:         "the RDMA NICs cannot register the cards' memory because the peer-memory module is not loaded; PD over RDMA cannot run here until the fix command is run",
 	proto.DoctorUCXNetlinkHang:            "this kernel answers an IPv6 route dump in a way that hangs UCX (bundled with NIXL), so a PD engine using NIXL never finishes starting here; run the fix command (it turns IPv6 off on the host) or use a different kernel",
+	proto.DoctorDockerSubnetsOverlap:      "Docker gives new networks addresses this node already uses (see used), and creating one can cut the node off from them; merge the setting into /etc/docker/daemon.json and restart Docker, which stops its containers unless live-restore is on, then recreate the networks listed",
+	proto.DoctorLXCFSHidesCPU:             "lxcfs runs without --enable-cfs, so compute containers see their own memory but the whole machine's CPUs; write the drop-in shown, then run systemctl daemon-reload and systemctl restart lxcfs",
 	proto.DoctorMacOSIdleSleep:            "the Mac sleeps when idle on this power source and then drops off the cluster while no instance runs; to keep it awake on AC power: sudo pmset -c sleep 0",
 	// Why a check did not run.
 	proto.DoctorSkipMountTableUnreadable: "the mount table could not be read, so no path's mount was checked",

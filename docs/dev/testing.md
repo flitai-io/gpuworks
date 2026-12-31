@@ -78,6 +78,7 @@ CI 引用的用例有 Make target；其余直接用 `go test` 跑，完整命令
 | `make test-fleet-log-scale-processes` | `TestFleetLogCenterScaleAcrossProcesses` | 同一日志中心负载，server 与 fleet 分进程 |
 | `make test-fleet-gateway-load-processes` | `TestFleetGatewayLoadAcrossProcesses` | `/v1` 数据面：server 进程 + 多卡 fleet（流式 fake 引擎）+ 流式客户端群，报告 req/s、TTFT/E2E、server 核数与内存、每请求 server CPU、副本分布；make 目标默认 1000 路客户端跑 30 s，`GPUWORKS_GATEWAY_*` 调形态，基线见 `artifacts/archive/2026-09-24-gateway-load-acceptance/gateway-load-gpu2-2026-09-24/` |
 | `make test-residency-overlap-scale` | `internal/server/app` 的 `TestTheOverlapLookOfASharingFleetAtScale` | 驻留仲裁每个 tick 对「占用超过容量的卡」的检查，进程内：1000 节点、3000 个共卡部署、3000 个实例，120 个 tick。断言每个 tick 读进 Go 的行数（没有写入时为 0），以及这些检查的 CPU（20 s）、无写入 tick 的分配（8 MiB）和进程峰值 RSS（200 MiB）预算；每五分钟一次的全量重读没有在用例里触发，按第一次检查（同样读全部行）给它的开销设上限（2 s CPU、70 MiB） |
+| `make test-fleet-scale-in-process` | `TestSchedulingOverviewAtFleetScale`、`TestSchedulingActivityAtFleetScale`、`TestComputeContainerStoreAtScale`、`TestStorageUsersBoundsReplicaReads`、`TestNodeStatusSettleAtThreeThousandDeployments`、`TestPoolPassIsBoundedAtAThousandNodes` | 进程内、不起 agent：在写好 1000 节点或 3000 个部署的库上，调度总览与调度活动的响应时间，计算容器认领与存储使用方的查询计划，节点状态汇总与资源池每轮的查询数、试算数上限 |
 
 fleet 用例默认 1000 个 agent，其中一半循环执行 部署→拉镜像→running→删除。数据库写入磁盘，
 以测量真实写入代价；`:memory:` 不执行 fsync（把数据同步到磁盘），测不出这部分开销。用例断言：
@@ -303,7 +304,7 @@ target。先以 `make help`/Makefile 确认目标，再只运行所需的测试�
   `modelscope-public-download`）**不进定时任务**：这个资源池几乎排不到机器，阿里云用例接替它们。
   需要时从 web/api 流水线带 `COMPSHARE_VM=1` 手动触发，或在 MR 里手动点。CompShare 的容器用例
   （`l4-compshare-server-dial-node-onboarding-container`）和离线契约
-  （并进 `core-test`）照常运行。
+  （并进 `core-vet`）照常运行。
 
 云端 L4 的 CI job 都带 `environment: {name: cloud-test/<provider>/<lane>, action: prepare}`：环境作用域的
 变量（`cloud-test/<provider>/*` 下的凭据）照常注入，但 `action: prepare` 不创建 deployment。
@@ -315,7 +316,7 @@ target。先以 `make help`/Makefile 确认目标，再只运行所需的测试�
 ## GitLab MR 流水线的拆分
 
 MR 流水线的总时长由 `core` 阶段最慢的 job 决定，而 runner 的核数差距很大（192 核与 20 核的机器上同一个
-suite 相差约 4 倍），job 落在哪台机器取决于哪里有空位。所以两个长 suite 拆成并行分片，单片落到慢机器上也
+suite 相差约 4 倍），job 落在哪台机器取决于哪里有空位。所以三个长 suite 拆成并行分片，单片落到慢机器上也
 不再是关键路径：
 
 - `core-ui-test` 用 `parallel: 3`，以 `TEST_SHARD=$CI_NODE_INDEX/$CI_NODE_TOTAL` 走与 GitHub 相同的
@@ -323,6 +324,10 @@ suite 相差约 4 倍），job 落在哪台机器取决于哪里有空位。所�
 - `core-l2` 用 `parallel: 3`。`make test-l2 L2_SHARD=<i>/<n>` 由 `scripts/go_test_shard.sh` 列出 suite 的
   顶层用例，按名字排序后轮流分配（第 1、4、7… 个归第 1 片），再作为 `-run` 传给 `go test`；每个用例恰好
   落在一片里。CI 带 `-v`，trace 里有每个用例的耗时，可据此检查各片是否均衡。
+- `core-test` 用 `parallel: 3`，与 GitHub 一样由 `scripts/go_package_shard.sh` 按包分配，每个包恰好落在一片里；
+  ShellCheck、root 身份与租户标记三项单独的检查只在第 1 片跑。seed 目录清单、独立 module 的测试、
+  `check-tagged-build`、go-dqlite 客户端探测和 CompShare 离线契约在 `core-vet` 里跑：seed 清单要查最后一次改动
+  目录的提交，需要完整历史，而 `core-vet` 本来就拉完整历史，`core-test` 只取默认深度。
 
 另一项与 runner 无关的开销是建库：`store.Open` 打开空的内存库时，每个测试进程只真实执行一次完整迁移链，
 之后的空内存库回放这次的结果（见 `internal/server/store/migration_snapshot.go`）。文件库以及已有表的内存库

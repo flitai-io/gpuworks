@@ -6,8 +6,8 @@
 }
 
 .deploy-node-card.is-selected {
-  border-color: var(--info-border);
-  background: var(--info-surface);
+  border-color: var(--brand);
+  background: var(--brand-soft);
 }
 
 .deploy-node-card-head {

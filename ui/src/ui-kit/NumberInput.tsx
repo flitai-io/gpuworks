@@ -122,7 +122,7 @@ export const NumberInput = forwardRef<HTMLInputElement, NumberInputProps>(functi
     atMin={current != null && min != null && current <= min}
     atMax={current != null && max != null && current >= max} />;
   if (!grouped) return <span className="number-field flex min-w-0 items-stretch">{input}{arrows}</span>;
-  return <InputGroup size={size ?? undefined} style={style} className={cn("number-field", disabled && "pointer-events-none opacity-50 [&_input]:opacity-100", className)}>
+  return <InputGroup size={size ?? undefined} style={style} className={cn("number-field", disabled && "pointer-events-none bg-muted [&_input]:opacity-100", className)}>
     {lead != null && <InputGroupAddon align="inline-start" id={`${id}-lead`}>{lead}</InputGroupAddon>}
     {input}
     {arrows}

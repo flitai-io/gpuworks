@@ -13,4 +13,24 @@ type SecuritySettings struct {
 	// access (ADR 0129). Off by default: such docker args and mounts are
 	// refused unless an administrator allows them.
 	ContainerHostAccess bool `json:"container_host_access"`
+	// AllowContainerHostAccess is the read-only ceiling from server.yaml; when
+	// false, ContainerHostAccess cannot be enabled through the management API.
+	AllowContainerHostAccess bool `json:"allow_container_host_access"`
+	// WebTermMaxMode is the read-only web terminal ceiling from server.yaml
+	// ("host", "container", or "off").
+	WebTermMaxMode string `json:"webterm_max_mode"`
+	// ConsoleUpgrade is the read-only console upgrade policy from server.yaml
+	// ("signed_only", "off", or "all").
+	ConsoleUpgrade string `json:"console_upgrade"`
+	// StepUpMode is the platform step-up authentication policy for high-risk
+	// operations ("off", "password", "totp", or "password_and_totp").
+	StepUpMode string `json:"step_up_mode"`
+}
+
+// StepUpVerifyResponse is returned by POST /api/v1/auth/step-up when the
+// caller's fresh verification succeeds.
+type StepUpVerifyResponse struct {
+	VerifiedUntil string `json:"verified_until"`
+	TTLSeconds    int    `json:"ttl_seconds"`
+	Mode          string `json:"mode"`
 }

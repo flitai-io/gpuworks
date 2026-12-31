@@ -2,7 +2,7 @@
 // component so the shading, the axes and the colour scales can be tested
 // against plain objects (a canvas is not available under the test DOM).
 import type { BarSeriesOption, EChartsOption } from "echarts";
-import { colors } from "../../theme/tokens";
+import { colors, mix, sequentialRamp } from "../../theme/tokens";
 import type { GpuMetric, GPUHeatRow } from "../../analyticsApi";
 
 export const SERIES_COLORS = {
@@ -13,13 +13,12 @@ export const SERIES_COLORS = {
   ok: colors.success,
   err: colors.danger,
   interrupted: colors.warning,
-  grey: "#8c8c8c",
+  grey: "var(--neutral)",
   line: [colors.chartPrimary, colors.chartSecondary],
   deployments: [colors.chartPrimary, colors.chartTeal, colors.chartSecondary, colors.chartQuaternary, colors.chartTertiary, colors.chartViolet],
 } as const;
 
-const HEAT_RAMP = ["#eef6ff", "#b5d8ff", "#5aa6ff", "#1668dc", "#0b3d91"];
-const BACKFILL_FILL = "rgba(255,144,0,.10)";
+const BACKFILL_FILL = mix(colors.warning, 10, "transparent");
 /** Past this many buckets the axis scrolls and zooms instead of crowding. */
 const MANY = 48;
 
@@ -211,7 +210,7 @@ export function heatmapOption(input: HeatInput): EChartsOption {
       itemHeight: 150,
       text: [input.valueFormat(max), input.valueFormat(min)],
       textStyle: { color: colors.chartTick },
-      inRange: { color: HEAT_RAMP },
+      inRange: { color: [mix(colors.chartPrimary, 7), ...sequentialRamp] },
     },
     dataZoom: many ? [{ type: "inside", xAxisIndex: 0 }, { type: "slider", xAxisIndex: 0, height: 18, bottom: 6 }] : [],
     series: [{

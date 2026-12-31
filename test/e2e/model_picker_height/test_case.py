@@ -4,7 +4,47 @@ import unittest
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from .case import assert_single_line, prepare
+from .case import assert_option_bounds, assert_single_line, prepare
+
+
+class OptionOracleTests(unittest.TestCase):
+    def setUp(self):
+        self.rows = [
+            {'left': 0, 'right': 300, 'top': y, 'bottom': y + 48,
+             'textLines': [
+                 {'text': 'name', 'left': 10, 'right': 110, 'top': y + 5, 'bottom': y + 21},
+                 {'text': 'revision', 'left': 10, 'right': 120, 'top': y + 25, 'bottom': y + 41},
+             ]} for y in (0, 48)
+        ]
+
+    def test_two_line_options_fit(self):
+        assert_option_bounds(self.rows)
+
+    def test_last_line_escapes_fixed_height(self):
+        self.rows[1]['bottom'] = 84
+        with self.assertRaisesRegex(AssertionError, 'option 1 text escapes'):
+            assert_option_bounds(self.rows)
+
+    def test_text_filling_a_fixed_height_row(self):
+        self.rows[0].update(top=5, bottom=41)
+        with self.assertRaisesRegex(AssertionError, 'option 0 fills its row'):
+            assert_option_bounds(self.rows)
+
+    def test_text_escapes_right_edge(self):
+        self.rows[0]['textLines'][0]['right'] = 320
+        with self.assertRaisesRegex(AssertionError, 'option 0 text escapes'):
+            assert_option_bounds(self.rows)
+
+    def test_overlapping_text_inside_overlapping_rows(self):
+        self.rows[1]['top'] = 36
+        self.rows[1]['textLines'][0]['top'] = 38
+        with self.assertRaisesRegex(AssertionError, 'adjacent option text overlaps'):
+            assert_option_bounds(self.rows)
+
+    def test_empty_text_cannot_pass(self):
+        self.rows[1]['textLines'] = []
+        with self.assertRaisesRegex(AssertionError, 'option 1 has no rendered text'):
+            assert_option_bounds(self.rows)
 
 
 class HeightOracleTests(unittest.TestCase):

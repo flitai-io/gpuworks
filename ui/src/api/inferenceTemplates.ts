@@ -93,6 +93,7 @@ export interface OnlineTemplates {
 }
 
 export interface InferenceSpec {
+  guide?: { zh_cn?: string; en?: string };
   catalog_channel?: string;
   catalog_version?: string;
   id: number;

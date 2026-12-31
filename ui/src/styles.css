@@ -12,7 +12,7 @@
   text-rendering: optimizeLegibility;
 }
 
-/* A text link is brand blue unless its own class or its page says otherwise.
+/* A text link uses the brand colour unless its own class or its page says otherwise.
    It sits in the base layer, so every utility and page rule wins over it. */
 @layer base {
   a:where([href]:not([role="button"], [data-slot], [aria-disabled="true"], :has(button, [data-slot="button"]))) { color: var(--fg-brand); }
@@ -155,7 +155,7 @@
   height: 8px;
   overflow: hidden;
   border-radius: 4px;
-  background: #e8eaed;
+  background: var(--surface-raised);
 }
 .instance-progress-unknown span {
   position: absolute;
@@ -163,7 +163,7 @@
   bottom: 0;
   width: 34%;
   border-radius: 4px;
-  background: #1677ff;
+  background: var(--chart-1);
   animation: instance-progress-slide 1.6s ease-in-out infinite;
 }
 @keyframes instance-progress-slide {
@@ -211,7 +211,7 @@
 /* Banners that only inform: one thin line above the top bar, staying with it (app/ConsoleBanners.tsx). */
 .console-top-banners { position: sticky; top: 0; z-index: 51; }
 .console-top-banner { display: flex; align-items: center; justify-content: center; gap: 12px; min-height: 30px; padding: 4px 40px 4px 16px; position: relative; border-bottom: 1px solid var(--border-subtle); background: var(--info-surface); color: var(--fg-default); font-size: var(--font-size-label); }
-.console-top-banner a { color: var(--brand); text-decoration: underline; text-underline-offset: 2px; }
+.console-top-banner a { color: var(--fg-brand); text-decoration: underline; text-underline-offset: 2px; }
 .console-top-banner-close { position: absolute; right: 12px; display: inline-flex; align-items: center; justify-content: center; width: 22px; height: 22px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--fg-muted); cursor: pointer; }
 .console-top-banner-close:hover { background: var(--selection); color: var(--fg-default); }
 .app-brand {
@@ -229,10 +229,25 @@
    follows; a logo wider than the box shrinks inside it. Sizing from the
    height also covers SVGs that declare only a viewBox. */
 .app-brand-logo { display: block; flex: none; width: auto; height: 24px; max-width: 160px; object-fit: contain; object-position: left center; }
+/* Both SVGs share a gap at 21% of the viewBox. Keep the original lettering
+   and use the same artwork as an alpha mask for just the triangle. */
+.app-wordmark { position: relative; display: block; flex: none; width: fit-content; }
+.app-wordmark > img { clip-path: inset(0 0 0 21%); }
+.app-wordmark::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  clip-path: inset(0 79% 0 0);
+  mask: url("/assets/gpuworks-wordmark.svg") left center / contain no-repeat;
+  background: var(--logo-mark);
+}
 .app-brand-sep { flex: none; width: 1px; height: 16px; background: var(--border); }
 .app-brand-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 /* Shows the logo at its top bar size, inside a top-bar-high strip. */
-.branding-logo-preview { display: inline-flex; height: var(--app-topbar-height); align-items: center; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-floating); }
+.branding-logo-preview { display: inline-flex; height: var(--app-topbar-height); align-items: center; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-base); }
+.branding-logo-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; max-width: 568px; }
+.branding-logo-pair .branding-logo-preview { height: 64px; padding-inline: 16px; }
+.branding-logo-pair .app-brand-logo { max-width: min(100%, 160px); }
 /* Centered so wide viewports split the leftover margin symmetrically instead
    of piling all of it to the right of the 1600px content cap. */
 /* The shell is one grey canvas (top bar, side menu, frame); the page is a
@@ -243,7 +258,7 @@
 .app-page { max-width: 1600px; margin-inline: auto; padding: 20px 24px 32px; }
 
 /* Route-aware composition: Zeron owns header typography and surfaces. */
-/* ui-guidelines 10.1: title 18/600 (Zeron title size) behind a 4x18 blue bar; the breadcrumb
+/* ui-guidelines 10.1: title 18/600 (Zeron title size) behind a 4x18 brand bar; the breadcrumb
    (secondary pages only) is a quiet 12px line above it. */
 .page-header { container: page-header / inline-size; margin-bottom: 16px; }
 .page-header-copy { flex: 1 1 280px; min-width: 0; }
@@ -251,7 +266,7 @@
 .page-header-breadcrumb a { color: var(--fg-brand); }
 .page-header-breadcrumb a:hover { text-decoration: underline; }
 .page-header-title { display: flex; min-width: 0; align-items: center; gap: 8px; }
-.page-header-title::before { flex: none; width: 4px; height: 18px; border-radius: 2px; background: linear-gradient(180deg, var(--brand), var(--info-surface-raised)); content: ""; }
+.page-header-title::before { flex: none; width: 4px; height: 18px; border-radius: 2px; background: linear-gradient(180deg, var(--brand), color-mix(in srgb, var(--brand) 25%, var(--surface-floating))); content: ""; }
 .page-header-description { margin-top: 4px; }
 /* Text navigation in tables uses the brand
    affordance. Button links and disabled controls retain their own variants. */
@@ -269,9 +284,13 @@
 tbody tr:last-child > .resource-table-cell { border-bottom: 0; }
 /* Selection and hover tokens are translucent. Layer them over the pinned
    cells' permanent opaque surface; never replace that surface on selection. */
-tbody tr[data-state="selected"] > .resource-table-cell { background-image: linear-gradient(var(--selection), var(--selection)); }
+.dark tbody { --row-tint: 22%; }
+tbody tr[data-state="selected"] > .resource-table-cell {
+  --row-selection: color-mix(in srgb, var(--brand-soft) var(--row-tint, 80%), transparent);
+  background-image: linear-gradient(var(--row-selection), var(--row-selection));
+}
 tbody tr:hover > .resource-table-pinned { background-image: linear-gradient(var(--hover), var(--hover)); }
-tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-image: linear-gradient(var(--hover), var(--hover)), linear-gradient(var(--selection), var(--selection)); }
+tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-image: linear-gradient(var(--hover), var(--hover)), linear-gradient(var(--row-selection), var(--row-selection)); }
 /* The edge of a pinned column while the table hides columns beneath it, as Zeron's DataTable draws it (scrollEdges.ts). */
 [data-hides-left] > table > * > tr > .resource-table-name { box-shadow: inset -4px 0 4px -4px var(--border); }
 [data-hides-right] > table > * > tr > .resource-table-actions { box-shadow: inset 4px 0 4px -4px var(--border); }
@@ -343,7 +362,7 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
   padding: 10px 14px;
   border-bottom: 1px solid var(--border);
 }
-.model-tile-logo { display: grid; width: 40px; height: 40px; place-items: center; border-radius: var(--radius-sm); overflow: hidden; background: var(--info-surface); color: var(--brand); font-size: 20px; }
+.model-tile-logo { display: grid; width: 40px; height: 40px; place-items: center; border-radius: var(--radius-sm); overflow: hidden; background: var(--brand-soft); color: var(--fg-brand); font-size: 20px; }
 .model-tile-logo img { width: 100%; height: 100%; object-fit: cover; }
 .model-tile-logo-small { width: 28px; height: 28px; flex: 0 0 28px; font-size: 14px; }
 .model-logo-fallback { font-weight: 700; line-height: 1; }
@@ -429,16 +448,16 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .provider-kind-add:focus-visible { outline: none; }
 .provider-kind-add:focus-visible::after { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .provider-kind-logo { position: absolute; top: 50%; left: 12px; width: 32px; height: 32px; border-radius: var(--radius-md); object-fit: contain; transform: translateY(-50%); }
-.provider-kind-logo-fallback { display: grid; place-items: center; background: var(--info-surface); color: var(--brand); font-weight: 600; }
+.provider-kind-logo-fallback { display: grid; place-items: center; background: var(--brand-soft); color: var(--fg-brand); font-weight: 600; }
 /* Above the card-wide add target, so the link keeps its own click. */
 .provider-kind-name { display: flex; min-width: 0; align-items: center; gap: 4px; }
 .provider-kind-homepage { position: relative; z-index: 1; display: inline-flex; flex: none; padding: 2px; border-radius: var(--radius-sm); color: var(--fg-subtle); }
-.provider-kind-homepage:hover { color: var(--brand); }
+.provider-kind-homepage:hover { color: var(--fg-brand); }
 .provider-kind-homepage:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .mono-value { font-variant-numeric: tabular-nums; }
 .image-version-disabled > td { color: var(--fg-subtle) !important; background: var(--surface-base); }
 .image-version-disabled a { opacity: 0.65; }
-.image-version-selected > td { background: var(--info-surface) !important; }
+.image-version-selected > td { background: color-mix(in srgb, var(--brand-soft) var(--row-tint, 100%), var(--surface-floating)) !important; }
 /* A header that explains itself on hover: a dotted underline, the usual hint,
    costs no width where an icon would push a column out of a narrow table. */
 .header-help { cursor: help; text-decoration: underline dotted var(--fg-subtle); text-underline-offset: 3px; }
@@ -452,20 +471,20 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .gpu-toolbar { display: flex; min-height: 56px; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
 .gpu-result-count { margin-left: auto; }
 .gpu-clickable-row { cursor: pointer; }
-.gpu-clickable-row:hover > td { background: var(--info-surface) !important; }
+.gpu-clickable-row:hover > td { background: var(--brand-soft) !important; }
 .dgpu-note { margin-bottom: 16px; }
 .gpu-load-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
-.gpu-load-tile { display: grid; min-height: 76px; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: #f9fafb; }
-.gpu-load-tile > span { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 2px; background: var(--info-surface); color: var(--brand); font-size: 16px; }
+.gpu-load-tile { display: grid; min-height: 76px; grid-template-columns: 32px minmax(0, 1fr); align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-raised); }
+.gpu-load-tile > span { display: grid; width: 32px; height: 32px; place-items: center; border-radius: 2px; background: var(--info-surface); color: var(--fg-info); font-size: 16px; }
 .gpu-load-tile div { min-width: 0; }
 .gpu-load-tile strong { display: block; margin-top: 2px; color: var(--fg-default); font-size: 14px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .gpu-chart-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; margin-top: 12px; }
 .gpu-chart { min-width: 0; padding: 12px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
-.gpu-memory-composition-bar { position: relative; display: flex; height: 22px; overflow: visible; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--border-subtle); }
+.gpu-memory-composition-bar { position: relative; display: flex; height: 22px; overflow: visible; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--neutral-status-surface-raised); }
 .gpu-memory-composition-bar > span { height: 100%; min-width: 2px; border-right: 1px solid var(--surface-floating); }
 .gpu-memory-composition-bar > span:last-of-type { border-right: 0; }
 .gpu-memory-composition-bar > span.is-overhead,
-.gpu-memory-composition-legend .gpu-memory-swatch.is-overhead { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.55) 0 3px, transparent 3px 6px); }
+.gpu-memory-composition-legend .gpu-memory-swatch.is-overhead { background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--surface-floating) 55%, transparent) 0 3px, transparent 3px 6px); }
 .gpu-memory-composition-bar > i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--fg-default); }
 .gpu-memory-composition-legend { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 4px 16px; margin: 10px 0 0; padding: 0; list-style: none; font-size: 12px; }
 .gpu-memory-composition-legend li { display: flex; align-items: center; gap: 6px; min-width: 0; }
@@ -473,17 +492,29 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .gpu-memory-composition-legend .gpu-memory-swatch.is-marker { width: 2px; height: 12px; border-radius: 0; background: var(--fg-default); }
 .gpu-column-help { border-bottom: 1px dashed var(--fg-subtle); cursor: help; }
 
-.auth-page { display: grid; min-height: 100vh; place-items: center; padding: 32px 16px; overflow: hidden; background: #eaf6ff; }
-.auth-language-switcher { position: fixed; top: 20px; right: 20px; z-index: 1; }
+.auth-page { position: relative; isolation: isolate; display: grid; min-height: 100vh; place-items: center; padding: 32px 16px; overflow: hidden; background: var(--surface-base); }
+.auth-page::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  pointer-events: none;
+  background:
+    radial-gradient(60% 70% at 88% 0%, color-mix(in srgb, var(--brand) 13%, transparent), transparent),
+    radial-gradient(55% 60% at 5% 100%, color-mix(in srgb, var(--fg-default) 7%, transparent), transparent),
+    linear-gradient(160deg, var(--surface-floating), var(--surface-base) 60%);
+}
+.auth-page-controls { position: fixed; top: 20px; right: 20px; z-index: 1; display: flex; gap: 8px; }
 .auth-shell {
   display: grid;
   width: min(800px, calc(100vw - 32px));
   min-height: 496px;
   grid-template-columns: 320px minmax(0, 1fr);
   overflow: hidden;
+  border: 1px solid var(--border-subtle);
   border-radius: var(--radius-lg);
   background: var(--surface-floating);
-  box-shadow: 0 4px 8px rgba(0, 0, 0, .12);
+  box-shadow: var(--shadow-overlay);
 }
 .auth-brand-panel { position: relative; padding: 72px 38px; overflow: hidden; border-right: 1px solid var(--border-subtle); background: var(--surface-base); color: var(--fg-default); }
 .auth-brand-content { position: relative; z-index: 1; }
@@ -611,7 +642,7 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .log-line:hover .log-line-link,
 .log-line:focus .log-line-link,
 .log-line:focus-within .log-line-link { opacity: 1; }
-.log-line-link a { color: #01c8e6; text-decoration: none; }
+.log-line-link a { color: var(--fg-brand-on-dark); text-decoration: none; }
 
 /* Storage pages */
 .storage-control-planes { margin: 6px 0 0; padding-left: 18px; }
@@ -625,9 +656,9 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 /* The cache table does not dim an offline node at all. */
 .storage-cache-management .storage-node-offline td,
 .storage-cache-management .storage-node-offline td.resource-table-pinned > * { opacity: 1; }
-.storage-node-override { padding: 8px 12px; border: 1px solid rgba(128, 128, 128, 0.25); border-radius: 6px; }
-.node-doctor-finding { padding: 12px; border: 1px solid rgba(128, 128, 128, 0.25); border-radius: 6px; }
-.node-doctor-target { padding-left: 12px; border-left: 2px solid rgba(128, 128, 128, 0.25); }
+.storage-node-override { padding: 8px 12px; border: 1px solid var(--border); border-radius: 6px; }
+.node-doctor-finding { padding: 12px; border: 1px solid var(--border); border-radius: 6px; }
+.node-doctor-target { padding-left: 12px; border-left: 2px solid var(--border); }
 
 .deployment-detail-drawer {
   font-size: var(--font-size-body);
@@ -729,7 +760,7 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 }
 .deployment-startup-icon { flex: none; align-self: start; margin-top: 2px; }
 .deployment-startup-icon[data-status="done"] { color: var(--fg-success); }
-.deployment-startup-icon[data-status="active"] { color: var(--brand); }
+.deployment-startup-icon[data-status="active"] { color: var(--fg-info); }
 .deployment-startup-icon[data-status="failed"] { color: var(--fg-danger); }
 .deployment-startup-icon[data-status="blocked"] { color: var(--fg-warning); }
 
@@ -1224,7 +1255,11 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 }
 
 /* Logo crop dialog: the image fits the dialog; the preview copies the mark. */
-.logo-crop-stage { display: flex; justify-content: center; padding: 12px; background: repeating-conic-gradient(var(--border-subtle) 0 25%, var(--surface-floating) 0 50%) 0 0 / 16px 16px; }
+.logo-crop-stage {
+  display: flex; justify-content: center; padding: 12px;
+  background-image: repeating-conic-gradient(var(--logo-checker) 0 25%, transparent 0 50%);
+  background-size: 16px 16px;
+}
 .logo-crop-image { display: block; max-width: 100%; max-height: 360px; }
 .logo-crop-preview { display: inline-flex; height: var(--app-topbar-height); align-items: center; padding: 0 12px; border: 1px solid var(--border-subtle); border-radius: var(--radius-md); background: var(--surface-floating); }
 
@@ -1366,7 +1401,7 @@ tbody tr[data-state="selected"]:hover > .resource-table-pinned { background-imag
 .deployment-detail-drawer .deployment-progress { display: flex; align-items: center; width: 100%; gap: 8px; min-height: var(--line-height-label); }
 .deployment-progress > [role="progressbar"] { flex: 1; }
 .deployment-detail-drawer .instance-progress-unknown { background: var(--emphasis); border-radius: 9999px; }
-.deployment-detail-drawer .instance-progress-unknown span { background: var(--brand); border-radius: inherit; }
+.deployment-detail-drawer .instance-progress-unknown span { border-radius: inherit; }
 .deployment-detail-content :is(.instance-runtime-fields,.deployment-paired-fields) [data-variant="plain"] [data-slot="badge-label"] {font-size:var(--font-size-body)}
 .deployment-detail-content :is(.deployment-startup-row,.deployment-startup-step) strong { font-weight: 600; color: var(--fg-default); }
 .deployment-detail-content .detail-section { background: var(--surface-floating); }

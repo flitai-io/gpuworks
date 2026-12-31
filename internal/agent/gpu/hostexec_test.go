@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -70,6 +71,41 @@ func TestHostCommandRoutesThroughCliCommand(t *testing.T) {
 	}
 	if got := strings.Join(HostCommand(context.Background(), "python3", "-c", "1").Args, " "); got != "python3 -c 1" {
 		t.Fatalf("HostCommand off the host = %s", got)
+	}
+}
+
+func TestCLICommandEnvWithEmptyEnvKeepsCLICommand(t *testing.T) {
+	withHostRoot(t, "/usr/local/bin/gw-env-tool")
+	for _, host := range []bool{true, false} {
+		cliOnHost.Store(host)
+		got := cliCommandEnv(t.Context(), nil, "gw-env-tool", "arg")
+		want := cliCommand(t.Context(), "gw-env-tool", "arg")
+		if got.Path != want.Path || !slices.Equal(got.Args, want.Args) || got.Env != nil {
+			t.Fatalf("host=%t: unexpected command %q", host, got.Args)
+		}
+	}
+}
+
+// Use a host where only /bin/env exists. Its arguments must retain spaces
+// and the library path of nsenter itself must still be the agent's.
+func TestCLICommandEnvRunsEnvInsideTheHostNamespace(t *testing.T) {
+	const tool = "/usr/local/bin/gw-env-tool"
+	logs := hostWith(t, "/bin/env", tool)
+	t.Setenv("LD_LIBRARY_PATH", "agent libraries")
+	const override = "LD_LIBRARY_PATH=/host/lib dir"
+	want := []string{"-t", "1", "-m", "--", "/bin/env", override, tool, "some argument"}
+	for _, name := range []string{"gw-env-tool", tool} {
+		cli := vendorCLI{name: name, env: []string{override}}
+		if _, err := cli.query(t.Context(), false, "some argument"); err != nil {
+			t.Fatal(err)
+		}
+		if got := readLog(t, logs, "args"); got != strings.Join(want, "\n")+"\n" {
+			t.Fatalf("unexpected nsenter arguments %q", got)
+		}
+		env := strings.Split(readLog(t, logs, "env"), "\n")
+		if !slices.Contains(env, "LD_LIBRARY_PATH=agent libraries") || slices.Contains(env, override) {
+			t.Fatal("CLI library path leaked into nsenter")
+		}
 	}
 }
 

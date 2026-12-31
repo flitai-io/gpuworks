@@ -44,7 +44,10 @@ func (a *apiHandlers) storeDeploymentDeps() deployment.Deps {
 		defer client.CloseIdleConnections()
 		return modelmeta.FetchFrom(ctx, source, repo, revision, subfolder, candidates, client, planning.ModelLogins(a.d.Store))
 	}
-	return deployment.Deps{Store: a.d.Store, Log: a.d.Log, FetchModelMeta: a.d.FetchModelMeta, ReadModelMeta: readMeta}
+	return deployment.Deps{
+		Store: a.d.Store, Log: a.d.Log, FetchModelMeta: a.d.FetchModelMeta, ReadModelMeta: readMeta,
+		AllowContainerHostAccess: a.serverSettings().AllowContainerHostAccess(),
+	}
 }
 
 // useCaseStatus is the HTTP status of a use case's refusal.

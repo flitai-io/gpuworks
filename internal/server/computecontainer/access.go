@@ -2,6 +2,7 @@ package computecontainer
 
 import (
 	"cmp"
+	"slices"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
@@ -38,13 +39,18 @@ type Action string
 
 // The actions.
 const (
-	ActionStart    Action = "start"
-	ActionStop     Action = "stop"
-	ActionRestart  Action = "restart"
-	ActionDelete   Action = "delete"
-	ActionSave     Action = "save_image"
-	ActionPorts    Action = "edit_ports"
-	ActionKeep     Action = "keep"
+	ActionStart   Action = "start"
+	ActionMove    Action = "move"
+	ActionStop    Action = "stop"
+	ActionRestart Action = "restart"
+	ActionDelete  Action = "delete"
+	ActionSave    Action = "save_image"
+	ActionPorts   Action = "edit_ports"
+	ActionKeys    Action = "edit_ssh_keys"
+	ActionKeep    Action = "keep"
+	// ActionNetwork is the site's administrators' alone: it can open what the
+	// site's policy closes.
+	ActionNetwork  Action = "edit_network"
 	ActionConnect  Action = "connect"
 	ActionLogs     Action = "logs"
 	ActionOpenPort Action = "open_port"
@@ -58,9 +64,12 @@ func allowed(cc ccrow.ComputeContainer) []Action {
 	}
 	saving := cc.Snapshot.State == proto.ComputeContainerSnapshotRunning
 	lost := cc.Code == proto.ErrorComputeContainerLost || cc.Code == proto.ErrorComputeContainerNodeLost
-	out := []Action{ActionDelete, ActionPorts}
+	out := []Action{ActionDelete, ActionPorts, ActionKeys}
 	if cc.Created && !lost {
 		out = append(out, ActionLogs)
+	}
+	if cc.MovingTo != "" {
+		return out[1:] // it stays as it is, stopped, until its files are copied
 	}
 	switch cc.State {
 	case proto.ComputeContainerStopped, proto.ComputeContainerFailed:
@@ -80,6 +89,9 @@ func allowed(cc ccrow.ComputeContainer) []Action {
 	}
 	if cc.Created && !lost && !saving && (cc.State == proto.ComputeContainerRunning || cc.State == proto.ComputeContainerStopped) {
 		out = append(out, ActionSave)
+		if cc.State == proto.ComputeContainerStopped {
+			out = append(out, ActionMove)
+		}
 	}
 	return out
 }
@@ -96,10 +108,37 @@ func (c Caller) Reaches(cc ccrow.ComputeContainer) bool {
 	return c.owns(cc) || c.administers(cc.TenantID)
 }
 
+// actions are Actions without those cc's set leaves to its module.
+func (s *Service) actions(c Caller, cc ccrow.ComputeContainer) []Action {
+	out := Actions(c, cc)
+	if cc.Set == nil {
+		return out
+	}
+	present := s.sets.has(cc.Set.Module)
+	return slices.DeleteFunc(out, func(a Action) bool {
+		switch a {
+		case ActionStart, ActionMove, ActionKeep:
+			return true // they take all members
+		case ActionStop, ActionRestart, ActionDelete:
+			return present // else nobody could end it
+		}
+		return false
+	})
+}
+
 // Actions are what c may do to cc now.
 func Actions(c Caller, cc ccrow.ComputeContainer) []Action {
 	if !c.Reaches(cc) {
 		return nil
 	}
-	return allowed(cc)
+	out := allowed(cc)
+	if cc.Privileged && !c.PlatformAdmin {
+		// Its owner is no administrator any more, or the tenant's: neither is to
+		// be root on the node.
+		return slices.DeleteFunc(out, func(a Action) bool { return a != ActionStop && a != ActionDelete })
+	}
+	if c.PlatformAdmin && len(out) > 0 {
+		out = append(out, ActionNetwork)
+	}
+	return out
 }

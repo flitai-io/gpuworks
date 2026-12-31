@@ -27,7 +27,7 @@ func createArgs(ctx context.Context, run Runner, pool netip.Prefix, options ...s
 	if err != nil {
 		return nil, fmt.Errorf("read the node's routes to choose a subnet: %w: %s", err, strings.TrimSpace(out))
 	}
-	subnet, err := freeSubnet(pool, routed(out))
+	subnet, err := freeSubnet(pool, subnetBits, routed(out))
 	if err != nil {
 		return nil, err
 	}
@@ -59,13 +59,14 @@ func routed(out string) []netip.Prefix {
 	return nets
 }
 
-// freeSubnet is the first subnet of pool that overlaps none of used.
-func freeSubnet(pool netip.Prefix, used []netip.Prefix) (netip.Prefix, error) {
+// freeSubnet is the first subnet of pool, bits long, that overlaps none of
+// used; a pool smaller than that is taken whole.
+func freeSubnet(pool netip.Prefix, bits int, used []netip.Prefix) (netip.Prefix, error) {
 	if !pool.IsValid() || !pool.Addr().Is4() {
 		return netip.Prefix{}, errors.New("the server named no IPv4 network for compute containers")
 	}
 	pool = pool.Masked()
-	bits := max(pool.Bits(), subnetBits)
+	bits = max(pool.Bits(), bits)
 	base := pool.Addr().As4()
 	first := uint64(binary.BigEndian.Uint32(base[:]))
 	for i := range uint64(1) << (bits - pool.Bits()) {

@@ -35,7 +35,7 @@ func TestTheFilterFollowsThePolicyAndItsFailureDoesNotStopContainers(t *testing.
 	// Re-applied while the compute container exists, and on a change of policy.
 	n := h.host.restoreCount()
 	eventually(t, "applying periodically", func() bool { return h.host.restoreCount() > n+2 })
-	h.m.ApplyUpdate(context.Background(), nil, &proto.ComputeContainerNetwork{Pool: "100.96.0.0/16", Deny: []string{"10.1.0.0/16", "nonsense"}, NodePorts: []int{8800}})
+	h.m.ApplyUpdate(context.Background(), nil, &proto.ComputeContainerNetwork{Pool: "100.96.0.0/16", ComputeContainerReach: proto.ComputeContainerReach{Deny: []string{"10.1.0.0/16", "nonsense"}}, NodePorts: []int{8800}})
 	eventually(t, "the new policy", func() bool {
 		h.host.mu.Lock()
 		defer h.host.mu.Unlock()
@@ -43,6 +43,36 @@ func TestTheFilterFollowsThePolicyAndItsFailureDoesNotStopContainers(t *testing.
 		return strings.Contains(last, "10.1.0.0/16") && strings.Contains(last, "8800")
 	})
 	h.rec.wait(t, "the bad prefix", func(st proto.ComputeContainerStatus) bool { return strings.Contains(st.Unisolated, "nonsense") })
+}
+
+func TestAContainerWithAReachOfItsOwnIsFilteredByItsAddress(t *testing.T) {
+	h := newHarness(t, func(c *Config) { c.FilterEvery = time.Hour })
+	spec := h.run(t)
+	last := func() string {
+		h.host.mu.Lock()
+		defer h.host.mu.Unlock()
+		return h.host.restores[len(h.host.restores)-1]
+	}
+	if strings.Contains(last(), "-s ") {
+		t.Fatalf("a rule for one container without a reach of its own:\n%s", last())
+	}
+	h.host.mu.Lock()
+	h.host.addresses = "/" + ccName + " true 100.96.0.5 \n"
+	h.host.mu.Unlock()
+	spec.Reach = &proto.ComputeContainerReach{Deny: []string{"0.0.0.0/0"}}
+	h.apply(spec)
+	eventually(t, "its rules, without a restart", func() bool {
+		return strings.Contains(last(), "-s 100.96.0.5/32 -d 128.0.0.0/2") || strings.Contains(last(), "-s 100.96.0.5/32 -d 0.0.0.0/0")
+	})
+	spec.Reach = nil
+	h.apply(spec)
+	eventually(t, "the site's again", func() bool { return !strings.Contains(last(), "-s ") })
+	h.host.mu.Lock()
+	h.host.addresses = "/" + ccName + " true  \n"
+	h.host.mu.Unlock()
+	spec.Reach = &proto.ComputeContainerReach{Deny: []string{"0.0.0.0/0"}}
+	h.apply(spec)
+	h.rec.wait(t, "that its rules are not in force", func(st proto.ComputeContainerStatus) bool { return strings.Contains(st.Unisolated, "address") })
 }
 
 func TestNoFilterWithoutComputeContainers(t *testing.T) {

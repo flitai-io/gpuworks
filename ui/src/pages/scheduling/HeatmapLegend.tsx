@@ -5,7 +5,7 @@ import { CELL_STATES, type CellState } from "./overviewModel";
 
 export function HeatmapSwatch({ state }: { state: CellState | "switching" }) {
   const background = state === "awake" ? awakeFill(100) : state === "switching" ? undefined : stateFill[state];
-  return <span className={`hm-swatch is-${state}`} style={{...tokenVars(), background}} aria-hidden="true"/>;
+  return <span className={`hm-swatch is-${state}`} style={{...tokenVars(), backgroundColor: background}} aria-hidden="true"/>;
 }
 
 /**

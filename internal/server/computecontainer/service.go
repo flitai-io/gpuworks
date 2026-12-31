@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"math"
 	"slices"
 	"time"
 
@@ -15,21 +16,23 @@ import (
 type Config struct {
 	Store Store
 	// InTenant is a tenant's part of Store.
-	InTenant func(tenantID uint) TenantStore
-	Nodes    Nodes
-	Metrics  Metrics
-	Entry    Entry // nil while the site has none
-	// EntryPool are the server's ports the HTTP ports of compute containers are
-	// reached at, none when each has a host name.
-	EntryPool ccrow.PortRange
-	// EntryUnserved are the ports of EntryPool this server could not listen on;
-	// nil for none. They are given to no container.
-	EntryUnserved func() []int
+	InTenant  func(tenantID uint) TenantStore
+	Nodes     Nodes
+	Transfers Transfers
+	Metrics   Metrics
+	Entry     Entry // nil while the site has none
 	// ServerPorts are the server's own TCP ports. Compute containers may reach them
 	// on any node: the server may run on it, and elsewhere nothing answers.
 	ServerPorts func() []int
-	Log         *slog.Logger
-	Now         func() time.Time
+	// HostAccess reports whether the site's security settings let containers
+	// reach the host now (ADR 0129); nil is never.
+	HostAccess func() bool
+	// HostKey is the SSH host key of a container (ccentry.ContainerHostKey).
+	HostKey func(container string) (string, error)
+	// NodeAddresses are all addresses of nodes, by node ID.
+	NodeAddresses func(ids []uint) (map[uint][]string, error)
+	Log           *slog.Logger
+	Now           func() time.Time
 }
 
 // InTenant is a store's own InTenant as Config wants it, whatever types the
@@ -44,11 +47,15 @@ func WritesIn[ID ~uint, T TenantWrites](of func(ID) T) func(tenantID uint) Tenan
 }
 
 // Service answers for compute containers. What it keeps in memory can be lost
-// at any time: the last look at the fleet and the nodes' last measurements.
+// at any time: the last looks at the fleet and the nodes' last measurements.
 type Service struct {
 	Config
-	fleet *fleetView
-	live  *liveReports
+	fleet    *recent[[]Node]
+	usage    *recent[map[string]map[int]float64] // of the cards, by node UUID and card number
+	live     *liveReports
+	moves    *moves
+	sets     *setModules
+	machines *setAddresses
 }
 
 // New makes a Service.
@@ -59,10 +66,20 @@ func New(c Config) *Service {
 	if c.Entry == nil {
 		c.Entry = noEntry{}
 	}
+	if c.HostAccess == nil {
+		c.HostAccess = func() bool { return false }
+	}
+	if c.NodeAddresses == nil {
+		c.NodeAddresses = func([]uint) (map[uint][]string, error) { return map[uint][]string{}, nil }
+	}
 	if c.Now == nil {
 		c.Now = time.Now
 	}
-	return &Service{Config: c, fleet: newFleetView(c.nodes, c.Now), live: newLiveReports()}
+	usage := func(ctx context.Context) (map[string]map[int]float64, error) {
+		return c.Metrics.GPUPercent(ctx, c.Now().Add(-usageWindow))
+	}
+	return &Service{Config: c, fleet: &recent[[]Node]{look: c.nodes, now: c.Now, lasts: fleetFor},
+		usage: &recent[map[string]map[int]float64]{look: usage, now: c.Now, lasts: usageFor}, live: newLiveReports(), moves: newMoves(), sets: &setModules{}, machines: &setAddresses{}}
 }
 
 // WithStore is s over another handle of the same store, sharing what s keeps
@@ -98,7 +115,7 @@ func (s *Service) Allow(c Caller, id string, a Action) (ccrow.ComputeContainer, 
 	if err != nil {
 		return cc, err
 	}
-	if slices.Contains(Actions(c, cc), a) {
+	if slices.Contains(s.actions(c, cc), a) {
 		return cc, nil
 	}
 	return cc, stateConflict(cc)
@@ -114,15 +131,17 @@ type VolumeRow = ccrow.Volume
 type ListQuery struct {
 	// Mine narrows an administrator's list to the caller's own.
 	Mine   bool
-	State  string // "" for all
+	States []string // any of them; none for all
+	Search string   // contained in the name, the ID or the image
 	Offset int
 	Limit  int
 }
 
 // List is a page of the compute containers c may see, newest first, and how
-// many there are.
+// many there are. A set's are left to its module, unless this build has none
+// of that name.
 func (s *Service) List(c Caller, q ListQuery) ([]dto.ComputeContainer, int64, error) {
-	f := ccrow.Filter{State: q.State, Offset: q.Offset, Limit: q.Limit}
+	f := ccrow.Filter{States: q.States, Search: q.Search, Offset: q.Offset, Limit: q.Limit, NotOf: s.sets.names}
 	if q.Mine || !c.administers(c.TenantID) {
 		f.UserID = c.UserID
 	}
@@ -141,10 +160,22 @@ func (s *Service) List(c Caller, q ListQuery) ([]dto.ComputeContainer, int64, er
 // quota is an account's own quota, or the site's.
 func (s *Service) quota(tenantID, userID uint, p ccrow.Policy) (ccrow.Quota, error) {
 	q, own, err := s.InTenant(tenantID).ComputeContainerQuota(userID)
-	if err != nil || own {
-		return q, err
+	site := p.Quota()
+	if err != nil || !own {
+		return site, err
 	}
-	return p.Quota(), nil
+	q.MaxVolumes, q.MaxSavedImages = site.MaxVolumes, site.MaxSavedImages
+	return q, nil
+}
+
+// cardsLeft is how many more cards an account may take.
+func (s *Service) cardsLeft(tenantID, userID uint, p ccrow.Policy) (int, error) {
+	q, err := s.quota(tenantID, userID, p)
+	if err != nil || q.MaxCards == 0 {
+		return math.MaxInt, err
+	}
+	used, _, err := s.InTenant(tenantID).ComputeContainerUsage(userID)
+	return q.MaxCards - used, err
 }
 
 // warn logs a background failure; the pass that met it is repeated.

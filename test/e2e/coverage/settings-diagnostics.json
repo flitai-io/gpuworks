@@ -1,0 +1,14 @@
+{
+  "contract_id": "gpuworks/settings/diagnostics-retention",
+  "name": "诊断 / 全局策略与本地故障、关停后历史打包及会话下载",
+  "test_file": "test/e2e/settings_diagnostics.py",
+  "test_function": "main",
+  "command": "python3 -B test/e2e/settings_diagnostics.py --locale en",
+  "page_id": "settings",
+  "priority": "P1",
+  "identity": "admin",
+  "lane": "local-real-server-sqlite",
+  "required_evidence": ["ui", "request", "persistence", "runtime", "cleanup"],
+  "runtime_evidence": {"status": "required", "reason": "Exercise a local policy write failure, turn off recording, and inspect the downloaded session and retained DEBUG archives."},
+  "missing": ["Agent execution and recorded model traffic need an agent and deployment; the isolated browser case runs a server only."]
+}

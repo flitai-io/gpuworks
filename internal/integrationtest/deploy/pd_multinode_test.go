@@ -10,9 +10,11 @@ import (
 	"testing"
 	"time"
 
+	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv"
 )
@@ -37,17 +39,19 @@ func TestPDMultiNodeDecodeRebuildsAfterItsFirstGenerationFailedToStart(t *testin
 }
 
 func runPDMultiNodeDecodeRebuild(t *testing.T, firstLaunchFails bool) {
-	// The default retry policy on purpose: a launch refused because another
+	// The default retry budget on purpose: a launch refused because another
 	// process on the host holds a port the controller picked
 	// (ENGINE_PORT_REFUSED) is retried at once and does not charge the
 	// budget, so such refusals cannot exhaust the unit before the rebuild
 	// this case waits for.
 	env := testenv.New(t)
+	env.SetControllerRetryPolicy(3*time.Second, planning.UnitAttempts)
+	often := testenv.WithCadence(agentapp.Cadence{Liveness: 500 * time.Millisecond})
 	const leaderAddress, followerAddress = "10.43.0.10", "10.43.0.11"
 	a := env.AddNode("pd-rank-0", testenv.WithGPUs(2, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}),
-		testenv.WithDriverName("docker"), testenv.WithManagementAddress(leaderAddress))
+		testenv.WithDriverName("docker"), testenv.WithManagementAddress(leaderAddress), often)
 	b := env.AddNode("pd-rank-1", testenv.WithGPUs(1, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}),
-		testenv.WithDriverName("docker"), testenv.WithManagementAddress(followerAddress))
+		testenv.WithDriverName("docker"), testenv.WithManagementAddress(followerAddress), often)
 	// Every launch on the follower node is captured, not only the first: a
 	// generation that fails while it starts is rebuilt, and the test must
 	// exit the follower of the generation that serves, not of one that is gone.

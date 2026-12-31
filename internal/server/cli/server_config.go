@@ -90,6 +90,9 @@ func applyServerConfig(cfg *app.Config, file serverconfig.File, given map[string
 		cfg.UdockerBundleSource = file.UdockerBundleSource
 	}
 	cfg.SSHProxy = strings.TrimSpace(file.SSHProxy)
+	cfg.WebTermMaxMode = file.WebTermMaxMode
+	cfg.AllowContainerHostAccess = file.AllowContainerHostAccess
+	cfg.ConsoleUpgrade = file.ConsoleUpgrade
 	cfg.UpdateChannel = file.UpdateChannel
 	cfg.ManualUpdateChecks = file.AutoCheckUpdates != nil && !*file.AutoCheckUpdates
 	cfg.UsageReportOff = file.UsageReport != nil && !*file.UsageReport

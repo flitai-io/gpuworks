@@ -88,6 +88,11 @@ func prepareImage(ctx context.Context, puller ImagePuller, driver runtime.Driver
 				return errors.New("canonical image tag failed: " + err.Error())
 			}
 			launch = image
+			if proto.IsComputeContainerImage(image) {
+				// Deleting a saved image names it by image alone: under a
+				// second name its files would stay.
+				removeImage(ctx, driver, ref, log)
+			}
 			return nil
 		},
 		// A pull can fail after it delivered what is needed.
@@ -103,4 +108,24 @@ func prepareImage(ctx context.Context, puller ImagePuller, driver runtime.Driver
 		launch = res.Ref
 	}
 	return launch, nil
+}
+
+// ImageProgram serves proto.RPCComputeContainerImageProgram: from the image
+// itself where the node has it, else from a registry.
+func (m *Manager) ImageProgram(ctx context.Context, p proto.ComputeContainerImageProgramParams) (proto.ComputeContainerImageProgramResult, error) {
+	var out proto.ComputeContainerImageProgramResult
+	driver := m.cfg.Driver()
+	if inspector, ok := driver.(runtime.ImageInspector); ok {
+		if in, err := inspector.InspectImage(ctx, p.Image); err == nil {
+			out.Entrypoint, out.Cmd = in.Entrypoint, in.Cmd
+			return out, nil
+		}
+	}
+	candidates := p.ImagePullCandidates
+	if len(candidates) == 0 {
+		candidates = []proto.ImagePullCandidate{{Ref: p.Image}}
+	}
+	var err error
+	out.Entrypoint, out.Cmd, err = m.cfg.Puller.Program(ctx, driver, candidates)
+	return out, err
 }

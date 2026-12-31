@@ -14,7 +14,7 @@ const tierColors: Record<TopoTier, { background: string; color: string }> = {
   switch: { background: `color-mix(in oklab, ${colors.chartTeal} 18%, transparent)`, color: colors.ink },
   host: { background: colors.canvas, color: colors.text },
   cross_cpu: { background: colors.dangerSoft, color: colors.dangerText },
-  self: { background: colors.borderSoft, color: colors.muted },
+  self: { background: colors.track, color: colors.ink },
   unknown: { background: colors.white, color: colors.muted },
 };
 

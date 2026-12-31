@@ -201,8 +201,8 @@ export function ReasoningTail({ text, label }: { text: string; label: string }) 
       aria-label={label}
       style={{
         maxHeight: "4.8em", overflow: "hidden", display: "flex", flexDirection: "column", justifyContent: "flex-end",
-        fontSize: 12, lineHeight: "1.6em", color: "rgba(0,0,0,0.45)", whiteSpace: "pre-wrap", wordBreak: "break-word",
-        borderLeft: "2px solid rgba(0,0,0,0.12)", paddingLeft: 8,
+        fontSize: 12, lineHeight: "1.6em", color: "var(--fg-subtle)", whiteSpace: "pre-wrap", wordBreak: "break-word",
+        borderLeft: "2px solid var(--border)", paddingLeft: 8,
         maskImage: "linear-gradient(to bottom, transparent, black 1.6em)", WebkitMaskImage: "linear-gradient(to bottom, transparent, black 1.6em)",
       }}
     >

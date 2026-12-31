@@ -38,7 +38,7 @@ func (t testTenant) DeleteComputeContainer(id string) (bool, error) {
 }
 
 func (t testTenant) RequestComputeContainerSnapshot(id, name string) (ccrow.ComputeContainer, error) {
-	return t.writes().RequestComputeContainerSnapshot(id, name)
+	return t.writes().RequestComputeContainerSnapshot(id, name, 0)
 }
 
 func (t testTenant) KeepComputeContainerUntil(id string, until *time.Time) (ccrow.ComputeContainer, error) {
@@ -53,8 +53,8 @@ func (t testTenant) RemoveComputeContainerPort(id string, port int) (ccrow.Compu
 	return t.writes().RemoveComputeContainerPort(id, port)
 }
 
-func (t testTenant) SetComputeContainerPortVisibility(id string, port int, visibility string) (ccrow.ComputeContainer, error) {
-	return t.writes().SetComputeContainerPortVisibility(id, port, visibility)
+func (t testTenant) SetComputeContainerPortVisibility(id string, port int, visibility, passwordHash string) (ccrow.ComputeContainer, error) {
+	return t.writes().SetComputeContainerPortVisibility(id, port, visibility, passwordHash)
 }
 
 func (t testTenant) SetComputeContainerQuota(userID uint, quota *ccrow.Quota) error {
@@ -62,7 +62,7 @@ func (t testTenant) SetComputeContainerQuota(userID uint, quota *ccrow.Quota) er
 }
 
 func (t testTenant) CreateComputeContainerVolume(v ccrow.Volume) (ccrow.Volume, error) {
-	return t.writes().CreateComputeContainerVolume(v)
+	return t.writes().CreateComputeContainerVolume(v, 0)
 }
 
 func (t testTenant) ResizeComputeContainerVolume(id string, limitBytes int64) error {
@@ -81,10 +81,26 @@ func (t testTenant) RestoreComputeContainerVolume(id, name string) error {
 	return t.writes().RestoreComputeContainerVolume(id, name)
 }
 
+func (t testTenant) SetComputeContainerReach(id string, r ccrow.Reach) (ccrow.ComputeContainer, error) {
+	return t.writes().SetComputeContainerReach(id, r)
+}
+
+func (t testTenant) SetComputeContainerSSHKeys(id string, userID uint, ids []uint) (ccrow.ComputeContainer, error) {
+	return t.writes().SetComputeContainerSSHKeys(id, userID, ids)
+}
+
 func (t testTenant) AddSSHKey(k sshkeys.Key) (sshkeys.Key, error) {
 	return t.writes().AddSSHKey(k)
 }
 
 func (t testTenant) RemoveSSHKey(userID, id uint) error {
 	return t.writes().RemoveSSHKey(userID, id)
+}
+
+func (t testTenant) MoveComputeContainer(id string, m ccrow.Move) (ccrow.ComputeContainer, error) {
+	return t.writes().MoveComputeContainer(id, m)
+}
+
+func (t testTenant) RetryComputeContainerMove(id string) (ccrow.ComputeContainer, error) {
+	return t.writes().RetryComputeContainerMove(id, 0)
 }

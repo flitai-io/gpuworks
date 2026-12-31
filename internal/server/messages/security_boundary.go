@@ -1,0 +1,57 @@
+package messages
+
+// Host security boundary product error codes: machine-level ceilings declared
+// in server.yaml that Web API callers cannot raise, plus Web Terminal policy
+// termination causes. Every refusal names the blocking ceiling and what the
+// operator must change to allow the action.
+const (
+	// ErrorWebTermRestrictedByServerConfig refuses opening a web terminal when
+	// server.yaml's webterm_max_mode ("off" or "container") does not allow the
+	// requested target ("host" or "container"). Params: target, max_mode.
+	ErrorWebTermRestrictedByServerConfig = "WEBTERM_RESTRICTED_BY_SERVER_CONFIG"
+	// ErrorWebTermDisabledOnNode refuses opening a web terminal (or ends one)
+	// when the target is disabled by the node agent's local web-terminal policy.
+	// Params: target, node_uuid, fix.
+	ErrorWebTermDisabledOnNode = "WEBTERM_DISABLED_ON_NODE"
+	// ErrorTerminalNodeWindowExpired ends an active web terminal session when
+	// the node agent's temporary web-terminal allow window expires.
+	ErrorTerminalNodeWindowExpired = "TERMINAL_NODE_WINDOW_EXPIRED"
+	// ErrorTerminalDisabledByPolicy ends an active web terminal session when
+	// the platform kill switch is turned off or server.yaml no longer allows
+	// the target.
+	ErrorTerminalDisabledByPolicy = "TERMINAL_DISABLED_BY_POLICY"
+	// ErrorTerminalDisconnectedByAdmin ends an active web terminal session
+	// explicitly terminated by an administrator.
+	ErrorTerminalDisconnectedByAdmin = "TERMINAL_DISCONNECTED_BY_ADMIN"
+	// ErrorContainerHostAccessLockedByServerConfig refuses enabling
+	// container_host_access through the management API (or applying an
+	// untrusted catalog/template with host access) while server.yaml's
+	// allow_container_host_access is false. Params: config_key.
+	ErrorContainerHostAccessLockedByServerConfig = "CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG"
+	// ErrorConsoleUpgradeDisabledByServerConfig refuses a console-initiated
+	// server upgrade when server.yaml sets console_upgrade: off. Params: mode.
+	ErrorConsoleUpgradeDisabledByServerConfig = "CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG"
+	// ErrorConsoleUpgradeSignatureRequired refuses an uploaded release archive
+	// that carries no RELEASE.sig while server.yaml sets console_upgrade to
+	// signed_only (the default). Params: mode.
+	ErrorConsoleUpgradeSignatureRequired = "CONSOLE_UPGRADE_SIGNATURE_REQUIRED"
+	// ErrorConsoleUpgradeSignatureInvalid refuses an uploaded release archive
+	// whose RELEASE.sig fails Ed25519 verification or does not match the
+	// extracted executables, platform, release id or edition. Params: reason.
+	ErrorConsoleUpgradeSignatureInvalid = "CONSOLE_UPGRADE_SIGNATURE_INVALID"
+	// ErrorStepUpRequired refuses a high-risk operation until the signed-in
+	// session completes fresh step-up verification via POST /api/v1/auth/step-up.
+	// Params: methods, action.
+	ErrorStepUpRequired = "STEP_UP_REQUIRED"
+	// ErrorStepUpMFANotEnrolled refuses a TOTP step-up action (or enabling a
+	// TOTP step-up policy) when the signed-in account has not enrolled TOTP.
+	// Params: action.
+	ErrorStepUpMFANotEnrolled = "STEP_UP_MFA_NOT_ENROLLED"
+	// ErrorStepUpPasswordNotSet refuses a password step-up action (or enabling
+	// a password step-up policy) when the signed-in account has no local
+	// password (for example, an SSO-only account). Params: action.
+	ErrorStepUpPasswordNotSet = "STEP_UP_PASSWORD_NOT_SET"
+	// ErrorStepUpModeInvalid refuses an unknown step_up_mode value in
+	// PATCH /api/v1/security/settings. Params: mode.
+	ErrorStepUpModeInvalid = "STEP_UP_MODE_INVALID"
+)

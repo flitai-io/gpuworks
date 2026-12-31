@@ -9,6 +9,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
+	"gpuworks.ai/gpuworks/internal/server/imagecatalog"
 	"gpuworks.ai/gpuworks/internal/server/scheduler"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
@@ -141,4 +142,31 @@ func TestStoredDGPUDeploymentKeepsRunningUntilRestart(t *testing.T) {
 			}
 		}
 	}
+
+	// Keep an unverified node out of placement during the catalog upgrade.
+	if _, err := st.SetNodeScheduling(node.UUID, store.NodeCordoned); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := imagecatalog.SyncSeed(st.ImageCatalogRepo()); err != nil {
+		t.Fatal(err)
+	}
+	reconcile()
+	if active := activeInstances(t, st, dep.ID); len(active) != 0 {
+		t.Fatalf("catalog refresh started %d instances on a cordoned node", len(active))
+	}
+	if _, err := st.SetNodeScheduling(node.UUID, store.NodeSchedulable); err != nil {
+		t.Fatal(err)
+	}
+	reconcile()
+	for _, update := range hub.updates[node.UUID] {
+		for _, desired := range update.Instances {
+			if desired.UUID != uuid && desired.DesiredState == "running" {
+				if desired.VRAMLimitBytes != dep.VRAMLimitBytes || desired.PartitionBackend != dep.PartitionBackend {
+					t.Fatalf("restart lost the slice: backend=%q quota=%d", desired.PartitionBackend, desired.VRAMLimitBytes)
+				}
+				return
+			}
+		}
+	}
+	t.Fatal("catalog update did not unblock the requested restart")
 }

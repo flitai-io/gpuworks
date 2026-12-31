@@ -59,17 +59,24 @@ func locateNVIDIASMI() (nvidiaSMILocation, error) {
 // place it was found; nsentered alone otherwise. A location that cannot be
 // found at all still runs the bare name, so the caller gets the ordinary
 // "not found" error from the process instead of a silently empty command.
-func nvidiaSMICommand(ctx context.Context, args ...string) *exec.Cmd {
+func nvidiaSMICommand(ctx context.Context, env []string, args ...string) *exec.Cmd {
 	loc, err := locateNVIDIASMI()
 	if err != nil {
-		return exec.CommandContext(ctx, "nvidia-smi", args...)
+		return execCommandWithEnv(ctx, "nvidia-smi", env, args...)
 	}
 	if loc.inContainer {
-		return exec.CommandContext(ctx, loc.path, args...)
+		return execCommandWithEnv(ctx, loc.path, env, args...)
 	}
 	full := []string{"-t", "1", "-m", "--"}
 	if loc.root != "" {
 		full = append(full, "chroot", loc.root)
+		if len(env) != 0 {
+			full = append(full, "env")
+			full = append(full, env...)
+		}
+	} else if len(env) != 0 {
+		full = append(full, hostCLIPath("env"))
+		full = append(full, env...)
 	}
 	full = append(full, loc.path)
 	full = append(full, args...)

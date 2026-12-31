@@ -128,6 +128,7 @@ Install the current binary as a service: copy it to `--dir`, write `server.yaml`
 | `--autostart` | `true` on Linux, `false` on macOS | Install a systemd unit (a launch daemon on macOS) that starts at boot; an error if given together with `--no-systemd` |
 | `--no-systemd` | `false` | Do not use a service manager (systemd, or launchd on macOS); start in the background with nohup instead |
 | `--skip-check` | `false` | Downgrade the preflight checks that predict whether the server can run (port in use, disk space, whether the service account can enter the installation directory) to warnings and continue; checks that protect the host are unaffected |
+| `--cold-backup FILE` | Empty | While the service is stopped, write a complete cold backup archive to `FILE` (`.tar.gz`, mode `0600`) containing the previous binary, database helper when present, `server.yaml`, and the whole data directory excluding `images/` and `catalog-packages/`; requires an existing installation and a non-existent target path |
 
 Key behavior:
 
@@ -138,7 +139,7 @@ Key behavior:
 - macOS: runs in nohup mode by default, and the default installation directory is `~/gpuworks/server` (the home directory of the user performing the installation, or of `SUDO_USER` under `sudo`). launchd mode (with root/`sudo` and `--autostart`; kept without it when reinstalling over an installation that has a launch daemon) writes `/Library/LaunchDaemons/ai.gpuworks.server.plist` and runs `launchctl bootstrap`. The service runs as the user performing the installation, starts at boot, and is restarted by launchd after exit (supporting console upgrades), and the installation tree belongs to that user. For plist contents, see [Control Plane Installation Layout · launchd Plist](install-layout.md#launchd-plistmacos).
 - Interaction: without `--quiet`, print a banner first (block characters when output is a terminal and the locale is UTF-8, otherwise plain ASCII). In a terminal, then ask for the installation directory (a leading `~` in the answer is expanded as well), listen address, whether to start automatically (yes/no; default no on macOS), and finally the administrator password. Items already supplied on the command line are not requested again. Press Enter to accept the default in parentheses (the existing installation's current value or the static default).
 - Administrator password precedence: `--password` > environment variable `GPUWORKS_ADMIN_PASSWORD` (displayed and confirmed during interaction) > interactive prompt (Enter generates a random password) > random generation. Write it to `<data>/initial-credentials` (`0600` by default; `0660` for the trusted Linux platform group), not the unit file. If `gpuworks.db` already exists in the data directory, password processing is skipped; `--password` is ignored with a message to use `reset-password`.
-- Running the command again repairs the installation: retain the existing `server.yaml` (overwrite values only when explicitly supplied on the command line), replace the binary, recreate the service, and restart it, preserving the contents of the database, `master.key`, and admin account while hardening sensitive file permissions.
+- Running the command again repairs the installation: retain the existing `server.yaml` (overwrite values only when explicitly supplied on the command line), replace the binary, recreate the service, and restart it, preserving the contents of the database, `master.key`, and admin account while hardening sensitive file permissions. When run over an existing installation, the summary prints `downtime` (elapsed time from stop to healthy; if the service was already stopped via `gpuworks stop` or `systemctl stop`, measured from that earlier stop) and records `stopped_at`, `downtime_seconds`, and any `cold_backup` path in `<data>/install-history.jsonl`.
 - The server does not manage its own external address: APIs for adding nodes, cloud provider installation, and similar operations always require the caller to explicitly supply `server_url`.
 
 ## gpuworks upgrade
@@ -155,6 +156,7 @@ Fetch the current version from a [release channel](../adr/0040-signed-multi-sour
 | `--archive FILE` | Empty | Local release archive `gpuworks-<release_id>-<os>-<arch>.tar.gz`; makes no network requests |
 | `--version ID` | Empty | Expected release ID; error if it differs from the current channel/site version or the archive version, rather than silently upgrading to another version |
 | `--keep N` | `3` | Number of pre-upgrade backup sets to retain |
+| `--cold-backup FILE` | Empty | While the service is stopped, write a complete cold backup archive to `FILE` (`.tar.gz`, mode `0600`) containing the previous binary, database helper when present, `server.yaml`, and the whole data directory excluding `images/` and `catalog-packages/`; validated before stopping the service (and during `--check` without writing) |
 | `--force` | `false` | Allow replacement of a local build without a release ID (`dev` / `-dirty`) |
 | `--allow-edition-change` | `false` | Allow installing a release of another edition than the installed one |
 | `--check` | `false` | Only report whether a newer version is available; make no changes |
@@ -174,7 +176,7 @@ Key behavior:
 - `--archive`: extract `gpuworks` from the archive to `<dir>/tmp/`, run its `version` once, and use the release ID in the output as the target version. Subsequent steps match the online path. Before stopping the service, reject archives that cannot be extracted, have the wrong architecture (check the ELF header first rather than attempting execution, so hosts with qemu binfmt installed are also protected), cannot run, or do not report a release ID (local builds). Keep the release archive unchanged. Integrity relies on gzip's built-in check; after copying the archive to the host, verify sha256 yourself against the release's `SHA256SUMS`.
 - Use `<dir>/.upgrade.lock` for mutual exclusion; concurrent upgrades fail immediately. Backups include the database (the SQLite file set, or the single-member replicated database directory `gpuworks.db.dqlite` as a whole), `master.key`, `server.yaml`, the database helper `gpuworks-dqlite` (when there is one beside the binary), and binary; a rollback puts the helper back with the binary. Before stopping the service, it checks that the snapshot fits (the replica counts as the sum of its files); the replica is copied only once the service and the database helper have stopped and both locks are held. A rollback first stops the new version that did not come up and then restores; if it cannot be stopped, nothing is restored or started.
 - If the restore of a replica during an earlier rollback was interrupted, the data directory holds the restore journal `.restore-in-progress`: `upgrade` installs nothing, finishes the restore from the journal, hands the tree back, starts the service, and exits. A start by the service account also finishes the restore; but when the installation directory is the old shared root (`/opt/gpuworks`, whose binary and directory still belong to root) the service account cannot do the last step and the start exits non-zero, so root runs `sudo <install dir>/gpuworks upgrade --dir <install dir>` to finish it. A binary on disk from an older release that does not know restore journals (the command-line `upgrade` does not check the target release) refuses to start but does not finish the restore; run this command with a binary from a release that knows them.
-- Rollback restores the pre-upgrade snapshot, losing writes made during the upgrade window. The backup path is still printed after rollback. Each installation/upgrade appends an audit entry to `<data>/install-history.jsonl`; a failure to write it is only a warning and does not change the upgrade's result.
+- Rollback restores the pre-upgrade snapshot, losing writes made during the upgrade window. The backup path is still printed after rollback. Each installation/upgrade (and `gpuworks stop`) appends an audit entry to `<data>/install-history.jsonl` with `stopped_at`, measured `downtime_seconds` (counting from an earlier `gpuworks stop` entry or systemd `InactiveEnterTimestamp` when already stopped beforehand, and preserving the original stop time across failed retries), and any `cold_backup` path; a failure to write it is only a warning and does not change the upgrade's result. The CLI summary also prints `downtime` and `cold backup`.
 - Only the control plane is upgraded; agents on nodes are not automatically upgraded with it.
 
 ## gpuworks restart
@@ -291,6 +293,22 @@ Run migrations and seed the built-in catalogs in the main database (including sy
 - SQLite: a missing database is created. Replicated: a missing database is refused, not created; the server creates it when it first starts.
 - After the migrations it makes the same check as the server's start: a core version marker this build does not know (written by a newer build) is refused with `PLUGIN_STATE_TOO_NEW`, and the command exits; a database that keeps audit events is refused with `AUDIT_REQUIRED` when this build records none. `reset-password`, the `plugin` subcommands (except `compat`), `support-bundle` and extension commands make the same check after opening the database (which first applies missing migrations); when they refuse they exit, and the change the command was to make does not happen.
 
+## gpuworks snapshot-sqlite
+
+Take a consistent hot snapshot of a SQLite data directory without stopping the running server: open `gpuworks.db` (and by default the companion SQLite databases `stats.db`, `ux.db`, `logs.db`, and `metrics.db`) read-only, run `VACUUM main INTO` and a full `PRAGMA integrity_check`, copy `master.key` (`0600`) into a private sibling staging directory, fsync everything, and atomically rename the staging directory to `--out` (`0700`).
+
+| Flag | Default | Description |
+|---|---|---|
+| `--data DIR` | None (required) | Source SQLite data directory containing `gpuworks.db` and `master.key` (leading `~` expands to home directory) |
+| `--out DIR` | None (required) | Destination directory; must not exist and must lie outside `--data` (leading `~` expands to home directory) |
+| `--skip-auxiliary` | `false` | Skip companion SQLite databases (`stats.db`, `ux.db`, `logs.db`, `metrics.db`); useful when `logs.db` or `metrics.db` is large so a long read snapshot does not delay WAL checkpoints |
+| `--json` | `false` | Print the snapshot path, byte size, SHA-256 digests, and elapsed time as JSON |
+
+Key behavior:
+
+- Supports SQLite main databases only; refuses data directories that contain `gpuworks.db.dqlite`.
+- The source server stays running throughout; any failure or interruption cleans up the staging directory without leaving a partial snapshot at `--out`.
+
 ## gpuworks reset-password
 
 Reset a user's password by modifying the database directly, without going through the server.
@@ -405,6 +423,8 @@ The node token is read from the first line of standard input rather than passed 
 | `--driver NAME` | Empty (automatic detection) | Force a runtime; accepts the same values as `run` |
 | `--mount-root DIR` | Empty | Directory for bind-mount sources when running as a non-root user |
 | `--udocker-bundle DIR` | Empty | Offline udocker bundle directory |
+| `--enable-web-terminal-host yes\|no` | `yes` | Whether this node allows host web terminals (persisted as `WEB_TERMINAL_HOST`) |
+| `--enable-web-terminal-container yes\|no` | `yes` | Whether this node allows container web terminals (persisted as `WEB_TERMINAL_CONTAINER`) |
 
 - Validate with the same rules as `run` before writing: a missing token, a missing server for `agent_dial`, an invalid address or listen port, or newlines or control characters in values cause rejection without writing the file.
 - Write a temporary file in the same directory first, then rename it. An agent starting concurrently therefore reads either the old file or the new file, never a partial file.
@@ -428,6 +448,8 @@ Each configuration item is resolved in this order: **command-line flag > environ
 | `--image-pull-max-connections N` | `$GPUWORKS_IMAGE_PULL_MAX_CONNECTIONS` | Upper limit of simultaneous connections a runveil (udocker) node opens to each registry host (to the proxy when going through one) when pulling images; `0` or unset means automatic (up to 16), `1` means a single connection, and the largest value is 32; a value out of range makes the agent refuse to start. For registries and proxies that allow only a few connections or rate-limit many; not an everyday setting. See [Limit Connections for Image Pulls](../how-to/configure-pull-settings.md#限制镜像拉取的连接数runveil-节点) |
 | `--stall-report-after DURATION` | None | Defaults to `3s`. When a log write waits longer than this, every goroutine's stack is recorded as a stall report (`<state>/stalls/`); `0` turns the reports off |
 | `--dcgm MODE` | `$GPUWORKS_DCGM`; defaults to `off` | Optional DCGM SM utilization probe: `off` / `auto` (enabled only when `dcgmi` is on PATH) |
+| `--enable-web-terminal-host yes\|no` | `$GPUWORKS_ENABLE_WEB_TERMINAL_HOST`; defaults to `yes` | Baseline host web-terminal switch on this node |
+| `--enable-web-terminal-container yes\|no` | `$GPUWORKS_ENABLE_WEB_TERMINAL_CONTAINER`; defaults to `yes` | Baseline container web-terminal switch on this node |
 
 - Default for `--state`: `$GPUWORKS_STATE_DIR`, otherwise `/opt/gpuworks` (if it exists); on macOS, then `~/gpuworks` (if it contains `gpuworks-agent.conf`) and `~/.gpuworks` (if it exists); otherwise `gpuworks` under the user's configuration directory, and finally `./gpuworks-state`.
 - `--data-lane`, `--stall-report-after`, `--dcgm` and `--image-pull-max-connections` are not part of the configuration file and are not recorded by `configure`.
@@ -542,6 +564,20 @@ Load-test an OpenAI-compatible endpoint (the Benchmarks page uses the same built
 - Execution shares the same engine as the Benchmarks page. For metric definitions, see [Run Benchmarks and Interpret Reports](../how-to/benchmark.md#指标口径).
 - Providing `--tokenizer` selects `exact` mode; otherwise the mode is `estimate`. `agentic` requires a tokenizer and defaults to a concurrency grid of `1,2,4,8` when `--concurrency-list` is not provided. Input/output lengths are determined by the preset.
 
+## gpuworks-agent web-terminal
+
+Inspect or hot-toggle this node's local web-terminal sovereignty policy without editing configuration files or restarting the agent. Updates travel over the local `0600` Unix socket `<state>/agent.sock`, immediately push refreshed capabilities to the server, and terminate matching live PTY sessions when disabled or when a temporary window expires:
+
+```bash
+gpuworks-agent web-terminal status
+gpuworks-agent web-terminal --enable-host 30m --enable-container 30m
+gpuworks-agent web-terminal --disable-host --enable-container forever
+```
+
+- `--enable-host <duration|forever>` / `--enable-container <duration|forever>`: open a temporary in-memory countdown window (such as `30m` or `2h`, returning to baseline on restart) or enable permanently (`forever`, persisted atomically to `gpuworks-agent.conf`).
+- `--disable-host` / `--disable-container`: disable immediately, kick active sessions for that target, and persist to `gpuworks-agent.conf`.
+- When the agent is stopped, permanent changes update `gpuworks-agent.conf` directly for the next start, while temporary durations report that a running agent is required.
+
 ## gpuworks-agent runveil
 
 Troubleshoot runveil nodes and import images by reading and writing the agent's state directory directly, without going through the agent or requiring Python.
@@ -590,6 +626,8 @@ First use `--dry-run` (or `--dry-run --json`) to inspect installation/state owne
 | `--json` | `false` | Output a structured checklist and result; execution requires `--yes` |
 | `--yes` / `-y` | `false` | Skip interactive confirmation, not resource or ownership checks |
 | `--keep-resources` | `false` | Explicitly retain workloads and remove only the agent; never bypass service/process ownership or cleanup safety checks |
+
+When a vendor tool returns an incomplete GPU compute process list, the corresponding `gpu.<vendor>` item in the `--json` checklist carries the `code` value `UNINSTALL_GPU_PROCESS_LIST_PARTIAL`. If the list contains processes, `status` is `warn` and `details` lists the observed processes. If the list is empty, `status` is `unknown`. Use the vendor tool to check whether the GPUs are idle.
 
 By default, active workloads and critical unknowns must be addressed before confirmation and uninstallation. Critical resources are checked again after confirmation. Unknown GPU observations are shown explicitly and cannot establish that GPUs were released. Binaries, models, and logs remain; success means that the selected component was removed.
 
@@ -733,9 +771,9 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 9354558496572bea467e9a0059214f586dfbea9ed5f2044628f2c64796e28c63 ### Process Behavior of `--supervise` -->
 
-<!-- translation-source-sha256: 9acc4b0b80dab92dd448889f72d6ed540ed36ee615a635ca31df508492127fcd ## gpuworks install -->
+<!-- translation-source-sha256: 54c3fbbdddc6d4728263acd832d3fbf8d5a8fee9fa7e45f9d9d4b5cac50f80c4 ## gpuworks install -->
 
-<!-- translation-source-sha256: 368068f525772fda7121fbd2dc717e3d2cbba86f60bd6869c5c059f8ae2312b3 ## gpuworks upgrade -->
+<!-- translation-source-sha256: 0387285e4d1dbb73343f423c7d339da85c812b35520b234fd138c71ad3884444 ## gpuworks upgrade -->
 
 <!-- translation-source-sha256: acdfdd24ced9d56ffb3601439abb32c569b8332987987b23c805f001994acd27 ## gpuworks restart -->
 
@@ -746,6 +784,8 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 <!-- translation-source-sha256: cbb992b64ad03aede3a5133878992ab0c28eecb41f8427845209e69388bfc07e ## gpuworks expose -->
 
 <!-- translation-source-sha256: 589eccaf7a61583a09397b2ebd09e5e221fa58f395f87ca928264511bec22a78 ## gpuworks migrate -->
+
+<!-- translation-source-sha256: 194a400a92da9de09168755ef2215e5cd32755f6e3c1625be51d4bc360166c63 ## gpuworks snapshot-sqlite -->
 
 <!-- translation-source-sha256: 5c69344d93c43707d42a46ca45c3fe05cdad010c7a4dd439604c40a489990018 ## gpuworks reset-password -->
 
@@ -759,9 +799,9 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: f52fff78970d94323bbbd1b4d43c93dcadb1c4111ca8fdd0353a127277940cef ## gpuworks support-bundle -->
 
-<!-- translation-source-sha256: 3dd2ae37a11fd7403c31c028058240a2a7b77aec6a47c5a8cf575ba53f2d0a27 ## gpuworks-agent configure -->
+<!-- translation-source-sha256: 335f82988468aedb22a4c379cbfa2016af58559f9f500bb2a31bcf6bfbf23172 ## gpuworks-agent configure -->
 
-<!-- translation-source-sha256: e55796b9f748b9bacd313ac75cfeeb2cd9214cc253d2725c6d4fd317c3a46d48 ## gpuworks-agent run -->
+<!-- translation-source-sha256: 828c666a7315208c02e5aef886e2353a0165167675ab5be78aced0fe938b979d ## gpuworks-agent run -->
 
 <!-- translation-source-sha256: 1bd943974d27c67cd4e548d103ddbac5430ee786325d1a8e0027dfe15bcb3ae9 ## gpuworks-agent smoke -->
 
@@ -773,11 +813,13 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 55f8fa023f84f6c2b6c9fd99ff829a502261751011de7f439e4f84a29e093c06 ## gpuworks-agent bench -->
 
+<!-- translation-source-sha256: 0b318ec97d1d204857cfa9110cd865aed1472c5d43d6159ca2f83ba45137f46b ## gpuworks-agent web-terminal -->
+
 <!-- translation-source-sha256: 4335e011b68e1ea97118f294ad73e72ed4accd74971a380c450f964f385066b4 ## gpuworks-agent runveil -->
 
 <!-- translation-source-sha256: 0c79f8b4998ff2bb1ced5f353f8a7c76d56a7bbc77a8d693c96e77bc57e33df5 ## gpuworks-agent install-service -->
 
-<!-- translation-source-sha256: bc8710d1cea435e16659d05c0350b81cfd7e57cd7cb33546e81b4bf71b03c47a ## gpuworks-agent uninstall -->
+<!-- translation-source-sha256: f042c59dc971116180609b1349bdcedf92bbb51dde972cb059f90eadcb22b5d8 ## gpuworks-agent uninstall -->
 
 <!-- translation-source-sha256: 1e41be4970bd2d73ce3f79aab2fd5cfe961379c19d28f17b30f480c49798ee94 ## Node Installation Script install.sh -->
 

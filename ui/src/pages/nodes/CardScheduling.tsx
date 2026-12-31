@@ -13,14 +13,14 @@ import { gpuRuntimeRefusalText } from "../../components/GPUHealth";
 // judged it unusable; a card left to the platform shows nothing here (its
 // health tag already speaks). The GPU list shows it too: there it is the only
 // thing that says why a healthy card of this node's takes no work.
-export function CardSchedulingTag({ gpu }: { gpu: Pick<GPU, "scheduling_stopped" | "scheduling_allowed" | "scheduling_hold" | "runtime_refusal"> }) {
+export function CardSchedulingTag({ gpu }: { gpu: Pick<GPU, "schedulable" | "scheduling_stopped" | "scheduling_allowed" | "scheduling_hold" | "runtime_refusal"> }) {
   const { t } = useTranslation("nodes");
   const { t: tCommon } = useTranslation("common");
   if (gpu.scheduling_stopped || gpu.scheduling_hold) {
     const hold = !gpu.scheduling_stopped && gpu.scheduling_hold ? gpu.scheduling_hold : undefined;
     return <Badge status="warning" title={hold && productMessageText(tCommon, hold)}>{t(hold ? "cardScheduling.heldTag" : "cardScheduling.stoppedTag")}</Badge>;
   }
-  if (gpu.scheduling_allowed && !gpu.runtime_refusal) return <Badge status="info">{t("cardScheduling.allowedTag")}</Badge>;
+  if (gpu.schedulable && gpu.scheduling_allowed && !gpu.runtime_refusal) return <Badge status="info">{t("cardScheduling.allowedTag")}</Badge>;
   return null;
 }
 
@@ -46,7 +46,8 @@ export function CardSchedulingControl({ node, gpu, onUpdated }: { node: Node; gp
     }
   };
   const heldOutside = !!gpu.foreign_processes?.length;
-  const state = gpu.scheduling_stopped ? "stopped" : gpu.scheduling_allowed && !gpu.scheduling_hold ? "allowed" : gpu.schedulable ? "schedulable" : heldOutside ? "heldOutside" : "blocked";
+  const allowed = gpu.schedulable && gpu.scheduling_allowed && !gpu.scheduling_hold;
+  const state = gpu.scheduling_stopped ? "stopped" : allowed ? "allowed" : gpu.schedulable ? "schedulable" : heldOutside ? "heldOutside" : "blocked";
   // A card an extension holds says why, in the extension's own words. An
   // operator's stop stays visible even when the host runtime also refuses the
   // card, so the control agrees with the stopped tag.

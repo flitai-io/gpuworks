@@ -54,13 +54,14 @@ func (s *Session) handleComputeContainerStatus(raw json.RawMessage) {
 	})
 }
 
-// ImagePullPlan is where a node pulls image from now, in order.
-func (h *Hub) ImagePullPlan(nodeID uint, image string) ([]proto.ImagePullCandidate, error) {
+// ImagePullPlan is where a node pulls image from now, in order; copies are
+// further references of the same image.
+func (h *Hub) ImagePullPlan(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error) {
 	node, err := h.store.NodeByID(nodeID)
 	if err != nil {
 		return nil, err
 	}
-	return planning.PullCandidatesFor(h.store, h.nodeResolver(), node, image, h.store.ImageCopies(image, nil))
+	return planning.PullCandidatesFor(h.store, h.nodeResolver(), node, image, h.store.ImageCopies(image, copies))
 }
 
 // ComputeContainerTunnelError is a node's refusal to connect into a compute

@@ -29,6 +29,7 @@ import (
 //	go test -timeout 40m ./internal/server/api/ -run TestDeploymentRuntimeEnv
 func TestDeploymentRuntimeEnv(t *testing.T) {
 	h, st := automaticPlacementFixture(t)
+	h.d.Server = StaticServerSettings{ContainerHostAccessAllow: true}
 	modelID := automaticPlacementModel(t, st)
 	request := func(name, overrides string) string {
 		return fmt.Sprintf(`{"name":%q,"served_name":%q,"model_id":%d,"engine":"vllm","image":"example/vllm:test","node_uuid":"auto-big","quick_params":{},"container_overrides":%s}`, name, name, modelID, overrides)

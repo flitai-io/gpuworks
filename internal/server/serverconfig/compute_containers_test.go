@@ -25,7 +25,7 @@ func TestComputeContainersSection(t *testing.T) {
 		"address, no port":    {w: ComputeContainers{SSHListen: []string{"0.0.0.0:2222"}, SSHAddress: "ssh.example.com"}, refused: "host:port"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := tc.w.Validate(server)
+			err := tc.w.Validate(Ports(Bindings(server)))
 			if tc.refused != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.refused) {
 					t.Fatalf("err = %v, want %q", err, tc.refused)
@@ -53,13 +53,13 @@ func TestComputeContainersHTTPEntry(t *testing.T) {
 	}{
 		"absent":                 {},
 		"wildcard":               {w: ComputeContainers{HTTPAddress: "https://*.apps.example.com:8443"}, want: HTTPEntry{Scheme: "https", Domain: "apps.example.com", Port: "8443"}},
-		"pool":                   {w: ComputeContainers{HTTPListen: "0.0.0.0:30000-30099"}, want: HTTPEntry{Scheme: "http", Host: "10.0.0.5", IP: net.IPv4zero, First: 30000, Last: 30099}},
-		"pool, the server's TLS": {w: ComputeContainers{HTTPListen: "10.0.0.6:30000"}, tls: true, want: HTTPEntry{Scheme: "https", Host: "10.0.0.6", IP: net.ParseIP("10.0.0.6"), First: 30000, Last: 30000}},
-		"pool behind a proxy":    {w: ComputeContainers{HTTPListen: "0.0.0.0:30000-30001", HTTPAddress: "https://gpu.example.com"}, want: HTTPEntry{Scheme: "https", Host: "gpu.example.com", IP: net.IPv4zero, First: 30000, Last: 30001}},
+		"pool":                   {w: ComputeContainers{HTTPListen: "0.0.0.0:30000-30099"}, want: HTTPEntry{Scheme: "http", PortPool: PortPool{Host: "10.0.0.5", IP: net.IPv4zero, First: 30000, Last: 30099}}},
+		"pool, the server's TLS": {w: ComputeContainers{HTTPListen: "10.0.0.6:30000"}, tls: true, want: HTTPEntry{Scheme: "https", PortPool: PortPool{Host: "10.0.0.6", IP: net.ParseIP("10.0.0.6"), First: 30000, Last: 30000}}},
+		"pool behind a proxy":    {w: ComputeContainers{HTTPListen: "0.0.0.0:30000-30001", HTTPAddress: "https://gpu.example.com"}, want: HTTPEntry{Scheme: "https", PortPool: PortPool{Host: "gpu.example.com", IP: net.IPv4zero, First: 30000, Last: 30001}}},
 
 		"no wildcard, no pool":   {w: ComputeContainers{HTTPAddress: "https://apps.example.com"}, refused: "wildcard"},
 		"both":                   {w: ComputeContainers{HTTPAddress: "https://*.apps.example.com", HTTPListen: "0.0.0.0:30000"}, refused: "keep one"},
-		"the most":               {w: ComputeContainers{HTTPListen: "0.0.0.0:20000-21999"}, want: HTTPEntry{Scheme: "http", Host: "10.0.0.5", IP: net.IPv4zero, First: 20000, Last: 21999}},
+		"the most":               {w: ComputeContainers{HTTPListen: "0.0.0.0:20000-21999"}, want: HTTPEntry{Scheme: "http", PortPool: PortPool{Host: "10.0.0.5", IP: net.IPv4zero, First: 20000, Last: 21999}}},
 		"a port twice":           {w: ComputeContainers{HTTPAddress: "https://gpu.example.com:1", HTTPListen: "0.0.0.0:30000"}, refused: "http_listen"},
 		"not a URL":              {w: ComputeContainers{HTTPAddress: "*.apps.example.com"}, refused: "http(s)://"},
 		"a path":                 {w: ComputeContainers{HTTPAddress: "https://*.apps.example.com/x"}, refused: "http(s)://"},
@@ -70,7 +70,7 @@ func TestComputeContainersHTTPEntry(t *testing.T) {
 		"too many":               {w: ComputeContainers{HTTPListen: "0.0.0.0:20000-22000"}, refused: "2000"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			err := tc.w.Validate(server)
+			err := tc.w.Validate(Ports(Bindings(server)))
 			if tc.refused != "" {
 				if err == nil || !strings.Contains(err.Error(), tc.refused) {
 					t.Fatalf("err = %v, want %q", err, tc.refused)
@@ -87,6 +87,39 @@ func TestComputeContainersHTTPEntry(t *testing.T) {
 			got.IP, tc.want.IP = nil, nil
 			if !reflect.DeepEqual(got, tc.want) {
 				t.Fatalf("entry = %+v, want %+v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestComputeContainersTCPEntry(t *testing.T) {
+	machine := Host{RouteIP: func() (net.IP, error) { return net.ParseIP("10.0.0.5"), nil }}
+	for name, tc := range map[string]struct {
+		w       ComputeContainers
+		refused string
+		want    PortPool
+	}{
+		"absent":              {},
+		"pool":                {w: ComputeContainers{TCPListen: "0.0.0.0:21000-21099"}, want: PortPool{Host: "10.0.0.5", IP: net.IPv4zero, First: 21000, Last: 21099}},
+		"a domain":            {w: ComputeContainers{TCPListen: "0.0.0.0:21000", TCPAddress: "gpu.example.com"}, want: PortPool{Host: "gpu.example.com", IP: net.IPv4zero, First: 21000, Last: 21000}},
+		"beside a wildcard":   {w: ComputeContainers{HTTPAddress: "https://*.apps.example.com", TCPListen: "0.0.0.0:21000"}, want: PortPool{Host: "10.0.0.5", IP: net.IPv4zero, First: 21000, Last: 21000}},
+		"address, no pool":    {w: ComputeContainers{TCPAddress: "gpu.example.com"}, refused: "tcp_listen"},
+		"address with a port": {w: ComputeContainers{TCPListen: "0.0.0.0:21000", TCPAddress: "gpu.example.com:21000"}, refused: "tcp_address"},
+		"a URL":               {w: ComputeContainers{TCPListen: "0.0.0.0:21000", TCPAddress: "https://gpu.example.com"}, refused: "tcp_address"},
+		"the HTTP ports":      {w: ComputeContainers{HTTPListen: "0.0.0.0:20000-20099", TCPListen: "0.0.0.0:20099-20199"}, refused: "tcp_listen: port 20099"},
+		"the console's port":  {w: ComputeContainers{TCPListen: "0.0.0.0:8800"}, refused: "8800"},
+		"too many":            {w: ComputeContainers{TCPListen: "0.0.0.0:20000-22000"}, refused: "2000"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			err := tc.w.Validate([]int{8800})
+			if tc.refused != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.refused) {
+					t.Fatalf("err = %v, want %q", err, tc.refused)
+				}
+				return
+			}
+			if got := tc.w.TCPEntry(machine); err != nil || !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("%+v %v, want %+v", got, err, tc.want)
 			}
 		})
 	}

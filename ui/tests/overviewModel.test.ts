@@ -2,8 +2,9 @@ import { schedulingColors } from "../src/pages/scheduling/palette";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { arrange, buildModel, compareNames, countStates, freeMiB, NO_FILTERS, type OverviewModel } from "../src/pages/scheduling/overviewModel.ts";
-import { awakeFill, fillOf, mix, stateFill } from "../src/pages/scheduling/cellColor.ts";
+import { awakeFill, fillOf, stateFill } from "../src/pages/scheduling/cellColor.ts";
 import { colors } from "../src/theme/tokens.ts";
+import { resolveColor } from "../src/theme/chartTheme.ts";
 import { cpuClock } from "./helpers/cpuClock.ts";
 import { bigFleet, card, overviewOf, smallFleet, STATES } from "./helpers/overviewFixtures.ts";
 
@@ -146,12 +147,13 @@ test("colours come from the scheduling palette: one per state, and an awake card
   assert.equal(stateFill.compute_container, schedulingColors.computeContainer);
   assert.equal(stateFill.held_outside, schedulingColors.external);
   assert.equal(new Set(Object.values(stateFill)).size, 7, "seven states, seven colours");
-  assert.equal(mix("#000000", "#ffffff", 0.5), "#808080");
-  assert.equal(mix("#102030", "#102030", 0.9), "#102030");
   assert.equal(awakeFill(100), schedulingColors.serving);
-  const lightness = (hex: string) => parseInt(hex.slice(1, 3), 16) + parseInt(hex.slice(3, 5), 16) + parseInt(hex.slice(5, 7), 16);
-  const shades = [1, 25, 50, 75, 100].map(awakeFill).map(lightness);
-  assert.deepEqual([...shades].sort((a, b) => b - a), shades, "a deeper claim is a darker blue");
+  for (const [mode, order] of [["light", -1], ["dark", 1]] as const) {
+    const lightness = (color: string) => resolveColor(color, mode).slice(1).match(/../g)!.reduce((sum, v) => sum + parseInt(v, 16), 0);
+    const shades = [1, 25, 50, 75, 100].map(awakeFill).map(lightness);
+    assert.deepEqual([...shades].sort((x, y) => order * (x - y)), shades, `${mode}: a deeper claim stands out more from the page`);
+    assert.equal(new Set(shades).size, 5);
+  }
   assert.notEqual(awakeFill(1), colors.white, "even a 1% claim shows");
   assert.equal(fillOf({ state: "awake", awakePct: 50 }), awakeFill(50));
   assert.equal(fillOf({ state: "free", awakePct: 0 }), stateFill.free);

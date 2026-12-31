@@ -29,6 +29,7 @@ import (
 	"time"
 
 	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
+	"gpuworks.ai/gpuworks/internal/agent/ccguest"
 	agentconn "gpuworks.ai/gpuworks/internal/agent/conn"
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
 	"gpuworks.ai/gpuworks/internal/agent/kubeboot"
@@ -36,6 +37,7 @@ import (
 	udockernative "gpuworks.ai/gpuworks/internal/agent/runtime/udocker/native"
 	"gpuworks.ai/gpuworks/internal/agent/runveilcli"
 	"gpuworks.ai/gpuworks/internal/agent/simulate"
+	"gpuworks.ai/gpuworks/internal/agent/terminal"
 	"gpuworks.ai/gpuworks/internal/agentconf"
 	"gpuworks.ai/gpuworks/internal/benchrun"
 	"gpuworks.ai/gpuworks/internal/debuglog"
@@ -75,6 +77,8 @@ func main() {
 		ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 		<-ctx.Done()
 		stop()
+	case ccguest.Subcommand:
+		os.Exit(ccguest.Main(os.Args[2:]))
 	case "smoke":
 		if err := smoke(log, os.Args[2:]); err != nil && !errors.Is(err, flag.ErrHelp) {
 			log.Error("agent smoke failed", "err", err)
@@ -118,6 +122,11 @@ func main() {
 	case "configure":
 		if err := configure(os.Args[2:], os.Stdin, os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
 			fmt.Fprintf(os.Stderr, "gpuworks-agent configure: %v\n", err)
+			os.Exit(1)
+		}
+	case "web-terminal":
+		if err := webTerminal(os.Args[2:], os.Stdout); err != nil && !errors.Is(err, flag.ErrHelp) {
+			fmt.Fprintf(os.Stderr, "gpuworks-agent web-terminal: %v\n", err)
 			os.Exit(1)
 		}
 	case "install-service":
@@ -213,6 +222,8 @@ func run(log *slog.Logger, args []string) error {
 		alignKubeAgent(log, conf.Server, conf.Token)
 	}
 	cfg.ConnectMode, cfg.ListenAddr, cfg.ForceDriver = conf.Mode(), conf.Listen, conf.RuntimeDriver
+	cfg.TerminalPolicy = terminal.NewPolicy(conf.WebTerminalHostEnabled(), conf.WebTerminalContainerEnabled())
+	defer cfg.TerminalPolicy.Close()
 	// The runtime reads these two where it uses them; the file is one more
 	// place they come from.
 	for name, value := range map[string]string{"GPUWORKS_RUNTIME_MOUNT_ROOT": conf.MountRoot, "GPUWORKS_UDOCKER_BUNDLE": conf.UdockerBundle} {
@@ -260,6 +271,15 @@ func run(log *slog.Logger, args []string) error {
 	}
 	cfg.SelfLog = self
 	cfg.DebugLog = tee
+	// The server may have disabled retention since this node last connected.
+	rolling, err := debuglog.NewRolling(filepath.Join(cfg.StateDir, "rolling-debug"), false, debuglog.AgentMaxBytes)
+	if err != nil {
+		log.Warn("rolling DEBUG unavailable", "err", err)
+	} else {
+		defer rolling.Close()
+		tee.SetRolling(rolling)
+		cfg.RollingDebug = rolling
+	}
 	slog.SetDefault(log)
 
 	a := agentapp.New(cfg, log)

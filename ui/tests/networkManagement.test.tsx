@@ -7,12 +7,12 @@ import React from "react";
 import { createInstance } from "i18next";
 import { I18nextProvider, initReactI18next } from "react-i18next";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
-import type { Network, NetworkList, NetworkRole } from "../src/networkTypes";
+import type { Network, NetworkList, NetworkNode, NetworkRole } from "../src/networkTypes";
 
 const closeChannels = trackMessageChannels();
 const dom = new JSDOM("<!doctype html><html><body></body></html>", { url: "http://localhost/" });
 dom.window.HTMLElement.prototype.setPointerCapture = () => {};
-for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLBodyElement", "HTMLHtmlElement", "HTMLTextAreaElement", "HTMLInputElement", "HTMLButtonElement", "AbortController", "AbortSignal", "SVGElement", "Element", "Node", "MutationObserver", "ShadowRoot"] as const) {
+for (const name of ["window", "document", "navigator", "HTMLElement", "HTMLBodyElement", "HTMLHtmlElement", "HTMLTextAreaElement", "HTMLInputElement", "HTMLButtonElement", "AbortController", "AbortSignal", "SVGElement", "Element", "Node", "NodeFilter", "MutationObserver", "ShadowRoot"] as const) {
   Object.defineProperty(globalThis, name, { value: dom.window[name], configurable: true });
 }
 Object.defineProperty(globalThis, "getComputedStyle", { value: (element: Element) => dom.window.getComputedStyle(element), configurable: true });
@@ -122,18 +122,18 @@ test("the management network is listed first and cannot be edited or deleted", a
   assert.ok(userRow.textContent?.includes(`${label.label_key}=${label.label_value}${n.source.label}`));
 });
 
-const mgmtNodes = [
+const mgmtNodes: NetworkNode[] = [
   { node_uuid: "a", node_name: "gpu-a", labels: { site: "lab" }, roles: ["compute", "serving"], attachment_id: 0, source: "management", interface: "eth0", ip: "172.25.0.11", hcas: [], tools: [], warnings: [] },
   { node_uuid: "b", node_name: "gpu-b", labels: { site: "lab", pool: "cpu" }, roles: [], attachment_id: 0, source: "management", interface: "eth0", ip: "172.25.0.12", hcas: [], tools: [], warnings: [], roles_off: ["storage_sync", "compute", "serving"] },
   { node_uuid: "c", node_name: "h200-c", labels: { site: "nebius" }, roles: ["storage_sync", "compute", "serving"], attachment_id: 0, source: "management", interface: "bond0", ip: "10.96.0.9", hcas: [], tools: [], warnings: [] },
 ];
 
-function stubManagement(role: "admin" | "member") {
+function stubManagement(role: "admin" | "member", nodes = mgmtNodes) {
   let loads = 0;
   stub("me", async () => ({ role }) as never);
   // The rows carry their labels; the table must not list every node.
   stub("nodes", async () => { throw new Error("the management table fetched every node"); });
-  stub("network", async () => { loads++; return { ...managementItem, role_options: [], type_options: [], test_supported: true, latest_test: null, nodes: mgmtNodes } as never; });
+  stub("network", async () => { loads++; return { ...managementItem, role_options: [], type_options: [], test_supported: true, latest_test: null, nodes } as never; });
   return () => loads;
 }
 
@@ -510,6 +510,20 @@ test("an administrator filters by search and label, selects the result and sets 
   await userEvent.click(screen.getAllByRole("button", { name: n.management.bulk.apply }).at(-1)!);
   await waitFor(() => assert.deepEqual(calls, [[["a", "b"], ["serving"], ["compute"]]]));
   assert.ok(await screen.findByText("Updated 2 nodes"));
+});
+
+test("Escape closes an empty label list before the management drawer", async () => {
+  stubManagement("admin", mgmtNodes.map(node => ({ ...node, labels: {} })));
+  let closes = 0;
+  wrap(<NetworkDetailDrawer id={0} onTab={() => {}} onClose={() => { closes++; }} onChanged={() => {}} />);
+  const filter = await screen.findByRole("combobox", { name: n.management.labelFilter });
+  await userEvent.click(filter);
+  assert.equal(filter.getAttribute("aria-expanded"), "true");
+  await userEvent.keyboard("{Escape}");
+  assert.equal(filter.getAttribute("aria-expanded"), "false");
+  assert.equal(closes, 0, "first Escape must leave the drawer open");
+  await userEvent.keyboard("{Escape}");
+  assert.equal(closes, 1);
 });
 
 test("the label filter narrows the table and a failed bulk change shows the error", async () => {

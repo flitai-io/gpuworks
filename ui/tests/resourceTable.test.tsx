@@ -339,6 +339,30 @@ test("selectAll is refused when server pagination is set, and allowed with pagin
   assert.deepEqual([...changes[0]].map(Number).sort((a, b) => a - b), [1, 2, 3, 4, 5]);
 });
 
+test("Space toggles row and page selection when synthetic pointer clicks cannot activate inputs", async () => {
+  const user = userEvent.setup();
+  renderTable({ data: rows.slice(0, 2), pagination: false, rowSelection: { getCheckboxProps: row => ({ disabled: row.id === 2 }) } });
+  const [page, first, disabled] = screen.getAllByRole("checkbox");
+  // Firefox 123 ignores dispatchEvent(new PointerEvent("click")), but honors input.click().
+  const inputs = window.HTMLInputElement.prototype;
+  const dispatch = inputs.dispatchEvent;
+  inputs.dispatchEvent = function (event) {
+    if (event.type === "click" && event instanceof window.PointerEvent) return true;
+    return dispatch.call(this, event);
+  };
+  try {
+    first.focus();
+    await user.keyboard(" ");
+    assert.equal(first.getAttribute("aria-checked"), "true");
+    assert.equal(disabled.getAttribute("aria-checked"), "false");
+    page.focus();
+    await user.keyboard(" ");
+    assert.equal(first.getAttribute("aria-checked"), "false");
+  } finally {
+    delete (inputs as Partial<HTMLInputElement>).dispatchEvent;
+  }
+});
+
 test("fixed cells retain their opaque surface through selection and deselection", async () => {
   renderTable({ data: rows.slice(0, 1), pagination: false, rowSelection: {}, expandable: { expandedRowRender: () => <div>Details</div> } });
   const row = screen.getByText("node-01").closest("tr")!;

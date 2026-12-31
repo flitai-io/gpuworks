@@ -25,6 +25,8 @@ type Node struct {
 	Batch       bool
 	CPUMillis   int64
 	MemoryBytes int64
+	// MemoryGiven is what its compute containers have been given of it.
+	MemoryGiven int64
 	Cards       []NodeCard
 }
 

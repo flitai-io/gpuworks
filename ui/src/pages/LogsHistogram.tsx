@@ -23,20 +23,22 @@ export default function LogsHistogram({ buckets, onPick }: { buckets: LogsBucket
   });
   const max = Math.max(...totals, 1);
   return (
-    <div className="mb-3" data-testid="logs-histogram">
-      <span className="text-label text-fg-subtle">
-        {t("histogram.caption")}
-      </span>
-      <ul data-part="legend" className="mt-1 mb-0 flex list-none gap-3 p-0 text-label">
-        {([["error", ERROR_COLOR], ["other", OTHER_COLOR]] as const).map(([key, color]) => (
-          <li key={key} className="flex items-center gap-1">
-            <span aria-hidden="true" className="h-2.5 w-2.5 rounded-xs" style={{ background: color }} />
-            {t(`histogram.legend.${key}`)}
-          </li>
-        ))}
-      </ul>
+    <div className="rounded-lg border border-border bg-surface-floating px-3 py-2.5" data-testid="logs-histogram">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <span className="text-label text-fg-subtle">
+          {t("histogram.caption")}
+        </span>
+        <ul data-part="legend" className="m-0 flex list-none items-center gap-3 p-0 text-label text-fg-muted">
+          {([["error", ERROR_COLOR], ["other", OTHER_COLOR]] as const).map(([key, color]) => (
+            <li key={key} className="flex items-center gap-1">
+              <span aria-hidden="true" className="h-2.5 w-2.5 rounded-xs" style={{ background: color }} />
+              {t(`histogram.legend.${key}`)}
+            </li>
+          ))}
+        </ul>
+      </div>
       <TooltipProvider>
-        <div className="mt-1.5 flex h-16 items-end gap-0.5">
+        <div className="mt-2 flex h-16 items-end gap-0.5">
           {oldestFirst.map((b, i) => {
             const bad = (b.counts["error"] ?? 0) + (b.counts["fatal"] ?? 0); // unstamped lines are not "bad"
             const good = totals[i] - bad;

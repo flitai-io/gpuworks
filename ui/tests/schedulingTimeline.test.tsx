@@ -191,6 +191,10 @@ test("one track per GPU shows handoffs to scale and keeps co-resident deployment
   assert.equal(gpu0.getAllByRole("group").length, 1);
   const intervals = within(track).getAllByRole("img");
   const blocks = intervals.map(el => el.parentElement!.querySelector("rect[data-state]")!);
+  const rail = track.querySelector("svg > rect")!;
+  assert.equal(rail.getAttribute("fill"), "var(--neutral-status-surface-raised)");
+  assert.equal(rail.hasAttribute("opacity"), false);
+  assert.equal(track.querySelector("svg > line")?.getAttribute("stroke"), "var(--neutral)");
   assert.deepEqual(blocks.map(el => Math.round(Number(el.getAttribute("width")))), [333, 83, 250, 333]);
   assert.deepEqual(blocks.map(el => Math.round(Number(el.getAttribute("x")))), [0, 333, 417, 667]);
   assert.equal(blocks[0].getAttribute("fill"), deploymentColor(7));

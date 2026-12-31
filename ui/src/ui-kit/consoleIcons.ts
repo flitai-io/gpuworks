@@ -24,6 +24,9 @@ import Settings01 from "@hugeicons/core-free-icons/Settings01Icon";
 import ShipWheel from "@hugeicons/core-free-icons/ShipWheelIcon";
 import SidebarLeft01 from "@hugeicons/core-free-icons/SidebarLeft01Icon";
 import TestTube01 from "@hugeicons/core-free-icons/TestTube01Icon";
+import Computer from "@hugeicons/core-free-icons/ComputerIcon";
+import Sun03 from "@hugeicons/core-free-icons/Sun03Icon";
+import Moon02 from "@hugeicons/core-free-icons/Moon02Icon";
 import Moon01 from "@hugeicons/core-free-icons/Moon01Icon";
 import TimeSchedule from "@hugeicons/core-free-icons/TimeScheduleIcon";
 import ConnectIcon from "@hugeicons/core-free-icons/ConnectIcon";
@@ -33,8 +36,10 @@ import Refresh01 from "@hugeicons/core-free-icons/Refresh01Icon";
 import Search01 from "@hugeicons/core-free-icons/Search01Icon";
 import ArrowDown01 from "@hugeicons/core-free-icons/ArrowDown01Icon";
 import ArrowUp01 from "@hugeicons/core-free-icons/ArrowUp01Icon";
+import CancelCircle from "@hugeicons/core-free-icons/CancelCircleIcon";
+import Pause from "@hugeicons/core-free-icons/PauseIcon";
 import Play from "@hugeicons/core-free-icons/PlayIcon";
-import Stop from "@hugeicons/core-free-icons/StopIcon";
+import ShutDown from "@hugeicons/core-free-icons/ShutDownIcon";
 import ArrowRight01 from "@hugeicons/core-free-icons/ArrowRight01Icon";
 import User from "@hugeicons/core-free-icons/UserIcon";
 import Building03 from "@hugeicons/core-free-icons/Building03Icon";
@@ -93,6 +98,9 @@ export const ConsoleIcon = {
   notifications: createHugeIcon(Notification01),
   assistant: createHugeIcon(AiMagic),
   language: createHugeIcon(Global),
+  lightMode: createHugeIcon(Sun03),
+  darkMode: createHugeIcon(Moon02),
+  systemMode: createHugeIcon(Computer),
   logout: createHugeIcon(Logout03),
   sidebar: createHugeIcon(SidebarLeft01),
   filter: createHugeIcon(Filter),
@@ -101,7 +109,9 @@ export const ConsoleIcon = {
   search: createHugeIcon(Search01),
   up: createHugeIcon(ArrowUp01),
   start: createHugeIcon(Play),
-  stop: createHugeIcon(Stop),
+  pause: createHugeIcon(Pause),
+  cancel: createHugeIcon(CancelCircle),
+  stop: createHugeIcon(ShutDown),
   chevronDown: createHugeIcon(ArrowDown01),
   chevronRight: createHugeIcon(ArrowRight01),
   account: createHugeIcon(User),

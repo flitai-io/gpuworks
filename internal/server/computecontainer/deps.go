@@ -21,6 +21,12 @@ type TenantStore interface {
 	ComputeContainers(f ccrow.Filter) ([]ccrow.ComputeContainer, int64, error)
 	ClaimWaitingComputeContainer(id string, claim ccrow.Claim) (ccrow.ComputeContainer, error)
 	StopComputeContainer(id, code, message string) (ccrow.ComputeContainer, error)
+	ClaimWaitingComputeContainerSet(set string, claim ccrow.SetClaim) error
+	StopComputeContainerSet(set, code, message string) error
+	// ArriveComputeContainer ends a move: the files are there. A nil claim
+	// leaves it stopped.
+	ArriveComputeContainer(id string, claim *ccrow.Claim) error
+	FailComputeContainerMove(id, message string) error
 
 	ComputeContainerQuota(userID uint) (ccrow.Quota, bool, error)
 	ComputeContainerUsage(userID uint) (cards, computeContainers int, err error)
@@ -36,8 +42,17 @@ type TenantStore interface {
 
 	SSHKeys(userID uint) ([]sshkeys.Key, error)
 
-	// SavedImages are the images saved from the tenant's compute containers.
-	SavedImages() ([]ccrow.SavedImage, error)
+	// SavedImages are the images account userID saved from its compute
+	// containers, those of all the tenant's accounts for 0.
+	SavedImages(userID uint) ([]ccrow.SavedImage, error)
+	// SavedImageInRegistry is where any node can pull saved image ref from, ""
+	// for one that was not pushed.
+	SavedImageInRegistry(ref string) (string, error)
+	// EndSavedImagePush notes how a push went.
+	EndSavedImagePush(id uint, target string, state ccrow.ImagePushState, message string) error
+	// RemoveSavedImage forgets a saved image being deleted, once its files
+	// are gone.
+	RemoveSavedImage(id uint) error
 }
 
 // TenantWrites are a request's writes of one tenant's rows, each recorded in
@@ -45,19 +60,40 @@ type TenantStore interface {
 type TenantWrites interface {
 	CreateComputeContainer(w ccrow.ComputeContainer, newVolume *ccrow.Volume, claim ccrow.Claim) (ccrow.ComputeContainer, error)
 	StartComputeContainer(id string, claim ccrow.Claim) (ccrow.ComputeContainer, error)
+	MoveComputeContainer(id string, m ccrow.Move) (ccrow.ComputeContainer, error)
+	// RetryComputeContainerMove may have the system disk saved again, within
+	// most saved images.
+	RetryComputeContainerMove(id string, most int) (ccrow.ComputeContainer, error)
 	RestartComputeContainer(id string) (ccrow.ComputeContainer, error)
 	StopComputeContainer(id, code, message string) (ccrow.ComputeContainer, error)
 	DeleteComputeContainer(id string) (gone bool, err error)
-	RequestComputeContainerSnapshot(id, name string) (ccrow.ComputeContainer, error)
+
+	// CreateComputeContainerSet makes the members of a set, each with the volume
+	// at its position in volumes unless that is nil. The changes of a set are one
+	// transaction each.
+	CreateComputeContainerSet(members []ccrow.ComputeContainer, volumes []*ccrow.Volume, maxVolumes int, claim ccrow.SetClaim) error
+	StartComputeContainerSet(set string, claim ccrow.SetClaim) error
+	ChangeComputeContainerSet(set string, order ccrow.SetOrder) error
+	ReplaceComputeContainerSetMember(set string, r ccrow.Replacement) error
+
+	// RequestComputeContainerSnapshot refuses the owner more than most saved
+	// images (0: no limit); CreateComputeContainerVolume likewise volumes.
+	RequestComputeContainerSnapshot(id, name string, most int) (ccrow.ComputeContainer, error)
 	KeepComputeContainerUntil(id string, until *time.Time) (ccrow.ComputeContainer, error)
 
 	AddComputeContainerPort(id string, p ccrow.Port) (ccrow.ComputeContainer, error)
 	RemoveComputeContainerPort(id string, port int) (ccrow.ComputeContainer, error)
-	SetComputeContainerPortVisibility(id string, port int, visibility string) (ccrow.ComputeContainer, error)
+	SetComputeContainerPortVisibility(id string, port int, visibility, passwordHash string) (ccrow.ComputeContainer, error)
+
+	// SetComputeContainerReach makes r what compute container id reaches.
+	SetComputeContainerReach(id string, r ccrow.Reach) (ccrow.ComputeContainer, error)
+	// SetComputeContainerSSHKeys makes ids those of the account's keys that log
+	// in to the compute container; other accounts' stay.
+	SetComputeContainerSSHKeys(id string, userID uint, ids []uint) (ccrow.ComputeContainer, error)
 
 	SetComputeContainerQuota(userID uint, quota *ccrow.Quota) error
 
-	CreateComputeContainerVolume(v ccrow.Volume) (ccrow.Volume, error)
+	CreateComputeContainerVolume(v ccrow.Volume, most int) (ccrow.Volume, error)
 	ResizeComputeContainerVolume(id string, limitBytes int64) error
 	// TrashComputeContainerVolume puts a volume into the trash until purgeAt,
 	// PurgeComputeContainerVolume deletes one for good,
@@ -66,6 +102,11 @@ type TenantWrites interface {
 	TrashComputeContainerVolume(id string, purgeAt time.Time) error
 	PurgeComputeContainerVolume(id string) error
 	RestoreComputeContainerVolume(id, name string) error
+
+	// DeleteSavedImage marks a saved image nothing refers to as being deleted.
+	DeleteSavedImage(id uint) error
+	// PushSavedImage asks for a saved image to be pushed to repository.
+	PushSavedImage(id uint, repository string) error
 
 	AddSSHKey(k sshkeys.Key) (sshkeys.Key, error)
 	RemoveSSHKey(userID, id uint) error
@@ -90,17 +131,28 @@ type Store interface {
 	// containers claims is keyed by whose claim would do something now.
 	ClaimableComputeContainersAcrossTenants(claims map[string]ccrow.Claim) (map[string]bool, error)
 	RunningComputeContainersAcrossTenants() ([]ccrow.ComputeContainer, error)
+	// MovingComputeContainersAcrossTenants are those that take another's files.
+	MovingComputeContainersAcrossTenants() ([]ccrow.ComputeContainer, error)
 	NodeComputeContainersAcrossTenants(nodeID uint) (ccrow.NodeSet, error)
+	// SetMembersAcrossTenants are the members of sets, by set, in their order.
+	SetMembersAcrossTenants(sets []string) (map[string][]ccrow.ComputeContainer, error)
+	// SetsAcrossTenants are the sets of module that have members.
+	SetsAcrossTenants(module string) ([]string, error)
+	// SetNodesAcrossTenants are the nodes with a container on their own network.
+	SetNodesAcrossTenants() ([]uint, error)
 	ApplyComputeContainerReportAcrossTenants(r ccrow.Report) error
-	// AdministratorSSHKeysAcrossTenants are the keys of the enabled
-	// administrators: the site's under tenant 0, a tenant's under its ID.
-	AdministratorSSHKeysAcrossTenants() (map[uint][]sshkeys.Key, error)
 	// SetComputeContainersIdleAcrossTenants stores since when each compute
 	// container is idle (nil: in use) in one transaction.
 	SetComputeContainersIdleAcrossTenants(since map[string]*time.Time) error
-	// AssignComputeContainerEntryPortsAcrossTenants gives the HTTP ports of running
-	// compute containers that have none one of pool.
-	AssignComputeContainerEntryPortsAcrossTenants(pool ccrow.PortRange, unserved []int) error
+	// AssignComputeContainerEntryPortsAcrossTenants gives the ports of running
+	// compute containers that have none a free one of pool.
+	AssignComputeContainerEntryPortsAcrossTenants(pool ccrow.EntryPool) error
+	SavedImagesAcrossTenants() ([]ccrow.SavedImage, error)
+	// DeletingSavedImagesAcrossTenants are those whose files are to be removed.
+	DeletingSavedImagesAcrossTenants() ([]ccrow.SavedImage, error)
+	PushingSavedImagesAcrossTenants() ([]ccrow.SavedImage, error)
+	// ImageReferenceCounts counts what refers to each image, by reference.
+	ImageReferenceCounts(refs []string) (map[string]int, error)
 	GetComputeContainerVolumeAcrossTenants(id string) (ccrow.Volume, error)
 	ListComputeContainerVolumesAcrossTenants() ([]ccrow.Volume, error)
 	// PurgeDueComputeContainerVolumesAcrossTenants marks what is in the trash past
@@ -123,6 +175,10 @@ type Fleet interface {
 	NodesWithImage(ref string) (map[uint]bool, error)
 	// StorageReadyNodes are the nodes where a storage is ready.
 	StorageReadyNodes(storageID uint) (map[uint]bool, error)
+	// StorageRoomByNode is how many bytes a storage takes on each node before
+	// its disk is down to the site's reserve, negative where it is below; a
+	// node that did not measure it has no entry.
+	StorageRoomByNode(storageID uint) (map[uint]int64, error)
 	// ModelPathsByNode is where each node has a model ready to read.
 	ModelPathsByNode(modelID uint) (map[uint]string, error)
 }
@@ -144,8 +200,17 @@ type Nodes interface {
 	// OpenComputeContainerTunnel connects to a TCP port inside a container, as seen
 	// from inside it.
 	OpenComputeContainerTunnel(ctx context.Context, nodeUUID, id string, port int) (net.Conn, error)
-	// ImagePullPlan is where a node pulls an image from, in order.
-	ImagePullPlan(nodeID uint, image string) ([]proto.ImagePullCandidate, error)
+	// ImagePullPlan is where a node pulls an image from, in order; copies are
+	// further references of the same image.
+	ImagePullPlan(nodeID uint, image string, copies []string) ([]proto.ImagePullCandidate, error)
+}
+
+// Transfers copy between two connected nodes, directly or, where the site
+// allows it, through the server. Each returns when the target has it all, and
+// tells progress the bytes so far.
+type Transfers interface {
+	CopyImage(ctx context.Context, imageID uint, source, target string, progress func(bytes int64)) error
+	CopyVolume(ctx context.Context, source, target string, from, to proto.ComputeContainerMount, progress func(bytes int64)) error
 }
 
 // Metrics measures cards.

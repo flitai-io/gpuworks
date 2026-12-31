@@ -3,197 +3,248 @@ package ccentry
 import (
 	"context"
 	"crypto/tls"
-	"errors"
 	"log/slog"
-	"maps"
-	"net"
 	"net/http"
+	"reflect"
 	"slices"
-	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
-	"golang.org/x/crypto/ssh"
-
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/computecontainer"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 	"gpuworks.ai/gpuworks/internal/server/portgateway"
+	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/server/sshgateway"
 )
 
 // Config is what the doors need.
 type Config struct {
-	Addresses Addresses
-	// SSHListen are the SSH gateway's addresses.
-	SSHListen []string
+	// File are the settings of the server's configuration file. When there
+	// are none, Settings are those administrators made, read anew each time.
+	File     serverconfig.ComputeContainers
+	Settings func() serverconfig.ComputeContainers
+	// ServerPorts are the server's own TCP ports, Machine is the one it
+	// runs on.
+	ServerPorts func() []int
+	Machine     serverconfig.Host
 	// Master is the installation's secret.
-	Master     string
-	Containers Containers
-	Accounts   Accounts
+	Master   string
+	Accounts Accounts
 	// Record notes an SSH connection (SSHAccess.Record).
 	Record func(ctx context.Context, login auth.Claims, sess sshgateway.Session) (ended func(in, out int64), err error)
-	// TLS is the server's own, which the pool's ports serve as well, nil for
-	// none.
-	TLS func() (*tls.Config, error)
-	Bus *bus.Bus
-	// Topics say that an account, a key or a tenant changed.
-	Topics []string
-	Log    *slog.Logger
+	// ServerTLS: the server ends TLS itself. TLS is its configuration, which
+	// the pool's ports serve as well, nil for none.
+	ServerTLS bool
+	TLS       func() (*tls.Config, error)
+	Bus       *bus.Bus
+	// Topics say that an account, a key or a tenant changed, SettingsTopic
+	// that a setting did.
+	Topics        []string
+	SettingsTopic string
+	Log           *slog.Logger
 }
 
-// Doors are the ways into compute containers from outside: the SSH gateway and
-// the HTTP ports. A site that configures neither has none, and nothing runs.
+// What to offer a site that opens the doors for the first time.
+const (
+	suggestedSSHListen  = "0.0.0.0:2222"
+	suggestedHTTPListen = "0.0.0.0:20000-20099"
+	suggestedTCPListen  = "0.0.0.0:21000-21099"
+)
+
+// lookEvery bounds how long a change of the settings made on another member
+// goes unnoticed.
+const lookEvery = 15 * time.Second
+
+// Doors are the ways into compute containers from outside: the SSH gateway, the
+// HTTP ports and the TCP ports. They follow the settings while the server runs; what a
+// change does not touch keeps its connections.
 type Doors struct {
 	Config
-	ssh   *sshgateway.Gateway // nil without
-	ports *portgateway.Gateway
-
-	mu       sync.Mutex
-	unserved map[int]bool // ports of the pool that could not be bound
+	containers Containers
+	keys       *portgateway.Keys
+	// looking keeps two readers of the settings from each making doors.
+	looking sync.Mutex
+	now     atomic.Pointer[doorway]
 }
 
-// Unserved are the ports of the pool this server could not listen on.
-func (d *Doors) Unserved() []int {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	return slices.Sorted(maps.Keys(d.unserved))
+var _ computecontainer.Entry = (*Doors)(nil)
+
+// doorway is the doors by one version of the settings.
+type doorway struct {
+	asked     serverconfig.ComputeContainers
+	addresses Addresses
+	ssh       *sshDoor // nil without
+	http      *httpDoor
+	tcp       *tcpDoor
 }
 
-func (d *Doors) setUnserved(port int, unserved bool) {
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if unserved {
-		d.unserved[port] = true
-	} else {
-		delete(d.unserved, port)
-	}
-}
-
-// NewDoors makes the doors the configuration asks for. One that cannot be made
-// is logged and stays shut.
+// NewDoors makes doors that are shut until Open.
 func NewDoors(c Config) *Doors {
-	d := &Doors{Config: c, unserved: map[int]bool{}}
-	if len(c.SSHListen) > 0 {
-		access := SSHAccess{Containers: c.Containers, Accounts: c.Accounts, Record: c.Record}
-		key, err := HostKey(c.Master)
-		if err == nil {
-			d.ssh, err = sshgateway.New(sshgateway.Config{HostKey: key, Access: access, Begin: access.begin, Log: c.Log})
-		}
-		if err != nil {
-			c.Log.Error("ssh gateway not started", "err", err)
-		} else {
-			c.Log.Info("ssh gateway for compute containers", "addrs", c.SSHListen, "host_key", ssh.FingerprintSHA256(key.PublicKey()))
-		}
-	}
-	if http := c.Addresses.HTTP; http.Scheme != "" {
-		d.ports = portgateway.New(portgateway.Config{Access: PortAccess{Containers: c.Containers, Accounts: c.Accounts},
-			Keys: c.Addresses.Keys, Domain: http.Domain, HTTPS: http.Scheme == "https", Log: c.Log})
-	}
+	d := &Doors{Config: c, keys: portgateway.NewKeys(c.Master)}
+	d.now.Store(&doorway{})
 	return d
+}
+
+// Open has the doors lead to containers, as the settings say. Nothing listens
+// before Serve.
+func (d *Doors) Open(containers Containers) {
+	d.containers = containers
+	d.now.Store(d.doorway(d.now.Load(), d.settings()))
+}
+
+func (d *Doors) settings() serverconfig.ComputeContainers {
+	if !d.File.Empty() {
+		return d.File
+	}
+	return d.Settings()
+}
+
+// doorway is what settings ask for, with the doors of last they leave alone.
+func (d *Doors) doorway(last *doorway, settings serverconfig.ComputeContainers) *doorway {
+	out := &doorway{asked: settings}
+	if err := settings.Validate(d.ServerPorts()); err != nil {
+		d.Log.Error("the ways into compute containers are not open", "err", err)
+		settings = serverconfig.ComputeContainers{}
+	}
+	out.addresses = Addresses{HTTP: settings.HTTPEntry(d.Machine, d.ServerTLS), TCP: settings.TCPEntry(d.Machine), Keys: d.keys}
+	out.addresses.SSHHost, out.addresses.SSHPort = settings.SSHEndpoint(d.Machine)
+	switch {
+	case len(settings.SSHListen) == 0:
+	case last.ssh != nil && slices.Equal(last.ssh.addrs, settings.SSHListen):
+		out.ssh = last.ssh
+	default:
+		out.ssh = d.newSSHDoor(settings.SSHListen)
+	}
+	switch entry := out.addresses.HTTP; {
+	case entry.Scheme == "":
+	case last.http != nil && reflect.DeepEqual(last.http.entry, entry):
+		out.http = last.http
+	default:
+		out.http = d.newHTTPDoor(entry)
+	}
+	switch pool := out.addresses.TCP; {
+	case pool.First == 0:
+	case last.tcp != nil && reflect.DeepEqual(last.tcp.pool, pool):
+		out.tcp = last.tcp
+	default:
+		out.tcp = d.newTCPDoor(pool)
+	}
+	return out
+}
+
+// SSH is the command that logs in to cc and the ssh_config lines for editors.
+func (d *Doors) SSH(cc ccrow.ComputeContainer) (command, config string) {
+	return d.now.Load().addresses.SSH(cc)
+}
+
+// Port is where p is reached, or why it is not.
+func (d *Doors) Port(cc ccrow.ComputeContainer, p ccrow.Port) (address, unavailable string) {
+	return d.now.Load().addresses.Port(cc, p)
+}
+
+// Ticket is where the browser of login posts the ticket for a private port.
+func (d *Doors) Ticket(cc ccrow.ComputeContainer, p ccrow.Port, login string) (address, ticket string) {
+	return d.now.Load().addresses.Ticket(cc, p, login)
+}
+
+// Pools are the ports that are given to declared ports.
+func (d *Doors) Pools() []ccrow.EntryPool {
+	var out []ccrow.EntryPool
+	at := d.now.Load()
+	if at.http != nil && at.http.entry.Domain == "" {
+		out = append(out, at.http.entryPool(ccrow.PortHTTP))
+	}
+	if at.tcp != nil {
+		out = append(out, at.tcp.entryPool(ccrow.PortTCP))
+	}
+	return out
+}
+
+// Check refuses settings this server cannot serve. It does not try the
+// addresses: State tells what became of them.
+func (d *Doors) Check(settings serverconfig.ComputeContainers) error {
+	return settings.Validate(d.ServerPorts())
+}
+
+// State is what became of the settings on this server, by the settings as they
+// are now: whoever just changed them must not be told of the last ones.
+func (d *Doors) State() dto.ComputeContainerEntryState {
+	d.look()
+	out := dto.ComputeContainerEntryState{FromFile: !d.File.Empty(),
+		SuggestedSSHListen: suggestedSSHListen, SuggestedHTTPListen: suggestedHTTPListen, SuggestedTCPListen: suggestedTCPListen}
+	at := d.now.Load()
+	if at.ssh != nil {
+		out.SSH = at.ssh.state(at.addresses.SSHHost, at.addresses.SSHPort, at.ssh.addrs)
+	}
+	if h := at.http; h != nil {
+		out.HTTP = h.doorState()
+	}
+	if at.tcp != nil {
+		out.TCP = at.tcp.doorState()
+	}
+	return out
 }
 
 // Wrap serves the ports that have host names of their own, on the server's own
 // addresses, and leaves the rest to next.
 func (d *Doors) Wrap(next http.Handler) http.Handler {
-	if d.ports == nil {
-		return next
-	}
-	return d.ports.Wrap(next)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if h := d.now.Load().http; h != nil {
+			h.gateway.Wrap(next).ServeHTTP(w, r)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
-// Serve listens until ctx ends. An address that cannot be bound is logged and
-// tried again: it must not keep the server from serving models.
+// Serve listens until ctx ends, as the settings say at any time.
 func (d *Doors) Serve(ctx context.Context) {
-	if d.ssh == nil && d.ports == nil {
-		return
-	}
-	var wg sync.WaitGroup
-	defer wg.Wait()
-	wg.Go(func() { d.follow(ctx) })
-	if d.ssh != nil {
-		for _, addr := range d.SSHListen {
-			wg.Go(func() { d.keepListening(ctx, addr, d.ssh.Serve, func(bool) {}) })
-		}
-	}
-	if d.ports == nil {
-		return
-	}
-	wg.Go(func() { d.ports.Watch(ctx) })
-	if pool := d.Addresses.HTTP; pool.First > 0 {
-		tlsConfig, err := d.TLS()
-		if err != nil {
-			d.Log.Error("the ports of compute containers are not served", "err", err)
-			return
-		}
-		srv := &http.Server{Handler: d.ports, TLSConfig: tlsConfig, ReadHeaderTimeout: 30 * time.Second,
-			ErrorLog: slog.NewLogLogger(d.Log.Handler(), slog.LevelDebug),
-			// Ends upgraded connections, which Close does not.
-			BaseContext: func(net.Listener) context.Context { return ctx }}
-		wg.Go(func() { <-ctx.Done(); _ = srv.Close() })
-		for port := pool.First; port <= pool.Last; port++ {
-			wg.Go(func() {
-				d.keepListening(ctx, net.JoinHostPort(pool.IP.String(), strconv.Itoa(port)), func(_ context.Context, l net.Listener) error {
-					if tlsConfig != nil {
-						return srv.ServeTLS(l, "", "")
-					}
-					return srv.Serve(l)
-				}, func(failed bool) { d.setUnserved(port, failed) })
-			})
-		}
-	}
-}
-
-// retryListen is how long an address that could not be bound is left alone.
-const retryListen = 30 * time.Second
-
-// keepListening serves addr until ctx ends and tells after every try to bind it
-// whether that failed.
-func (d *Doors) keepListening(ctx context.Context, addr string, serve func(context.Context, net.Listener) error, bound func(failed bool)) {
-	for ctx.Err() == nil {
-		l, err := net.Listen("tcp", addr)
-		bound(err != nil)
-		if err == nil {
-			err = serve(ctx, l)
-		}
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			d.Log.Error("a way into compute containers is not served", "addr", addr, "err", err)
-		}
-		select {
-		case <-ctx.Done():
-		case <-time.After(retryListen):
-		}
-	}
-}
-
-// follow has open connections checked at once when what they rest on changed.
-// The gateways also look by themselves from time to time.
-func (d *Doors) follow(ctx context.Context) {
-	sub := d.Bus.Subscribe(64, slices.Concat(d.Topics, []string{ccrow.Topic})...)
+	sub := d.Bus.Subscribe(64, slices.Concat(d.Topics, []string{ccrow.Topic, d.SettingsTopic})...)
 	defer sub.Close()
+	look := time.NewTicker(lookEvery)
+	defer look.Stop()
+	var ssh, ports, tcp served
+	defer func() { ssh.stop(); ports.stop(); tcp.stop() }()
+	d.look() // what changed before the subscription
 	for {
+		at := d.now.Load()
+		ssh.follow(ctx, doorOf(at.ssh))
+		ports.follow(ctx, doorOf(at.http))
+		tcp.follow(ctx, doorOf(at.tcp))
 		select {
 		case <-ctx.Done():
 			return
+		case <-look.C:
+			d.look()
 		case ev, ok := <-sub.C():
-			if !ok {
+			switch {
+			case !ok:
 				return
-			}
-			container := ""
-			if ev.Topic == ccrow.Topic {
-				container = ev.Key
-			}
-			if d.ports != nil {
-				d.ports.Recheck(ctx, container)
-			}
-			if d.ssh != nil && container == "" {
-				d.ssh.Recheck()
+			case ev.Topic == d.SettingsTopic:
+				d.look()
+			default:
+				container := ""
+				if ev.Topic == ccrow.Topic {
+					container = ev.Key
+				}
+				ssh.recheck(ctx, container)
+				ports.recheck(ctx, container)
+				tcp.recheck(ctx, container)
 			}
 		}
 	}
 }
 
-// EntryPool are the ports of the pool, none on a site without.
-func (a Addresses) EntryPool() ccrow.PortRange {
-	return ccrow.PortRange{First: a.HTTP.First, Last: a.HTTP.Last}
+// look reads the settings again.
+func (d *Doors) look() {
+	d.looking.Lock()
+	defer d.looking.Unlock()
+	at := d.now.Load()
+	if settings := d.settings(); !reflect.DeepEqual(settings, at.asked) {
+		d.now.Store(d.doorway(at, settings))
+	}
 }

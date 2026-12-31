@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"strings"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -39,6 +40,10 @@ type UpgradeRequest struct {
 	// installed binary (--allow-edition-change); without it such an upgrade
 	// is refused before the service is touched.
 	AllowEditionChange bool
+	// ColdBackup, when set, writes a complete cold backup tar.gz of the
+	// existing binary, config and data directory (excluding images/ and
+	// catalog-packages/) while the service is stopped.
+	ColdBackup string
 
 	// Addr is not a flag of its own: the health check after a restart reaches
 	// the address server.yaml binds.
@@ -64,10 +69,14 @@ type UpgradeReport struct {
 	BuiltAt string
 	// Source is where the release came from: the distribution source or
 	// release site that served it, empty for a local archive.
-	Source   string
-	Mode     string
-	Backup   string
-	UpToDate bool
+	Source       string
+	Mode         string
+	Backup       string
+	ColdBackup   string
+	StoppedAt    time.Time
+	StoppedPrior bool
+	Downtime     time.Duration
+	UpToDate     bool
 	// AheadOfChannel means the running build is newer than what the channel
 	// offers, so nothing was installed.
 	AheadOfChannel bool
@@ -179,6 +188,11 @@ func (i *Installer) Upgrade(ctx context.Context, req UpgradeRequest) (UpgradeRep
 			return UpgradeReport{}, err
 		}
 	}
+	coldBackupPath, err := i.preflightColdBackup(req.ColdBackup, true)
+	if err != nil {
+		return UpgradeReport{}, err
+	}
+	req.ColdBackup = coldBackupPath
 	if req.Check {
 		report.Checked = true
 		report.LayoutChecks = i.copyLayoutChecks()
@@ -305,6 +319,9 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 	}
 	i.recordLayoutChanges(ctx, inst.Mode)
 	wasActive := svc.Active(ctx)
+	stopObs := i.observeStop(ctx, svc, wasActive)
+	report.StoppedAt = stopObs.At
+	report.StoppedPrior = stopObs.Prior
 	i.io.Say("stopping the service")
 	if err := svc.Stop(ctx); err != nil {
 		return fmt.Errorf("stop the service: %w", err)
@@ -322,13 +339,32 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 		}
 		return fmt.Errorf("%w; %s", err, i.changedSoFar())
 	}
+	if req.ColdBackup != "" {
+		i.io.Say("writing cold backup to %s", req.ColdBackup)
+		if err := i.createColdBackup(ctx, req.ColdBackup); err != nil {
+			if wasActive {
+				if startErr := svc.Start(context.WithoutCancel(ctx)); startErr != nil {
+					i.io.Warn("warning: could not restart the service: %v", startErr)
+				}
+			}
+			return fmt.Errorf("create the cold backup: %w; %s", err, i.changedSoFar())
+		}
+		report.ColdBackup = req.ColdBackup
+	}
 	i.io.Say("backing up the database, master key and current binary")
 	backup, err := i.createBackup(ctx, report.From)
 	if err != nil {
-		// Nothing has been replaced yet, so the previous version is put back in
-		// charge rather than left stopped because its snapshot failed.
-		if startErr := svc.Start(ctx); startErr != nil {
-			i.io.Warn("warning: could not restart the service: %v", startErr)
+		// Nothing has been replaced yet: remove any cold backup written in
+		// this aborted run so retrying with the same path succeeds, and put
+		// the previous version back in charge.
+		if req.ColdBackup != "" {
+			_ = os.Remove(req.ColdBackup)
+			report.ColdBackup = ""
+		}
+		if wasActive {
+			if startErr := svc.Start(context.WithoutCancel(ctx)); startErr != nil {
+				i.io.Warn("warning: could not restart the service: %v", startErr)
+			}
 		}
 		return fmt.Errorf("create the pre-upgrade backup: %w", err)
 	}
@@ -338,6 +374,10 @@ func (i *Installer) runUpgrade(ctx context.Context, req UpgradeRequest, inst ins
 		// hooks: a refusal then removes the snapshot and starts the previous
 		// version with nothing changed.
 		if err := i.checkBeforeSteps(ctx, svc, staged, wasActive, account, report); err != nil {
+			if req.ColdBackup != "" {
+				_ = os.Remove(req.ColdBackup)
+				report.ColdBackup = ""
+			}
 			return err
 		}
 	}
@@ -403,8 +443,8 @@ func (i *Installer) rollback(ctx context.Context, svc Service, inst installation
 		i.io.Warn("could not stop the new version, so %s was not restored and the service was not started: %v; stop it, then restore the snapshot", backup, err)
 		_ = i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
 			Action: ActionUpgrade, Result: "failed", ReleaseID: report.To,
-			PreviousReleaseID: report.From, Backup: backup, Mode: report.Mode,
-			By: currentUserName(), At: stampNow(i.deps.now()), Error: i.historyError(cause),
+			PreviousReleaseID: report.From, Backup: backup, ColdBackup: report.ColdBackup, Mode: report.Mode,
+			By: currentUserName(), At: stampNow(i.deps.now()), StoppedAt: stampOptional(report.StoppedAt), Error: i.historyError(cause),
 		}, 0o600)
 		return
 	}
@@ -445,10 +485,17 @@ func (i *Installer) rollback(ctx context.Context, svc Service, inst installation
 	if restoreErr != nil {
 		i.io.Warn("the previous version did not come back cleanly: %v", restoreErr)
 	}
+	resumedAt := i.deps.now().UTC()
+	var downtime *float64
+	if restoreErr == nil {
+		report.Downtime = downtimeDuration(report.StoppedAt, resumedAt)
+		downtime = downtimeSecondsPtr(report.StoppedAt, resumedAt)
+	}
 	_ = i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
 		RolledBack: restored, Action: ActionUpgrade, Result: "failed", ReleaseID: report.To,
-		PreviousReleaseID: report.From, Backup: backup, Mode: report.Mode,
-		By: currentUserName(), At: stampNow(i.deps.now()), Error: i.historyError(cause),
+		PreviousReleaseID: report.From, Backup: backup, ColdBackup: report.ColdBackup, Mode: report.Mode,
+		By: currentUserName(), At: stampNow(resumedAt), StoppedAt: stampOptional(report.StoppedAt),
+		DowntimeSeconds: downtime, Error: i.historyError(cause),
 	}, 0o600)
 }
 
@@ -456,10 +503,13 @@ func (i *Installer) rollback(ctx context.Context, svc Service, inst installation
 func (i *Installer) finishUpgrade(ctx context.Context, req UpgradeRequest, report *UpgradeReport) {
 	// The new release runs: no stopped-service install is pending.
 	i.forgetSnapshot()
+	resumedAt := i.deps.now().UTC()
+	report.Downtime = downtimeDuration(report.StoppedAt, resumedAt)
 	if err := i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
 		Action: ActionUpgrade, Result: "ok", ReleaseID: report.To,
-		PreviousReleaseID: report.From, Backup: report.Backup, Mode: report.Mode,
-		By: currentUserName(), At: stampNow(i.deps.now()),
+		PreviousReleaseID: report.From, Backup: report.Backup, ColdBackup: report.ColdBackup, Mode: report.Mode,
+		By: currentUserName(), At: stampNow(resumedAt), StoppedAt: stampOptional(report.StoppedAt),
+		DowntimeSeconds: downtimeSecondsPtr(report.StoppedAt, resumedAt),
 	}, 0o600); err != nil {
 		i.io.Warn("warning: could not append to the install history: %v", err)
 	}

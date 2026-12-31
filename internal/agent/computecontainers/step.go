@@ -82,6 +82,7 @@ func (w *worker) existing(ctx context.Context, driver runtime.Driver, spec proto
 	}
 	if !st.Running {
 		w.cpu, w.memory = nil, nil
+		w.forgetProgram()
 	}
 	switch next {
 	case actStop:
@@ -92,6 +93,7 @@ func (w *worker) existing(ctx context.Context, driver runtime.Driver, spec proto
 		fallthrough
 	case actReportStopped:
 		w.ran = false
+		w.closeStopped(ctx, spec)
 		w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerStopped}, gen, binding)
 		return -1
 	case actRebind:
@@ -110,6 +112,8 @@ func (w *worker) existing(ctx context.Context, driver runtime.Driver, spec proto
 	case actWatch:
 		w.ran = true
 		w.sample(ctx, driver, name)
+		w.watchProgram(ctx, driver, name)
+		w.showLimits(ctx, driver, name)
 		w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerRunning}, gen, binding)
 		return w.m.cfg.Poll
 	case actEnded:
@@ -123,7 +127,7 @@ func (w *worker) existing(ctx context.Context, driver runtime.Driver, spec proto
 }
 
 // observe takes note of a container that stays: the marker, the cards it
-// holds while it runs and the volume's quota.
+// holds while it runs and the volume's limit.
 func (w *worker) observe(ctx context.Context, driver runtime.Driver, spec proto.ComputeContainer, mk *marker, st runtime.Status, gen, binding int64) {
 	w.adopt(ctx, driver, spec, mk, gen, binding)
 	w.setExists(true)
@@ -133,7 +137,7 @@ func (w *worker) observe(ctx context.Context, driver runtime.Driver, spec proto.
 	} else {
 		w.hold(nil)
 	}
-	w.applyQuota(spec)
+	w.limitVolume(ctx, spec)
 }
 
 func (w *worker) stop(ctx context.Context, driver runtime.Driver, name string) bool {
@@ -144,7 +148,16 @@ func (w *worker) stop(ctx context.Context, driver runtime.Driver, name string) b
 		return false
 	}
 	w.hold(nil)
+	w.forgetProgram()
 	return true
+}
+
+// closeStopped closes the data volume of a stopped container; one that will not
+// close stays open until the next start or the delete.
+func (w *worker) closeStopped(ctx context.Context, spec proto.ComputeContainer) {
+	if err := w.m.closeVolume(ctx, spec); err != nil && ctx.Err() == nil {
+		w.m.log.Warn("data volume of a stopped compute container stays open", "compute_container", w.id, "err", err)
+	}
 }
 
 // start starts the stopped container again.
@@ -157,8 +170,11 @@ func (w *worker) start(ctx context.Context, driver runtime.Driver, name string, 
 		return err
 	}
 	w.m.writeAccess(w.id)
+	if _, err := w.m.guest.path(); err != nil {
+		return &failure{proto.ErrorComputeContainerMount, "write the program that runs in the container: " + err.Error()}
+	}
 	w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerStarting}, gen, binding)
-	if err := w.m.ensureNetwork(ctx, driver); err != nil {
+	if err := w.m.ensureNetworkFor(ctx, driver, spec); err != nil {
 		return err
 	}
 	if err := driver.(runtime.ContainerStarter).StartContainer(ctx, name); err != nil {
@@ -233,6 +249,10 @@ func (w *worker) absent(ctx context.Context, driver runtime.Driver, spec proto.C
 		return w.fail(spec, proto.ErrorComputeContainerStart, "record the compute container's container: "+err.Error())
 	}
 	switch {
+	case next == actReportStopped:
+		w.closeStopped(ctx, spec)
+	}
+	switch {
 	case next == actReportStopped && mk.RebindImage != "" && mk.Generation == spec.Generation:
 		// The files are in the image: the compute container keeps its container's
 		// identity.
@@ -251,6 +271,10 @@ func (w *worker) absent(ctx context.Context, driver runtime.Driver, spec proto.C
 	image, err := w.pull(ctx, driver, spec)
 	if err != nil {
 		return w.after(spec, err)
+	}
+	if spec.Prepare {
+		w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerPrepared}, 0, 0)
+		return -1
 	}
 	mk.GrantEnv = nil
 	return w.after(spec, w.create(ctx, driver, spec, mk, image))
@@ -291,10 +315,7 @@ func (w *worker) whileFailed(ctx context.Context, spec proto.ComputeContainer, f
 	}
 	// Sizes, isolation and the snapshot may have changed.
 	if w.last != nil {
-		var gen, binding int64
-		if w.last.Container {
-			gen, binding = w.last.Generation, w.last.Binding
-		}
+		gen, binding := w.seen()
 		w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerFailed, Code: f.code, Message: f.message}, gen, binding)
 	}
 	return -1

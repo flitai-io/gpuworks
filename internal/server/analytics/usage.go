@@ -93,15 +93,11 @@ func (s *Service) usageData(ctx context.Context, sp *span, f UsageFilter) (*usag
 		return nil, err
 	}
 	addGroups(groups, dayStart)
-	rolledDays, err := s.Store.UsageRolledDays(ctx, from, to)
+	unrolled, err := s.usageUnrolled(ctx, sp)
 	if err != nil {
 		return nil, err
 	}
-	rolled := make(map[rollup.Day]bool, len(rolledDays))
-	for d := range rolledDays {
-		rolled[rollup.Day(d)] = true
-	}
-	for _, d := range sp.unrolled(rolled, s.now()) {
+	for _, d := range unrolled {
 		hFrom, hTo := sp.hoursOf(d)
 		hours, err := s.Store.UsageHourBucketsAcrossTenants(ctx, hFrom, hTo, f)
 		if err != nil {
@@ -121,6 +117,20 @@ func (s *Service) usageData(ctx context.Context, sp *span, f UsageFilter) (*usag
 	return out, nil
 }
 
+// usageUnrolled are the span's days whose token usage and metered card time
+// are not rolled up and come from their hours.
+func (s *Service) usageUnrolled(ctx context.Context, sp *span) ([]rollup.Day, error) {
+	days, err := s.Store.UsageRolledDays(ctx, int32(sp.days[0]), int32(sp.lastDay()))
+	if err != nil {
+		return nil, err
+	}
+	rolled := make(map[rollup.Day]bool, len(days))
+	for d := range days {
+		rolled[rollup.Day(d)] = true
+	}
+	return sp.unrolled(rolled, s.now()), nil
+}
+
 // usageByDeployment sums each deployment's usage over a span as usageData
 // reads it: the rolled-up days, and the hours of the days not rolled up.
 func (s *Service) usageByDeployment(ctx context.Context, sp *span, f UsageFilter) (map[uint]store.UsageCounts, error) {
@@ -132,15 +142,11 @@ func (s *Service) usageByDeployment(ctx context.Context, sp *span, f UsageFilter
 	if err != nil {
 		return nil, err
 	}
-	rolledDays, err := s.Store.UsageRolledDays(ctx, from, to)
+	unrolled, err := s.usageUnrolled(ctx, sp)
 	if err != nil {
 		return nil, err
 	}
-	rolled := make(map[rollup.Day]bool, len(rolledDays))
-	for d := range rolledDays {
-		rolled[rollup.Day(d)] = true
-	}
-	for _, d := range sp.unrolled(rolled, s.now()) {
+	for _, d := range unrolled {
 		hFrom, hTo := sp.hoursOf(d)
 		hours, err := s.Store.UsageByDeploymentAcrossTenants(ctx, hFrom, hTo, f)
 		if err != nil {

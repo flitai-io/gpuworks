@@ -1,6 +1,7 @@
 package opsstats
 
 import (
+	"cmp"
 	"context"
 	"crypto/rand"
 	"encoding/hex"
@@ -114,7 +115,7 @@ func (s *Service) StartTokenWrites(ctx context.Context, member func() int64) {
 // RunTokenWrites writes the token usage every usageFlushEvery until ctx
 // ends; the last write, which marks the writer done, is FinalFlush's.
 func (s *Service) RunTokenWrites(ctx context.Context) {
-	tick := time.NewTicker(usageFlushEvery)
+	tick := time.NewTicker(cmp.Or(s.usageEvery, usageFlushEvery))
 	defer tick.Stop()
 	for {
 		select {

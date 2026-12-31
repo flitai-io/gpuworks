@@ -3,6 +3,7 @@ import CodeMirror from "@uiw/react-codemirror";
 import { EditorSelection } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
 import { yamlSchema } from "codemirror-json-schema/yaml";
+import { editorHighlighting, editorTheme } from "./inferenceTemplates/editorTheme";
 
 export interface YamlEditorFocus { line: number; nonce: number }
 
@@ -21,6 +22,7 @@ interface YamlEditorProps {
 export default function YamlEditor({ value, onChange, schema, ariaLabel, errorFocus }: YamlEditorProps) {
   const viewRef = useRef<EditorView | null>(null);
   const extensions = [
+    editorTheme, editorHighlighting,
     EditorView.contentAttributes.of({ "aria-label": ariaLabel }),
     ...(schema ? [yamlSchema(schema as never)] : []),
   ];
@@ -39,6 +41,7 @@ export default function YamlEditor({ value, onChange, schema, ariaLabel, errorFo
     <CodeMirror
       value={value}
       onChange={onChange}
+      theme="none"
       onCreateEditor={(view) => { viewRef.current = view; }}
       extensions={extensions}
       basicSetup={{ foldGutter: true, highlightActiveLine: true, searchKeymap: true }}

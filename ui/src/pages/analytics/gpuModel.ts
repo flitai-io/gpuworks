@@ -70,9 +70,10 @@ export interface GpuRow {
   /** What the row is: a card, a node or a card model. */
   title: string;
   sub: string;
-  /** The row's cards, and those of them no deployment holds. */
+  /** The row's cards, those of them nothing holds, and those compute containers hold. */
   cardCount: number;
   unassigned: number;
+  computeContainers: number;
   /** Cards in the row no longer in the inventory. */
   removed: number;
   /** The row is a deleted node's, or one of its cards. */
@@ -100,7 +101,8 @@ function rowOf(id: string, title: string, sub: string, cards: GPUCardRow[], node
     sub,
     cardCount: cards.length,
     // A card no longer in the inventory is neither held nor free now.
-    unassigned: cards.filter((c) => c.present && (c.deployments ?? []).length === 0).length,
+    unassigned: cards.filter((c) => c.present && !c.compute_container && (c.deployments ?? []).length === 0).length,
+    computeContainers: cards.filter((c) => c.compute_container).length,
     removed: cards.filter((c) => !c.present).length,
     nodeDeleted,
     utilAvg: mean(cards.map((c) => c.util_avg)),
@@ -147,6 +149,7 @@ export function groupRows(groups: GPUGroupRow[], by: GpuGroupBy, nodesLabel: (co
       sub: by === "node" ? g.models.join(" / ") : nodesLabel(g.nodes),
       cardCount: g.cards,
       unassigned: g.unassigned,
+      computeContainers: g.compute_container_cards,
       removed: 0,
       nodeDeleted: g.node_deleted,
       utilAvg: g.util_avg,

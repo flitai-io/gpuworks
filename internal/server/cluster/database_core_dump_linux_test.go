@@ -213,7 +213,12 @@ exec sleep 60`)
 	assertNoCoreFiles(t, workDir)
 
 	// Offline helper invocations go through spawnHelper and inherit Cur=0 from instruction 0.
-	if _, err := probeHelperVersion(ctx); err != nil {
+	// This one has its own deadline: a crashed process exits only once the host's
+	// core_pattern handler is done with it, and a handler that takes one crash at
+	// a time (apport) can use up the first deadline on a busy host.
+	versionCtx, cancelVersion := context.WithTimeout(t.Context(), 15*time.Second)
+	defer cancelVersion()
+	if _, err := probeHelperVersion(versionCtx); err != nil {
 		t.Fatalf("probeHelperVersion: %v", err)
 	}
 	verSoft, err := os.ReadFile(os.Getenv(HelperBinaryEnv) + ".version_soft")

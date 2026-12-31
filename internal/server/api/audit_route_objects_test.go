@@ -102,8 +102,8 @@ func TestAuditRouteTablesNameRegisteredRoutes(t *testing.T) {
 		"platform_token": "4", "plugin": "acme_sample", "plugin_override": "4",
 		"priority_class": "gold", "provider": "4", "pull_credential": "4",
 		"pull_proxy": "4", "pull_source_rule": "4", "setting": "network",
-		"slurm_cluster": "0123456789abcdef0123456789abcdef", "storage": "4", "sync_group": "4", "tenant": "4", "user": "4",
-		"ssh_key": "4", "compute_container": "cc-0123456789ab", "compute_container_shared_dir": "4", "compute_container_volume": "vol-0123456789ab",
+		"slurm_cluster": "0123456789abcdef0123456789abcdef", "storage": "4", "sync_group": "4", "tenant": "4", "terminal_session": "4", "user": "4",
+		"ssh_key": "4", "compute_container": "cc-0123456789ab", "compute_container_shared_dir": "4", "compute_container_image": "4", "compute_container_volume": "vol-0123456789ab",
 	}
 	for start, kind := range auditRouteObjects {
 		if !slices.ContainsFunc(routes, func(route [2]string) bool { return route[1] == start || strings.HasPrefix(route[1], start+"/") }) {

@@ -3,34 +3,58 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { runInNewContext } from "node:vm";
+import { execFileSync } from "node:child_process";
 import { test } from "node:test";
 import { compile } from "tailwindcss";
 import { findUnreferencedThemeKeyframes, hoistUnreferencedThemeKeyframes } from "../../scripts/zeron-app-css.mjs";
+import { JSDOM } from "jsdom";
 
 const html = readFileSync(new URL("../index.html", import.meta.url), "utf8");
 const boot = html.match(/<script>([\s\S]*?)<\/script>/)?.[1];
 assert.ok(boot);
-function initialize(values: Record<string, string>, unavailable = false) {
-  const documentElement = { dataset: {} as Record<string, string>, style: {} as Record<string, string>, classList: { toggle() {} } };
+function initialize(choice: string | null, { unavailable = false, systemDark = false, platform = "" } = {}) {
+  const classes = new Set<string>();
+  const documentElement = { dataset: {} as Record<string, string>, style: {} as Record<string, string>, classList: { toggle(name: string, on: boolean) { if (on) classes.add(name); } } };
   runInNewContext(boot!, {
     document: { documentElement },
+    matchMedia: () => ({ matches: systemDark }),
     localStorage: { getItem: (key: string) => {
       if (unavailable) throw new Error("Storage unavailable");
-      return values[key] ?? null;
+      return key === "gpuworks.theme" ? choice : key === "gpuworks.theme-default" ? platform : null;
     } },
   });
-  return documentElement;
+  return { theme: documentElement.dataset.theme, scheme: documentElement.style.colorScheme, classes: [...classes] };
 }
-test("dark preview requires explicit opt-in before application modules load", () => {
-  assert.equal(initialize({ "gpuworks.theme": "dark" }).dataset.theme, "light");
-  const dark = initialize({ "gpuworks.themePreview": "1", "gpuworks.theme": "dark" });
-  assert.equal(dark.dataset.theme, "dark");
-  assert.equal(dark.style.colorScheme, "dark");
+const LIGHT = { theme: "light", scheme: "light", classes: ["light"] };
+const DARK = { theme: "dark", scheme: "dark", classes: ["dark"] };
+test("the chosen theme is set before the application loads, with exactly one theme class", () => {
+  assert.deepEqual(initialize("dark"), DARK);
+  assert.deepEqual(initialize("light", { systemDark: true }), LIGHT);
+  assert.deepEqual(initialize("system"), LIGHT);
+  assert.deepEqual(initialize("system", { systemDark: true }), DARK);
   assert.ok(html.indexOf(boot!) < html.indexOf('type="module"'));
 });
-test("unavailable storage and invalid preferences retain the public light theme", () => {
-  assert.equal(initialize({}, true).dataset.theme, "light");
-  assert.equal(initialize({ "gpuworks.themePreview": "1", "gpuworks.theme": "invalid" }).dataset.theme, "light");
+test("first paint prefers a valid personal choice over the platform and otherwise follows its default", () => {
+  assert.deepEqual(initialize(null, { platform: "dark" }), DARK);
+  assert.deepEqual(initialize("obsolete", { platform: "system", systemDark: true }), DARK);
+  assert.deepEqual(initialize("light", { platform: "dark" }), LIGHT);
+  assert.deepEqual(initialize("system", { platform: "dark" }), LIGHT);
+  assert.deepEqual(initialize(null, { platform: "invalid", systemDark: true }), LIGHT);
+});
+test("the platform's theme colour from the last visit is set before the application loads", () => {
+  const documentElement = { dataset: {} as Record<string, string>, style: {}, classList: { toggle() {} } };
+  runInNewContext(boot!, { document: { documentElement }, matchMedia: () => ({ matches: false }), localStorage: { getItem: (key: string) => key === "gpuworks.theme-color" ? "amber" : null } });
+  assert.equal(documentElement.dataset.themeColor, "amber");
+});
+test("an obsolete cache entry cannot set a theme colour before branding loads", () => {
+  const documentElement = { dataset: {} as Record<string, string>, style: {}, classList: { toggle() {} } };
+  runInNewContext(boot!, { document: { documentElement }, localStorage: { getItem: () => "constructor" } });
+  assert.equal(documentElement.dataset.themeColor, undefined);
+});
+test("without a choice, with an unknown one or without storage the page is light, whatever the system uses", () => {
+  assert.deepEqual(initialize(null, { systemDark: true }), LIGHT);
+  assert.deepEqual(initialize("invalid", { systemDark: true }), LIGHT);
+  assert.deepEqual(initialize("dark", { unavailable: true, systemDark: true }), LIGHT);
 });
 
 // The Zeron CLI writes the CSS variables into app.css; charts read
@@ -54,15 +78,66 @@ test("app.css and the TS tokens carry the same values in both modes", () => {
 test("app.css uses no light-dark(): the console supports Chrome 121 and Firefox 123", () => {
   assert.equal(css.includes("light-dark("), false);
 });
-test("the root carries exactly one theme class, so the operating system never decides", () => {
-  for (const [values, expected] of [
-    [{ "gpuworks.themePreview": "1", "gpuworks.theme": "dark" }, ["dark"]],
-    [{}, ["light"]],
-  ] as const) {
-    const documentElement = { dataset: {} as Record<string, string>, style: {} as Record<string, string>, classList: { added: [] as string[], toggle(name: string, on: boolean) { if (on) this.added.push(name); } } };
-    runInNewContext(boot!, { document: { documentElement }, localStorage: { getItem: (key: string) => (values as Record<string, string>)[key] ?? null } });
-    assert.deepEqual(documentElement.classList.added, [...expected]);
+
+// palette.json is the one place for the console's own colours: the stylesheet is
+// generated from it, and it may only replace variables Zeron has.
+test("the console's greys are generated from palette.json and replace existing variables", async () => {
+  execFileSync(process.execPath, [new URL("../../scripts/generate-theme-palette.mjs", import.meta.url).pathname, "--check"]);
+  const { gray, chart } = JSON.parse(readFileSync(new URL("../src/theme/palette.json", import.meta.url), "utf8"));
+  for (const mode of ["light", "dark"] as const) {
+    assert.deepEqual(Object.keys({ ...gray[mode], ...chart[mode] }).filter((name) => !(name in zeronTokens[mode])), [], mode);
   }
+  const main = readFileSync(new URL("../src/main.tsx", import.meta.url), "utf8");
+  assert.ok(main.indexOf("./app.css") < main.indexOf("./theme/palette.generated.css"), "loaded after Zeron's values, so it wins");
+});
+
+// Let CSS normalise hex and both rgb() syntaxes. A translucent foreground
+// must be composited over its fill before computing relative luminance.
+const paletteDocument = new JSDOM("").window.document;
+function channels(value: string) {
+  const { style } = paletteDocument.createElement("span");
+  style.color = value;
+  const match = style.color.match(/^rgba?\((.+)\)$/);
+  assert.ok(match, `Unknown palette colour: ${value}`);
+  const [r, g, b, alpha = 1] = match[1].split(",").map(Number);
+  return { rgb: [r, g, b], alpha };
+}
+
+function contrast(text: string, fill: string) {
+  const foreground = channels(text);
+  const background = channels(fill);
+  assert.equal(background.alpha, 1, `A translucent fill needs a backing surface: ${fill}`);
+  const painted = foreground.rgb.map((v, i) => foreground.alpha * v + (1 - foreground.alpha) * background.rgb[i]);
+  const luminance = (rgb: number[]) => rgb.map(v => v / 255)
+    .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4).reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [x, y] = [luminance(painted), luminance(background.rgb)];
+  const ratio = (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+  assert.ok(Number.isFinite(ratio), `Invalid contrast: ${text} on ${fill}`);
+  return ratio;
+}
+
+test("rgb text matching its background fails contrast, including transparent text", () => {
+  assert.equal(contrast("rgb(23 26 31)", "#171a1f"), 1);
+  assert.equal(contrast("rgb(23, 26, 31)", "#171a1f"), 1);
+  assert.equal(contrast("rgb(255 255 255 / 0)", "#171a1f"), 1);
+  assert.throws(() => contrast("invalid", "#171a1f"), /Unknown palette colour/);
+});
+
+test("text and buttons are readable in every theme colour, in both themes", () => {
+  const { gray, themeColors } = JSON.parse(readFileSync(new URL("../src/theme/palette.json", import.meta.url), "utf8"));
+  const names = Object.keys(themeColors.sky.light);
+  const low: string[] = [];
+  for (const [id, color] of Object.entries<Record<"light" | "dark", Record<string, string>>>(themeColors)) for (const mode of ["light", "dark"] as const) {
+    const c = color[mode], g = gray[mode];
+    assert.deepEqual(Object.keys(c), names, `${id} ${mode} sets the same variables`);
+    const surfaces = mode === "light" ? ["#ffffff", g["surface-base"], g["surface-raised"]] : [g["surface-base"], g["surface-floating"], g["surface-raised"], g["surface-overlay"], g["surface-top"]];
+    const pairs = [[g["fg-subtle"], c["brand-soft"]], [c["fg-on-primary-action"], c["primary-action-active"]], [c["fg-on-primary-action"], c["primary-action"]], [c["fg-on-primary-action"], c["primary-action-hover"]], [c["fg-on-brand"], c.brand], ...[...surfaces, c["brand-soft"]].map((s) => [c["fg-brand"], s])];
+    for (const [text, fill] of pairs) {
+      const ratio = contrast(text, fill);
+      if (ratio < 4.5) low.push(`${id} ${mode}: ${text} on ${fill} ${ratio.toFixed(2)}`);
+    }
+  }
+  assert.deepEqual(low, []);
 });
 
 test("button loading spinner keyframes are defined once at top level outside @theme", () => {

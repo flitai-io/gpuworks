@@ -293,7 +293,7 @@ test("every top bar control has a name, and the language and notice menus open f
   const account = await within(banner).findByRole("button", { name: i18n.t("header.account", { name: "admin" }) });
   const names = within(banner).getAllByRole("button").map((button) => computeAccessibleName(button));
   assert.ok(names.every((name) => name.trim() !== ""), `unnamed top bar button among ${JSON.stringify(names)}`);
-  assert.deepEqual(names, [common.notices.title, locale.ai.title, common.language.switch, account.getAttribute("aria-label")]);
+  assert.deepEqual(names, [common.notices.title, locale.ai.title, locale.colorMode.switch, common.language.switch, account.getAttribute("aria-label")]);
   assert.ok(within(banner).queryByRole("button", { name: common.header.updateAvailable }) === null, "a failed update check says nothing");
 
   const language = within(banner).getByRole("button", { name: common.language.switch });
@@ -515,7 +515,7 @@ test("the menu shows what the manifest lets each viewer use, and the console ope
     { name: "a community administrator offered neither tenants nor accounts", role: "admin", tenant: 1, actions: adminActions, tenantsAvailable: false, accountsAvailable: false, entries: everyEntry.filter((key) => key !== "/tenants" && key !== "/accounts"), opens: "/dashboard" },
     { name: "a member", role: "user", tenant: 1, actions: memberActions, tenantsAvailable: false, accountsAvailable: false, entries: everyEntry.filter((key) => key !== "/tenants" && key !== "/accounts"), opens: "/dashboard" },
     { name: "an administrator of another tenant", role: "admin", tenant: 2, actions: tenantAdminActions, tenantsAvailable: false, accountsAvailable: true,
-      entries: ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/playground/chat", "/evaluations", "/apikeys", "/accounts"], opens: "/models" },
+      entries: ["/compute-containers", "/models", "/inference-templates", "/images", "/deployments", "/batches", "/playground/chat", "/evaluations", "/apikeys", "/accounts"], opens: "/models" },
   ]) {
     resetConsoleManifestForTest();
     serve({
@@ -572,7 +572,7 @@ test("a manifest that answers after its deadline: the console opens without it, 
       answer();
       // The answer comes: the menu keeps only what it grants ...
       await waitFor(() => assert.ok(within(menu()).queryByRole("link", { name: common.navigation.nodes }) === null, "the nodes entry goes"));
-      assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.getAttribute("href")), ["/models", "/inference-templates", "/images", "/deployments", "/batches", "/playground/chat", "/evaluations", "/apikeys", "/accounts"]);
+      assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.getAttribute("href")), ["/compute-containers", "/models", "/inference-templates", "/images", "/deployments", "/batches", "/playground/chat", "/evaluations", "/apikeys", "/accounts"]);
       // ... and a start page chosen without it moves, unless the viewer has gone on.
       await waitFor(() => assert.equal(router.state.location.pathname, followsALink ? "/batches" : "/models"));
       cleanup();
@@ -583,13 +583,13 @@ test("a manifest that answers after its deadline: the console opens without it, 
   }
 });
 
-test("a manifest that cannot be read hides no page's entry except offered ones, and the console opens on the dashboard", async () => {
+test("a manifest that cannot be read hides no page's entry but offered ones and those shown only once granted, and the console opens on the dashboard", async () => {
   const { resetConsoleManifestForTest } = await import("../src/extensions/featureAccess.ts");
   resetConsoleManifestForTest();
   serve({ "/api/v1/console/manifest": () => Response.json({ code: "SERVICE_UNAVAILABLE", error: "busy" }, { status: 503 }) });
   const router = await mountAt("/");
   await waitFor(() => assert.equal(router.state.location.pathname, "/dashboard"));
-  const keys = navGroups.flatMap((group) => group.items).filter((item) => item.key !== "/tenants" && item.key !== "/accounts").map((item) => i18n.t(item.labelKey));
+  const keys = navGroups.flatMap((group) => group.items).filter((item) => !item.action).map((item) => i18n.t(item.labelKey));
   await waitFor(() => assert.deepEqual(within(menu()).getAllByRole("link").map((link) => link.textContent), keys));
   resetConsoleManifestForTest();
 });

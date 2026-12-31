@@ -1077,4 +1077,173 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# MetaX N260 (MXN260, 64 GiB HBM, 2 cards over PCIe PHB, TP=2): W8A8 INT8
+# (compressed-tensors, metax-tech/Qwen3.8-27B-W8A8) with native MTP-3 speculative
+# decoding, ModelRunner V2 + AsyncOutput + MetaX HWQ balancing, Inductor
+# norm_quant / act_quant / qk_norm_rope fusions, opt-in W8A8 INT8 lm_head, and
+# P2P LL threshold tuning for PCIe PHB.
+# Measured on 2x MetaX N260 64 GiB (MACA 3.9.0.31, driver 3.9.25, 2026-12-28):
+# 16.76 GiB weights/card, 31.48 GiB KV cache/card (888K tokens, 6.78x @ 128K);
+# 86.4-97.8 tok/s C=1 (4K TTFT 1.41 s, 16K warm TTFT 0.42 s), 195.3 tok/s C=4,
+# 248.1 tok/s C=8, 389.2 tok/s C=16 (1K prompt); 2/2 4K/16K needle, tool-calling
+# + reasoning verified, KL=0.00000 vs default BF16 linear_attn baseline.
+- name: w8a8-vllm-metax-n260
+  display_name_zh_cn: N260 · W8A8 INT8 · 2卡 · 纯文本 · 128K · MTP-3
+  display_name_en: N260 · W8A8 INT8 · 2 GPUs · Text Only · 128K · MTP-3
+  scenario: balanced
+  engine: vllm
+  image: gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+  weights:
+    quantization: w8a8
+    sources:
+    - modelscope:
+        repo_id: metax-tech/Qwen3.8-27B-W8A8
+        revision: 9545cb00a1e1b1c08e7b0b84d84060320910f318
+  weight_bytes: 36436549622
+  runtime_weight_bytes: 35991825613
+  gpus:
+    vendor: metax
+    name: ^(?:MetaX )?(?:MX)?N260$
+  entrypoint:
+  - /opt/conda/bin/vllm
+  - serve
+  shm_bytes: 17179869184
+  memlock_unlimited: true
+  env:
+    MACA_SMALL_PAGESIZE_ENABLE: '1'
+    MACA_GRAPH_LAUNCH_MODE: '1'
+    OMP_NUM_THREADS: '4'
+    METAX_W8A8_LMHEAD: '1'
+    MCCL_P2P_LL_THRESHOLD: '524288'
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    VLLM_METAX_DISABLE_ASYNC_OUTPUT: '0'
+    VLLM_METAX_ENABLE_MRV2_HWQ_BALANCING: '1'
+  args:
+  - --trust-remote-code
+  - --dtype
+  - auto
+  - --kv-cache-dtype
+  - auto
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '32'
+  - --max-num-batched-tokens
+  - '32768'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --language-model-only
+  - --async-scheduling
+  - --enable-prefix-caching
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3}'
+  - --compilation-config
+  - '{"pass_config":{"fuse_norm_quant":true,"fuse_act_quant":true,"enable_qk_norm_rope_fusion":true}}'
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.min_memory_gib < 60:
+              return reject("requires 64 GiB MetaX N260 GPUs")
+          if gpu.count != 2 or gpu.nnodes != 1:
+              return reject("this profile targets 2 MetaX N260 GPUs on one node")
+          # Non-KV startup footprint per card: 16.76 GiB weights + CUDA graphs /
+          # activations (~26.1 GiB), leaving ~31.2 GiB for the KV pool at 0.90
+          # utilization on 64 GiB N260 (matching the measured 31.48 GiB).
+          return accept(gpu_memory_mib_per_device=27000)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# MetaX N260 (MXN260, 64 GiB HBM, 2 cards, TP=2): low-latency MTP-4 profile.
+# Measured on 2x MetaX N260 64 GiB (2026-12-28): 89.0-110.5 tok/s C=1 (ITL
+# 9.05-11.26 ms across short/4K/16K/20K/39K), 98.1 tok/s/req at C=2, 238.3 tok/s
+# at C=8, 385.6 tok/s at C=16; 256/256 (100.0%) exact greedy token parity and
+# KL=0.00000 vs baseline.
+- name: w8a8-vllm-metax-n260-latency
+  display_name_zh_cn: N260 · W8A8 INT8 · 2卡 · 纯文本 · 低延迟 128K · MTP-4
+  display_name_en: N260 · W8A8 INT8 · 2 GPUs · Text Only · Low-Latency 128K · MTP-4
+  scenario: latency
+  engine: vllm
+  image: gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:maca3.9.0-vllm0.32.0-r1
+  weights:
+    quantization: w8a8
+    sources:
+    - modelscope:
+        repo_id: metax-tech/Qwen3.8-27B-W8A8
+        revision: 9545cb00a1e1b1c08e7b0b84d84060320910f318
+  weight_bytes: 36436549622
+  runtime_weight_bytes: 35991825613
+  gpus:
+    vendor: metax
+    name: ^(?:MetaX )?(?:MX)?N260$
+  entrypoint:
+  - /opt/conda/bin/vllm
+  - serve
+  shm_bytes: 17179869184
+  memlock_unlimited: true
+  env:
+    MACA_SMALL_PAGESIZE_ENABLE: '1'
+    MACA_GRAPH_LAUNCH_MODE: '1'
+    OMP_NUM_THREADS: '4'
+    METAX_W8A8_LMHEAD: '1'
+    MCCL_P2P_LL_THRESHOLD: '524288'
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    VLLM_METAX_DISABLE_ASYNC_OUTPUT: '0'
+    VLLM_METAX_ENABLE_MRV2_HWQ_BALANCING: '1'
+  args:
+  - --trust-remote-code
+  - --dtype
+  - auto
+  - --kv-cache-dtype
+  - auto
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '16'
+  - --max-num-batched-tokens
+  - '32768'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --language-model-only
+  - --async-scheduling
+  - --enable-prefix-caching
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":4}'
+  - --compilation-config
+  - '{"pass_config":{"fuse_norm_quant":true,"fuse_act_quant":true,"enable_qk_norm_rope_fusion":true}}'
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - qwen3_coder
+  - --reasoning-parser
+  - qwen3
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.min_memory_gib < 60:
+              return reject("requires 64 GiB MetaX N260 GPUs")
+          if gpu.count != 2 or gpu.nnodes != 1:
+              return reject("this profile targets 2 MetaX N260 GPUs on one node")
+          # Non-KV startup footprint per card: 16.76 GiB weights + CUDA graphs /
+          # activations (~26.1 GiB), leaving ~31.2 GiB for the KV pool at 0.90
+          # utilization on 64 GiB N260 (matching the measured 31.48 GiB).
+          return accept(gpu_memory_mib_per_device=27000)
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 input_modalities: [text, image]

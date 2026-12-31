@@ -6,7 +6,92 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
+
+type stubComputeProcessLister struct {
+	procs []ComputeProcess
+	err   error
+	began time.Time
+	at    time.Time
+	calls int
+}
+
+func (l *stubComputeProcessLister) ComputeProcesses(ctx context.Context) ([]ComputeProcess, error) {
+	l.calls++
+	RecordResultSpan(ctx, l.began, l.at)
+	return l.procs, l.err
+}
+
+func TestReadComputeProcessesPreservesOlderParentSpan(t *testing.T) {
+	ctx, outer := WithResultTime(t.Context())
+	now := time.Now()
+	began, at := now.Add(-time.Hour), now.Add(-time.Minute)
+	RecordResultSpan(ctx, began, at)
+	list, err := ReadComputeProcesses(ctx, &stubComputeProcessLister{began: now, at: now})
+	if err != nil || !list.Began.Equal(now) || !list.At.Equal(now) || !outer.Began().Equal(began) || !outer.Oldest().Equal(at) {
+		t.Fatalf("list = %+v, error = %v, parent span = %v to %v", list, err, outer.Began(), outer.Oldest())
+	}
+}
+
+func TestReadComputeProcesses(t *testing.T) {
+	began := time.Now().Add(-time.Minute)
+	at := began.Add(3 * time.Second)
+	proc := ComputeProcess{PID: 42, Name: "python", PCIeBDF: "0000:3f:00.0"}
+	realErr := errors.New("nvidia-smi failed")
+
+	cases := []struct {
+		name    string
+		procs   []ComputeProcess
+		err     error
+		want    ProcessList
+		wantErr error
+	}{
+		{
+			name:  "complete",
+			procs: []ComputeProcess{proc},
+			want:  ProcessList{Processes: []ComputeProcess{proc}, Began: began, At: at},
+		},
+		{
+			name:  "partial with data",
+			procs: []ComputeProcess{proc},
+			err:   ErrPartialProcessList,
+			want:  ProcessList{Processes: []ComputeProcess{proc}, Partial: true, Began: began, At: at},
+		},
+		{
+			name: "partial without rows",
+			err:  ErrPartialProcessList,
+			want: ProcessList{Partial: true, Began: began, At: at},
+		},
+		{
+			name:    "real error",
+			procs:   []ComputeProcess{proc},
+			err:     realErr,
+			want:    ProcessList{},
+			wantErr: realErr,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			lister := &stubComputeProcessLister{procs: tc.procs, err: tc.err, began: began, at: at}
+			ctx, outer := WithResultTime(t.Context())
+			got, err := ReadComputeProcesses(ctx, lister)
+			if !outer.Began().Equal(tc.want.Began) || !outer.Oldest().Equal(tc.want.At) {
+				t.Fatalf("parent span = %v to %v, want %v to %v", outer.Began(), outer.Oldest(), tc.want.Began, tc.want.At)
+			}
+			if !errors.Is(err, tc.wantErr) {
+				t.Fatalf("error = %v, want %v", err, tc.wantErr)
+			}
+			if !reflect.DeepEqual(got, tc.want) {
+				t.Fatalf("result = %#v, want %#v", got, tc.want)
+			}
+			if lister.calls != 1 {
+				t.Fatalf("calls = %d, want 1", lister.calls)
+			}
+		})
+	}
+}
 
 func TestParseComputeProcesses(t *testing.T) {
 	// Real ppu-smi output from the PPU host (2026-10-10), plus a name with a

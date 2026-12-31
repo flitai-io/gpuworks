@@ -252,7 +252,7 @@ func TestRemainingUniqueIndexWritesMapSQLiteUniqueConstraint(t *testing.T) {
 			t.Fatal(err)
 		}
 		ts2 := st2.AuditedComputeContainers(audit).InTenant(DefaultTenantID)
-		vol2, err := ts2.CreateComputeContainerVolume(ccrow.Volume{UserID: u2.ID, Name: "shared-v2", StorageID: storage2.ID, LimitBytes: 1024})
+		vol2, err := ts2.CreateComputeContainerVolume(ccrow.Volume{UserID: u2.ID, Name: "shared-v2", StorageID: storage2.ID, LimitBytes: 1024}, 0)
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -279,7 +279,7 @@ func TestRemainingUniqueIndexWritesMapSQLiteUniqueConstraint(t *testing.T) {
 			return tx.Exec(`INSERT INTO compute_container_volumes (id, tenant_id, user_id, name, storage_id, node_id, limit_bytes, created_at, enforced, state) VALUES ('vol-000000000001', 1, ?, 'raced-vol', ?, 0, 1024, ?, 0, 'active')`, u.ID, storage.ID, time.Now().UTC()).Error
 		})
 		ts := st.AuditedComputeContainers(audit).InTenant(DefaultTenantID)
-		_, err = ts.CreateComputeContainerVolume(ccrow.Volume{UserID: u.ID, Name: "raced-vol", StorageID: storage.ID, LimitBytes: 1024})
+		_, err = ts.CreateComputeContainerVolume(ccrow.Volume{UserID: u.ID, Name: "raced-vol", StorageID: storage.ID, LimitBytes: 1024}, 0)
 		if !errors.Is(err, ccrow.ErrNameTaken) {
 			t.Fatalf("CreateComputeContainerVolume race = %v, want ccrow.ErrNameTaken", err)
 		}

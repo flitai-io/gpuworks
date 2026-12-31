@@ -86,8 +86,9 @@ func (s *Service) evaluateRanks(env evaluateRankEnv) bool {
 	servedName := env.servedName
 	var group netplan.Group
 	if req.NNodes > 1 {
+		dp, _ := deploy.PlacementDataParallel(eng.Name(), quick.DP, launch.TemplateResidual, userExtraArgs)
 		var err error
-		if group, err = s.ComputeGroup(rankNodes); err != nil {
+		if group, err = s.ComputeGroupForParallel(rankNodes, placement.PP, dp); err != nil {
 			env.errs.add("", err)
 			out.fieldErrors(resp, env.errs)
 			return false

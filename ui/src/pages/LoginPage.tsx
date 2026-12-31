@@ -6,6 +6,7 @@ import { zodResolver } from "@hookform/resolvers/zod";
 import { api } from "../api";
 import { APIError, apiErrorText, productMessageText } from "../apiError";
 import type { SignInOptions } from "../api";
+import ColorModeSwitcher from "../components/ColorModeSwitcher";
 import LanguageSwitcher from "../components/LanguageSwitcher";
 import ForgotPasswordHint from "../components/ForgotPasswordHint";
 import { BrandMark, useBranding, useDocumentBranding } from "../branding";
@@ -51,11 +52,11 @@ export default function LoginPage({ onLogin }: { onLogin: () => void }) {
 
   return (
     <main className="auth-page">
-      <div className="auth-language-switcher"><LanguageSwitcher /></div>
+      <div className="auth-page-controls"><ColorModeSwitcher /><LanguageSwitcher /></div>
       <div className="auth-shell">
         <section className="auth-brand-panel" aria-label={t("productInfo", { product: branding.productName })}>
           <div className="auth-brand-content">
-            <BrandMark logo={branding.logo} label={branding.productName} />
+            <BrandMark logo={branding.logo} logoDark={branding.logoDark} label={branding.productName} />
             {/* The built-in wordmark already spells the default name. */}
             {branding.productNameSet && <div className="auth-brand-name">{branding.productName}</div>}
             <div className="auth-brand-copy">{branding.loginDescription}</div>

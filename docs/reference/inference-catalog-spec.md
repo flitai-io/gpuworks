@@ -130,6 +130,25 @@ models:                       # FlatCatalog：顶层只有一个 models 列表
 | `release_date` | `YYYY-MM-DD` 且可解析 | |
 | `unsupported[]` | `gpus`（同下文选择器）+ `reason` 必填 + 可选 `quantization` | 命中时 UI 展示不可用原因 |
 
+### 按档位展示模型说明
+
+未标注的 README 始终属于整个模型。即使在线预览或导入后只有一个档位，也不把模型说明当作该档位的实测结果。
+
+需要单独展示的 README 第一行使用 `<!-- gpuworks:guides -->`。下列标记独占一行，使用档位的 `source:name` 精确指定归属。多个档位共享同一段说明时，用空格分隔。
+
+```markdown
+<!-- gpuworks:guides -->
+# Qwen
+
+<!-- gpuworks:spec upstream:plan-a upstream:plan-b -->
+TP = 2, PP = 1
+<!-- gpuworks:end -->
+```
+
+每种语言中，同一档位最多出现一次。每段必须独立完整，包含适用的负载、指标口径、脚注和引用定义。不要嵌套、留空或在示例内重复使用保留标记。内置目录测试会检查档位是否存在。
+
+本地和在线详情的模型字段保留全文。启用标记后，`specs[].guide` 按语言提供 `zh_cn` 与 `en`，空对象表示没有该档位的说明。未标注或标记无效时不返回该字段，客户端只展示模型级原文。无需根据标题、厂商或返回的档位数推断归属。
+
 ## spec 级字段
 
 | 字段 | 约束 | 说明 |

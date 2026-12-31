@@ -22,6 +22,11 @@ func (c *Client) isInsecure(host string) bool {
 	if c.Insecure != nil {
 		return c.Insecure(host)
 	}
+	return InsecureRegistry(host)
+}
+
+// InsecureRegistry is what a client without its own Insecure goes by.
+func InsecureRegistry(host string) bool {
 	return insecureRegistry(host, os.Getenv(InsecureRegistriesEnv))
 }
 

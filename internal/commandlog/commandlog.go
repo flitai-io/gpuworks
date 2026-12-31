@@ -43,8 +43,9 @@ var (
 	quotedKeyValue = regexp.MustCompile(`((?:'([^'\n]{1,64})'|"([^"\n]{1,64})")\s*:\s*)(\[[^\]\n]*\]|'[^'\n]*'|"[^"\n]*")`)
 	namedListValue = regexp.MustCompile(`(\b([A-Za-z][A-Za-z0-9_.-]{0,63})=)(\[[^\]\n]*\]|'[^'\n]*'|"[^"\n]*")`)
 	// Tokens recognisable by their own shape wherever they appear.
-	knownTokenShape = regexp.MustCompile(`\b(?:hf_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,})`)
-	scriptSecret    = regexp.MustCompile(`(?im)(?:^|[;\s])(?:export\s+)?[A-Z0-9_]*(?:TOKEN|PASSWORD|PASSWD|PASSPHRASE|SECRET|API_?KEY|ACCESS_?KEY(?:_ID)?|PRIVATE_?KEY(?:_PEM)?|SECRET_?KEY|SSH_?KEY(?:_(?:PEM|VALUE|VAL|DATA|CONTENT|CONTENTS|MATERIAL|BODY|RAW|SECRET|BLOB|B64|BASE64|ENCODED|TEXT|STR|STRING))?|CREDENTIALS?|AUTHORIZATION)\s*=`)
+	knownTokenShape  = regexp.MustCompile(`\b(?:hf_[A-Za-z0-9]{20,}|sk-[A-Za-z0-9_-]{16,}|gwp_[A-Za-z0-9_-]+)`)
+	privateKeyHeader = regexp.MustCompile(`(?i)BEGIN\s+(?:[A-Z0-9-]+\s+)?PRIVATE\s+KEY\b`)
+	scriptSecret     = regexp.MustCompile(`(?im)(?:^|[;\s])(?:export\s+)?[A-Z0-9_]*(?:TOKEN|PASSWORD|PASSWD|PASSPHRASE|SECRET|API_?KEY|ACCESS_?KEY(?:_ID)?|PRIVATE_?KEY(?:_PEM)?|SECRET_?KEY|SSH_?KEY(?:_(?:PEM|VALUE|VAL|DATA|CONTENT|CONTENTS|MATERIAL|BODY|RAW|SECRET|BLOB|B64|BASE64|ENCODED|TEXT|STR|STRING))?|CREDENTIALS?|AUTHORIZATION)\s*=`)
 )
 
 // bearerProseWords are ordinary English words that follow "bearer" in error
@@ -321,7 +322,7 @@ func forEachFlagValue(text string, flag *regexp.Regexp, fn func(string)) {
 // Most words of a launch command (a flag, a number, a path) are plain, and an
 // instance list redacts thousands of commands in one request.
 func plainWord(text string) bool {
-	return !strings.ContainsAny(text, "=: \t\n\f\r") && !strings.Contains(text, "hf_") && !strings.Contains(text, "sk-")
+	return !strings.ContainsAny(text, "=: \t\n\f\r") && !strings.Contains(text, "hf_") && !strings.Contains(text, "sk-") && !strings.Contains(text, "gwp_")
 }
 
 // redactNamed replaces the value of every "name value" pair pattern finds
@@ -464,8 +465,7 @@ func redactScript(script string, keepPrefixedVarRef bool) string {
 	// quoted values may span lines, use heredocs, or expand indirectly. Once a
 	// sensitive assignment or private-key block is present, redact the script as
 	// one value instead of pretending partial regex replacement is complete.
-	upper := strings.ToUpper(script)
-	if scriptSecret.MatchString(script) || hasJSONSecretKey(script) || strings.Contains(upper, "BEGIN PRIVATE KEY") || strings.Contains(upper, "BEGIN RSA PRIVATE KEY") {
+	if scriptSecret.MatchString(script) || hasJSONSecretKey(script) || privateKeyHeader.MatchString(script) {
 		return redactedValue
 	}
 	return redactText(script, keepPrefixedVarRef)

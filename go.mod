@@ -10,6 +10,7 @@ require (
 	github.com/itchyny/gojq v0.12.19
 	github.com/klauspost/compress v1.20.3
 	github.com/libp2p/go-yamux/v5 v5.1.0
+	github.com/pkg/sftp v1.13.13
 	go.starlark.net v0.0.0-20260828210309-6dd8f160a37f
 	golang.org/x/crypto v0.60.0
 	golang.org/x/net v0.64.0
@@ -27,6 +28,7 @@ require (
 require (
 	github.com/Rican7/retry v0.3.1 // indirect
 	github.com/google/renameio v1.0.1 // indirect
+	github.com/kr/fs v0.1.0 // indirect
 	github.com/mattn/go-sqlite3 v1.14.22 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	gopkg.in/yaml.v2 v2.4.0 // indirect

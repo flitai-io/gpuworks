@@ -193,6 +193,11 @@ func (r *sweepRig) send(t *testing.T, watch *ledgerWatch, a ledgerAuth, method, 
 	if body != "" {
 		req.Header.Set("Content-Type", "application/json")
 	}
+	if strings.HasSuffix(pattern, "/terminal") {
+		// As a browser opens one: a plain GET only asks whether it could.
+		req.Header.Set("Connection", "Upgrade")
+		req.Header.Set("Upgrade", "websocket")
+	}
 	if a.cookie != nil {
 		req.AddCookie(a.cookie)
 	}

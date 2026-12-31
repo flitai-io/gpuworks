@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 )
 
 // Entry is how the site lets users in from outside: the SSH gateway and the
@@ -20,6 +21,13 @@ type Entry interface {
 	// Ticket signs login, a console session, in to a private port: where the
 	// browser posts it, and the ticket.
 	Ticket(cc ccrow.ComputeContainer, p ccrow.Port, login string) (address, ticket string)
+	// Pools are the server's ports that declared ports are reached at, at most
+	// one pool a protocol. Ports with host names of their own need none.
+	Pools() []ccrow.EntryPool
+	// Check refuses settings of the entry this server cannot serve.
+	Check(settings serverconfig.ComputeContainers) error
+	// State is what became of the settings on this server.
+	State() dto.ComputeContainerEntryState
 }
 
 // noEntry is a site that offers no way in from outside.
@@ -34,6 +42,12 @@ func (noEntry) Port(ccrow.ComputeContainer, ccrow.Port) (address, unavailable st
 func (noEntry) Ticket(ccrow.ComputeContainer, ccrow.Port, string) (address, ticket string) {
 	return "", ""
 }
+
+func (noEntry) Pools() []ccrow.EntryPool { return nil }
+
+func (noEntry) Check(serverconfig.ComputeContainers) error { return nil }
+
+func (noEntry) State() dto.ComputeContainerEntryState { return dto.ComputeContainerEntryState{} }
 
 // names are the names the rows of one answer refer to, read in one go.
 type names struct {
@@ -71,6 +85,9 @@ func (s *Service) namesOf(list []ccrow.ComputeContainer) (names, error) {
 	byTenant := map[uint][]string{}
 	for _, cc := range list {
 		users, nodes = append(users, cc.UserID), append(nodes, cc.NodeID)
+		for _, k := range cc.Keys {
+			users = append(users, k.UserID)
+		}
 		if cc.VolumeID != "" {
 			byTenant[cc.TenantID] = append(byTenant[cc.TenantID], cc.VolumeID)
 		}
@@ -115,13 +132,22 @@ func (s *Service) queueAhead(list []ccrow.ComputeContainer) (map[string]int, err
 	if err != nil {
 		return nil, err
 	}
-	seen := map[[2]string]int{}
+	seen, sets := map[[2]string]int{}, map[string]int{}
 	for _, w := range waiting {
 		kind := [2]string{w.Want.Vendor, w.Want.Model}
-		if _, asked := out[w.ID]; asked {
-			out[w.ID] = seen[kind]
+		at, again := seen[kind], false
+		if w.Set != nil { // the members of a set are one request
+			if at, again = sets[w.Set.ID]; !again {
+				at = seen[kind]
+				sets[w.Set.ID] = at
+			}
 		}
-		seen[kind]++
+		if _, asked := out[w.ID]; asked {
+			out[w.ID] = at
+		}
+		if !again {
+			seen[kind]++
+		}
 	}
 	return out, nil
 }
@@ -131,10 +157,10 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 	out := dto.ComputeContainer{
 		ID: cc.ID, Name: cc.Name, OwnerID: cc.UserID, Owner: n.users[cc.UserID],
 		State: cc.State, Code: cc.Code, Message: cc.Message, NodeUUID: node.UUID, Node: node.Name,
-		Image: cc.Image, Template: cc.Template,
+		Image: cc.Image, Template: cc.Template, Privileged: cc.Privileged,
 		GPU:       dto.ComputeContainerGPU{Vendor: cc.Want.Vendor, Model: cc.Want.Model, Count: cc.Want.Count, Indexes: []int{}},
 		CPUMillis: cc.CPUMillis, MemoryBytes: cc.MemoryBytes,
-		Mounts: []dto.ComputeContainerMount{}, Ports: []dto.ComputeContainerPort{}, Actions: []string{},
+		Mounts: []dto.ComputeContainerMount{}, Ports: []dto.ComputeContainerPort{}, SSHKeys: []dto.ComputeContainerSSHKey{}, Actions: []string{},
 		WaitDeadline: cc.WaitDeadline, IdleSince: cc.IdleSince,
 		CreatedAt: cc.CreatedAt, StartedAt: cc.StartedAt, StoppedAt: cc.StoppedAt,
 	}
@@ -151,14 +177,24 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 	if sn := cc.Snapshot; sn.Seq > 0 {
 		out.Snapshot = &dto.ComputeContainerSnapshot{Name: sn.Name, State: sn.State, Code: sn.Code, Message: sn.Message, SizeBytes: sn.SizeBytes}
 	}
+	out.MovingTo, out.Network = cc.MovingTo, showReach(cc.Reach)
+	if cc.MovesFrom != "" {
+		out.Move = &dto.ComputeContainerMove{From: cc.MovesFrom, ComputeContainerMoveProgress: s.moves.progress(cc.ID)}
+	}
 	if at, stops := StopAt(policy, cc); stops {
 		out.IdleStopAt, out.IdleStopSoon = &at, stopsSoon(policy, at, s.Now())
 	}
 	if st, ok := s.live.get(cc.ID); ok {
 		out.SystemDiskBytes, out.Unisolated = st.SystemDiskBytes, st.Unisolated != ""
+		if cc.State == proto.ComputeContainerRunning {
+			out.ProgramExitCode, out.LimitsHidden = st.ProgramExitCode, st.LimitsHidden
+		}
 	}
-	for _, a := range Actions(c, cc) {
+	for _, a := range s.actions(c, cc) {
 		out.Actions = append(out.Actions, string(a))
+	}
+	for _, k := range cc.Keys {
+		out.SSHKeys = append(out.SSHKeys, dto.ComputeContainerSSHKey{ID: k.ID, Name: k.Name, Fingerprint: k.Fingerprint, OwnerID: k.UserID, Owner: n.users[k.UserID]})
 	}
 	out.SSHCommand, out.SSHConfig = s.Entry.SSH(cc)
 	for _, p := range cc.Ports {
@@ -169,10 +205,13 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 
 func (s *Service) showPort(policy ccrow.Policy, cc ccrow.ComputeContainer, p ccrow.Port) dto.ComputeContainerPort {
 	out := dto.ComputeContainerPort{Port: p.Port, Name: p.Name, Protocol: p.Protocol, Visibility: p.Visibility}
-	if p.Protocol == ccrow.PortHTTP && !policy.Public(p) {
-		out.Visibility = ccrow.VisibilityPrivate // also when the site turned public ports off
+	if p.Protocol == ccrow.PortHTTP {
+		out.Visibility = policy.Visibility(p)
 	}
 	address, unavailable := s.Entry.Port(cc, p)
+	if address != "" && p.Protocol == ccrow.PortTCP && policy.Visibility(p) != ccrow.VisibilityPublic {
+		address, unavailable = "", messages.ErrorComputeContainerPublicPortsOff
+	}
 	if out.Unavailable = unavailable; p.Protocol == ccrow.PortHTTP {
 		out.URL = address
 	} else {
@@ -222,8 +261,8 @@ func showVolume(n names, v ccrow.Volume) dto.ComputeContainerVolume {
 	node, storage := n.nodes[v.NodeID], n.storages[v.StorageID]
 	return dto.ComputeContainerVolume{
 		ID: v.ID, Name: v.Name, OwnerID: v.UserID, Owner: n.users[v.UserID],
-		StorageID: v.StorageID, Storage: storage.Name, Shared: storage.Shared, NodeUUID: node.UUID, Node: node.Name,
-		LimitBytes: v.LimitBytes, UsedBytes: v.UsedBytes, MeasuredAt: v.MeasuredAt, Enforced: v.Enforced,
+		StorageID: v.StorageID, Storage: storage.Name, Shared: storage.Shared, Together: together(storage.Shared, v), NodeUUID: node.UUID, Node: node.Name,
+		LimitBytes: v.LimitBytes, UsedBytes: v.UsedBytes, MeasuredAt: v.MeasuredAt, Enforced: v.HoldsLimit(), MinLimitBytes: v.MinLimitBytes(),
 		ComputeContainerID: v.ComputeContainerID, CreatedAt: v.CreatedAt,
 		State: string(v.State), PurgeAt: v.PurgeAt, Actions: volumeActions(v),
 	}

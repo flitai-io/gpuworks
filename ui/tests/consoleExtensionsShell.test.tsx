@@ -130,7 +130,7 @@ const menu = () => screen.getByRole("complementary", { name: common.header.navig
 // The frame's top bar (a page header below it is a banner too).
 const topBar = () => document.querySelector<HTMLElement>("header.app-header")!;
 const adminLinks = () => within(within(menu()).getByRole("region", { name: common.navigation.groups.admin })).getAllByRole("link");
-const builtInTabs = ["general", "access", "inference", "integrations", "pull", "sync", "updates", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
+const builtInTabs = ["general", "access", "inference", "compute-containers", "integrations", "pull", "sync", "updates", "data", "diagnostics"].map((key) => locale.settings.page.tabs[key]);
 // The settings page lists its categories in its own menu.
 const settingsNav = () => screen.queryByRole("navigation", { name: locale.settings.page.nav });
 const settingsCategories = () => { const nav = settingsNav(); return nav ? within(nav).getAllByRole("link").map((link) => link.textContent) : []; };
@@ -655,6 +655,7 @@ const mainRoutes: Record<string, string[]> = {
   "/batches": ["/api/v1/batches"], "/playground/chat": ["/api/v1/playground/models"], "/evaluations": ["/api/v1/benchmarks"],
   "/apikeys": ["/api/v1/apikeys", "/api/v1/platform-tokens"], "/logs": ["/api/v1/logs/search"], "/settings": ["/api/v1/settings"],
   "/tenants": ["/api/v1/tenants"],
+  "/compute-containers": ["/api/v1/compute-containers"],
   "/accounts": ["/api/v1/users"],
 };
 

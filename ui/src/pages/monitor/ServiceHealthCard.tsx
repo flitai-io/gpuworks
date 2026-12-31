@@ -95,7 +95,7 @@ export default function ServiceHealthCard({
                 <span
                   key={`empty-${i}`}
                   aria-hidden
-                  style={{ background: colors.borderSoft }}
+                  style={{ background: colors.track }}
                 />
               ),
             )}

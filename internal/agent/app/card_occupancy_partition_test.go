@@ -23,7 +23,7 @@ import (
 )
 
 // A card that holds only partitions of ours is read by how many processes
-// their engines keep there (readSharedCard) even when nothing foreign was
+// their engines keep there even when nothing foreign was
 // known on it: a job somebody starts on it afterwards is reported, so the
 // server can note it on the instance and count its memory
 // (proto.PartitionSafetyForeignTrackedPartitioned).
@@ -118,19 +118,11 @@ func partitionWorker(t *testing.T) int {
 	return cmd.Process.Pid
 }
 
-func TestPartitionGPUWorkersBelongToOneContainer(t *testing.T) {
+func partitionWorkerNode(t *testing.T, prober *occupiedProber, driver *partitionRootDriver) *NodeRuntime {
+	t.Helper()
 	if runtime.GOOS != "linux" {
 		t.Skip("host PID ancestry uses Linux procfs")
 	}
-	cards := twoOwnedCards()
-	prober := &occupiedProber{FixedProber: gpu.FixedProber{VendorName: "nvidia", GPUs: cards}}
-	available := false
-	driver := &partitionRootDriver{Driver: recording.New(filepath.Join(t.TempDir(), "calls")), lookup: func(_ context.Context, container string) (int, error) {
-		if container != "gpuworks-speech" || !available {
-			return 0, errors.New("container root unavailable")
-		}
-		return os.Getpid(), nil
-	}}
 	n := newNodeRuntime(slog.New(slog.DiscardHandler), driver, t.TempDir(), "", prober, nil)
 	// Install the desired binding without launching a second workload in the recording runtime.
 	setup, cancel := context.WithCancel(t.Context())
@@ -138,6 +130,22 @@ func TestPartitionGPUWorkersBelongToOneContainer(t *testing.T) {
 	n.engine.SetDesiredFull(setup, []proto.InstanceDesiredState{{
 		UUID: "speech", DesiredState: "running", GPUIndexes: []int{0}, VRAMLimitBytes: 24 << 30,
 	}})
+	return n
+}
+
+func TestPartitionGPUWorkersBelongToOneContainer(t *testing.T) {
+	cards := twoOwnedCards()
+	prober := &occupiedProber{FixedProber: gpu.FixedProber{VendorName: "nvidia", GPUs: cards}}
+	available := false
+	lookups := 0
+	driver := &partitionRootDriver{Driver: recording.New(filepath.Join(t.TempDir(), "calls")), lookup: func(_ context.Context, container string) (int, error) {
+		lookups++
+		if container != "gpuworks-speech" || !available {
+			return 0, errors.New("container root unavailable")
+		}
+		return os.Getpid(), nil
+	}}
+	n := partitionWorkerNode(t, prober, driver)
 	read := func(processes ...gpu.ComputeProcess) []proto.CardProcess {
 		prober.procs = processes
 		cards := twoOwnedCards()
@@ -147,6 +155,13 @@ func TestPartitionGPUWorkersBelongToOneContainer(t *testing.T) {
 	stage0 := gpu.ComputeProcess{PID: partitionWorker(t), PCIeBDF: cards[0].PCIeBDF, Name: "python", MemoryBytes: 8 << 30}
 	stage1 := gpu.ComputeProcess{PID: partitionWorker(t), PCIeBDF: cards[0].PCIeBDF, Name: "python", MemoryBytes: 6 << 30}
 	external := gpu.ComputeProcess{PID: os.Getppid(), PCIeBDF: cards[0].PCIeBDF, Name: "python", MemoryBytes: 1 << 30}
+	// A partial list for the node can still identify both workers on this
+	// card. Starting here avoids relying on a previous complete reading.
+	available, prober.partial = true, true
+	if got := read(stage0, stage1); len(got) != 0 || lookups == 0 {
+		t.Fatalf("fresh partial list: outside = %+v, root lookups = %d", got, lookups)
+	}
+	available, prober.partial = false, false
 	read(stage0)
 	if got := read(stage0, stage1); len(got) != 1 || got[0].PID != stage1.PID {
 		t.Fatalf("without container roots, expected the existing conservative report, got %+v", got)
@@ -164,6 +179,78 @@ func TestPartitionGPUWorkersBelongToOneContainer(t *testing.T) {
 	available = false
 	if got := read(stage0, stage1, external); len(got) != 2 {
 		t.Fatalf("lost ownership evidence: expected only one worker slot, got %+v", got)
+	}
+	// Current container roots are not evidence about a cached list.
+	previous := lookups
+	available, prober.partial = true, true
+	prober.began = time.Now().Add(-time.Minute)
+	read(stage0, stage1)
+	if lookups != previous {
+		t.Fatal("looked up current roots for a stale partial list")
+	}
+}
+
+// A partial list can prove that both children belong to the same partition.
+// The next partial list omits both and shows only an unrelated process.
+func TestConsecutivePartialListsKeepVerifiedPartitionOccupied(t *testing.T) {
+	lookups := 0
+	driver := &partitionRootDriver{Driver: recording.New(filepath.Join(t.TempDir(), "calls")), lookup: func(_ context.Context, container string) (int, error) {
+		lookups++
+		if container != "gpuworks-speech" {
+			return 0, errors.New("unknown container")
+		}
+		return os.Getpid(), nil
+	}}
+	p := sharedCardProber()
+	n := partitionWorkerNode(t, p, driver)
+	bdf := twoOwnedCards()[0].PCIeBDF
+	workers := []gpu.ComputeProcess{
+		{PID: partitionWorker(t), Name: "python", PCIeBDF: bdf, MemoryBytes: 8 << 30},
+		{PID: partitionWorker(t), Name: "python", PCIeBDF: bdf, MemoryBytes: 6 << 30},
+	}
+	p.partial, p.procs = true, workers
+	checkCharge(t, n)
+	if lookups == 0 {
+		t.Fatal("first partial list did not verify the workers")
+	}
+
+	job := gpu.ComputeProcess{PID: os.Getppid(), Name: "python", PCIeBDF: bdf, MemoryBytes: 1 << 30}
+	charge := proto.CardProcess{PID: job.PID, Name: job.Name, MemoryBytes: job.MemoryBytes}
+	p.procs = []gpu.ComputeProcess{job}
+	checkCharge(t, n, charge)
+	// A cached list can match a known worker. It cannot verify current
+	// ancestry, reduce the charge or advance the release counter.
+	before := lookups
+	p.began, p.procs = time.Now().Add(-time.Minute), workers[1:]
+	checkCharge(t, n, charge)
+	if lookups != before {
+		t.Fatal("cached list used a live root lookup")
+	}
+	p.partial, p.began, p.procs = false, time.Time{}, workers
+	for range occupancyReleaseRounds - 1 {
+		checkCharge(t, n, charge)
+	}
+	checkCharge(t, n)
+}
+
+func TestPartialRootProofSettlesOnlyObservedGuesses(t *testing.T) {
+	worker := proto.CardProcess{PID: 101, Name: "worker", MemoryBytes: 1 << 30}
+	job := proto.CardProcess{PID: 102, Name: "job", MemoryBytes: 2 << 30}
+	missing := proto.CardProcess{PID: 103, Name: "job", MemoryBytes: 3 << 30}
+	r := cardReading{slots: 1, partition: true, rows: []proto.CardProcess{worker, job, missing}}
+	prev := nextCardUsage(cardUsage{}, r, false, time.Time{})
+	r.rows, r.verified = r.rows[:2], map[int]bool{worker.PID: true}
+	next := nextCardUsage(prev, r, true, time.Time{})
+	if !next.own[processKey(worker)] || next.guessed[processKey(worker)] {
+		t.Fatal("verified worker still treated as a guess")
+	}
+	saved := occupancySnapshot(map[string]cardUsage{"card": next})["card"]
+	missing.PID = 0
+	if len(saved) != 2 || saved[0] != job || saved[1] != missing {
+		t.Fatalf("want confirmed job and anonymous missing charge, got %+v", saved)
+	}
+	if !prev.guessed[processKey(worker)] || !prev.guessed[processKey(job)] {
+		t.Fatal("verification mutated the previous round")
 	}
 }
 

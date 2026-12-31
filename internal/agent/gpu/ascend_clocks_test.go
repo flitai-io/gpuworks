@@ -26,7 +26,8 @@ func TestAscendCollectorClockIsolation(t *testing.T) {
 	old := time.Now().Add(-4 * time.Minute)
 	vendorQueries.Lock()
 	vendorQueries.binaries["npu-smi"].outwaited = true
-	vendorQueries.byKey[strings.Join([]string{"npu-smi", "info", "-t", "common", "-i", "0"}, "\x00")] = &vendorQuery{
+	key := vendorCLI{name: "npu-smi"}.cacheKey(false, "info", "-t", "common", "-i", "0")
+	vendorQueries.byKey[key] = &vendorQuery{
 		okOut: "NPU ID : 0\nAicore curFreq(MHZ) : 200", okAt: old, okBegan: old,
 	}
 	vendorQueries.Unlock()

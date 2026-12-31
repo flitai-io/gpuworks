@@ -48,6 +48,8 @@ var doctorCheckStage = map[string]string{
 	proto.DoctorCheckMacOSVersion:          stageHost,
 	proto.DoctorCheckMacOSSleep:            stageHost,
 	proto.DoctorCheckUCXNetlink:            stageHost,
+	proto.DoctorCheckDockerSubnets:         stageHost,
+	proto.DoctorCheckLXCFS:                 stageHost,
 	proto.DoctorCheckRuntimeAvailable:      stageRuntimes,
 	proto.DoctorCheckRuntimeProvision:      stageRuntimes,
 	proto.DoctorCheckRuntimeStateAccess:    stageRuntimes,

@@ -24,7 +24,7 @@ const (
 	forCookie = "cookie"
 )
 
-// Keys seals the tickets that sign a browser in to a private port and the
+// Keys seals the tickets that sign a browser in to a guarded port and the
 // cookies it gets for them. Every member of a cluster derives the same key, so
 // any of them opens what another sealed, and nothing is stored.
 type Keys struct {
@@ -32,11 +32,25 @@ type Keys struct {
 	now  func() time.Time
 }
 
-// grant is what is sealed: a login's way into one port.
+// pass is what lets a browser in to a guarded port: a console login, or having
+// known the password, whose hash has the fingerprint Password.
+type pass struct {
+	Login    string `json:"l,omitempty"`
+	Password string `json:"w,omitempty"`
+}
+
+// fingerprint tells one password hash from the next, so that a new password
+// ends what the old one let in. Hashes are salted: it says nothing of either.
+func fingerprint(hash string) string {
+	sum := sha256.Sum256([]byte(hash))
+	return base64.RawURLEncoding.EncodeToString(sum[:16])
+}
+
+// grant is what is sealed: a way into one port.
 type grant struct {
 	Target
-	Login   string `json:"l"`
-	Expires int64  `json:"e"`
+	pass
+	Expires int64 `json:"e"`
 	// Nonce tells tickets apart, so that each is taken once.
 	Nonce string `json:"n"`
 }
@@ -52,7 +66,7 @@ func NewKeys(master string) *Keys {
 
 // Ticket signs login, the caller's console session, in to t once and soon.
 func (k *Keys) Ticket(t Target, login string) string {
-	return k.seal(forTicket, grant{Target: t, Login: login, Nonce: rand.Text()}, ticketLife)
+	return k.seal(forTicket, grant{Target: t, pass: pass{Login: login}, Nonce: rand.Text()}, ticketLife)
 }
 
 func (k *Keys) seal(purpose string, g grant, life time.Duration) string {

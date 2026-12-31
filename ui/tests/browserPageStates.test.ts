@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 // @ts-expect-error Browser harness module has no TypeScript declaration.
-import { states } from "./browser/page-states.mjs";
+import { missedPopups, states } from "./browser/page-states.mjs";
 
 test("browser walker yields a full-page detail before returning to the parent", async t => {
   t.mock.timers.enable({ apis: ["Date"], now: 1 });
@@ -44,4 +44,16 @@ test("browser walker opens a page's first two expandable rows one at a time and 
   ]);
   assert.deepEqual(open, [false, false, false]);
   assert.match(asked, /:not\(\[aria-haspopup\]\)/, "a row's menu button is not an expandable row");
+});
+
+test("popup coverage needs both a panel and rows only when there were triggers", () => {
+  assert.equal(missedPopups({ triggers: 0, popups: 0, rows: 0 }), false);
+  assert.equal(missedPopups({ triggers: 1, popups: 0, rows: 0 }), true);
+  assert.equal(missedPopups({ triggers: 1, popups: 1, rows: 0 }), true);
+  assert.equal(missedPopups({ triggers: 1, popups: 1, rows: 2 }), false);
+});
+
+test("deployment popup coverage cannot disappear even if no trigger matches", () => {
+  assert.equal(missedPopups({ triggers: 0, popups: 0, rows: 0 }, "/deploy"), true);
+  assert.equal(missedPopups({ triggers: 1, popups: 1, rows: 1 }, "/deploy"), false);
 });

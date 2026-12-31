@@ -20,15 +20,18 @@ import (
 	"context"
 	"log/slog"
 	"net"
+	"reflect"
 	"sort"
 	"sync"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/ccnet"
 	"gpuworks.ai/gpuworks/internal/agent/imagepull"
+	"gpuworks.ai/gpuworks/internal/agent/lxcfs"
 	"gpuworks.ai/gpuworks/internal/agent/netnsdial"
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
 	"gpuworks.ai/gpuworks/internal/agent/storagefiles"
+	"gpuworks.ai/gpuworks/internal/agent/volumedisk"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -42,15 +45,30 @@ const (
 // ContainerName is the container of compute container id.
 func ContainerName(id string) string { return proto.ComputeContainerPrefix + id }
 
-// ImagePuller walks an image's pull candidates until one works
-// (*imagepull.Puller, the node's one puller).
+// ImagePuller walks an image's pull candidates until one works, and pushes
+// images (*imagepull.Puller, the node's one puller).
 type ImagePuller interface {
+	Push(ctx context.Context, driver runtime.Driver, ref, target string) error
 	Walk(ctx context.Context, driver runtime.Driver, cands []proto.ImagePullCandidate, opts imagepull.Options, h imagepull.Hooks) (imagepull.Result, error)
+	// Program asks a registry what an image runs by itself.
+	Program(ctx context.Context, driver runtime.Driver, cands []proto.ImagePullCandidate) (entrypoint, cmd []string, err error)
 }
 
 // Quota puts a project quota on a directory (xfsquota.Tool).
 type Quota interface {
 	Apply(dir string, project uint32, limit int64) error
+}
+
+// Disks holds a data volume's files in a disk image (volumedisk.Tool).
+type Disks interface {
+	// Attach makes the disk in the file image available at the directory
+	// mount, making or growing it to size bytes.
+	Attach(ctx context.Context, image, mount string, size int64) error
+	Attached(mount string) (bool, error)
+	Used(mount string) (int64, error)
+	Detach(ctx context.Context, mount string) error
+	// Release lets another node attach a detached disk.
+	Release(image string) error
 }
 
 // Config wires a Manager to the node. Only Driver is required.
@@ -91,12 +109,27 @@ type Config struct {
 	// Dial connects inside a container's network namespace; nil is
 	// netnsdial.Dial.
 	Dial func(ctx context.Context, pid, port int, verify netnsdial.Verify) (net.Conn, error)
-	// Quota applies the data volume's limit; nil is the host's xfs_quota.
+	// ShowLimits makes the container of process pid see its own CPU and memory
+	// where programs look for the machine's, asked each time the container is
+	// looked at; verify says whether pid is still the container's. It returns
+	// which of them the container sees. nil is lxcfs.Viewer's.
+	ShowLimits func(pid int, verify func() error) (lxcfs.Shown, error)
+	// Executable is the agent's own, which runs in every container (package
+	// ccguest); empty is this process's.
+	Executable string
+	// ProcRoot is the host's /proc, the default when empty.
+	ProcRoot string
+	// HostRoot is the host's file system, "/" when empty.
+	HostRoot string
+	// Quota limits data volumes that are directories, Disks makes those that
+	// are disk images; nil are the host's own (xfsquota.Tool, volumedisk.Tool).
 	Quota Quota
+	Disks Disks
 
 	// Timings; zero selects the defaults below.
 	Poll         time.Duration // how often a container is looked at
 	Backoff      time.Duration // wait before retrying a step that did not finish
+	ModelWait    time.Duration // for a model whose directory is not there yet
 	StatsEvery   time.Duration // between two CPU and memory samples
 	FilterEvery  time.Duration // between two applications of the packet filter
 	MeasureEvery time.Duration // between two disk measurements of a compute container
@@ -107,6 +140,7 @@ type Config struct {
 const (
 	DefaultPoll         = 5 * time.Second
 	DefaultBackoff      = 10 * time.Second
+	DefaultModelWait    = 5 * time.Minute
 	DefaultStatsEvery   = time.Minute
 	DefaultFilterEvery  = time.Minute
 	DefaultMeasureEvery = 10 * time.Minute
@@ -131,7 +165,10 @@ type Manager struct {
 	net     netKeeper
 	access  sync.Mutex // one writer of the access directories at a time
 	measure measurer
-	volumes volumeEraser
+	volumes volumeHolds
+	copies  volumeCopies
+	pushes  imagePushes
+	guest   guestProgram
 }
 
 // New returns a Manager; Close stops it.
@@ -143,6 +180,7 @@ func New(cfg Config) *Manager {
 	}
 	def(&cfg.Poll, DefaultPoll)
 	def(&cfg.Backoff, DefaultBackoff)
+	def(&cfg.ModelWait, DefaultModelWait)
 	def(&cfg.StatsEvery, DefaultStatsEvery)
 	def(&cfg.FilterEvery, DefaultFilterEvery)
 	def(&cfg.MeasureEvery, DefaultMeasureEvery)
@@ -165,14 +203,30 @@ func New(cfg Config) *Manager {
 	if cfg.Dial == nil {
 		cfg.Dial = netnsdial.Dial
 	}
+	if cfg.ShowLimits == nil {
+		cfg.ShowLimits = new(lxcfs.Viewer).Show
+	}
 	if cfg.Quota == nil {
 		cfg.Quota = hostQuota()
+	}
+	if cfg.Disks == nil {
+		cfg.Disks = volumedisk.Tool{}
 	}
 	if cfg.Privileged == nil {
 		cfg.Privileged = hostPrivileged
 	}
+	if cfg.Executable == "" {
+		cfg.Executable = "/proc/self/exe" // also after an upgrade replaced the file
+	}
+	if cfg.HostRoot == "" {
+		cfg.HostRoot = "/"
+	}
+	if cfg.ProcRoot == "" {
+		cfg.ProcRoot = "/proc"
+	}
 	m := &Manager{cfg: cfg, log: cfg.Log, workers: map[string]*worker{}, leaving: map[string]<-chan struct{}{}}
 	m.ctx, m.cancel = context.WithCancel(context.Background())
+	m.guest.executable, m.guest.dir = cfg.Executable, m.stateDir
 	m.net.kick = make(chan struct{}, 1)
 	m.wg.Add(2)
 	go func() { defer m.wg.Done(); m.keepFilter() }()
@@ -284,6 +338,9 @@ func (m *Manager) upsertLocked(spec proto.ComputeContainer) {
 	}
 	snapshot := snapshotSeq(old.Snapshot) != snapshotSeq(spec.Snapshot)
 	w.spec, w.known = spec, true
+	if !reflect.DeepEqual(old.Reach, spec.Reach) || !reflect.DeepEqual(old.HostNetwork, spec.HostNetwork) {
+		m.net.changed()
+	}
 	if lifecycle {
 		w.fresh = true
 		if old.Generation != spec.Generation || spec.Desired == proto.ComputeContainerDesiredDeleted {

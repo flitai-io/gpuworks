@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -28,7 +29,7 @@ func TestLocateNVIDIASMIPrefersTheHostsOwnPATH(t *testing.T) {
 	if err != nil || loc.path != "/usr/bin/nvidia-smi" || loc.root != "" || loc.inContainer {
 		t.Fatalf("locateNVIDIASMI = %+v, %v", loc, err)
 	}
-	cmd := nvidiaSMICommand(context.Background(), "-L")
+	cmd := nvidiaSMICommand(context.Background(), nil, "-L")
 	if got := strings.Join(cmd.Args, " "); got != "nsenter -t 1 -m -- /usr/bin/nvidia-smi -L" {
 		t.Fatalf("command = %s", got)
 	}
@@ -52,7 +53,7 @@ func TestLocateNVIDIASMIFallsBackToTheDriverContainerRoot(t *testing.T) {
 	if err != nil || loc.path != "/usr/bin/nvidia-smi" || loc.root != nvidiaDriverContainerRoot || loc.inContainer {
 		t.Fatalf("locateNVIDIASMI = %+v, %v", loc, err)
 	}
-	cmd := nvidiaSMICommand(context.Background(), "-L")
+	cmd := nvidiaSMICommand(context.Background(), nil, "-L")
 	if got := strings.Join(cmd.Args, " "); got != "nsenter -t 1 -m -- chroot /run/nvidia/driver /usr/bin/nvidia-smi -L" {
 		t.Fatalf("command = %s", got)
 	}
@@ -70,7 +71,7 @@ func TestLocateNVIDIASMIFallsBackToTheAgentsOwnPATH(t *testing.T) {
 	if err != nil || loc.path != want || loc.root != "" || !loc.inContainer {
 		t.Fatalf("locateNVIDIASMI = %+v, %v, want path=%s inContainer", loc, err, want)
 	}
-	cmd := nvidiaSMICommand(context.Background(), "-L")
+	cmd := nvidiaSMICommand(context.Background(), nil, "-L")
 	if got := strings.Join(cmd.Args, " "); got != want+" -L" {
 		t.Fatalf("command = %s, want a plain exec of the agent's own copy", got)
 	}
@@ -101,4 +102,55 @@ func TestLookCLINVIDIASMIUsesTheSameThreeTierSearch(t *testing.T) {
 	if err != nil || path != "/usr/bin/nvidia-smi" {
 		t.Fatalf("lookCLI(nvidia-smi) = %q, %v", path, err)
 	}
+}
+
+func TestNVIDIASMICommandEnvKeepsTheLocatedLayout(t *testing.T) {
+	const override = "LD_LIBRARY_PATH=/host/lib dir"
+
+	t.Run("host PATH", func(t *testing.T) {
+		t.Setenv("LD_LIBRARY_PATH", "agent libraries")
+		withHostRoot(t, "/usr/bin/nvidia-smi", "/bin/env")
+		cmd := cliCommandEnv(context.Background(), []string{override}, "nvidia-smi", "-L")
+		want := []string{"nsenter", "-t", "1", "-m", "--", "/bin/env", override, "/usr/bin/nvidia-smi", "-L"}
+		if !slices.Equal(cmd.Args, want) {
+			t.Fatalf("args = %q, want %q", cmd.Args, want)
+		}
+		if slices.Contains(cmd.Environ(), override) {
+			t.Fatal("nvidia-smi environment leaked into nsenter")
+		}
+	})
+
+	t.Run("GPU Operator driver root", func(t *testing.T) {
+		t.Setenv("LD_LIBRARY_PATH", "agent libraries")
+		root := withHostRoot(t)
+		driver := filepath.Join(root, nvidiaDriverContainerRoot, "usr/bin/nvidia-smi")
+		if err := os.MkdirAll(filepath.Dir(driver), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(driver, nil, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		cmd := cliCommandEnv(context.Background(), []string{override}, "nvidia-smi", "-L")
+		want := []string{"nsenter", "-t", "1", "-m", "--", "chroot", nvidiaDriverContainerRoot, "env", override, "/usr/bin/nvidia-smi", "-L"}
+		if !slices.Equal(cmd.Args, want) {
+			t.Fatalf("args = %q, want %q", cmd.Args, want)
+		}
+		if slices.Contains(cmd.Environ(), override) {
+			t.Fatal("nvidia-smi environment leaked into chroot's parent")
+		}
+	})
+
+	t.Run("agent container injection", func(t *testing.T) {
+		withHostRoot(t)
+		dir := fakeCLI(t, "nvidia-smi", "echo injected\n")
+		wantPath := filepath.Join(dir, "nvidia-smi")
+		cmd := cliCommandEnv(context.Background(), []string{override}, "nvidia-smi", "-L")
+		want := []string{wantPath, "-L"}
+		if !slices.Equal(cmd.Args, want) {
+			t.Fatalf("args = %q, want %q", cmd.Args, want)
+		}
+		if !slices.Contains(cmd.Environ(), override) {
+			t.Fatal("injected nvidia-smi did not receive its environment")
+		}
+	})
 }

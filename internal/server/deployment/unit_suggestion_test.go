@@ -1,6 +1,7 @@
 package deployment
 
 import (
+	"errors"
 	"fmt"
 	"reflect"
 	"slices"
@@ -277,6 +278,32 @@ func TestProposeUnitUnreadable(t *testing.T) {
 			f.wantCalls(t, steps[:count]...)
 		})
 	}
+
+	// For a non-default tenant, a trial error that spells fleet params is scrubbed
+	// through tenantRefusal rather than leaking host netdevs or raw error text.
+	t.Run("trial error scrubbed for non-default tenant", func(t *testing.T) {
+		f := newSuggestionFake(2)
+		f.dep.TenantID = store.TenantID(2)
+		f.errs["trial"] = messages.NewProductError(
+			messages.ErrorRankTransportEnvInvalid,
+			`rank 0 on node-c: BKCL_RDMA_NICS names "ens1f0" outside selected rails (enp8s0f0, enp8s0f1)`,
+			map[string]any{"node": "node-c", "env": "BKCL_RDMA_NICS", "netdev": "ens1f0", "available": "enp8s0f0, enp8s0f1"},
+		)
+		proposal, err := f.propose(t)
+		if proposal != nil {
+			t.Fatalf("proposed %+v", proposal)
+		}
+		var product *messages.ProductError
+		if !errors.As(err, &product) || product.Code() != messages.ErrorRankTransportEnvInvalid {
+			t.Fatalf("err = %v, want %s", err, messages.ErrorRankTransportEnvInvalid)
+		}
+		if _, leaked := product.Params()["available"]; leaked {
+			t.Fatalf("leaked available param: %+v", product.Params())
+		}
+		if product.Error() != tenantRefusalText {
+			t.Fatalf("text = %q, want %q", product.Error(), tenantRefusalText)
+		}
+	})
 }
 
 // sharedNetwork answers whether nodes share a network, and nothing else.

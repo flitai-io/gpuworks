@@ -33,7 +33,9 @@ func TestRequestedAuditObjects(t *testing.T) {
 		auditObjectComputeContainer:  {[]string{"cc-0123456789ab"}, []string{"train", "cc-0123", "vol-0123456789ab"}},
 		auditObjectVolume:            {[]string{"vol-0123456789ab"}, []string{"data", "cc-0123456789ab"}},
 		auditObjectSSHKey:            {[]string{"4"}, []string{"ssh-ed25519"}},
+		auditObjectSavedImage:        {[]string{"12"}, []string{"mine"}},
 		auditObjectSharedDir:         {[]string{"4"}, []string{"datasets"}},
+		auditObjectTerminalSession:   {[]string{"4"}, []string{"sess-1"}},
 		auditObjectEvent:             {nil, []string{"1"}},
 		"gadget":                     {nil, []string{"1"}},
 	} {

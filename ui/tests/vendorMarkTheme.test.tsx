@@ -34,3 +34,10 @@ test("VendorMarkImage keeps the caller's sizing and draws nothing for a vendor w
 test("every mapped mark declares an ink tone", () => {
   assert.deepEqual(Object.keys(VENDOR_LOGO_INK).sort(), Object.keys(VENDOR_ASSETS).sort());
 });
+
+test("drawn vendor marks separate the letter ink from the category ring", () => {
+  const { container } = render(<I18nextProvider i18n={i18n}><VendorLogo vendor="iluvatar" /><VendorLogo vendor="unknown" /></I18nextProvider>);
+  const marks = [...container.querySelectorAll("svg")];
+  assert.deepEqual(marks.map(svg => svg.querySelector("path")?.getAttribute("stroke")), ["var(--chart-1)", "var(--neutral)"]);
+  assert.deepEqual(marks.map(svg => svg.querySelector("text")?.getAttribute("fill")), ["var(--fg-default)", "var(--fg-default)"]);
+});

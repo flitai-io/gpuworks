@@ -1,3 +1,5 @@
+import type { ColorPreference } from "../theme/colorMode";
+
 // ServerListen is the control plane's listen configuration (server.yaml).
 // Agent and gateway are empty when they inherit the console addresses.
 export interface ServerListen {
@@ -26,6 +28,18 @@ export interface Branding {
   login_description: string;
   /** Base64 data: URL (PNG, JPEG, WebP or SVG), or "" for the built-in mark. */
   logo: string;
+  /** Optional dark artwork. Empty uses the original logo in both modes. */
+  logo_dark: string;
+  /** One of theme_colors, or "" for the default. */
+  theme_color: string;
+  /** Platform default for browsers without a personal preference. */
+  theme_mode: "" | "dark" | "system";
+}
+
+/** Read-only choices from GET /branding/options, the default first. */
+export interface BrandingOptions {
+  theme_colors: string[];
+  theme_modes: ColorPreference[];
 }
 
 export interface SecuritySettings {
@@ -41,6 +55,14 @@ export interface SecuritySettings {
    * 0129); off by default. The server judges which options that covers.
    */
   container_host_access: boolean;
+  /** Read-only server.yaml ceiling: when false, container_host_access cannot be enabled via the console. */
+  allow_container_host_access?: boolean;
+  /** Read-only server.yaml ceiling for Web Terminal targets ("host", "container", or "off"). */
+  webterm_max_mode?: "off" | "container" | "host";
+  /** Read-only server.yaml policy for console upgrades ("signed_only", "off", or "all"). */
+  console_upgrade?: "off" | "signed_only" | "all";
+  /** Platform step-up authentication requirement for high-risk actions. */
+  step_up_mode?: "off" | "password" | "totp" | "password_and_totp";
 }
 
 export interface ServerListenUpdate {

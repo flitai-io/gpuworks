@@ -125,7 +125,7 @@ func TestSystemAuditSources(t *testing.T) {
 // is the one whose kind differs from its entity: what is done to the record is
 // the platform's.
 var auditObjectEntities = map[string]string{
-	auditObjectComputeContainer: "ComputeContainer", auditObjectVolume: "ComputeContainerVolume", auditObjectSSHKey: "UserSSHKey",
+	auditObjectComputeContainer: "ComputeContainer", auditObjectVolume: "ComputeContainerVolume", auditObjectSavedImage: "ComputeContainerImage", auditObjectSSHKey: "UserSSHKey",
 	auditObjectSharedDir: "ComputeContainerSharedDir",
 	auditObjectUser:      "User", auditObjectPlatformToken: "PlatformToken", auditObjectAPIKey: "APIKey", auditObjectDeployment: "Deployment",
 	auditObjectInstance: "Instance", auditObjectBatch: "Batch", auditObjectBatchFile: "BatchFile", auditObjectBenchmark: "BenchmarkRun",

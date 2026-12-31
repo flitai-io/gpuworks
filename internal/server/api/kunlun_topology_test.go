@@ -206,13 +206,25 @@ func TestKunlunRanksReportTheirOwnSleepRefusal(t *testing.T) {
 		t.Fatalf("eligible nodes = %+v, want both ranks refused", result.EligibleNodes)
 	}
 
-	// For a homogeneous Kunlun group the first rank with a missing NIC is
-	// now the leader. Exercise both endpoints with the same launch.
+	// Without an explicit BKCL_RDMA_NICS override, the resolved host-RDMA
+	// rails populate each rank automatically so evaluate and create succeed.
 	h := &apiHandlers{d: Deps{Store: st}}
 	body = strings.Replace(body, `"sleepable":true`, `"sleepable":false`, 1)
+	autoCode, autoResult, autoRaw := evaluateKunlunRanks(t, st, body)
+	if autoCode != http.StatusOK || !autoResult.OK || len(autoResult.RankCommands) != 2 {
+		t.Fatalf("auto rail evaluate: %d %.800s", autoCode, autoRaw)
+	}
+	for rank, cmd := range autoResult.RankCommands {
+		if cmd.Env["BKCL_RDMA_NICS"] != "rdma0" {
+			t.Fatalf("rank %d BKCL_RDMA_NICS = %q, want rdma0", rank, cmd.Env["BKCL_RDMA_NICS"])
+		}
+	}
+
+	// Clearing BKCL_RDMA_NICS explicitly still fails both endpoints on the leader.
+	cleared := strings.Replace(body, `"sleepable":false`, `"sleepable":false,"container_overrides":{"env_unset":["BKCL_RDMA_NICS"]}`, 1)
 	for _, endpoint := range []string{"/api/v1/evaluate", "/api/v1/deployments"} {
 		rec := httptest.NewRecorder()
-		req := httptest.NewRequest(http.MethodPost, endpoint, strings.NewReader(body))
+		req := httptest.NewRequest(http.MethodPost, endpoint, strings.NewReader(cleared))
 		if endpoint == "/api/v1/evaluate" {
 			h.evaluate(rec, req)
 			var result dto.EvaluateResponse

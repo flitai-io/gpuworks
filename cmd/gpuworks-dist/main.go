@@ -35,6 +35,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 	switch args[0] {
 	case "assemble":
 		err = assembleCommand(args[1:], stdout)
+	case "sign-archives":
+		err = signArchivesCommand(args[1:], stdout)
 	case "release-id":
 		err = releaseIDCommand(args[1:], stdout)
 	case "adopt":
@@ -74,6 +76,7 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 
 const usage = `usage:
   gpuworks-dist assemble -channel nightly -dist DIR -out DIR [-commit SHA] [-built-at TIME] [-edition NAME] [-prefix NAME]
+  gpuworks-dist sign-archives -dist DIR [-built-at TIME] [-edition NAME] [-prefix NAME]
   gpuworks-dist release-id -dist DIR [-prefix NAME]
   gpuworks-dist adopt -dir DIR -release-id ID [-prefix NAME]   (prints the archives' build time)
   gpuworks-dist verify -channel nightly -source URL [-source URL ...] [-release-id ID] [-index FILE] [-full] [-edition NAME]

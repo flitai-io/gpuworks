@@ -6,19 +6,17 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"strconv"
 	"sync"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
-	"gpuworks.ai/gpuworks/internal/server/sshkeys"
 )
 
 const (
 	eventBuffer = 256
-	passEvery   = 15 * time.Second // the queue, pushes that failed, volumes' files
+	passEvery   = 15 * time.Second // the queue, pushes that failed, volumes' and images' files
 	// claimEvery bounds how often changes make the queue be gone through: a
 	// fleet's reports come by the hundred.
 	claimEvery = time.Second
@@ -33,7 +31,7 @@ const (
 )
 
 // topics are what Run hears of.
-var topics = []string{ccrow.Topic, ccrow.TopicDesired, sshkeys.Topic}
+var topics = []string{ccrow.Topic, ccrow.TopicDesired}
 
 // Run moves compute containers on by themselves until ctx ends: it sends changes to
 // nodes, gives cards that came free to whoever waits, and stops the idle. On
@@ -42,49 +40,64 @@ var topics = []string{ccrow.Topic, ccrow.TopicDesired, sshkeys.Topic}
 func (s *Service) Run(ctx context.Context, b *bus.Bus) {
 	sub := b.Subscribe(eventBuffer, topics...)
 	defer sub.Close()
-	var volumes sync.WaitGroup
-	defer volumes.Wait()
-	volumes.Go(func() { s.keepVolumeFiles(ctx, b) })
+	var files sync.WaitGroup
+	defer files.Wait()
+	files.Go(func() { s.keepFiles(ctx, b, "move the files of data volumes", s.settleVolumes) })
+	files.Go(func() {
+		s.keepFiles(ctx, b, "move compute containers", func(ctx context.Context) error { return s.startMoves(ctx, &files) })
+	})
+	files.Go(func() { s.keepFiles(ctx, b, "remove deleted saved images", s.removeImages) })
+	files.Go(func() { s.keepFiles(ctx, b, "push saved images", s.pushImages) })
 	pass, idle := time.NewTicker(passEvery), time.NewTicker(idleEvery)
 	defer pass.Stop()
 	defer idle.Stop()
-	unsent := map[string]bool{}
-	send := func(id string) {
-		delete(unsent, id)
-		if err := s.push(id); err != nil {
-			unsent[id] = true
-			s.warn(ctx, "send a compute container to its node", err, "compute_container", id)
+	unsent, changed := map[string]bool{}, map[string]bool{}
+	// The members of a set change together: read once for all of them.
+	send := func(ids map[string]bool) {
+		seen := map[string]*peers{}
+		for _, id := range slices.Sorted(maps.Keys(ids)) {
+			delete(ids, id)
+			delete(unsent, id)
+			if err := s.push(id, seen); err != nil {
+				unsent[id] = true
+				s.warn(ctx, "send a compute container to its node", err, "compute_container", id)
+			}
 		}
 	}
 	claim := time.NewTicker(claimEvery)
 	defer claim.Stop()
-	var keys keySync
-	s.administratorsChanged(ctx, &keys)
-	var denied []string
+	var denied *proto.ComputeContainerNetwork
 	s.networksChanged(ctx, &denied)
 	freed := true // cards or entry ports may have come free since the last pass
 	var requeued time.Time
+	hear := func(ev bus.Event) {
+		switch {
+		case ev.Topic == ccrow.TopicDesired:
+			changed[ev.Key] = true
+		case ev.Reason == ccrow.ChangeDeleted:
+			delete(unsent, ev.Key)
+			s.live.Forget(ev.Key)
+			freed = true
+		default:
+			freed = true
+		}
+	}
 	for {
 		select {
 		case <-ctx.Done():
 			return
 		case ev, ok := <-sub.C():
-			switch {
-			case !ok:
-				return
-			case ev.Topic == ccrow.TopicDesired:
-				send(ev.Key)
-			case ev.Topic == sshkeys.Topic:
-				if user, err := strconv.ParseUint(ev.Key, 10, 64); err == nil {
-					s.userChanged(ctx, ev.Tenant, uint(user))
+			for heard := 1; ok; heard++ {
+				hear(ev)
+				if heard == eventBuffer || len(sub.C()) == 0 {
+					break
 				}
-			case ev.Reason == ccrow.ChangeDeleted:
-				delete(unsent, ev.Key)
-				s.live.Forget(ev.Key)
-				freed = true
-			default:
-				freed = true
+				ev, ok = <-sub.C()
 			}
+			if !ok {
+				return
+			}
+			send(changed)
 		case <-claim.C:
 			if freed {
 				freed = false
@@ -94,13 +107,11 @@ func (s *Service) Run(ctx context.Context, b *bus.Bus) {
 				}
 				s.claimWaiting(ctx, all)
 				s.assignEntryPorts(ctx)
+				s.networksChanged(ctx, &denied)
 			}
 		case <-pass.C:
-			for id := range unsent {
-				send(id)
-			}
+			send(maps.Clone(unsent))
 			freed = true // inference may have given cards back
-			s.administratorsChanged(ctx, &keys)
 			s.networksChanged(ctx, &denied)
 		case <-idle.C:
 			s.sweepIdle(ctx)
@@ -127,14 +138,18 @@ func (s *Service) claimWaiting(ctx context.Context, all bool) {
 	pass := s.WithStore(&passStore{Store: s.Store}, s.InTenant)
 	claims := map[string]ccrow.Claim{}
 	var asked []ccrow.ComputeContainer
+	ended := map[string]bool{} // sets
 	for _, cc := range waiting {
 		if ctx.Err() != nil {
 			return
 		}
 		if cc.WaitDeadline != nil && !s.Now().Before(*cc.WaitDeadline) {
-			_, err := s.InTenant(cc.TenantID).StopComputeContainer(cc.ID, proto.ErrorComputeContainerWaitTimeout, "the GPUs asked for did not come free in time")
+			err := s.endWait(cc, ended)
 			s.warn(ctx, "end a compute container's wait", err, "compute_container", cc.ID)
 			continue
+		}
+		if cc.Set != nil {
+			continue // its module claims for all members
 		}
 		claim, ok, err := pass.waitingClaim(ctx, policy, cc, all)
 		s.warn(ctx, "plan the claim of a waiting compute container", err, "compute_container", cc.ID)
@@ -155,14 +170,41 @@ func (s *Service) claimWaiting(ctx context.Context, all bool) {
 	}
 }
 
+// endWait stops cc, whose deadline is over. A set that waits as a whole stops as
+// one, those in ended have already; members that run while cc waits go on.
+func (s *Service) endWait(cc ccrow.ComputeContainer, ended map[string]bool) error {
+	const why = "the GPUs asked for did not come free in time"
+	t := s.InTenant(cc.TenantID)
+	whole := false
+	if cc.Set != nil {
+		sets, err := s.Store.SetMembersAcrossTenants([]string{cc.Set.ID})
+		if err != nil {
+			return err
+		}
+		whole = !slices.ContainsFunc(sets[cc.Set.ID], func(m ccrow.ComputeContainer) bool { return m.State != proto.ComputeContainerWaiting })
+	}
+	if cc.Set != nil && ended[cc.Set.ID] {
+		return nil
+	}
+	if !whole {
+		_, err := t.StopComputeContainer(cc.ID, proto.ErrorComputeContainerWaitTimeout, why)
+		return err
+	}
+	ended[cc.Set.ID] = true
+	return t.StopComputeContainerSet(cc.Set.ID, proto.ErrorComputeContainerWaitTimeout, why)
+}
+
 // waitingClaim is what cc would claim now; ok is false when there is nothing
 // to ask and it waits until its deadline.
 func (s *Service) waitingClaim(ctx context.Context, policy ccrow.Policy, cc ccrow.ComputeContainer, all bool) (claim ccrow.Claim, ok bool, err error) {
+	if s.hostOpen(cc.Privileged) != nil {
+		return claim, false, nil //nolint:nilerr // It waits for as long as the security settings forbid it.
+	}
 	volume, err := s.volumeOf(cc)
 	if err != nil {
 		return claim, false, err
 	}
-	p, err := s.plan(ctx, policy, cc, volume, cc.Want)
+	p, err := s.plan(ctx, policy, cc, volume, cc.Want, origin{})
 	if err != nil || len(p.candidates) == 0 || (!all && !p.free) {
 		return claim, false, err
 	}
@@ -197,15 +239,22 @@ func (s *Service) sweepIdle(ctx context.Context) {
 	}
 	usage := s.usageReader(ctx, running)
 	changed := map[string]*time.Time{}
+	why := fmt.Sprintf("it was idle for %d hours", policy.IdleHours)
+	var due []ccrow.ComputeContainer // members of sets
 	for _, cc := range running {
 		step := Idle(policy, cc, usage(cc), s.Now().UTC())
 		switch {
 		case step.Set:
 			changed[cc.ID] = step.Since
+		case step.Stop && cc.Set != nil:
+			due = append(due, cc)
 		case step.Stop:
-			_, err := s.InTenant(cc.TenantID).StopComputeContainer(cc.ID, proto.ErrorComputeContainerIdle, fmt.Sprintf("it was idle for %d hours", policy.IdleHours))
+			_, err := s.InTenant(cc.TenantID).StopComputeContainer(cc.ID, proto.ErrorComputeContainerIdle, why)
 			s.warn(ctx, "stop an idle compute container", err, "compute_container", cc.ID)
 		}
+	}
+	for set, cc := range setsToStop(running, due) {
+		s.warn(ctx, "stop an idle set of compute containers", s.InTenant(cc.TenantID).StopComputeContainerSet(set, proto.ErrorComputeContainerIdle, why), "set", set)
 	}
 	if len(changed) > 0 {
 		s.warn(ctx, "note which compute containers are idle", s.Store.SetComputeContainersIdleAcrossTenants(changed), "count", len(changed))

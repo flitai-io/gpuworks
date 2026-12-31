@@ -5,6 +5,7 @@ import { I18nextProvider } from "react-i18next";
 import { createI18n, dom } from "./helpers/dom.ts";
 import { trackMessageChannels } from "./helpers/trackedMessageChannels.ts";
 import { colors } from "../src/theme/tokens";
+import { resolveColor } from "../src/theme/chartTheme";
 import * as fx from "./helpers/analyticsFixtures.ts";
 import { sortColumn } from "./helpers/sortColumn.ts";
 import { chooseOption } from "./helpers/zeronSelect.ts";
@@ -12,7 +13,7 @@ import { chooseOption } from "./helpers/zeronSelect.ts";
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["analytics", "nodes"]);
 fx.installCanvas(dom);
-const { cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
+const { act, cleanup, render, screen, waitFor, within } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const { MemoryRouter, Route, Routes } = await import("react-router-dom");
 const { getInstanceByDom } = await import("echarts/core");
@@ -71,6 +72,32 @@ afterEach(() => {
   Object.assign(api, originalApi);
 });
 after(() => closeChannels());
+
+test("a hidden monitoring line stays hidden across theme changes until the legend changes", async () => {
+  const { default: TimeSeriesChart } = await import("../src/components/TimeSeriesChart.tsx");
+  const { previewColorMode } = await import("../src/theme/colorMode.ts");
+  const series = ["one", "two"].map(metric => ({ labels: { metric }, points: [[1, 2], [2, 3]] as [number, number][] }));
+  const show = (data: typeof series) => <I18nextProvider i18n={i18n}><TimeSeriesChart series={data} /></I18nextProvider>;
+  const { rerender } = render(show(series));
+  const label = i18n.t("common:timeSeries.ariaLabel");
+  const chart = getInstanceByDom(screen.getByRole("img", { name: label }))!;
+  chart.dispatchAction({ type: "legendUnSelect", name: "two" });
+  assert.equal(option(label).legend[0].selected.two, false);
+  try {
+    for (const mode of ["dark", "light"] as const) {
+      act(() => previewColorMode(mode));
+      const current = option(label);
+      assert.equal(current.color[0], resolveColor(colors.chartPrimary, mode));
+      assert.equal(current.legend[0].selected.two, false);
+    }
+    rerender(show(series.slice(1)));
+    const current = option(label);
+    assert.deepEqual(current.legend[0].data, ["two"]);
+    assert.notEqual(current.legend[0].selected.two, false);
+  } finally {
+    act(() => previewColorMode());
+  }
+});
 
 // ----------------------------------------------------------------------- usage
 
@@ -223,9 +250,9 @@ test("the outcome chart sits above the first-token chart, which leaves a gap whe
   assert.equal(ttft.series[0].data[0], 0.5);
   assert.equal(ttft.series[1].data[0], 1.5);
   const outcomes = option(a.quality.chart.resultsAria);
-  assert.equal(outcomes.color[outcomes.series.findIndex((s: { name: string }) => s.name === a.quality.outcome.completed)], colors.success);
-  assert.equal(outcomes.color[outcomes.series.findIndex((s: { name: string }) => s.name === a.quality.outcome.interrupted)], colors.warning);
-  assert.equal(outcomes.color[outcomes.series.findIndex((s: { name: string }) => s.name === a.quality.outcome.error)], colors.danger);
+  assert.equal(outcomes.color[outcomes.series.findIndex((s: { name: string }) => s.name === a.quality.outcome.completed)], resolveColor(colors.success, "light"));
+  assert.equal(outcomes.color[outcomes.series.findIndex((s: { name: string }) => s.name === a.quality.outcome.interrupted)], resolveColor(colors.warning, "light"));
+  assert.equal(outcomes.color[outcomes.series.findIndex((s: { name: string }) => s.name === a.quality.outcome.error)], resolveColor(colors.danger, "light"));
   const all = option(a.quality.chart.resultsAria).series.map((s: { name: string }) => s.name);
   assert.deepEqual(all, [a.quality.outcome.completed, a.quality.outcome.length, a.quality.outcome.client_closed, a.quality.outcome.interrupted, a.quality.outcome.error]);
   await choose(user, a.quality.chart.modeBad);
@@ -282,7 +309,7 @@ test("the GPU table groups by card model, tints the idle groups and counts cards
   await waitFor(() => assert.equal(bodyRows().length, 2));
   const ppu = rowNamed("PPU 810E");
   assert.ok(within(ppu).getByText(a.gpus.table.idle));
-  assert.equal(ppu.style.background.replace(/\s/g, ""), "rgb(246,248,251)");
+  assert.equal(ppu.style.background.replace(/\s/g, ""), colors.canvas);
   const rtx = rowNamed("RTX 6000D");
   assert.ok(within(rtx).queryByText(a.gpus.table.idle) === null, "(62.5 + 3.2 + one card without samples) averages above the idle line");
   assert.ok(within(rtx).getByText(i18n.t("analytics:gpus.table.removedCount", { count: 1 })));
@@ -304,8 +331,8 @@ test("the GPU table groups by card model, tints the idle groups and counts cards
 // from a node still there is removed, not deleted.
 test("the GPU tab marks a deleted node's rows and leaves it out of the node filter", async () => {
   stub();
-  const deleted = { key: "node-c", label: "gone-node", node_deleted: true, cards: 0, nodes: 0, models: [], deployments: [], unassigned: 0, ...fx.gpusToday().totals };
-  const live = { key: "node-a", label: "6000*4", node_deleted: false, cards: 2, nodes: 1, models: ["RTX 6000D"], deployments: [], unassigned: 2, ...fx.gpusToday().totals };
+  const deleted = { key: "node-c", label: "gone-node", node_deleted: true, cards: 0, nodes: 0, models: [], deployments: [], unassigned: 0, compute_container_cards: 0, ...fx.gpusToday().totals };
+  const live = { key: "node-a", label: "6000*4", node_deleted: false, cards: 2, nodes: 1, models: ["RTX 6000D"], deployments: [], unassigned: 2, compute_container_cards: 0, ...fx.gpusToday().totals };
   analyticsApi.gpus = async (p) => {
     calls.gpus.push(p);
     const today = fx.gpusToday();
@@ -518,7 +545,48 @@ test("the GPU hours tab asks with the shared deployment filter", async () => {
 
 test("no card time is the empty state, and the note stays", async () => {
   stub();
-  analyticsApi.gpuTime = async () => ({ range: fx.range(fx.TODAY_START, 2, "hour"), rows: [], series: [], capacity: [] });
+  analyticsApi.gpuTime = async () => ({ range: fx.range(fx.TODAY_START, 2, "hour"), rows: [], series: [], capacity: [], accounts: [] });
   mount("/analytics/gpu-time");
   await screen.findByText(a.state.empty);
+});
+
+test("compute containers have one row, stay out of the hours per token, and are listed by account", async () => {
+  stub();
+  const today = fx.gpuTimeToday();
+  const account = { tenant_id: 1, tenant_name: "Default", user_id: 4, user_name: "ann", user_deleted: false, deployment_gpu_hours: 88, compute_container_gpu_hours: 0, gpu_hours: 88, whole_gpu_hours: 94 };
+  const answer = {
+    ...today,
+    rows: [...today.rows, { ...today.rows[2], compute_containers: true, deployment_id: 0, deployment_name: "", served_name: "", gpu_hours: 12, whole_gpu_hours: 12 }],
+    series: [...today.series, { compute_containers: true, deployment_id: 0, deployment_name: "", gpu_hours: [3, 3, 3, 3] }],
+    accounts: [
+      account,
+      { ...account, user_id: 0, user_name: "", deployment_gpu_hours: 0, compute_container_gpu_hours: 0, gpu_hours: 0, whole_gpu_hours: 0 },
+      { ...account, user_id: 7, user_name: "", user_deleted: true, deployment_gpu_hours: 0, compute_container_gpu_hours: 12, gpu_hours: 12, whole_gpu_hours: 12 },
+    ],
+  };
+  analyticsApi.gpuTime = async () => answer;
+  mount("/analytics/gpu-time");
+  await ready("hours");
+  assert.ok(stat("hours").getByText("100.0"));
+  assert.ok(stat("perMillion").getByText("275.0"));
+  assert.ok(option(a.gpuTime.chart.aria).series.some((s: { name: string }) => s.name === a.names.computeContainers));
+  const byAccount = within(await screen.findByRole("table", { name: a.gpuTime.accounts.title }));
+  assert.ok(byAccount.getByText("ann"));
+  assert.ok(byAccount.getByText(a.names.noOwner));
+  assert.ok(byAccount.getByText(i18n.t("analytics:names.deletedAccount", { id: 7 })));
+  assert.equal(byAccount.queryByText(a.gpuTime.accounts.tenant), null);
+  cleanup();
+  answer.accounts = [account, { ...account, tenant_id: 2, tenant_name: "Second" }];
+  mount("/analytics/gpu-time");
+  assert.ok(await screen.findByText("Second"));
+});
+
+test("a card a compute container holds is not unassigned", async () => {
+  stub();
+  const fleet = fx.gpusFleet();
+  analyticsApi.gpus = async () => ({ ...fleet, groups: [{ ...fleet.groups[0], deployments: [], unassigned: 0, compute_container_cards: 3 }] });
+  mount("/analytics/gpus");
+  await ready("cards");
+  assert.ok(await screen.findByText(a.names.computeContainers));
+  assert.equal(screen.queryByText(a.gpus.table.unassigned), null);
 });

@@ -64,7 +64,7 @@ test("every card is a cell named in full, grouped under its node", () => {
 
 test("a cell is filled by its state, an awake one deeper with more claimed, and a changing one is outlined", () => {
   mount(smallFleet());
-  const fill = (node: string, index: number) => cellOf(node, index).style.background;
+  const fill = (node: string, index: number) => cellOf(node, index).style.backgroundColor;
   assert.notEqual(fill("gpu-a", 0), fill("gpu-a", 1), "100% and 25% claimed differ");
   assert.notEqual(fill("gpu-c", 2), fill("gpu-c", 1), "free and asleep differ");
   assert.ok(cellOf("gpu-a", 1).classList.contains("is-switching"));
@@ -141,6 +141,7 @@ test("the arrow keys move between cards and across nodes, Up and Down between no
 test("a search rings the cards its deployments occupy and dims the rest", () => {
   mount(smallFleet(), { filters: { search: "night" } });
   assert.ok(document.querySelector(".hm-body")?.classList.contains("is-searching"));
+  assert.equal(document.querySelector<HTMLElement>(".hm")?.style.getPropertyValue("--hm-highlight"), "var(--brand)");
   const hits = cells().filter((cell) => cell.classList.contains("is-hit")).map((cell) => cell.getAttribute("aria-label")?.split(":")[0]);
   assert.deepEqual(hits, ["gpu-a GPU 1, L20 48.0 GiB", "gpu-c GPU 1, H100 48.0 GiB"]);
 });

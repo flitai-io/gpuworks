@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -52,7 +53,7 @@ func parseBootTime(data string) time.Time {
 // a file last written before the running boot started (or when that start
 // cannot be read) is kept without its PIDs: the processes are restated at
 // the figure they last held and matched against no live process; a card our
-// instance shares is read afresh (readSharedCard), and what did not come
+// instance shares is read afresh (classifyShared), and what did not come
 // back is let go after the release rounds.
 func (o *cardOccupancy) load(path string) {
 	o.mu.Lock()
@@ -74,45 +75,78 @@ func (o *cardOccupancy) load(path string) {
 	if o.bootTime == nil {
 		o.bootTime = hostBootTime
 	}
-	if boot := o.bootTime(); boot.IsZero() || info.ModTime().Before(boot) {
+	boot := o.bootTime()
+	rebooted := !boot.IsZero() && info.ModTime().Before(boot)
+	if boot.IsZero() || rebooted {
 		for _, procs := range last {
 			for i := range procs {
 				procs[i].PID = 0
-			}
-		}
-	}
-	o.last = last
-}
-
-// saveLocked writes the current answer when which processes hold which card
-// has changed since it was last written; a change only in what they hold is
-// read again within the minute and is not worth a write. The caller holds
-// o.mu. A failed write costs only what a restart would remember.
-func (o *cardOccupancy) saveLocked(previous map[string][]proto.CardProcess) {
-	if o.path == "" || sameOccupancy(previous, o.last) {
-		return
-	}
-	// A process counted foreign by a guess (readSharedCard) is kept without
-	// its PID, as across a reboot: a restarted agent restates its figure but
-	// does not take it as knowing the process is somebody else's.
-	saved := o.last
-	if len(o.guessed) > 0 {
-		saved = make(map[string][]proto.CardProcess, len(o.last))
-		for ident, procs := range o.last {
-			guess := o.guessed[ident]
-			if len(guess) == 0 {
-				saved[ident] = procs
-				continue
-			}
-			out := append([]proto.CardProcess(nil), procs...)
-			for i := range out {
-				if name, ok := guess[out[i].PID]; ok && name == out[i].Name {
-					out[i].PID = 0
+				// Only a confirmed reboot rules out a surviving omitted
+				// process. Keep its unknown charge until normal release.
+				if rebooted && procs[i] == omittedForeignProcesses() {
+					procs[i] = proto.CardProcess{}
 				}
 			}
-			saved[ident] = out
 		}
 	}
+	o.byCard = make(map[string]cardUsage, len(last))
+	for id, rows := range last {
+		o.byCard[id] = cardUsage{foreign: rows}
+	}
+}
+
+// Persist only the foreign charges in the existing on-disk format. Retain
+// the memory of a guess across restarts without making its PID authoritative.
+func occupancySnapshot(cards map[string]cardUsage) map[string][]proto.CardProcess {
+	saved := make(map[string][]proto.CardProcess)
+	for id, u := range cards {
+		if len(u.foreign) == 0 {
+			continue
+		}
+		rows := u.foreign
+		if len(u.guessed) > 0 || len(u.own) > 0 {
+			rows = slices.Clone(rows)
+			for i, p := range rows {
+				if u.unconfirmedForeign(p) {
+					rows[i].PID = 0
+				}
+			}
+		}
+		saved[id] = rows
+	}
+	return saved
+}
+
+// Compare exactly what a restart will read. A positive sample fluctuating
+// is routine. Becoming unknown changes admission and must reach disk.
+func sameOccupancy(a, b map[string][]proto.CardProcess) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for id, rows := range a {
+		other, ok := b[id]
+		if !ok || !sameProcesses(rows, other) {
+			return false
+		}
+		for i, p := range rows {
+			if (p.MemoryBytes > 0) != (other[i].MemoryBytes > 0) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// saveLocked runs after a complete state update while the caller holds mu.
+func (o *cardOccupancy) saveLocked(previous map[string]cardUsage) {
+	if o.path == "" {
+		return
+	}
+	saved := occupancySnapshot(o.byCard)
+	if !o.savePending && sameOccupancy(occupancySnapshot(previous), saved) {
+		return
+	}
+	o.savePending = true
 	data, err := json.Marshal(saved)
 	if err != nil {
 		return
@@ -130,18 +164,7 @@ func (o *cardOccupancy) saveLocked(previous map[string][]proto.CardProcess) {
 	}
 	if err := os.Rename(tmp.Name(), o.path); err != nil {
 		_ = os.Remove(tmp.Name())
+		return
 	}
-}
-
-func sameOccupancy(a, b map[string][]proto.CardProcess) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for ident, procs := range a {
-		other, ok := b[ident]
-		if !ok || !sameProcesses(procs, other) {
-			return false
-		}
-	}
-	return true
+	o.savePending = false
 }

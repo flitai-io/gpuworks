@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -32,6 +33,7 @@ var attentionListPaths = map[string]struct {
 	"providers":      {"/api/v1/providers", false},
 	"kube_clusters":  {"/api/v1/kube/clusters", false},
 	"slurm_clusters": {"/api/v1/slurm/clusters", false},
+	"storages":       {"/api/v1/storages", false},
 }
 
 // attentionFixture adds to the fleet fixture (node-b offline, node-a's second
@@ -82,6 +84,10 @@ func attentionFixture(t *testing.T) *networkAPI {
 	slurm, err := n.store.CreateSlurmCluster(store.SlurmCluster{Name: "slurm-stalled"})
 	must(err)
 	must(n.store.DB().Model(&store.SlurmCluster{}).Where("id = ?", slurm.ID).Updates(map[string]any{"uuid": "slurm-stalled", "created_at": old}).Error)
+	// The default storage is low on both nodes, which counts once, and only
+	// what the connected one measured; the other storage is low nowhere.
+	usage := `[{"kind":"storage","storage_id":%d,"total_bytes":1000,"available_bytes":99}]`
+	must(n.store.DB().Model(&store.Node{}).Where("1 = 1").Update("path_usage", fmt.Sprintf(usage, n.store.DefaultLocalStorageID())).Error)
 	return n
 }
 
@@ -166,6 +172,7 @@ func TestDashboardAttentionCountIsTheListTotal(t *testing.T) {
 		// The stalled Kubernetes entry is its account's row; the Slurm one is
 		// a row of its own: two rows, not two entries.
 		messages.AttentionCloudAccountInvalid: 2, messages.AttentionClusterEnrollmentStalled: 1,
+		messages.AttentionStorageLowSpace: 1,
 	}
 	for code, items := range want {
 		if seen[code] != items {

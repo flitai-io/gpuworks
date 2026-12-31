@@ -13,7 +13,7 @@ import (
 
 func portRow(id string, pos int, p ccrow.Port) *ComputeContainerPort {
 	return &ComputeContainerPort{ComputeContainerID: id, Port: p.Port, Pos: pos, Name: p.Name, Protocol: p.Protocol,
-		Visibility: p.Visibility, EntryPort: p.EntryPort}
+		Visibility: p.Visibility, PasswordHash: p.PasswordHash, EntryPort: p.EntryPort}
 }
 
 func (t *TenantStore) portsOf(tx *gorm.DB, id string) *gorm.DB {
@@ -34,6 +34,9 @@ func (t *TenantStore) addComputeContainerPort(by *Audit, id string, p ccrow.Port
 				return unchanged, ccrow.ErrNameTaken
 			}
 			pos = max(pos, q.Pos+1)
+		}
+		if len(ports) >= ccrow.MaxPorts {
+			return unchanged, ccrow.ErrTooManyPorts
 		}
 		p.EntryPort = 0
 		return rowChanged, t.mark(tx).Create(portRow(id, pos, p)).Error
@@ -60,16 +63,22 @@ func (t *TenantStore) removeComputeContainerPort(by *Audit, id string, port int)
 
 // setComputeContainerPortVisibility is the write of
 // AuditedTenantComputeContainers.SetComputeContainerPortVisibility.
-func (t *TenantStore) setComputeContainerPortVisibility(by *Audit, id string, port int, visibility string) (ccrow.ComputeContainer, error) {
-	return t.onePort(by, id, port, func(q *gorm.DB) *gorm.DB { return q.Update("visibility", visibility) })
+func (t *TenantStore) setComputeContainerPortVisibility(by *Audit, id string, port int, visibility, passwordHash string) (ccrow.ComputeContainer, error) {
+	return t.onePort(by, id, port, func(q *gorm.DB) *gorm.DB {
+		return q.Updates(map[string]any{"visibility": visibility, "password_hash": passwordHash})
+	})
 }
 
 // keepComputeContainerUntil is the write of
 // AuditedTenantComputeContainers.KeepComputeContainerUntil.
 func (t *TenantStore) keepComputeContainerUntil(by *Audit, id string, until *time.Time) (ccrow.ComputeContainer, error) {
 	return t.changeComputeContainer(by, id, func(tx *gorm.DB, row *ComputeContainer) (computeContainerChange, error) {
-		row.KeepUntil = utcTime(until)
-		row.UpdatedAt = time.Now().UTC()
-		return rowChanged, t.saveComputeContainer(tx, row)
+		return t.keepRow(tx, row, until)
 	})
+}
+
+func (t *TenantStore) keepRow(tx *gorm.DB, row *ComputeContainer, until *time.Time) (computeContainerChange, error) {
+	row.KeepUntil = utcTime(until)
+	row.UpdatedAt = time.Now().UTC()
+	return rowChanged, t.saveComputeContainer(tx, row)
 }

@@ -28,6 +28,17 @@ type ComputeContainers interface {
 	StreamLogs(ctx context.Context, id string, follow bool, w io.Writer) error
 	// VolumeFiles serves proto.RPCComputeContainerVolumeFiles.
 	VolumeFiles(p proto.ComputeContainerVolumeFilesParams) (proto.ComputeContainerVolumeFilesResult, error)
+	// Copying a volume to another node: the target's side, how it goes there,
+	// and the source's, over raw when the server relays the files to where
+	// VolumeReceiver connects.
+	ReceiveVolume(p proto.ComputeContainerVolumeReceiveParams) (proto.ComputeContainerVolumeReceiveResult, error)
+	VolumeCopy(p proto.ComputeContainerVolumeCopyParams) proto.ComputeContainerVolumeCopyStatus
+	// PushImage pushes a saved image to a registry and says how it goes.
+	PushImage(p proto.ComputeContainerImagePushParams) (proto.ComputeContainerImagePushStatus, error)
+	SendVolume(ctx context.Context, p proto.ComputeContainerVolumeSendParams, raw net.Conn) (proto.ComputeContainerVolumeSendResult, error)
+	VolumeReceiver(ctx context.Context, transferID string) (net.Conn, error)
+	// ImageProgram serves proto.RPCComputeContainerImageProgram.
+	ImageProgram(ctx context.Context, p proto.ComputeContainerImageProgramParams) (proto.ComputeContainerImageProgramResult, error)
 }
 
 // WithComputeContainers makes the connection serve w; without it the node offers no
@@ -62,17 +73,48 @@ func namesComputeContainer(ref string) bool {
 // rpc answers a short action: the compute containers' own here, anything else in the
 // node's handlers.
 func (c *Conn) rpc(ctx context.Context, method string, params json.RawMessage) (any, error) {
-	if method != proto.RPCComputeContainerVolumeFiles {
+	answer := computeContainerRPCs[method]
+	switch {
+	case answer == nil:
 		return c.handlers.OnRPC(ctx, method, params)
-	}
-	if c.computeContainers == nil {
+	case c.computeContainers == nil:
 		return nil, proto.UnknownRPCMethod(method)
 	}
-	var p proto.ComputeContainerVolumeFilesParams
-	if err := json.Unmarshal(params, &p); err != nil {
-		return nil, err
+	return answer(ctx, c.computeContainers, params)
+}
+
+type computeContainerRPC func(context.Context, ComputeContainers, json.RawMessage) (any, error)
+
+var computeContainerRPCs = map[string]computeContainerRPC{
+	proto.RPCComputeContainerVolumeFiles: answering(func(_ context.Context, w ComputeContainers, p proto.ComputeContainerVolumeFilesParams) (proto.ComputeContainerVolumeFilesResult, error) {
+		return w.VolumeFiles(p)
+	}),
+	proto.RPCComputeContainerVolumeReceive: answering(func(_ context.Context, w ComputeContainers, p proto.ComputeContainerVolumeReceiveParams) (proto.ComputeContainerVolumeReceiveResult, error) {
+		return w.ReceiveVolume(p)
+	}),
+	proto.RPCComputeContainerVolumeSend: answering(func(ctx context.Context, w ComputeContainers, p proto.ComputeContainerVolumeSendParams) (proto.ComputeContainerVolumeSendResult, error) {
+		return w.SendVolume(ctx, p, nil)
+	}),
+	proto.RPCComputeContainerVolumeCopy: answering(func(_ context.Context, w ComputeContainers, p proto.ComputeContainerVolumeCopyParams) (proto.ComputeContainerVolumeCopyStatus, error) {
+		return w.VolumeCopy(p), nil
+	}),
+	proto.RPCComputeContainerImagePush: answering(func(_ context.Context, w ComputeContainers, p proto.ComputeContainerImagePushParams) (proto.ComputeContainerImagePushStatus, error) {
+		return w.PushImage(p)
+	}),
+	proto.RPCComputeContainerImageProgram: answering(func(ctx context.Context, w ComputeContainers, p proto.ComputeContainerImageProgramParams) (proto.ComputeContainerImageProgramResult, error) {
+		return w.ImageProgram(ctx, p)
+	}),
+}
+
+// answering decodes a request for do.
+func answering[P, R any](do func(context.Context, ComputeContainers, P) (R, error)) computeContainerRPC {
+	return func(ctx context.Context, w ComputeContainers, raw json.RawMessage) (any, error) {
+		var p P
+		if err := json.Unmarshal(raw, &p); err != nil {
+			return nil, err
+		}
+		return do(ctx, w, p)
 	}
-	return c.computeContainers.VolumeFiles(p)
 }
 
 // logSource is what serves the logs of ref, nil for nothing.
@@ -138,4 +180,17 @@ func bridge(a, b net.Conn) {
 	}()
 	forward(a, b)
 	<-done
+}
+
+// relayedVolume sends a data volume over raw, for params of
+// proto.RPCComputeContainerVolumeSend.
+func (c *Conn) relayedVolume(ctx context.Context, params json.RawMessage, raw net.Conn) (any, error) {
+	var p proto.ComputeContainerVolumeSendParams
+	if err := json.Unmarshal(params, &p); err != nil {
+		return nil, err
+	}
+	if c.computeContainers == nil || !p.AllowRelay {
+		return nil, errors.New("this data volume is not relayed")
+	}
+	return c.computeContainers.SendVolume(ctx, p, raw)
 }

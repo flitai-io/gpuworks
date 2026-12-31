@@ -335,9 +335,9 @@ function GPUOverviewCards({ overview }: { overview?: GPUListResponse["overview"]
           </CardTitle>
         </CardHeader>
         <CardContent className="grid min-h-[150px] grid-cols-[104px_minmax(0,1fr)] items-center gap-3 pt-4 sm:grid-cols-[124px_minmax(0,1fr)] sm:gap-5 sm:px-5">
-          <OverviewDonut total={total} value={allocation.allocated} color="var(--brand)" label={t("allocation.allocated")} />
+          <OverviewDonut total={total} value={allocation.allocated} color="var(--chart-1)" label={t("allocation.allocated")} />
           <OverviewLegend items={[
-            { label: t("allocation.allocated"), value: allocation.allocated, color: "var(--brand)" },
+            { label: t("allocation.allocated"), value: allocation.allocated, color: "var(--chart-1)" },
             { label: t("allocation.available"), value: allocation.allocatable, color: "var(--success-strong)" },
             { label: t("allocation.unusable"), value: allocation.unusable, color: "var(--danger-strong)" },
             { label: t("allocation.unknown"), value: allocation.unknown, color: "var(--neutral-status-strong)" },

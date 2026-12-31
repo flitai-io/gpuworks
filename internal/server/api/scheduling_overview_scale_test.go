@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"runtime"
 	"sort"
 	"sync/atomic"
@@ -176,7 +177,14 @@ func percentile(samples []time.Duration, q float64) time.Duration {
 // cache between rebuilds, and rebuilt no more than once per floor however many
 // events the fleet raises. The figures it logs are the ones quoted in
 // docs/reference/api.md.
+//
+// A fleet-scale case: the nightly l2-fleet-redeploy-churn job runs it.
+//
+//	make test-fleet-scale-in-process
 func TestSchedulingOverviewAtFleetScale(t *testing.T) {
+	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
+		t.Skip("fleet-scale case; make test-fleet-scale-in-process runs it")
+	}
 	fleet := seedScaleFleet(t)
 	rebuildBudget, requestBudget := time.Second, 200*time.Millisecond
 	statements := countStatements(t, fleet)

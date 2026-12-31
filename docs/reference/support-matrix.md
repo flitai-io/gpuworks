@@ -7,10 +7,11 @@
 | AMD / ROCm | amdgpu sysfs、KFD | Linux amd64、Docker/nerdctl/runveil/Kubernetes 上的整卡部署；上游 vLLM ROCm 镜像已在 MI325X（gfx942）与 AMD395（gfx1151）单卡 BF16 文本推理实测，其余组合逐档待验 | amd-dgpu 显存配额（rocm-slicing-shim，用户态；已在 MI300X/gfx942 的 Docker 与 runveil、MI325X 的 Kubernetes 下实测；Docker/nerdctl/runveil/Kubernetes） | 多机与 PP 经 vLLM mp 后端运行（RCCL 读取 NCCL_* 网络变量，已在两台 MI325X 上实测 PP=2 与跨机 TP=2）；vLLM sleep/wake（L1/L2）与 PD（`vllm-nixl-ucx`，以太网 UCX TCP）已在 MI300X 上实测；这不是对所有 AMD 卡或 ROCm 组合的兼容性承诺 |
 | PPU / HGGC | ppu-smi | provider/runtime 依赖 | ppu-slicing-shim 显存配额与加权 QoS（Docker、Kubernetes） | 20/80 长负载已证明繁忙时吞吐权重，不是硬 SM 分区 |
 | 海光 / DTK | hy-smi | 由目录 spec 和 runtime 决定 | Z100 / K100_AI / BW 原生 vdev（实验性，x86_64，Docker 或 runveil/udocker） | 需可选原生 helper、宿主库和逐卡行为探针；其他型号仍只支持整卡 |
-| 沐曦 / MACA | mx-smi、PCI/sysfs | Linux amd64、Docker（显式选卡；授予 `/dev/mxcd` 与该卡唯一的 DRM render 节点，容器只看到这一张卡） | 不支持 | 单机单卡整卡部署（已在八卡 MXC550 主机上验证单卡隔离与一次真实对话）；不开放多卡、多机、PD、sleep、KV 磁盘层与 CPU 权重卸载；需配套 MACA 镜像 |
+| 沐曦 / MACA | mx-smi、PCI/sysfs | Linux amd64、Docker（显式选卡；授予 `/dev/mxcd` 与所选各卡唯一的 DRM render 节点，容器只看到所选卡） | 不支持 | 单机整卡部署（已在八卡 MXC550 主机上验证单卡隔离与真实对话，并在两卡 MXN260 主机上验证双卡选择性授予、MCCL AllReduce 与 TP=2 网关推理）；不开放多机、PP、DP、PD、sleep、KV 磁盘层与 CPU 权重卸载；需配套 MACA 镜像 |
+| Mars / HPCC | `ht-smi`、PCI/sysfs（`0x2020:0x7800`） | 暂未开放（当前仅支持 Linux arm64 卡发现、显存/温度/利用率指标与进程监控） | 不支持 | 已在 Phytium S5000C-E Linux arm64 + Mars X203 上验证 `ht-smi` 探测与监控；负载运行时待多卡实机隔离验证后开放 |
 | Apple / Metal | sysctl、ioreg（macOS 15+，Apple silicon） | host（引擎为宿主机进程，镜像是 darwin 环境包） | 无；一台 Mac 按统一内存同时跑多个实例 | 1 张统一内存卡，显存为 Metal 工作集；不支持引擎休眠、多机、KV 磁盘层等平台功能（完整列表见下文「定义里声明的支持范围」）；见 [ADR 0044](../adr/0044-mac-engines-as-host-processes.md) |
 | 昆仑芯 / XRE | xpu-smi XML、PCI/sysfs 设备身份 | Linux amd64、Docker/nerdctl/Kubernetes、P800 PCIe / KL3、整卡 TP / PP / DP | 不支持 | TP、PP、引擎 DP；跨节点须满足通信前提；不开放 PD、sleep、runveil；镜像和模型使用显式目录 spec |
-| 天数智芯 / CoreX | `ixsmi`、`/dev/itrctl`、PCI/sysfs | Linux amd64、Docker（显式选卡并挂载宿主 `libcuda`/`libixml`，如 MR-V100） | 不支持 | 单机整卡部署；不开放多机、PD、PP、DP、sleep、KV 磁盘层与 CPU 权重卸载；需配套 CoreX 目录镜像 |
+| 天数智芯 / CoreX | `ixsmi`、`/dev/itrctl`、PCI/sysfs | Linux amd64、Docker（显式选卡并挂载宿主 `libcuda`/`libixml`，如 MR-V100） | 不支持 | 单机整卡部署；不开放多机、PD、PP、DP、sleep、KV 磁盘层与 CPU 权重卸载；需配套 CoreX 目录镜像。Agent 通过 `ixsmi` 读取拓扑和计算进程，按卡上报平台外进程的显存占用。MR-V100 模板需单独导入，部署前请核对镜像和权重来源 |
 | 摩尔线程 / MUSA | `mthreads-gmi -q --json`、PCI/sysfs（`mtgpu`）与逐卡运行时检查 | Linux amd64、Docker / nerdctl / runveil（显式注入 render 节点与 `/dev/mtgpu.*`） | 不支持 | 支持 `mthreads-gmi topo -m` 拓扑（MT# 与同卡双芯 INT 为高速互联）；已在 MTT S4000（`mp_22`）验证单机整卡、sleep/wake、PP 与 PD 分离（MooncakeConnector）；不开放多机、DP、KV 磁盘层与 CPU 权重卸载 |
 {.matrix .full-width}
 
@@ -43,6 +44,7 @@ Slurm 节点（线下 Slurm 集群，或阿里云 E-HPC 集群，见[接入 Slur
 | Ascend | `cann` | `npu-smi info` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | `cpu_weight_offload` | `ascend-dgpu`（`docker`、`nerdctl`、`udocker`、`kube`） |
 | T-Head | `hggc` | `ppu-smi` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `ppu-dgpu`（`docker`、`kube`） |
 | Hygon | `dtk` | `hy-smi` | 不限 | `docker`、`nerdctl`、`udocker`、`kube` | 无 | `hygon-dgpu`（`docker`、`udocker`） |
+| Mars | `hpcc` | `ht-smi` | `linux/arm64` | 无 | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 | MetaX | `maca`、`cu-bridge` | `mx-smi` | `linux/amd64` | `docker` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 | Apple | `metal` | 无 | 不限 | `host` | `engine_sleep`、`multi_node`、`prefill_decode_disaggregation`、`kv_disk_tier`、`pipeline_parallelism`、`data_parallelism`、`external_kv_cache`、`cpu_weight_offload` | 无 |
 | Kunlunxin | `xre` | `xpu-smi -q -x` | `linux/amd64` | `docker`、`nerdctl`、`kube` | `engine_sleep`、`prefill_decode_disaggregation`、`cpu_weight_offload` | 无 |
@@ -126,7 +128,7 @@ agent 随节点状态（每 60 秒）上报厂商工具的拓扑输出，server 
 | 海光 | `hy-smi --showtopo` 的 Link Type 表与各卡 NUMA 行 | 链路矩阵：XGMI 与 HSW（经 HSL 交换芯片，如 8 卡 BW）为高速互联；`PCIE` 不说明路径，按两卡 NUMA 归为同一 NUMA（NODE）或跨 CPU（SYS）。不支持 `--showtopo` 的 hy-smi 只有 NUMA 分组 |
 | 摩尔线程 | `mthreads-gmi topo -m` | 链路矩阵（MT# 与同卡双芯 INT 为高速互联，另有 SPB/MPB/HPB/NODE/SYS）与 CPU 亲和性；不支持 `topo -m` 时回退为各卡的 NUMA 分组 |
 | 沐曦 | `mx-smi topo -m` | 链路矩阵（解析失败时回退为各卡的 NUMA 分组） |
-| 天数智芯 | 无链路矩阵 | 只有各卡的 NUMA 分组 |
+| 天数智芯 | `ixsmi topo -m` | 链路矩阵、CPU 与 NUMA 亲和性。`IX#` 表示高速互联及链路数，`INTE` 表示板载单级 PCIe 桥（PIX）。无法解析时保留已有矩阵，没有矩阵时按已知 NUMA 节点分组 |
 | AMD | 无链路矩阵 | 只有各卡的 NUMA 分组 |
 | Apple | 不采集 | 一张统一内存卡，无卡间拓扑 |
 
@@ -151,7 +153,7 @@ server 收到节点上报时把型号名规范化后再存（`accelerator.Normal
 | 海光 | SKU：`K100AI`、`BW`、`BW1000`；只报系列时存系列 `K100`；认不出为空 | `k100`、`z100`、`bw`、`bw1000`、`bw1100` |
 | PPU | 含 `ZW` 时取自名字（如 `ZW810E`），否则取 `ppu-smi` `architecture` 列 | `beethoven`（`ZW810E` 或 `Beethoven`），其余为空 |
 | AMD | KFD `gfx_target_version`，如 `gfx90a`、`gfx942`、`gfx1151`；缺失时为空 | 与 `arch_id` 一致（小写，如 `gfx90a`、`gfx942`、`gfx1151`） |
-| 沐曦 | `mx-smi` 上报的型号名，如 `MXC550`；缺失时为空 | `c550` 等（`MXC` 型号去掉 `MX` 前缀并转小写；认不出为空） |
+| 沐曦 | `mx-smi` 上报的型号名，如 `MXC550`、`MXN260`；缺失时为空 | `c550`、`n260` 等（`MXC`/`MXN` 型号去掉 `MX` 前缀并转小写；认不出为空） |
 | Apple | SoC 名：`M1 Max`、`M4 Pro`（`ioreg` 的 model 去掉 `Apple`） | 芯片代际 `m1`…`m6` |
 | 昆仑芯 | `kl3`（原生探测的 product_architecture 转小写） | `kl3` |
 | 天数智芯 | `ixsmi` 上报的型号名，如 `MR-V100`（缺失时为空） | 暂不推导 |

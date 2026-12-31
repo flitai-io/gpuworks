@@ -3,6 +3,7 @@
 package l2
 
 import (
+	"io"
 	"net"
 	"net/http"
 	"os"
@@ -152,7 +153,7 @@ func TestExperienceEnvironmentServesAcrossCredentialRotation(t *testing.T) {
 	}
 	password = status.Password
 	session = loginWithPassword(t, expBase, password)
-	upgradeJSON(t, base, token, http.MethodPost, "/experience/reset", nil, http.StatusOK, &status)
+	resetExperience(t, base, token)
 	waitReady("did not come back after its reset")
 	if status.Password != password {
 		t.Fatalf("the reset changed the experience password from %q to %q", password, status.Password)
@@ -168,6 +169,26 @@ func TestExperienceEnvironmentServesAcrossCredentialRotation(t *testing.T) {
 	if c, err := net.DialTimeout("tcp", "127.0.0.1:"+strconv.Itoa(port+10), time.Second); err == nil {
 		c.Close()
 		t.Fatal("the experience console still answers after it was switched off")
+	}
+}
+
+// resetExperience asks for a reset and waits for the answer, which comes once
+// the old environment has stopped: the launcher gives it 20 s before it kills
+// it, longer than processHTTPClient waits.
+func resetExperience(t *testing.T, base, token string) {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodPost, base+"/api/v1/experience/reset", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := (&http.Client{Timeout: 45 * time.Second}).Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if body, err := io.ReadAll(resp.Body); err != nil || resp.StatusCode != http.StatusOK {
+		t.Fatalf("reset the experience environment: status=%d body=%s err=%v", resp.StatusCode, body, err)
 	}
 }
 

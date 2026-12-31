@@ -76,7 +76,7 @@ func TestOneMovingSignalIsProgress(t *testing.T) {
 		"CPU while compiling":               func(m int, s *stallSample, _ *cardSample) { s.procs.cpuTicks += uint64(m) * 60 * stallClockTicks },
 		"bytes read from slow storage":      func(m int, s *stallSample, _ *cardSample) { s.procs.ioBytes += uint64(m) * 60 * (1 << 20) },
 		"pages faulted in from a mapping":   func(m int, s *stallSample, _ *cardSample) { s.procs.faults += uint64(m) * 600 },
-		"a process in disk wait":            func(m int, s *stallSample, _ *cardSample) { s.procs.blocked = true },
+		"a process in uninterruptible wait": func(m int, s *stallSample, _ *cardSample) { s.procs.blocked = true },
 		"a worker was spawned":              func(m int, s *stallSample, _ *cardSample) { s.procs.pids = fmt.Sprint("10,11,", 12+m/15) },
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -319,6 +319,52 @@ func TestProcessSampleLeavesOutTheTracerAndForeignProcesses(t *testing.T) {
 // The reads are injected, so this does not depend on who runs the test. The
 // states are still reported; the counters are unknown, and unknown counters
 // never let a stall be declared.
+func TestStartupWaitDoesNotMisdiagnoseDriverLocksAsDiskIO(t *testing.T) {
+	for _, tc := range []struct {
+		channel string
+		locked  bool
+	}{
+		{"os_acquire_rwlock_write", true},
+		{"os_acquire_rwlock_read\n", true},
+		{"rmapiLockAcquire", true},
+		{"", false},
+		{"0", false},
+		{"io_schedule", false},
+		{"other_rmapiLockAcquire", false},
+	} {
+		t.Run(tc.channel, func(t *testing.T) {
+			root := t.TempDir()
+			writeProc(t, root, 100, "EngineCore", 'D', 1, 100, 0, 5, 0, 2)
+			writeProc(t, root, 101, "worker", 'S', 100, 100, 0, 4, 0, 1)
+			writeProc(t, root, 102, "unrelated", 'D', 1, 102, 0, 4, 0, 1)
+			fs := procFS{root: root}.orHost()
+			fs.readFile = func(p string) ([]byte, error) {
+				if filepath.Base(p) != "wchan" {
+					return os.ReadFile(p)
+				}
+				if p != filepath.Join(root, "100", "wchan") {
+					t.Fatalf("read wait channel outside the blocked engine: %s", p)
+				}
+				if tc.channel == "" {
+					return nil, os.ErrPermission
+				}
+				return []byte(tc.channel), nil
+			}
+			got, read, known := sampleProcesses(fs, 100)
+			if !read || !known || !got.blocked || !got.movedSince(got, time.Minute) {
+				t.Fatalf("optional wait channel changed stall detection: %+v", got)
+			}
+			want := "processes: 1 in uninterruptible wait (EngineCore), 1 sleeping"
+			if tc.locked {
+				want += "; driver lock wait observed"
+			}
+			if summary := got.summary(); summary != want {
+				t.Fatalf("summary = %q, want %q", summary, want)
+			}
+		})
+	}
+}
+
 func TestUnreadableProcessCountersAreUnknownNotFlat(t *testing.T) {
 	root := stalledProcFixture(t, 5000)
 	for name, denied := range map[string]string{

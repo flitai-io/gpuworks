@@ -26,9 +26,15 @@
   z-index: 0;
 }
 
-/* Keep the dialog cap outside the layers so it wins over height utilities. */
+/* Keep the dialog cap outside the layers so it wins over height utilities,
+   and track the dialog's own surface so the sticky footer matches nested
+   dialogs that elevate from surface-overlay to surface-top. */
 :is([role="dialog"], [role="alertdialog"])[data-placement="center"] {
+  --dialog-surface: var(--surface-overlay);
   max-height: 80vh;
+}
+:is([role="dialog"], [role="alertdialog"])[data-placement="center"].bg-surface-top {
+  --dialog-surface: var(--surface-top);
 }
 
 /* Break unbroken tokens (SSH keys, hashes, URLs, paths) inside tooltip popups
@@ -53,7 +59,7 @@
   margin-top: 0.75rem;
   margin-bottom: -1.5rem;
   padding-block: 0.75rem 1.5rem;
-  background: var(--surface-overlay);
+  background: var(--dialog-surface);
 }
 
 /* A closed dialog or drawer remains mounted for its exit animation. Once the
@@ -84,10 +90,45 @@
   }
 }
 
+/* With the red theme colour a filled delete button looks like any other
+   primary button, so it is drawn as an outline. */
+[data-theme-color="cinnabar"] [data-slot="button"]:has(> [data-slot="button-background"]:is(.bg-destructive-action, .bg-destructive-action-active)) {
+  color: var(--fg-danger);
+}
+[data-theme-color="cinnabar"] [data-slot="button"] > [data-slot="button-background"]:is(.bg-destructive-action, .bg-destructive-action-active) {
+  border: 1px solid var(--danger-border);
+  background-color: transparent;
+  box-shadow: none;
+}
+[data-theme-color="cinnabar"] [data-slot="button"]:hover:not(:disabled, [aria-disabled="true"]) > [data-slot="button-background"]:is(.bg-destructive-action, .bg-destructive-action-active) {
+  background-color: var(--danger-surface);
+}
+
+/* Zeron charts inherit their line and area colour from the SVG. */
+[data-slot="metric-card-chart"] { color: var(--chart-1); }
+
 /* Restore markers on plain lists while allowing list utilities to win. */
 @layer base {
   ul:not([data-slot]) { list-style: disc; }
   ol:not([data-slot]) { list-style: decimal; }
+}
+
+/* Keep deployment labels readable even at the brightest (yellow) and darkest (blue) hues,
+   with text that does not follow the theme colour, as the hues do not. */
+:root {
+  --deployment-lightness: 29%;
+  --fg-on-deployment: var(--fg-on-inverse);
+}
+.dark {
+  --deployment-lightness: 64%;
+  --fg-on-deployment: var(--fg-on-inverse);
+}
+
+/* While the theme changes (theme/colorMode.ts), and while a report is captured in it. */
+.theme-switching *,
+.theme-switching *::before,
+.theme-switching *::after {
+  transition: none !important;
 }
 
 /* The switch behind vite-browser-floor.ts: `var(--when-light, a) var(--when-dark, b)`
@@ -154,6 +195,11 @@ pre,
 /* A name that opens a drawer is a link button; in a row it reads like the links beside it. */
 [data-slot="table-cell"] [data-slot="button"].underline:not(:hover, :focus-visible) { text-decoration-line: none; }
 
+/* The checked track uses brand, which can be lighter than primary-action. */
+[data-slot=switch-control][aria-checked="true"] [data-slot=switch-thumb] {
+  background-color: var(--fg-on-brand);
+}
+
 [data-slot=switch-control] {
   --secondary-action: color-mix(in srgb, var(--fg-subtle) 75%, var(--surface-floating));
   --secondary-action-hover: var(--fg-subtle);
@@ -169,6 +215,36 @@ pre,
   background-color: color-mix(in srgb, var(--fg-default) 7%, var(--surface-floating));
   color: var(--fg-subtle);
   opacity: 1;
+}
+
+/* Keep narrower caller caps and let Base UI position the list within the viewport. */
+@layer components {
+  [role="listbox"]:has([role="option"][data-proximity-index]) {
+    max-width: var(--available-width);
+  }
+}
+/* Only Zeron's default width: a caller's own min-w-* stays in charge. */
+[role="listbox"].min-w-\[var\(--anchor-width\)\]:has([role="option"][data-proximity-index]) {
+  min-width: min(var(--anchor-width), var(--available-width));
+}
+[role="option"][data-proximity-index] > .truncate:has(> *) {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Zeron measures the row for highlights. Let wrapped content grow that row,
+   keeping each density's single-line height and leaving h-auto callers alone. */
+:is(
+  [data-slot="combobox-item"],
+  [role="option"][data-proximity-index],
+  :is([role="menuitem"], [role="menuitemradio"])[data-proximity-index]
+):is(.h-control-md, .h-control-lg, .h-control-xl) {
+  height: auto;
+  padding-block: var(--spacing);
+
+  &.h-control-md { min-height: var(--control-height-md); }
+  &.h-control-lg { min-height: var(--control-height-lg); }
+  &.h-control-xl { min-height: var(--control-height-xl); }
 }
 
 @layer base {

@@ -225,10 +225,27 @@ func sampleProcesses(fs procFS, root int) (sample processSample, read, known boo
 		sample.cpuTicks += p.cpu
 		sample.faults += p.faults
 		sample.ioBytes += p.io
-		sample.blocked = sample.blocked || p.state == 'D'
+		if p.state == 'D' {
+			sample.blocked = true
+			sample.driverLock = sample.driverLock || fs.waitingForDriverLock(pid)
+		}
 	}
 	sample.pids = strings.Join(names, ",")
 	return sample, true, known
+}
+
+// D alone does not distinguish disk I/O from driver contention. Keep kernel
+// symbols local and treat a hidden wait channel as no additional evidence.
+func (f procFS) waitingForDriverLock(pid int) bool {
+	raw, err := f.readFile(filepath.Join(f.root, strconv.Itoa(pid), "wchan"))
+	if err != nil {
+		return false
+	}
+	switch strings.TrimSpace(string(raw)) {
+	case "os_acquire_rwlock_write", "os_acquire_rwlock_read", "rmapiLockAcquire":
+		return true
+	}
+	return false
 }
 
 type procStat struct {

@@ -260,7 +260,7 @@
     "tipTitle": "{{node}} · GPU {{index}}",
     "tipModel": "{{model}} · {{memory}}",
     "tipShares": "{{awake}}% in use · {{sleeping}}% asleep · {{free}}% free",
-    "legendShade": "In use, deeper = more claimed",
+    "legendShade": "In use, stronger color = more claimed",
     "legendSwitching": "Changing state",
     "legendHit": "Held by the searched deployment"
   },

@@ -18,7 +18,7 @@ func (t *TenantStore) addSSHKey(by *Audit, k sshkeys.Key) (sshkeys.Key, error) {
 	row := UserSSHKey{TenantID: t.id, UserID: k.UserID, Name: k.Name, PublicKey: k.PublicKey,
 		Fingerprint: k.Fingerprint, CreatedAt: time.Now().UTC()}
 	err := t.s.computeContainerWrite(by, t.db(), func(tx *gorm.DB, w *written) error {
-		var accounts, same int64
+		var accounts, same, all int64
 		if err := t.users(t.mark(tx)).Where("id = ?", k.UserID).Count(&accounts).Error; err != nil {
 			return err
 		}
@@ -30,6 +30,12 @@ func (t *TenantStore) addSSHKey(by *Audit, k sshkeys.Key) (sshkeys.Key, error) {
 		}
 		if same > 0 {
 			return sshkeys.ErrTaken
+		}
+		if err := t.sshKeys(t.mark(tx)).Where("user_id = ?", k.UserID).Count(&all).Error; err != nil {
+			return err
+		}
+		if all >= sshkeys.MaxPerAccount {
+			return sshkeys.ErrTooMany
 		}
 		if err := t.mark(tx).Create(&row).Error; err != nil {
 			return sshKeyWriteError(err)
@@ -75,7 +81,16 @@ func (t *TenantStore) removeSSHKey(by *Audit, userID, id uint) error {
 			return sshkeys.ErrMissing
 		}
 		w.changed(SSHKeyAuditObject(t.id, id, rows[0].Name))
-		w.then(func() { t.s.publishOwned(t.id, sshkeys.Topic, uintKey(userID), "removed") })
+		opened, err := openedBySSHKeys(tx, []uint{id})
+		if err != nil {
+			return err
+		}
+		w.then(func() {
+			t.s.publishOwned(t.id, sshkeys.Topic, uintKey(userID), "removed")
+			for _, cc := range opened {
+				t.s.computeContainerChanged(cc.TenantID, cc.ID, true)
+			}
+		})
 		return deleteSSHKeysTx(tx, []uint{id})
 	})
 }

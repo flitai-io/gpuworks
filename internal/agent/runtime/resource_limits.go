@@ -16,6 +16,9 @@ type ResourceLimits struct {
 	MemoryBytes int64
 	// PidsLimit caps the processes and threads (docker and nerdctl only).
 	PidsLimit int64
+	// OOMScoreAdj is added to the score by which the kernel chooses what to
+	// kill when memory runs out; the lower, the later (docker and nerdctl only).
+	OOMScoreAdj int
 }
 
 // Limited reports whether either limit is set.
@@ -34,6 +37,9 @@ func (r ResourceLimits) DockerArgs() []string {
 	}
 	if r.PidsLimit > 0 {
 		args = append(args, "--pids-limit", strconv.FormatInt(r.PidsLimit, 10))
+	}
+	if r.OOMScoreAdj != 0 {
+		args = append(args, "--oom-score-adj", strconv.Itoa(r.OOMScoreAdj))
 	}
 	return args
 }

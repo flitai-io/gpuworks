@@ -8,21 +8,22 @@ package proto
 // opens a listener, a check that records its answer or a download does not.
 // TestReadOnlyRPCsAreExactlyTheseMethods pins the list.
 var readOnlyRPCs = map[string]bool{
-	RPCNodeConnectionDiagnostics: true,
-	RPCFSList:                    true,
-	RPCFSReadFile:                true,
-	RPCFSStat:                    true,
-	RPCModelInspectDir:           true,
-	RPCImagePreviewPath:          true,
-	RPCImageInspect:              true,
-	RPCImageExists:               true,
-	RPCImageRuntimeList:          true,
-	RPCImageRuntimeInspect:       true,
-	RPCKubeNodeExists:            true,
-	RPCKubeNodesSelected:         true,
-	RPCStorageFilesList:          true,
-	RPCNodeCardCheckDetail:       true,
-	RPCNodeCapabilities:          true,
+	RPCNodeConnectionDiagnostics:    true,
+	RPCFSList:                       true,
+	RPCFSReadFile:                   true,
+	RPCFSStat:                       true,
+	RPCModelInspectDir:              true,
+	RPCImagePreviewPath:             true,
+	RPCImageInspect:                 true,
+	RPCImageExists:                  true,
+	RPCImageRuntimeList:             true,
+	RPCImageRuntimeInspect:          true,
+	RPCComputeContainerImageProgram: true,
+	RPCKubeNodeExists:               true,
+	RPCKubeNodesSelected:            true,
+	RPCStorageFilesList:             true,
+	RPCNodeCardCheckDetail:          true,
+	RPCNodeCapabilities:             true,
 }
 
 // ReadOnlyRPC reports whether method is a node RPC that changes nothing.

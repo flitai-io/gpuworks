@@ -17,24 +17,29 @@ const (
 	ActionInstall  = "install"
 	ActionUpgrade  = "upgrade"
 	ActionRollback = "rollback"
+	ActionStop     = "stop"
+	ActionRestart  = "restart"
 	// ActionLayout records layout migrations an install or upgrade made.
 	ActionLayout = "layout"
 )
 
 // HistoryEntry is one line of <data>/install-history.jsonl: an append-only
-// record of every install and upgrade, including the ones that failed.
+// record of every install, upgrade and stop, including the ones that failed.
 type HistoryEntry struct {
-	Attempt           string `json:"attempt,omitempty"`
-	RolledBack        bool   `json:"rolled_back,omitempty"`
-	Action            string `json:"action"`
-	Result            string `json:"result"` // ok | failed
-	ReleaseID         string `json:"release_id"`
-	PreviousReleaseID string `json:"previous_release_id,omitempty"`
-	Backup            string `json:"backup,omitempty"`
-	Mode              string `json:"mode,omitempty"`
-	By                string `json:"by,omitempty"`
-	At                string `json:"at"`
-	Error             string `json:"error,omitempty"`
+	Attempt           string   `json:"attempt,omitempty"`
+	RolledBack        bool     `json:"rolled_back,omitempty"`
+	Action            string   `json:"action"`
+	Result            string   `json:"result"` // ok | failed
+	ReleaseID         string   `json:"release_id"`
+	PreviousReleaseID string   `json:"previous_release_id,omitempty"`
+	Backup            string   `json:"backup,omitempty"`
+	ColdBackup        string   `json:"cold_backup,omitempty"`
+	Mode              string   `json:"mode,omitempty"`
+	By                string   `json:"by,omitempty"`
+	At                string   `json:"at"`
+	StoppedAt         string   `json:"stopped_at,omitempty"`
+	DowntimeSeconds   *float64 `json:"downtime_seconds,omitempty"`
+	Error             string   `json:"error,omitempty"`
 	// LayoutChanges lists what an ActionLayout entry changed.
 	LayoutChanges []LayoutChange `json:"layout_changes,omitempty"`
 	// LayoutChecks records coded, parameterized check results for an

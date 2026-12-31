@@ -1639,6 +1639,12 @@
       }
     },
     {
+      "term_en": "Compute Container Set",
+      "translations": {
+        "zh": "一组算力容器"
+      }
+    },
+    {
       "term_en": "Metering Fact",
       "translations": {
         "zh": "计量事实"
@@ -2417,6 +2423,72 @@
           "授权级别",
           "自动驾驶"
         ]
+      }
+    },
+    {
+      "term_en": "Appearance",
+      "translations": {
+        "zh": "外观"
+      }
+    },
+    {
+      "term_en": "Default appearance",
+      "translations": {
+        "zh": "默认外观"
+      }
+    },
+    {
+      "term_en": "Theme color",
+      "translations": {
+        "zh": "主题色"
+      }
+    },
+    {
+      "term_en": "Sky blue",
+      "translations": {
+        "zh": "天空蓝"
+      }
+    },
+    {
+      "term_en": "Turquoise",
+      "translations": {
+        "zh": "松石蓝"
+      }
+    },
+    {
+      "term_en": "Greenery",
+      "translations": {
+        "zh": "草木绿"
+      }
+    },
+    {
+      "term_en": "Olive",
+      "translations": {
+        "zh": "橄榄绿"
+      }
+    },
+    {
+      "term_en": "Amber",
+      "translations": {
+        "zh": "琥珀黄"
+      }
+    },
+    {
+      "term_en": "Cinnabar",
+      "translations": {
+        "zh": "朱砂红"
+      }
+    },
+    {
+      "term_en": "Violet",
+      "translations": {
+        "zh": "紫罗兰"
+      }
+    },
+    {
+      "term_en": "Iris",
+      "translations": {
+        "zh": "鸢尾蓝"
       }
     }
   ],

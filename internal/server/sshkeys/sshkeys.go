@@ -27,7 +27,12 @@ type Key struct {
 	CreatedAt   time.Time
 }
 
+// MaxPerAccount is how many keys an account may have.
+const MaxPerAccount = 50
+
 var (
+	// ErrTooMany: the account has MaxPerAccount keys.
+	ErrTooMany = errors.New("the account has as many keys as it may")
 	// ErrTaken: the account registered this key already.
 	ErrTaken = errors.New("the account has this key")
 	// ErrMissing: the account has no such key.

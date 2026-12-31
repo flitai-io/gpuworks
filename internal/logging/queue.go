@@ -85,6 +85,7 @@ type queuedWriter struct {
 func newQueuedWriter(out io.Writer, name, site string, maxLines, maxBytes int) *queuedWriter {
 	q := &queuedWriter{out: out, site: site, name: name, now: time.Now, maxLines: maxLines, maxBytes: maxBytes,
 		wake: make(chan struct{}, 1), done: make(chan struct{}), fast: true}
+	track(q, true)
 	go q.run()
 	return q
 }
@@ -237,6 +238,7 @@ func (q *queuedWriter) flush() <-chan struct{} {
 // the queued ones. False means the output did not: its goroutine is still
 // inside a write, and the output must not be closed under it.
 func (q *queuedWriter) Close(timeout time.Duration) bool {
+	defer track(q, false)
 	q.mu.Lock()
 	if !q.closed {
 		q.noteDroppedLocked()
@@ -254,7 +256,7 @@ func (q *queuedWriter) Close(timeout time.Duration) bool {
 	}
 }
 
-// live are the queues of the loggers NewLogger built and nothing closed yet.
+// live tracks all open logger and diagnostic queues for process-wide Flush.
 var live struct {
 	mu     sync.Mutex
 	queues map[*queuedWriter]struct{}
@@ -338,3 +340,17 @@ func (o *queuedOutput) close() {
 	o.closed = true
 	o.mu.Unlock()
 }
+
+// RecordQueue buffers a separate diagnostic sink so a slow disk never
+// stalls the goroutine that emitted a log.
+type RecordQueue interface {
+	io.Writer
+	Flush() <-chan struct{}
+	Close(time.Duration) bool
+}
+
+func NewRecordQueue(out io.Writer, name string) RecordQueue {
+	return newQueuedWriter(out, name, name, queueLines, queueBytes)
+}
+
+func (q *queuedWriter) Flush() <-chan struct{} { return q.flush() }

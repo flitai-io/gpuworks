@@ -9,7 +9,7 @@ specs:
   display_name_en: P800 OAM · TP8 · DSPARK · 512K prefix reuse (trial)
   scenario: balanced
   engine: sglang
-  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.49.0.0-sglang0.5.22-r1
+  image: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:xre5.49.0.0-sglang0.5.22-r2
   weights:
     quantization: w4a8
     sources:
@@ -110,8 +110,11 @@ specs:
     SGLANG_OPT_USE_TILELANG_MHC_PRE: '0'
     SGLANG_OPT_DEEPGEMM_HC_PRENORM: '0'
     SGLANG_OPT_USE_TILELANG_MHC_POST: '0'
-    SGLANG_OPT_USE_MULTI_STREAM_OVERLAP: '0'
-    SGLANG_OPT_USE_FUSED_LOW_RATIO_COMPRESS: '0'
+    ENABLE_KUNLUN_SGLANG_PERF_PATCHES: '1'
+    KL_SGL_FUSED_LOW_RATIO_DECODE_ONLY: '1'
+    KL_SGL_LOW_RATIO_MULTI_STREAM: '1'
+    SGLANG_OPT_USE_MULTI_STREAM_OVERLAP: '1'
+    SGLANG_OPT_USE_FUSED_LOW_RATIO_COMPRESS: '1'
     USE_FAST_ALLOC_EXTEND_KUNLUN: 'True'
     SGLANG_OPT_USE_JIT_NORM: 'True'
     SGLANG_OPT_USE_FUSED_STORE_CACHE: '0'

@@ -2,6 +2,7 @@ package deployment
 
 import (
 	"context"
+	"slices"
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -174,6 +175,10 @@ func (s *Service) evaluatePlan(env evaluatePlanEnv) (evaluatePlanResult, bool) {
 	}
 	out.allowUnresolved = !out.placementResolved
 	out.dynamicTPPreview = out.tp <= 0 && (!env.nodeFound || !out.placementResolved)
+	_, userReasoning := req.QuickParams["reasoning_parser"]
+	userReasoning = userReasoning || slices.ContainsFunc(resp.Moved, func(flag deploy.MovedFlag) bool { return flag.Key == "reasoning_parser" })
+	templateReasoning, _ := resp.TemplateParams["reasoning_parser"].(string)
+	resp.Warnings = append(resp.Warnings, deploy.ParserWarnings(env.engine.Name(), resp.Image, out.quick, templateReasoning, userReasoning)...)
 	resp.Warnings = append(resp.Warnings, deploy.PerformanceWarnings(out.quick, deploy.FormatArgsText(env.userExtraArgs), env.model.Arch, out.gpuCount)...)
 	if out.tp <= 0 {
 		out.tp = 1

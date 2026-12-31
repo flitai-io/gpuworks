@@ -10,7 +10,7 @@ Object.defineProperty(dom.window.HTMLElement.prototype, "setPointerCapture", { v
 Object.defineProperty(dom.window.HTMLElement.prototype, "releasePointerCapture", { value() {}, configurable: true });
 const closeChannels = trackMessageChannels();
 const { i18n, locale } = await createI18n(["settings"]);
-const { FeedbackHost } = await import("../src/ui-kit/feedback");
+const { FeedbackHost, message } = await import("../src/ui-kit/feedback");
 const { cleanup, render, screen, waitFor } = await import("@testing-library/react");
 const userEvent = (await import("@testing-library/user-event")).default;
 const apiModule = await import("../src/api.ts");
@@ -64,6 +64,9 @@ async function saveAndExpectNewSavedToast(user: ReturnType<typeof userEvent.setu
 
 afterEach(() => {
   cleanup();
+  // Toasts outlive the page: one left from an earlier test would be counted
+  // by the next, then expire while that test waits for its own.
+  message.destroy();
   Object.assign(apiModule.api, original);
 });
 after(() => closeChannels());
@@ -94,8 +97,8 @@ test("each switch states its risk on the page and keeps the limits behind its he
   const user = renderCard();
   await waitFor(() => assert.ok(!disabled(toggle())));
   const marks = screen.getAllByRole("button", { name: locale.common.helpTip.label });
-  assert.equal(marks.length, 3);
-  for (const [i, help] of [s.previewNetworkHelp, s.inferenceOpenAccessHelp, s.containerHostAccessHelp].entries()) {
+  assert.equal(marks.length, 4);
+  for (const [i, help] of [s.previewNetworkHelp, s.inferenceOpenAccessHelp, s.containerHostAccessHelp, s.stepUpHelp].entries()) {
     assert.equal(Boolean(screen.queryByText(help)), false);
     await user.hover(marks[i]);
     await waitFor(() => assert.ok(screen.getAllByRole("tooltip").some((tip) => tip.textContent === help)));
@@ -283,4 +286,16 @@ test("without the fragment the card does not move the page", () => {
   } finally {
     proto.scrollIntoView = originalScroll;
   }
+});
+
+test("changing step_up_mode patches only step_up_mode", async () => {
+  const api = stub({ load: async () => ({ ...off, step_up_mode: "off" }) });
+  const user = renderCard();
+  await waitFor(() => assert.ok(!disabled(toggle())));
+  const select = screen.getByLabelText(s.stepUpMode);
+  await user.click(select);
+  await user.click(await screen.findByText(s.stepUpPassword));
+  assert.equal(api.updates.length, 0);
+  await saveAndExpectNewSavedToast(user);
+  await waitFor(() => assert.deepEqual(api.updates, [{ step_up_mode: "password" }]));
 });

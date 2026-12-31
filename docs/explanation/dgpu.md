@@ -40,8 +40,9 @@ flowchart TB
 > [!WARNING] 不满足条件时绝不静默退回整卡
 > server 从硬件事实、资产和行为探针推导 partition capability 的 status/reason；agent 不自行宣布 ready。能力不满足时仍可整卡部署，但带 dGPU 显存限额的请求必须明确失败（如调度器返回 `partition_unavailable`），不会静默去掉配额。NVIDIA 与 AMD 豁免行为探针，仍须满足资产、架构和运行时条件；昇腾、PPU 与海光须逐卡通过行为探针。平台和环境边界见[支持矩阵](../reference/support-matrix.md)。
 
-> [!NOTE] 已知镜像限制：`cann9.2-910b-vllm0.32.0rc1-r1`
-> 镜像目录将该档位标记为不支持 dGPU 显存限额（在旧版 agent 与切片库下，Ascend 910B4 虽可通过逐卡探针，但推理 worker 仍按整卡容量估算预算，可能超出 8 GiB 配额）。目录更新后已运行实例可继续服务；重启、故障恢复、扩容或编辑重建实例时会返回 `DGPU_QUOTA_IMAGE_UNSUPPORTED`，更换镜像或关闭显存限额即可继续创建（同一镜像仍支持整卡部署）。
+> [!WARNING] 昇腾 910B 使用 `cann9.2-910b-vllm0.32.0rc1-r1` 前的检查
+> 系统镜像目录已允许这个版本申请显存限额。逐卡探针只检查显存视图，即使通过，推理进程仍可能超额分配。重启、故障恢复和扩容也会使用新目录。
+> 更新目录或升级服务端前，先对尚未验证的候选节点[停止调度](../how-to/connect-nodes.md#维护节点停止调度与驱逐)。按[升级顺序](../how-to/upgrade-and-compatibility.md)更新服务端、Agent 和切片库。逐节点用该镜像确认 vLLM 看到的总显存等于限额、配额内推理成功且超限分配被拒绝，再恢复调度。
 
 在 PPU 上，容器日志中的 `GPU 0` 表示容器内的第一张卡。排查显存错误时，请用实例分配的宿主机 PPU 编号核对设备 UUID，设备文件名末尾的数字也可能与宿主机编号不同。
 

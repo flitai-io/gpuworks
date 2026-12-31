@@ -9,7 +9,7 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 | New to GPUWorks | [Install GPUWorks and Deploy Your First Model](tutorials/getting-started.md), then [Console Page Tour](reference/web-ui-tour.md) |
 | Trying it locally on a Mac | [Run Your First Local Model on a Mac](tutorials/mac-local-model.md) |
 | Trying it locally on Windows WSL2 | [Run GPUWorks on Windows WSL2 with Docker](how-to/wsl2-with-docker.md) |
-| Going to production | [Install and Upgrade the Control Plane](how-to/install-server.md) → [Production Deployment](how-to/deploy-production.md) → [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md) |
+| Going to production | [Install and Upgrade the Control Plane](how-to/install-server.md) → [Production Deployment](how-to/deploy-production.md) → [Build a Secure and Trustworthy Production Environment](how-to/security-hardening.md) → [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md) |
 | Upgrading to a new version | [Release Notes](releases/README.md) → [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md) |
 | Having a problem | [Troubleshooting](how-to/troubleshooting.md) |
 | Choosing an approach | [Choosing Between dGPU, Sleep/Wake, Multi-Node Inference, Replicas, and PD](explanation/choosing-features.md), [Typical Deployment Topologies](explanation/topologies.md) |
@@ -38,6 +38,7 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 - [Configure Node Networks](how-to/configure-networks.md)
 - [Give the Console a Public Address](how-to/expose-public-address.md)
 - [Production Deployment](how-to/deploy-production.md)
+- [Build a Secure and Trustworthy Production Environment](how-to/security-hardening.md)
 - [Upgrades and Version Compatibility](how-to/upgrade-and-compatibility.md)
 - [Rent Cloud GPUs](how-to/rent-cloud-gpus.md)
 - [Onboard ZStack Cloud](how-to/onboard-zstack-cloud.md)
@@ -58,6 +59,7 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 **Deployment and Inference**
 
 - [Deploy Models, Select GPUs, and Interpret Scheduling Results](how-to/deploy-models.md)
+- [Use Compute Containers: Create and Connect](how-to/use-compute-containers.md)
 - [Enable and Troubleshoot dGPU](how-to/dgpu.md)
 - [Put Instances to Sleep and Wake Them](how-to/sleep-wake.md)
 - [Use Scheduling Analysis: Schedules, Yield Policies, and Waiting Wakes](how-to/scheduling-center.md)
@@ -133,6 +135,7 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 - [Code Map: Package Responsibilities](dev/code-map.md)
 - [Extension Points: The Module Contract and Installable Extensions](dev/extensions.md)
 - [Adding a New Accelerator Vendor](dev/add-accelerator-vendor.md)
+- [Runtime Checks and Failure Diagnostics Rules](dev/runtime-diagnostics.md)
 - [Local Setup](dev/setup.md)
 - [Testing Guide and Cloud Test Tiers](dev/testing.md)
 - [AMD Integration and Hardware Validation](dev/amd-hardware-validation.md)
@@ -154,13 +157,13 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 
 <!-- translation-source-sha256: e5382ec3bb60caf60aa1a07fc1e0a1596de23c1d5a5974486fd7388ed45ab516 # GPUWorks Documentation -->
 
-<!-- translation-source-sha256: e3e65ed71dd9ac3bb9e8387740c4125fba5132bbac7bc1a1b3683c727c2ee5fd ## Where to Start -->
+<!-- translation-source-sha256: 7c43494c44891db79521310b50a94c6d1338743b0b718f31add49cb952d5601a ## Where to Start -->
 
 <!-- translation-source-sha256: 4a56da8048b441a66e760e7c6ea5c1ceb14d9ef5ffe32c1eac1237842f811878 ## User Documentation -->
 
 <!-- translation-source-sha256: 63d7675f3ab06c05cadcdbc3b84a996ad9c408ea9701e3d669b06da46ff15040 ### Tutorials -->
 
-<!-- translation-source-sha256: 5eae0d355f91af4cc91ba99b90e60d7bc4510131a485f6c77f22d5d904e433d6 ### How-To Guides -->
+<!-- translation-source-sha256: 5d869985cf72ce1c7055f017f5b7a332e973c8aa1e9f71087b8df605a21dcecd ### How-To Guides -->
 
 <!-- translation-source-sha256: 8d3c224c2ec4f00a7edbbdad803facd684252fecf0567782d348880c2844fe4c ## Lookup Documentation -->
 
@@ -170,6 +173,6 @@ Complete documentation for the GPUWorks control plane, compute nodes, model depl
 
 <!-- translation-source-sha256: 51ca17b50a9e4d6b765cd07edb97987efbb50065558fac90c490198271464fcc ## Release Notes -->
 
-<!-- translation-source-sha256: a096c4546561415f29fc4fdbf6620470b0c551e04e3fc30c62cdfcf6e6011438 ## Developer Documentation -->
+<!-- translation-source-sha256: 2c4234fe19597248291ce9814d3ef0355fe67a93ae643a3f79c852521ea51c9b ## Developer Documentation -->
 
 <!-- translation-source-sha256: 92d81bf6002b15cfa2d20226fb51a7edecbd6301910d3b8cc33702dd1477dc51 ## Document Placement Rules -->

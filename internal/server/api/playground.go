@@ -11,6 +11,16 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
+func (a *apiHandlers) playgroundOpenAPI() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
+		if a.d.PlaygroundV1 == nil {
+			http.NotFound(w, req)
+			return
+		}
+		a.d.PlaygroundV1.ServeHTTP(w, req)
+	})
+}
+
 func (a *apiHandlers) playgroundModels(w http.ResponseWriter, r *http.Request) {
 	catalog := dto.PlaygroundCatalog{
 		Models:        []dto.PlaygroundModel{},

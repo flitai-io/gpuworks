@@ -103,6 +103,19 @@ func (s *Store) EnsureTerminalSettings() error {
 	return s.SetSetting(SettingTerminalPolicy, string(b))
 }
 
+// ReadTerminalSettings reads the current terminal policy and returns any
+// database or decode error so security checks can fail closed.
+func (s *Store) ReadTerminalSettings() (TerminalSettings, error) {
+	raw, err := s.LookupSetting(SettingTerminalPolicy)
+	if err != nil {
+		return TerminalSettings{}, err
+	}
+	if strings.TrimSpace(raw) == "" {
+		return DefaultTerminalSettings(), nil
+	}
+	return decodeTerminalSettings(raw)
+}
+
 // TerminalSettings returns the current policy, falling back to defaults when the
 // key is missing or unparseable. A corrupt setting must not take the feature
 // down, and it must not silently unlock a larger limit either, so any field left

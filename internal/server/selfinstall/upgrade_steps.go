@@ -234,8 +234,8 @@ func (i *Installer) holdUpgrade(ctx context.Context, report *UpgradeReport, caus
 	held := &UpgradeHeldError{Release: report.To, Backup: report.Backup, Err: cause}
 	_ = i.appendInstalled(ctx, i.layout.HistoryPath(), HistoryEntry{
 		Action: ActionUpgrade, Result: "failed", ReleaseID: report.To,
-		PreviousReleaseID: report.From, Backup: report.Backup, Mode: report.Mode,
-		By: currentUserName(), At: stampNow(i.deps.now()), Error: i.historyError(held),
+		PreviousReleaseID: report.From, Backup: report.Backup, ColdBackup: report.ColdBackup, Mode: report.Mode,
+		By: currentUserName(), At: stampNow(i.deps.now()), StoppedAt: stampOptional(report.StoppedAt), Error: i.historyError(held),
 	}, 0o600)
 	return held
 }

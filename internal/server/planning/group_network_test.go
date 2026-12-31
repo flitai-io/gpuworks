@@ -68,6 +68,45 @@ func TestCheckGroupNetwork(t *testing.T) {
 	}
 }
 
+func TestCheckGroupNetworkForParallelAllowsAscendEthernetIntraNodeTP(t *testing.T) {
+	twoAscend := []store.Node{{ID: 1, UUID: "a", Name: "huawei31", GPUVendor: "ascend"}, {ID: 2, UUID: "b", Name: "huawei32", GPUVendor: "ascend"}}
+	fourAscend := append(append([]store.Node(nil), twoAscend...),
+		store.Node{ID: 3, UUID: "c", Name: "huawei33", GPUVendor: "ascend"},
+		store.Node{ID: 4, UUID: "d", Name: "huawei34", GPUVendor: "ascend"},
+	)
+	ethTwo := netplan.Group{
+		Network: netplan.Network{ID: 9, Name: "eth-25g", Type: netplan.TypeHostEthernet},
+		Ranks:   map[uint]netplan.Resolved{1: {NodeID: 1, IP: "10.0.0.1"}, 2: {NodeID: 2, IP: "10.0.0.2"}},
+	}
+	ethFour := netplan.Group{
+		Network: netplan.Network{ID: 9, Name: "eth-25g", Type: netplan.TypeHostEthernet},
+		Ranks:   map[uint]netplan.Resolved{1: {NodeID: 1, IP: "10.0.0.1"}, 2: {NodeID: 2, IP: "10.0.0.2"}, 3: {NodeID: 3, IP: "10.0.0.3"}, 4: {NodeID: 4, IP: "10.0.0.4"}},
+	}
+	for name, tc := range map[string]struct {
+		nodes []store.Node
+		group netplan.Group
+		pp    int
+		dp    int
+		code  string
+	}{
+		"2 nodes PP=2 DP=1 on host ethernet":    {twoAscend, ethTwo, 2, 1, ""},
+		"2 nodes PP=2 DP=0 defaults to DP=1":    {twoAscend, ethTwo, 2, 0, ""},
+		"2 nodes PP=4 DP=1 on host ethernet":    {twoAscend, ethTwo, 4, 1, ""},
+		"2 nodes PP=2 DP=1 on management":       {twoAscend, networkGroup(netplan.TypeHostEthernet, map[uint][]string{1: nil, 2: nil}), 2, 1, ""},
+		"2 nodes PP=1 DP=1 on host ethernet":    {twoAscend, ethTwo, 1, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+		"2 nodes PP=2 DP=2 needs accelerator":   {twoAscend, ethTwo, 2, 2, messages.ErrorComputeNetworkAcceleratorRequired},
+		"2 nodes PP=3 splits TP on host":        {twoAscend, ethTwo, 3, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+		"4 nodes PP=2 splits TP on host":        {fourAscend, ethFour, 2, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+		"4 nodes PP=4 DP=1 on host ethernet":    {fourAscend, ethFour, 4, 1, ""},
+		"2 nodes PP=2 DP=1 on host RDMA denied": {twoAscend, networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"mlx5_0:1"}, 2: {"mlx5_0:1"}}), 2, 1, messages.ErrorComputeNetworkAcceleratorRequired},
+	} {
+		code, _ := productCodeAndParams(t, CheckGroupNetworkForParallel(tc.nodes, tc.group, tc.pp, tc.dp))
+		if code != tc.code {
+			t.Errorf("%s: code = %q, want %q", name, code, tc.code)
+		}
+	}
+}
+
 func TestCheckPDNetwork(t *testing.T) {
 	hccl, ok := pdmode.Lookup("vllm-ascend-mooncake")
 	if !ok || hccl.Transport != pdmode.TransportHCCL {
@@ -292,6 +331,7 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 	group := networkGroup(netplan.TypeHostRDMA, map[uint][]string{1: {"mlx5_0:1"}, 2: {"mlx5_1:1"}})
 	for id, rank := range group.Ranks {
 		rank.Interface = "rdma0"
+		rank.RailNetDevs = []string{"rdma0"}
 		group.Ranks[id] = rank
 	}
 	for _, tc := range []struct{ inventory, resource string }{
@@ -318,6 +358,13 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 		t.Fatalf("missing rail: %v %v", code, params)
 	}
 	rank.HCAs = []string{"mlx5_1:1"}
+	rank.RailNetDevs = nil
+	group.Ranks[2] = rank
+	code, params = productCodeAndParams(t, CheckGroupNetwork(nodes, group))
+	if code != messages.ErrorRankHostRDMA || params["node"] != "worker" {
+		t.Fatalf("missing rail netdev: %v %v", code, params)
+	}
+	rank.RailNetDevs = []string{"rdma0"}
 	for _, iface := range []string{"", "lo"} {
 		rank.Interface = iface
 		group.Ranks[2] = rank
@@ -330,5 +377,9 @@ func TestKunlunTransportReportsTheAffectedRank(t *testing.T) {
 	group.Ranks[2] = rank
 	if err := CheckGroupNetwork(nodes[1:], group); err != nil {
 		t.Fatalf("single-node PP2: %v", err)
+	}
+	topo := PreviewRankTopology(2, 1, rank)
+	if !reflect.DeepEqual(topo.Network.RailNetDevs, []string{"rdma0"}) {
+		t.Fatalf("PreviewRankTopology RailNetDevs = %v, want [rdma0]", topo.Network.RailNetDevs)
 	}
 }

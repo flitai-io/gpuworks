@@ -59,15 +59,7 @@ func (m *Manager) DialTunnel(ctx context.Context, id string, port int) (net.Conn
 	if err != nil {
 		return refuse(proto.ErrorComputeContainerNotRunning, err.Error())
 	}
-	conn, err := m.cfg.Dial(ctx, pid, port, func() error {
-		// With the namespace open: the pid still is this container's, not
-		// one the node gave to another process since it was asked.
-		now, err := pider.InitPID(ctx, name)
-		if err == nil && now != pid {
-			err = errors.New("the container was restarted")
-		}
-		return err
-	})
+	conn, err := m.cfg.Dial(ctx, pid, port, stillInit(ctx, pider, name, pid))
 	switch {
 	case errors.Is(err, netnsdial.ErrTargetGone):
 		return refuse(proto.ErrorComputeContainerNotRunning, err.Error())
@@ -77,8 +69,24 @@ func (m *Manager) DialTunnel(ctx context.Context, id string, port int) (net.Conn
 	return conn, proto.ComputeContainerTunnelReply{}
 }
 
-// shellCommand prefers bash and falls back to sh.
-var shellCommand = []string{"/bin/sh", "-c", "if [ -x /bin/bash ]; then exec /bin/bash -l; fi; exec /bin/sh -l"}
+// stillInit asks, once a namespace of pid is held open, whether pid still is
+// the container's first process, and not one the node gave to another process
+// since it was asked.
+func stillInit(ctx context.Context, pider runtime.InitPIDer, name string, pid int) func() error {
+	return func() error {
+		now, err := pider.InitPID(ctx, name)
+		if err == nil && now != pid {
+			err = errors.New("the container was restarted")
+		}
+		return err
+	}
+}
+
+// shellCommand prefers bash and falls back to sh. No login shell, for the
+// reason the SSH server's is none either (ccguest/sshd): a login would lose
+// the image's PATH. Like the SSH server's, the shell and what runs in it give
+// up the protection the container starts with (ccguest.OOMScoreAdj).
+var shellCommand = []string{"/bin/sh", "-c", "echo 0 2>/dev/null >/proc/self/oom_score_adj; if [ -x /bin/bash ]; then exec /bin/bash; fi; exec /bin/sh"}
 
 // TerminalSession is the command of a terminal in the container of the
 // compute container ref names (its ID or its container's name), and what ends the

@@ -11,9 +11,9 @@
 .hm-cards { display: grid; gap: var(--hm-gap); }
 .hm-cell { box-sizing: border-box; width: var(--hm-cell); height: var(--hm-cell); padding: 0; border: 1px solid transparent; border-radius: 2px; cursor: pointer; }
 .hm-cell.is-free { border-color: var(--hm-free-border); }
-.hm-cell.is-offline { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.7) 0 2px, transparent 2px 4px); }
+.hm-cell.is-offline { background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--surface-floating) 70%, transparent) 0 2px, transparent 2px 4px); }
 .hm-cell.is-switching { box-shadow: inset 0 0 0 2px var(--hm-switching); }
-.hm-cell:focus-visible { outline: 2px solid var(--hm-switching); outline-offset: 1px; position: relative; z-index: 1; }
+.hm-cell:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; position: relative; z-index: 1; }
 .hm-body.is-searching .hm-cell:not(.is-hit) { opacity: .25; }
 .hm-cell.is-hit { box-shadow: 0 0 0 2px var(--hm-highlight); position: relative; z-index: 1; }
 .hm-tip { position: fixed; z-index: 1100; padding: 8px 10px; border-radius: 6px; background: var(--hm-switching); color: var(--hm-tip-text); font-size: 12px; line-height: 1.5; pointer-events: none; }
@@ -23,7 +23,7 @@
 .hm-legend li { display: flex; align-items: center; gap: 6px; }
 .hm-swatch { display: inline-block; box-sizing: border-box; width: 12px; height: 12px; border: 1px solid transparent; border-radius: 2px; }
 .hm-swatch.is-free { border-color: var(--hm-free-border); }
-.hm-swatch.is-offline { background-image: repeating-linear-gradient(45deg, rgba(255,255,255,.7) 0 2px, transparent 2px 4px); }
+.hm-swatch.is-offline { background-image: repeating-linear-gradient(45deg, color-mix(in srgb, var(--surface-floating) 70%, transparent) 0 2px, transparent 2px 4px); }
 .hm-swatch.is-switching { background: transparent; box-shadow: inset 0 0 0 2px var(--hm-switching); }
 .hm-swatch.is-hit { background: transparent; box-shadow: 0 0 0 2px var(--hm-highlight); }
 .hm-filters .hm-filter-fields { flex: 1 1 540px; }

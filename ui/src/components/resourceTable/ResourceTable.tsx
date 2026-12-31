@@ -1,8 +1,8 @@
-import { Fragment, useEffect, useMemo, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode, type Key } from "react";
+import { Fragment, useRef, useEffect, useMemo, useState, type CSSProperties, type HTMLAttributes, type MouseEvent, type ReactNode, type Key } from "react";
 import { type ColumnDef, type ColumnFiltersState, type SortingState, type RowSelectionState, type ExpandedState, type Table as DataTable } from "@tanstack/react-table";
 import { useTranslation } from "react-i18next";
 import { Button } from "../ui/button";
-import { Checkbox } from "../ui/checkbox";
+import { Checkbox, type CheckboxProps } from "../ui/checkbox";
 import { Skeleton } from "../ui/skeleton";
 import { TableHeader, TableHead, TableBody, TableRow, TableCell } from "../ui/table";
 import { useDataTable, DataTablePagination, DataTableColumnHeader } from "../ui/data-table";
@@ -138,6 +138,18 @@ let measureContext: CanvasRenderingContext2D | null | undefined;
 // recalculation, which each render of a long list used to pay once per column.
 const titleWidths = new Map<string, number>();
 
+// Firefox 123 does not toggle the input on Base UI's synthetic PointerEvent.
+// Activate the native checkbox directly for both Space and pointer clicks.
+function SelectionCheckbox(props: Pick<CheckboxProps, "aria-label" | "title" | "checked" | "indeterminate" | "disabled" | "onCheckedChange">) {
+  const input = useRef<HTMLInputElement>(null);
+  return <Checkbox {...props} inputRef={input} onClick={(event) => {
+    event.stopPropagation();
+    event.preventBaseUIHandler();
+    event.preventDefault();
+    if (!props.disabled) input.current?.click();
+  }} />;
+}
+
 // SelectAllRows is the header checkbox of a table whose selectAll is set: it
 // chooses or clears every row the filters leave that can be chosen, on every
 // page; with none to choose it is disabled.
@@ -145,7 +157,7 @@ function SelectAllRows<T>({ table, label }: { table: DataTable<T>; label: string
   const rows = table.getFilteredRowModel().rows.filter((row) => row.getCanSelect());
   const all = rows.length > 0 && rows.every((row) => row.getIsSelected());
   const some = rows.some((row) => row.getIsSelected());
-  return <Checkbox aria-label={label} disabled={rows.length === 0} checked={all} indeterminate={!all && some}
+  return <SelectionCheckbox aria-label={label} disabled={rows.length === 0} checked={all} indeterminate={!all && some}
     onCheckedChange={(checked) => table.setRowSelection((current) => {
       const next = { ...current };
       for (const row of rows) {
@@ -442,7 +454,7 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
           opaque sticky cells, so the name and action columns lost them. */}
       <FramedTable ref={watchScrollEdges} size="md" className="border-separate border-spacing-0" containerClassName="[container-type:inline-size]" style={{ tableLayout: "fixed", width: totalWidth, minWidth: "100%" }} aria-busy={loading}>
         <TableHeader><TableRow>
-          {rowSelection && <TableHead className={`resource-table-head ${CHECKBOX_CELL}`} style={{ width: 48, position: "sticky", left: 0, zIndex: 2, background: "var(--surface-floating)" }}>{rowSelection.selectAll ? <SelectAllRows table={table} label={rowSelection.selectAll.label} /> : <Checkbox aria-label={t("resourceTable.selectPage")} checked={table.getIsAllPageRowsSelected()} indeterminate={table.getIsSomePageRowsSelected()} onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)} />}</TableHead>}
+          {rowSelection && <TableHead className={`resource-table-head ${CHECKBOX_CELL}`} style={{ width: 48, position: "sticky", left: 0, zIndex: 2, background: "var(--surface-floating)" }}>{rowSelection.selectAll ? <SelectAllRows table={table} label={rowSelection.selectAll.label} /> : <SelectionCheckbox aria-label={t("resourceTable.selectPage")} checked={table.getIsAllPageRowsSelected()} indeterminate={table.getIsSomePageRowsSelected()} onCheckedChange={(checked) => table.toggleAllPageRowsSelected(checked)} />}</TableHead>}
           {expandable && <TableHead className="resource-table-head" style={{ width: 36, position: "sticky", left: rowSelection ? 48 : 0, zIndex: 2, background: "var(--surface-floating)" }} />}
           {arranged.map((column, index) => {
             const control = table.getColumn(column.key)!;
@@ -485,7 +497,7 @@ export default function ResourceTable<T extends object>({ tableId, columns, data
             const expand = () => { expandable?.onExpand?.(!row.getIsExpanded(), row.original); row.toggleExpanded(); };
             return <Fragment key={row.id}><TableRow {...props} className={[props.className, "border-b-0"].filter(Boolean).join(" ")} index={index} data-row-key={row.id} data-state={row.getIsSelected() ? "selected" : undefined}
               onClick={(event) => { if (!isRowClick(event)) return; props.onClick?.(event); if (expandable?.expandRowByClick && row.getCanExpand()) expand(); }}>
-              {rowSelection && <TableCell className={`resource-table-pinned resource-table-cell ${CHECKBOX_CELL}`} style={{ position: "sticky", left: 0, zIndex: 1, backgroundColor: "var(--surface-floating)" }}><Checkbox title={checkboxProps?.title} aria-label={checkboxProps?.["aria-label"] ?? t("resourceTable.selectRow", { name: row.id })} checked={row.getIsSelected()} disabled={!row.getCanSelect()} onCheckedChange={(checked) => row.toggleSelected(checked)} onClick={(event) => event.stopPropagation()} /></TableCell>}
+              {rowSelection && <TableCell className={`resource-table-pinned resource-table-cell ${CHECKBOX_CELL}`} style={{ position: "sticky", left: 0, zIndex: 1, backgroundColor: "var(--surface-floating)" }}><SelectionCheckbox title={checkboxProps?.title} aria-label={checkboxProps?.["aria-label"] ?? t("resourceTable.selectRow", { name: row.id })} checked={row.getIsSelected()} disabled={!row.getCanSelect()} onCheckedChange={(checked) => row.toggleSelected(checked)} /></TableCell>}
               {expandable && <TableCell className="resource-table-pinned resource-table-cell" style={{ position: "sticky", left: rowSelection ? 48 : 0, zIndex: 1, backgroundColor: "var(--surface-floating)" }}>{row.getCanExpand() && (expandable.expandIcon ? expandable.expandIcon({ prefixCls: "resource-table", expanded: row.getIsExpanded(), expandable: true, record: row.original, onExpand: (_record, event) => { event.stopPropagation(); expand(); } }) : (
                 <RowExpandButton expanded={row.getIsExpanded()} onToggle={expand}
                   label={t(row.getIsExpanded() ? "resourceTable.collapseRow" : "resourceTable.expandRow")} />

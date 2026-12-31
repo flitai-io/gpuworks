@@ -93,6 +93,9 @@ func (c *createState) runPreflight() error {
 		return invalid(err)
 	}
 	c.preflight.setServedName(c.req, c.preflightName)
+	if err := c.s.attachPreflightComputeGroup(&c.preflight, c.distNodes); err != nil {
+		return invalid(err)
+	}
 	c.modelMount, c.componentMounts, c.placement = c.preflight.modelMount, c.preflight.componentMounts, c.preflight.placement
 	imageNodes := append([]*store.Node{c.profileNode}, c.distNodes...)
 	if c.pdReq != nil {

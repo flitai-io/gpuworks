@@ -5,6 +5,7 @@
 package conn
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -25,6 +26,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/agent/kubeboot"
 	"gpuworks.ai/gpuworks/internal/agent/sysinfo"
 	"gpuworks.ai/gpuworks/internal/agent/terminal"
+	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -154,7 +156,8 @@ type Conn struct {
 	ctrl                io.ReadWriteCloser
 	dec                 *json.Decoder
 	writeMu             sync.Mutex
-	imageStatusRevision uint64 // guarded by writeMu
+	imageStatusRevision uint64        // guarded by writeMu
+	statusEvery         time.Duration // 0: statusInterval
 	statusMu            sync.Mutex
 	statusRunning       bool
 	statusTrailing      bool
@@ -190,9 +193,11 @@ type Conn struct {
 	trace              *smokeTrace
 	observation        connectionObservation
 	diagnosticRunning  atomic.Bool
+	rollingDebug       *debuglog.Rolling
 	accessAddr         *AccessAddressMigration
 	regAccessAddr      *proto.AccessAddress
 	serverCtrlLiveness bool
+	termPolicy         *terminal.Policy
 	smokeClient        *http.Client
 }
 
@@ -222,6 +227,16 @@ func New(creds Credentials, onReg OnRegistered, handlers Handlers, prober gpu.Pr
 	}
 	return c
 }
+
+// SetRollingDebug attaches the local DEBUG log before the connection starts.
+func (c *Conn) SetRollingDebug(r *debuglog.Rolling) { c.rollingDebug = r }
+
+// SetStatusInterval replaces statusInterval before the connection starts;
+// zero keeps it.
+func (c *Conn) SetStatusInterval(every time.Duration) { c.statusEvery = every }
+
+// statusInterval is how often a connected agent reports its node's status.
+const statusInterval = 60 * time.Second
 
 func (c *Conn) serverDialAgentAuth(netConn net.Conn) error {
 	secret := ""
@@ -354,6 +369,10 @@ func (c *Conn) serve(ctx context.Context) error {
 
 	go c.heartbeatLoop(ctx)
 	go c.statusLoop(ctx)
+	if c.termPolicy != nil {
+		unsub := c.termPolicy.OnChange(func() { c.sendCapsUpdate() })
+		defer unsub()
+	}
 
 	// Inbound reader. Errors here (server closed, network drop) end the session.
 	readErr := make(chan error, 1)
@@ -400,7 +419,7 @@ func (c *Conn) heartbeatLoop(ctx context.Context) {
 }
 
 func (c *Conn) statusLoop(ctx context.Context) {
-	t := time.NewTicker(60 * time.Second)
+	t := time.NewTicker(cmp.Or(c.statusEvery, statusInterval))
 	defer t.Stop()
 	for {
 		select {

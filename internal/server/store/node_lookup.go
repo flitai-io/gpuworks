@@ -117,6 +117,32 @@ func (s *Store) NodesForLabelsByID(ids []uint, withGPUs bool) ([]Node, error) {
 	return nodes, find(s.reader())
 }
 
+// groupNodeColumns are the node columns the network of a group of nodes is
+// picked and checked by (planning.NodeGroups).
+var groupNodeColumns = append([]string{"gpu_vendor", "runtime_driver"}, networkNodeColumns...)
+
+// NodesForGroup are the named nodes, in the order of ids. One that does not
+// exist is ErrNotFound.
+func (s *Store) NodesForGroup(ids []uint) ([]Node, error) {
+	var nodes []Node
+	if err := s.reader().Select(groupNodeColumns).Where("id IN ?", ids).Find(&nodes).Error; err != nil {
+		return nil, err
+	}
+	byID := make(map[uint]Node, len(nodes))
+	for _, n := range nodes {
+		byID[n.ID] = n
+	}
+	out := make([]Node, len(ids))
+	for i, id := range ids {
+		n, ok := byID[id]
+		if !ok {
+			return nil, ErrNotFound
+		}
+		out[i] = n
+	}
+	return out, nil
+}
+
 // NodesForAgentUpgrade reads the facts needed for fleet eligibility without loading cards or credentials.
 func (s *Store) NodesForAgentUpgrade() ([]Node, error) {
 	var nodes []Node

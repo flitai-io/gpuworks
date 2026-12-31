@@ -206,6 +206,27 @@ func TestOccupancyWarnsWithTheProcesses(t *testing.T) {
 	}
 }
 
+func TestPartialOccupancyDoesNotConfirmAnIdleCard(t *testing.T) {
+	n := occupancyNode(t, twoOwnedCards(), []gpu.ComputeProcess{{PID: 4242, Name: "python3", PCIeBDF: "0000:40:00.0", MemoryBytes: 2 << 30}}, nil)
+	prober := n.cardWork().deps.prober().(*occupiedProber)
+	prober.partial = true
+	cards := twoOwnedCards()
+	n.CardHealthFindings(context.Background(), cards, true)
+	if c := checksOf(cards[0])[accelerator.CheckOccupancy]; c.Status != proto.CheckSkip || c.Code != proto.CardCheckSkipUnavailable {
+		t.Fatalf("unlisted card on partial list = %+v", c)
+	}
+	if c := checksOf(cards[1])[accelerator.CheckOccupancy]; c.Status != proto.CheckWarn || c.Code != proto.CardCheckForeignProcesses {
+		t.Fatalf("taken card on partial list = %+v", c)
+	}
+
+	prober.partial = false
+	cards = twoOwnedCards()
+	n.CardHealthFindings(context.Background(), cards, true)
+	if c := checksOf(cards[0])[accelerator.CheckOccupancy]; c.Status != proto.CheckPass {
+		t.Fatalf("free card after complete list = %+v", c)
+	}
+}
+
 // The runtime check's state follows the runner: pending until it answers, the
 // answer with its age and duration, a skip when a later round left the card
 // alone, and a failure that stands through its backoff.

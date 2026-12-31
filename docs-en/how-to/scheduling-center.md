@@ -36,7 +36,7 @@ Open **Scheduling Analysis** from the “Overview” group of the left menu (`/s
 
   | Colour | Meaning |
   |---|---|
-  | Blue, deeper = more claimed | In use. An instance has claimed memory, including during startup. Darker cells indicate a larger share claimed. |
+  | Blue, stronger color = more claimed | In use. An instance has claimed memory, including during startup. A stronger color indicates a larger share claimed. |
   | Purple | Asleep: only the residue of sleepers is on the card |
   | Light green with a green border | Free |
   | Amber | Held by a compute container |
@@ -48,7 +48,7 @@ Open **Scheduling Analysis** from the “Overview” group of the left menu (`/s
   A card has exactly one state, which the server derives in a fixed order (its node is offline, faulty, held by a compute container, held by a process outside the platform with no active claim by a platform instance, in use, asleep, free: the first that holds; a card where a memory-limited partition shares the card with processes outside the platform counts as in use); the summary, the heatmap colours and the card states in the node drawer all use that one result, and the page only maps a state to its colour and words.
 
   Hover or keyboard-focus a cell to see the card's details: node, card index, model, memory, the shares that are in use, asleep and free, and its occupants (deployment, yield policy, in use or asleep). The heatmap itself carries no occupant detail, so even a thousand-card fleet costs one read of about 290 KB (about 25 KB gzipped).
-- **Filters and view**: filter by GPU model (several allowed), node label (`key=value`) and node state (has free cards, has sleepers, has cards held outside, offline); type a part of a deployment name in "Find a deployment" and the cards it occupies get a red ring while the rest fade, with a count of the occupied cards. Group by node (the default), by GPU model, or by the value of a node label; sort by name, by free capacity (the unclaimed memory of the cards, not counting offline, faulty or externally held cards) or by contention (sleepers waiting to wake, plus the requests held for deployments asleep on the node, plus the yields of deployments that have cards on it). **Clear filters and view** returns to the default.
+- **Filters and view**: filter by GPU model (several allowed), node label (`key=value`) and node state (has free cards, has sleepers, has cards held outside, offline); type a part of a deployment name in "Find a deployment" and the cards it occupies get an outline in the theme colour while the rest fade, with a count of the occupied cards. Group by node (the default), by GPU model, or by the value of a node label; sort by name, by free capacity (the unclaimed memory of the cards, not counting offline, faulty or externally held cards) or by contention (sleepers waiting to wake, plus the requests held for deployments asleep on the node, plus the yields of deployments that have cards on it). **Clear filters and view** returns to the default.
 - **Node drawer**: click a cell, or a node name anywhere on the page ("Cards that switched most" beside the scheduling activity, the "Node and GPUs" column of the sharing table, the "Node" column of the scheduling history), and a drawer opens that node: a bar per card split into memory in use, the residue memory of sleepers and free memory, the occupants of each card (deployment and its yield policy, in use or asleep, sleep level, claim and residue), cards held by processes outside the platform marked, and below them the node's [residency timeline](#驻留时间线). The drawer reads only that one node, and only when it is open. The open node is in the address (`/scheduling?node=<node UUID>`), so a link to it opens it directly; closing the drawer removes the parameter, and the browser's Back button returns to the node opened before.
 - **Scheduling activity**: below the heatmap, a bar chart of scheduling events stacked by reason, with the cards that switched most over the same range beside it; see [Scheduling Activity](#调度活动).
 - **Deployments waiting for placement**: deployments the scheduler refused in the last 30 minutes, with reasons written the same way as the placement status in deployment details. A new replica waiting for deployments that share its cards to give them up shows the reason `waiting_for_yield` (see [How a New Deployment Gets onto a Shared Card](#新部署怎样放到共用的卡上) below); when it does not fit only because sleeping deployments keep their cards for a request's wake, the reason is `reserved_for_sleepers` (same section).
@@ -466,7 +466,7 @@ For the events of node-loss rescheduling after a node is lost and of drain moves
 
 <!-- translation-source-sha256: 500b04554c12cb8a4e7ef325340c3f601fcd51e757e700c8cf739af4b1d3b1e3 ## What Scheduling Analysis Does -->
 
-<!-- translation-source-sha256: 68e5f6c445112f738a1912cb60749f4ff27cf729899c9c3e21176efc8d907dbe ## Scheduling Board -->
+<!-- translation-source-sha256: f831a836f6b26b9b44128366d74e8759b98128670703f01b8cf348ba98c988b1 ## Scheduling Board -->
 
 <!-- translation-source-sha256: fbd5603cb0bd46bee2871c20ec703c42ab0f6428683b0834a1f07859ee15c2a8 ### Residency Timeline -->
 

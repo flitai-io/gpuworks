@@ -19,9 +19,9 @@ const s = locale.storage;
 const originals = { ...api };
 afterEach(() => { cleanup(); feedback.destroy(); Object.assign(api, originals); });
 
-const nfsCache = nfsStorage({ id: 3, name: "team-cache", type: "nfs_cache", cache_path: "/data/cache", cache_max_bytes: 200 * 1024 ** 3, is_default: false, deployment_ids: [], nodes: { total: 3, ready: 3, on_shared_fs: 0, problems: [] }, model_count: 12 });
-const readOnly = nfsStorage({ id: 4, name: "library", enabled: false, writable: false, nodes: { total: 2, ready: 2, on_shared_fs: 0, problems: [] }, deployment_ids: [] });
-const sharedDir = nfsStorage({ id: 5, name: "ceph", type: "shared_dir", export: undefined, path: "/mnt/ceph/models", total_bytes: 0, available_bytes: 0, nodes: { total: 0, ready: 0, on_shared_fs: 0, problems: [] }, deployment_ids: [], all_nodes: false, targets: [{ node_uuid: "n1", node_name: "gpu-01" }, { label_key: "pool", label_value: "a" }] });
+const nfsCache = nfsStorage({ id: 3, name: "team-cache", type: "nfs_cache", cache_path: "/data/cache", cache_max_bytes: 200 * 1024 ** 3, is_default: false, deployment_ids: [], nodes: { total: 3, ready: 3, on_shared_fs: 0, low_space: 0, problems: [] }, model_count: 12 });
+const readOnly = nfsStorage({ id: 4, name: "library", enabled: false, writable: false, nodes: { total: 2, ready: 2, on_shared_fs: 0, low_space: 0, problems: [] }, deployment_ids: [] });
+const sharedDir = nfsStorage({ id: 5, name: "ceph", type: "shared_dir", export: undefined, path: "/mnt/ceph/models", total_bytes: 0, available_bytes: 0, nodes: { total: 0, ready: 0, on_shared_fs: 0, low_space: 0, problems: [] }, deployment_ids: [], all_nodes: false, targets: [{ node_uuid: "n1", node_name: "gpu-01" }, { label_key: "pool", label_value: "a" }] });
 
 type Calls = Record<string, unknown[][]>;
 function stubApi(options: { storages?: unknown[] | Error; admin?: boolean } = {}) {
@@ -39,11 +39,11 @@ function stubApi(options: { storages?: unknown[] | Error; admin?: boolean } = {}
 }
 
 function Where() { const l = useLocation(); return <div data-testid="where">{l.pathname}{l.search}</div>; }
-function renderPage(_motion = true) {
+function renderPage(path = "/storage") {
   const view = render(
     <I18nextProvider i18n={i18n}>
       <FeedbackHost />
-      <MemoryRouter initialEntries={["/storage"]}>
+      <MemoryRouter initialEntries={[path]}>
         <Routes><Route path="/storage" element={<><StoragePage /><Where /></>} /></Routes>
       </MemoryRouter>
     </I18nextProvider>,
@@ -138,7 +138,7 @@ test("opening a storage's drawer reads the node list once, with the page", async
   const calls = stubApi();
   api.storage = (async () => nfsStorage()) as never;
   api.storageModelFiles = (async () => ({ items: [] })) as never;
-  const { user } = renderPage(false);
+  const { user } = renderPage();
   const archive = await rowOf("model-archive");
   await user.click(within(archive).getByRole("button", { name: s.actions.detail }));
   await screen.findByRole("tab", { name: new RegExp(s.detail.tab.overview) });
@@ -205,7 +205,7 @@ test("deleting an unused storage succeeds and the list is reloaded", async () =>
 test("Edit opens the edit dialog for that storage, and Escape closes it", async () => {
   stubApi();
   // jsdom does not emit CSS animationend; real motion is covered by browser E2E.
-  const { user } = renderPage(false);
+  const { user } = renderPage();
   await user.click(within(await rowOf("model-archive")).getByRole("button", { name: s.actions.edit }));
   assert.ok(await screen.findByText(s.form.editTitle.replace("{{name}}", "model-archive")));
   fireEvent.keyDown(screen.getByRole("dialog"), { key: "Escape", code: "Escape", keyCode: 27 });
@@ -300,7 +300,7 @@ test("offline nodes are counted apart and raise no warning; only online nodes wh
 
 test("cancelled storage creation returns keyboard focus to Add storage without mutation", async () => {
   const calls = stubApi();
-  const { user } = renderPage(false);
+  const { user } = renderPage();
   const trigger = await screen.findByRole("button", { name: new RegExp(`${s.page.add}$`) });
   await user.click(trigger);
   const dialog = await screen.findByRole("dialog", { name: s.form.addTitle });
@@ -312,7 +312,7 @@ test("cancelled storage creation returns keyboard focus to Add storage without m
 });
 
 test("a local storage whose directory is on a shared filesystem on some nodes has an orange mark by its name that says so on hover; one on local disks has none", async () => {
-  stubApi({ storages: [localStorage({ nodes: { total: 3, ready: 3, on_shared_fs: 2, problems: [] } }), localStorage({ id: 6, name: "scratch", is_default: false })] });
+  stubApi({ storages: [localStorage({ nodes: { total: 3, ready: 3, on_shared_fs: 2, low_space: 0, problems: [] } }), localStorage({ id: 6, name: "scratch", is_default: false })] });
   const { user } = renderPage();
   const row = await rowOf("default");
   const text = s.sharedFS.someNodes_other.replace("{{count}}", "2");
@@ -321,6 +321,15 @@ test("a local storage whose directory is on a shared filesystem on some nodes ha
   await user.hover(mark);
   assert.ok((await screen.findAllByText(text)).length > 0);
   assert.equal(within(await rowOf("scratch")).queryAllByRole("img", { name: /shared filesystem/ }).length, 0);
+});
+
+test("a storage low on space is marked, and the overview's link lists only those until the filter is cleared", async () => {
+  stubApi({ storages: [localStorage({ nodes: { total: 3, ready: 3, on_shared_fs: 0, low_space: 2, problems: [] } }), localStorage({ id: 6, name: "scratch", is_default: false })] });
+  const { user } = renderPage("/storage?space=low");
+  assert.ok(within(await rowOf("default")).getByRole("img", { name: s.lowSpace.nodes_other.replace("{{count}}", "2") }));
+  assert.equal(screen.queryByText("scratch"), null);
+  await user.click(screen.getByRole("button", { name: new RegExp(s.lowSpace.filter) }));
+  assert.equal(within(await rowOf("scratch")).queryByRole("img"), null);
 });
 
 test("a suggestion sent from another page (a Slurm cluster's NAS) opens the add form filled with it", async () => {
@@ -406,7 +415,7 @@ test("editing and saving a storage submits the update and reloads the list witho
     (calls.updateStorage ??= []).push(args);
     return nfsStorage({ id: 2, name: "model-archive-2" });
   }) as never;
-  const { user } = renderPage(false);
+  const { user } = renderPage();
   const archive = await rowOf("model-archive");
   const before = calls.storages.length;
   await user.click(within(archive).getByRole("button", { name: s.actions.edit }));

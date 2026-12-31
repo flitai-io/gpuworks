@@ -208,6 +208,13 @@
           "kind": "External platform",
           "reason": "Cluster not connected for long"
         }
+      },
+      "STORAGE_LOW_SPACE": {
+        "storages": {
+          "group": "Storages low on space: {{count}}",
+          "kind": "Storage",
+          "reason": "Low on space"
+        }
       }
     },
     "attentionCategory": {

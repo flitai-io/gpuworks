@@ -258,3 +258,39 @@ test("read-only admin sees external identities without create or management acti
   assert.ok(within(dialog).getByText("u-42"));
   assert.equal(within(dialog).queryByRole("button", { name: accountsText.identitiesDialog.link }), null);
 });
+
+test("an account gets a compute container quota of its own, and the site's again", async () => {
+  const { computeContainerApi } = await import("../src/computeContainerApi.ts");
+  const originalQuota = { ...computeContainerApi };
+  try {
+    allow(["users.read", "users.manage", "compute_containers.read"]);
+    api.userPage = async () => listOf([makeUser()]);
+    let quota = { max_gpus: 4, max_compute_containers: 5, own: false, gpus: 2, compute_containers: 3 };
+    const writes: unknown[] = [];
+    computeContainerApi.quota = async () => quota;
+    computeContainerApi.setQuota = async (id, next) => { writes.push([id, next]); quota = { ...quota, ...next, own: true }; return quota; };
+    computeContainerApi.resetQuota = async (id) => { writes.push([id, null]); quota = { ...quota, own: false }; return quota; };
+    const user = mount();
+    const open = async () => {
+      await user.click(await screen.findByRole("button", { name: accountsText.moreActions.replace("{{username}}", "alice") }));
+      await user.click(await screen.findByRole("menuitem", { name: accountsText.action.computeContainerQuota }));
+      const dialog = within(await screen.findByRole("dialog"));
+      return { dialog, own: await dialog.findByRole("switch", { name: accountsText.quotaDialog.own }) };
+    };
+    const first = await open();
+    assert.equal(first.dialog.queryByRole("spinbutton"), null, "the site's quota is not typed here");
+    await user.click(first.own);
+    const gpus = first.dialog.getByRole("spinbutton", { name: accountsText.quotaDialog.gpus });
+    await user.clear(gpus);
+    await user.type(gpus, "8");
+    await user.click(first.dialog.getByRole("button", { name: accountsText.quotaDialog.save }));
+    await waitFor(() => assert.deepEqual(writes, [[2, { max_gpus: 8, max_compute_containers: 5 }]]));
+    await waitFor(() => assert.equal(screen.queryByRole("dialog"), null));
+    const second = await open();
+    await user.click(second.own);
+    await user.click(second.dialog.getByRole("button", { name: accountsText.quotaDialog.save }));
+    await waitFor(() => assert.deepEqual(writes[1], [2, null]));
+  } finally {
+    Object.assign(computeContainerApi, originalQuota);
+  }
+});

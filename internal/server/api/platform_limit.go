@@ -113,6 +113,7 @@ var platformRecoveryRoutes = map[string]bool{
 	// can be changed, while the server is limited.
 	"POST /api/v1/auth/activity": true,
 	"POST /api/v1/auth/password": true,
+	"POST /api/v1/auth/step-up":  true,
 	// The sign-in page and the console shell: without them nobody reaches
 	// the page that lifts the limit.
 	"GET /api/v1/branding":          true,
@@ -150,6 +151,8 @@ var platformRecoveryRoutes = map[string]bool{
 	"POST /api/v1/users/{id}/revoke-api-keys":           true,
 	"DELETE /api/v1/users/{id}/identities/{identityID}": true,
 	"POST /api/v1/tenants/{id}/disable":                 true,
+	"POST /api/v1/terminal/sessions/{id}/disconnect":    true,
+	"POST /api/v1/terminal/sessions/disconnect-all":     true,
 }
 
 // platformRecoveryPrefixes are subtrees served under any limit: the

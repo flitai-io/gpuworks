@@ -4,6 +4,38 @@
   min-width: 0;
 }
 
+.deploy-step-summary {
+  container: deploy-step-summary / inline-size;
+}
+
+/* Zeron's Alert moves its action into a third column at the viewport `sm`
+   breakpoint, which squeezes warning copy inside the 320px evaluation sidebar
+   on wide viewports. Stack the action beneath the message whenever the summary
+   itself is narrow. */
+@container deploy-step-summary (max-width: 480px) {
+  .deploy-step-summary [data-slot="alert"] {
+    align-items: start;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .deploy-step-summary [data-slot="alert"]:has(> [data-slot="alert-icon"]) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .deploy-step-summary [data-slot="alert"] > [data-slot="alert-icon"] {
+    align-self: start;
+    margin-top: 0.125rem;
+  }
+  .deploy-step-summary [data-slot="alert"] > [data-slot="alert-action"] {
+    grid-column-start: 1;
+    grid-row: auto;
+    flex-wrap: wrap;
+    align-self: start;
+    margin-top: 0.5rem;
+  }
+  .deploy-step-summary [data-slot="alert"]:has(> [data-slot="alert-icon"]) > [data-slot="alert-action"] {
+    grid-column-start: 2;
+  }
+}
+
 @media (min-width: 1440px) {
   .deploy-config-layout {
     display: grid;

@@ -1,0 +1,13 @@
+#!/bin/sh
+# Starts code-server behind the password chosen when the container was made.
+# Without one it does not start: its port may be open to everybody.
+set -eu
+hash=$(cat /etc/gpuworks/access/web_password_hash 2>/dev/null || true)
+if [ -z "$hash" ]; then
+	echo "gpuworks-code-server: not started, the container was created without a web password" >&2
+	exit 0
+fi
+# By environment, so that the hash is not on the command line.
+unset PASSWORD
+HASHED_PASSWORD=$hash exec code-server --bind-addr 0.0.0.0:8080 --auth password \
+	--disable-telemetry --disable-update-check /workspace

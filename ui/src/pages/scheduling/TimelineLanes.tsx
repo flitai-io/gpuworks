@@ -49,8 +49,8 @@ export function CardTrack({ gpu, span, ticks }: { gpu: TimelineGPU; span: Span; 
           </g>;
         })}
       </defs>
-      <rect width={CHART_WIDTH} height={LANE_HEIGHT} fill={colors.chartGrid} opacity={0.5}/>
-      {ticks.map(({ x }) => <line key={x} x1={x} x2={x} y1={0} y2={LANE_HEIGHT} stroke={colors.white}/>)}
+      <rect width={CHART_WIDTH} height={LANE_HEIGHT} fill={colors.track}/>
+      {ticks.map(({ x }) => <line key={x} x1={x} x2={x} y1={0} y2={LANE_HEIGHT} stroke={colors.neutral}/>)}
       {gpu.summary?.map(slice => {
         const block = blockOf(slice, span);
         const text = [t("timeline.summary.legend"), ...slice.deployments.map(d => d.deployment + " · " + summaryText(t, slice, d))].join("\n");

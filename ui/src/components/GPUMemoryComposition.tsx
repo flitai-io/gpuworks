@@ -86,7 +86,7 @@ export function memorySegments(gpu: Pick<PhysicalGPU, "memory_total_bytes" | "al
     segments.push({ key: "foreign", label: labels.foreign, bytes: foreign, color: colors.chartSlate });
     if (withheld - foreign > 0) segments.push({ key: "headroom", label: labels.headroom, help: labels.headroomHelp, bytes: withheld - foreign, color: colors.chartSlate, overhead: true });
   }
-  if (available > 0) segments.push({ key: "free", label: gpu.schedulable ? labels.free : labels.idle, bytes: available, color: colors.borderSoft });
+  if (available > 0) segments.push({ key: "free", label: gpu.schedulable ? labels.free : labels.idle, bytes: available, color: colors.track });
   return segments;
 }
 

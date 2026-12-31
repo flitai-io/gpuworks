@@ -6,9 +6,17 @@
       (() => {
         let mode = "light";
         try {
-          if (localStorage.getItem("gpuworks.themePreview") === "1" &&
-              localStorage.getItem("gpuworks.theme") === "dark") mode = "dark";
-        } catch { /* Storage can be unavailable; the public theme stays light. */ }
+          // Same choice as src/theme/colorMode.ts, made here so the first paint has the right colours.
+          const personal = localStorage.getItem("gpuworks.theme");
+          const choice = ["light", "dark", "system"].includes(personal) ? personal : localStorage.getItem("gpuworks.theme-default");
+          if (choice === "dark" || (choice === "system" && matchMedia("(prefers-color-scheme: dark)").matches)) mode = "dark";
+        } catch { /* Storage can be unavailable; the page stays light. */ }
+        try {
+          const color = localStorage.getItem("gpuworks.theme-color");
+          // Generated from palette.json by scripts/generate-theme-palette.mjs.
+          const themeColorIds = ["sky","turquoise","grass","olive","amber","cinnabar","violet","iris"];
+          if (themeColorIds.includes(color)) document.documentElement.dataset.themeColor = color;
+        } catch { /* Branding will set the colour when it loads. */ }
         document.documentElement.dataset.theme = mode;
         document.documentElement.classList.toggle("dark", mode === "dark");
         // Zeron follows the operating system when neither class is set.

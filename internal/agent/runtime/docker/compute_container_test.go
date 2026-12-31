@@ -17,6 +17,7 @@ func TestComputeContainerCommands(t *testing.T) {
 		"*'{{.State.Running}}|{{.State.Pid}}'*) echo 'true|4321';; "+
 		"'container inspect --format {{.Image}}'*) echo sha256:abc;; "+
 		"*'{{len .RootFS.Layers}}'*) echo 101;; "+
+		"'image inspect --format {{json .Config}} sha256:abc') echo '{\"Entrypoint\":[\"/entry\",\"a b\"],\"Cmd\":null}';; "+
 		"stats*) echo '3.00%|1MiB / 2MiB';; esac")
 	d, ctx := New(), context.Background()
 	if err := d.StartContainer(ctx, "gwcc-a"); err != nil {
@@ -38,7 +39,7 @@ func TestComputeContainerCommands(t *testing.T) {
 		t.Fatalf("network command = %v", got)
 	}
 	args, _ := os.ReadFile(log)
-	for _, want := range []string{"start gwcc-a", "commit --pause=false gwcc-a img:1"} {
+	for _, want := range []string{"start gwcc-a", "commit --pause=false --change ENTRYPOINT [\"/entry\",\"a b\"] --change CMD [] gwcc-a img:1"} {
 		if !strings.Contains(string(args), want) {
 			t.Errorf("argv lacks %q:\n%s", want, args)
 		}

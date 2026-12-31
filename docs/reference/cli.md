@@ -128,6 +128,7 @@ gpuworks restarted (systemd)
 | `--autostart` | Linux 上 `true`，macOS 上 `false` | 安装开机启动的 systemd 单元（macOS 上是 launch daemon）；与 `--no-systemd` 同给时报错 |
 | `--no-systemd` | `false` | 不用服务管理器（systemd，macOS 上是 launchd），改为 nohup 后台启动 |
 | `--skip-check` | `false` | 把预检中预判 server 能否运行的检查（端口占用、磁盘空间、服务账户能否进入安装目录）降为告警继续安装；保护主机的检查不受影响 |
+| `--cold-backup FILE` | 空 | 停服期间在 `FILE`（`.tar.gz`，权限 `0600`）写一份完整冷备份（原二进制、存在的数据库辅助程序、`server.yaml` 以及排除 `images/` 和 `catalog-packages/` 后的整个数据目录）；要求已有安装且目标文件不存在 |
 
 行为要点：
 
@@ -138,7 +139,7 @@ gpuworks restarted (systemd)
 - macOS：默认以 nohup 模式运行，安装目录默认 `~/gpuworks/server`（执行安装的用户的主目录，`sudo` 下取 `SUDO_USER` 的）。launchd 模式（有 root/`sudo` 且给了 `--autostart`；重装已有 launch daemon 的安装时不给也沿用）写 `/Library/LaunchDaemons/ai.gpuworks.server.plist` 并 `launchctl bootstrap`，以执行安装的用户运行、开机即起、退出后由 launchd 拉起（支持控制台升级），安装树归该用户。plist 内容见[控制面安装布局 · launchd plist](install-layout.md#launchd-plistmacos)。
 - 交互：不带 `--quiet` 时先打印 banner（输出是终端且 locale 为 UTF-8 时是块状字符，否则纯 ASCII）；在终端上再依次问安装目录（回答开头的 `~` 同样展开）、监听地址、是否自启（yes/no，macOS 上默认 no），最后问管理员密码；命令行已给出的项不再问，回车采用括号里的默认值（既有安装的现值或静态默认）。
 - 管理员密码优先级：`--password` > 环境变量 `GPUWORKS_ADMIN_PASSWORD`（交互时回显并确认）> 交互提问（回车随机生成）> 随机生成；写入 `<data>/initial-credentials`（默认 `0600`，可信 Linux 平台组为 `0660`），不进单元文件。数据目录已有 `gpuworks.db` 时不再解析密码，`--password` 被忽略并提示用 `reset-password`。
-- 重复执行是修复路径：保留既有 `server.yaml`（命令行显式给出才覆盖）、替换二进制、重建服务并重启，保留数据库、`master.key` 和 admin 账户内容，并收紧敏感文件权限。
+- 重复执行是修复路径：保留既有 `server.yaml`（命令行显式给出才覆盖）、替换二进制、重建服务并重启，保留数据库、`master.key` 和 admin 账户内容，并收紧敏感文件权限。对既有安装执行时，输出打印 `downtime`（停服到恢复健康的总时长；若执行前已通过 `gpuworks stop` 或 `systemctl stop` 停服，从当时起算），并把 `stopped_at`、`downtime_seconds`（及使用 `--cold-backup` 时的 `cold_backup`）写入 `<data>/install-history.jsonl`。
 - server 不管理自己的对外地址：添加节点、云厂商安装等 API 一律要求调用方显式给出 `server_url`。
 
 ## gpuworks upgrade
@@ -155,6 +156,7 @@ gpuworks restarted (systemd)
 | `--archive FILE` | 空 | 本地发布包 `gpuworks-<release_id>-<os>-<arch>.tar.gz`，不发任何网络请求 |
 | `--version ID` | 空 | 指定渠道签名清单中的 release id；使用发布站点或本地包时须匹配该站点或包的版本 |
 | `--keep N` | `3` | 保留的升级前备份组数 |
+| `--cold-backup FILE` | 空 | 停服期间在 `FILE`（`.tar.gz`，权限 `0600`）写一份完整冷备份（原二进制、存在的数据库辅助程序、`server.yaml` 以及排除 `images/` 和 `catalog-packages/` 后的整个数据目录）；停服前检查目标不存在且空间足够，`--check` 时只检查不写入 |
 | `--force` | `false` | 允许替换没有 release id 的本地构建（`dev` / `-dirty`） |
 | `--allow-edition-change` | `false` | 允许安装与已安装版本类型（edition）不同的发布 |
 | `--check` | `false` | 只报告是否有新版，不做任何修改 |
@@ -174,7 +176,7 @@ gpuworks restarted (systemd)
 - `--archive`：从包里解出 `gpuworks` 到 `<dir>/tmp/`，先执行一次它的 `version`，以输出里的 release id 作为目标版本，之后与在线路径相同。解不出、架构不对（先读 ELF 头比对，不靠试运行，装了 qemu binfmt 的主机也拦得住）、跑不起来或报不出 release id（本地构建）的包在停服前就被拒绝；发布包本身原样保留。完整性靠 gzip 自带校验，sha256 请拷到主机后用发布包的 `SHA256SUMS` 自行核对。
 - 用 `<dir>/.upgrade.lock` 互斥，并发升级直接失败；备份含数据库（SQLite 那一组文件，或单成员副本库目录 `gpuworks.db.dqlite` 整体）、`master.key`、`server.yaml`、数据库辅助程序 `gpuworks-dqlite`（二进制旁边有时）和二进制；回滚时辅助程序与二进制一起放回。停服前核对快照放得下（副本库按目录里文件的大小累加）；副本库只在服务及数据库辅助程序都停下、两把锁都取得之后拷贝。回滚先停掉起不来的新版本再恢复，停不掉时不恢复、不启动。
 - 上一次回滚恢复副本库时被打断，数据目录里留下恢复记录 `.restore-in-progress`：`upgrade` 不升级，先按记录做完恢复、交还属主、启动服务，然后退出。服务账户启动时也会做完恢复；但安装目录是旧的共享根目录（`/opt/gpuworks`，二进制与目录仍属 root）时服务账户做不了最后一步，启动以非零退出，要由 root 执行 `sudo <安装目录>/gpuworks upgrade --dir <安装目录>` 做完。磁盘上的二进制若是不认识恢复记录的旧版本（命令行 `upgrade` 不检查目标版本），它会拒绝启动但不会做完恢复，要用认识恢复记录的版本的二进制执行这条命令。
-- 回滚还原的是升级前快照，升级窗口内的写入会丢；回滚后仍打印备份路径。每次安装/升级追加一行审计到 `<data>/install-history.jsonl`；写入失败只告警，不影响升级结果。
+- 回滚还原的是升级前快照，升级窗口内的写入会丢；回滚后仍打印备份路径。每次安装/升级（含 `gpuworks stop`）追加一行审计到 `<data>/install-history.jsonl`：记录停服时刻 `stopped_at`、实测停服时长 `downtime_seconds`（执行前已停服时从 `gpuworks stop` 记录或 systemd `InactiveEnterTimestamp` 起算，跨失败重试保留最初的停服时刻）以及 `--cold-backup` 路径；写入失败只告警，不影响升级结果。命令行成功摘要同时打印 `downtime` 与 `cold backup`。
 - 只升级控制面；节点上的 agent 不会随之自动升级。
 
 ## gpuworks restart
@@ -291,6 +293,22 @@ SQLite 主库的清单读的是一份私有副本，不碰安装目录里的库�
 - SQLite：库不存在时新建。副本库：库不存在时拒绝，不新建，副本库由 server 第一次启动时建。
 - 迁移之后与 server 启动做同样的检查：库里有本构建不认识的核心版本标记（较新的构建写下的）时以 `PLUGIN_STATE_TOO_NEW` 拒绝并退出；库里保留审计事件而本构建不记录时以 `AUDIT_REQUIRED` 拒绝。`reset-password`、`plugin` 子命令（`compat` 除外）、`support-bundle` 与扩展命令打开数据库（先补上缺的迁移）之后同样检查，拒绝时退出，命令要做的修改不会发生。
 
+## gpuworks snapshot-sqlite
+
+在不停止运行中 SQLite server 的前提下，对数据目录取一份一致的热快照：以只读方式对 `gpuworks.db`（以及默认附带的辅助 SQLite 库 `stats.db`、`ux.db`、`logs.db`、`metrics.db`）执行 `VACUUM main INTO` 与完整的 `PRAGMA integrity_check`，连同 `master.key`（`0600`）先写入同级临时目录、落盘同步后再原子重命名到 `--out`（目录权限 `0700`）。
+
+| flag | 默认值 | 说明 |
+|---|---|---|
+| `--data DIR` | 无（必填） | 源 SQLite 数据目录（须含 `gpuworks.db` 和 `master.key`；开头 `~` 展开为主目录） |
+| `--out DIR` | 无（必填） | 目标目录，须不存在且位于 `--data` 之外（开头 `~` 展开为主目录） |
+| `--skip-auxiliary` | `false` | 跳过辅助 SQLite 库（`stats.db`、`ux.db`、`logs.db`、`metrics.db`）；当 `logs.db` 或 `metrics.db` 很大时使用，避免长时间读快照阻塞 WAL checkpoint |
+| `--json` | `false` | 以 JSON 输出快照路径、字节数、SHA-256 校验值与耗时 |
+
+行为要点：
+
+- 仅支持 SQLite 主库；数据目录里存在 `gpuworks.db.dqlite` 时直接拒绝。
+- 源 server 在快照期间保持运行不中断；若中途失败或被中断，只清理临时目录，不会在 `--out` 留下残缺快照。
+
 ## gpuworks reset-password
 
 重置一个用户的密码，直接改数据库，不经过 server。
@@ -405,6 +423,8 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 | `--driver NAME` | 空（自动探测） | 强制运行时，取值同 `run` |
 | `--mount-root DIR` | 空 | 非 root 运行时放 bind-mount 源的目录 |
 | `--udocker-bundle DIR` | 空 | 离线 udocker 包目录 |
+| `--enable-web-terminal-host yes\|no` | `yes` | 是否允许在本节点打开宿主机 Web 终端（持久化写入 `WEB_TERMINAL_HOST`） |
+| `--enable-web-terminal-container yes\|no` | `yes` | 是否允许在本节点打开容器 Web 终端（持久化写入 `WEB_TERMINAL_CONTAINER`） |
 
 - 写入前按与 `run` 相同的规则校验：缺 token、`agent_dial` 缺 server、地址或监听端口非法、值里有换行或控制字符都拒绝，不写文件。
 - 先写同目录的临时文件再改名，所以同时启动的 agent 读到的是旧文件或新文件，不会读到半份。
@@ -428,6 +448,8 @@ server 每次启动时，在读入推送状态之后、拉起任何插件之前�
 | `--image-pull-max-connections N` | `$GPUWORKS_IMAGE_PULL_MAX_CONNECTIONS` | runveil（udocker）节点拉取镜像时，到每个仓库 host（经代理时为代理）同时打开的连接数上限；`0` 或不设为自动（最多 16），`1` 为只用一条连接，最大 32，超出范围启动失败。应对只允许少量连接或对多连接限流的仓库与代理，不是日常设置，见[限制镜像拉取的连接数](../how-to/configure-pull-settings.md#限制镜像拉取的连接数runveil-节点) |
 | `--stall-report-after DURATION` | 无 | 默认 `3s`。一次日志写入等待超过这个时长时，把全部 goroutine 的堆栈记为卡顿报告（`<state>/stalls/`）；`0` 关闭 |
 | `--dcgm MODE` | `$GPUWORKS_DCGM`，默认 `off` | 可选 DCGM SM 占用探针：`off` / `auto`（仅当 `dcgmi` 在 PATH 上才启用） |
+| `--enable-web-terminal-host yes\|no` | `$GPUWORKS_ENABLE_WEB_TERMINAL_HOST`，默认 `yes` | 本节点宿主机 Web 终端基线开关 |
+| `--enable-web-terminal-container yes\|no` | `$GPUWORKS_ENABLE_WEB_TERMINAL_CONTAINER`，默认 `yes` | 本节点容器 Web 终端基线开关 |
 
 - `--state` 默认：`$GPUWORKS_STATE_DIR`，否则 `/opt/gpuworks`（存在时）；macOS 上其次是 `~/gpuworks`（其中有 `gpuworks-agent.conf` 时）、`~/.gpuworks`（存在时）；否则用户配置目录下的 `gpuworks`，最后 `./gpuworks-state`。
 - `--data-lane`、`--stall-report-after`、`--dcgm`、`--image-pull-max-connections` 不属于配置文件，不被 `configure` 记录。
@@ -542,6 +564,20 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
 - 执行与评测页共用同一套引擎，指标口径见[运行评测并解读报告](../how-to/benchmark.md#指标口径)。
 - 给了 `--tokenizer` 是 `exact` 模式，否则是 `estimate`；`agentic` 必须提供 tokenizer，且未给 `--concurrency-list` 时默认并发网格为 `1,2,4,8`，输入/输出长度由预设决定。
 
+## gpuworks-agent web-terminal
+
+在本节点实时查看或调整 Web 终端的本地放行策略，无需手动修改配置文件或重启 agent（经 `<state>/agent.sock` 0600 本地 Unix Socket 热生效，并立即向控制面刷新节点能力；临时授权到期或主动关闭时会立即断开本节点对应的在途 PTY 会话）：
+
+```bash
+gpuworks-agent web-terminal status
+gpuworks-agent web-terminal --enable-host 30m --enable-container 30m
+gpuworks-agent web-terminal --disable-host --enable-container forever
+```
+
+- `--enable-host <时长|forever>` / `--enable-container <时长|forever>`：临时放行（如 `30m`、`2h`，仅存内存倒计时，不改写磁盘配置，重启后回到基线）或永久开启（`forever`，同步原子写回 `gpuworks-agent.conf`）。
+- `--disable-host` / `--disable-container`：立即关闭对应目标并断开活跃会话，同时持久化写回 `gpuworks-agent.conf`。
+- agent 未运行时，永久修改（`--disable-*` / `forever`）直接更新 `gpuworks-agent.conf` 于下次启动生效；临时倒计时则提示需先启动 agent。
+
 ## gpuworks-agent runveil
 
 在 runveil 节点上排障和导入镜像：直接读写 agent 的 state 目录，不经过 agent，也不需要 Python。
@@ -590,6 +626,8 @@ gpuworks-agent doctor --connectivity --state /opt/gpuworks --json
 | `--json` | `false` | 输出结构化清单和结果；执行卸载时需 `--yes` |
 | `--yes` / `-y` | `false` | 跳过交互确认；不跳过资源和归属检查 |
 | `--keep-resources` | `false` | 明确保留负载，只移除 agent；不绕过服务/进程归属和清理安全检查 |
+
+厂商工具只返回部分 GPU 计算进程时，`--json` 清单中对应的 `gpu.<vendor>` 项带有 `code` 值 `UNINSTALL_GPU_PROCESS_LIST_PARTIAL`。列出进程时 `status` 为 `warn`，`details` 保留已观测的进程。未列出进程时 `status` 为 `unknown`，仍需用厂商工具核对 GPU 是否空闲。
 
 默认先要求处理活动负载和关键未知项，再确认并卸载；关键资源在确认后重新检查。GPU 观测未知会明确展示，不能据此承诺 GPU 已释放。二进制、模型和日志仍保留，卸载成功只表示所选组件移除完成。
 

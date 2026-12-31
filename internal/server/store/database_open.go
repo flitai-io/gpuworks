@@ -130,7 +130,7 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 	// the next reconnect replays anyway. FULL made every status report wait on
 	// a disk flush, which is what let progress traffic block node heartbeats.
 	// The observability stores (tsdb, logstore) already run this way.
-	gdb.Exec("PRAGMA synchronous=NORMAL;")
+	gdb.Exec("PRAGMA synchronous=" + fileSynchronous() + ";")
 	gdb.Exec(busyTimeout(writerBusyTimeout))
 	if err := checkAuditMarker(gdb, o.Audit); err != nil {
 		return nil, err
@@ -176,8 +176,8 @@ func OpenWith(dsn string, b *bus.Bus, o OpenOptions) (result *Store, err error) 
 		readSQLDB.SetMaxOpenConns(4)
 	}
 	migrate := s.migrate
-	if inMemory {
-		migrate = s.migrateInMemory
+	if inMemory || replayEmptyFiles {
+		migrate = s.migrateFromRecord
 	}
 	if err := migrate(); err != nil {
 		return nil, err

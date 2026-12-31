@@ -368,7 +368,7 @@ func TestVerifyRejectsAnInvalidManifest(t *testing.T) {
 func TestVerifyRejectsChangedPinnedManifest(t *testing.T) {
 	f := newVerifyFixture(t)
 	const tag = "cuda13.0-vllm0.30.0-r2"
-	for _, sources := range []string{"", "    registry_sources: []\n"} {
+	for _, sources := range []string{"", "    registry_sources: []\n", "    registry_sources: [gpuworks/gpuworks-runner:" + tag + "]\n"} {
 		matrix := "items:\n  - id: cuda13.0-vllm0.30.0\n    revision: r2\n    builder: prebuilt\n    backend: cuda\n" + sources + "    artifact: quay.io/gpuworks/gpuworks-runner@sha256:" + strings.Repeat("0", 64) + "\n    platforms: [linux/amd64,linux/arm64]\n"
 		body, err := generate([]byte(matrix), options{Date: "2026-11-26"})
 		if err != nil {
@@ -433,5 +433,20 @@ func TestTemplatePrebuiltPublicationChecksMirrorsAndLayers(t *testing.T) {
 	}
 	if report := f.run(t); len(report.Problems) == 0 {
 		t.Fatal("full verifier skipped template release")
+	}
+}
+
+func TestPrebuiltMirrorsMustBePublishedCopiesOfTheSameTag(t *testing.T) {
+	const tag = "cuda13.0-vllm0.30.0-r2"
+	const registry = "quay.io/gpuworks/gpuworks-runner"
+	item := matrixItem{
+		ID: "cuda13.0-vllm0.30.0", Revision: "r2", Builder: "prebuilt", Backend: "cuda",
+		Artifact: registry + "@sha256:" + strings.Repeat("0", 64), Platforms: []string{"linux/amd64"},
+	}
+	for _, ref := range []string{registry + ":" + tag, "private.example/gpuworks/gpuworks-runner:" + tag, DefaultRegistry + ":" + tag + "0"} {
+		item.RegistrySources = []string{ref}
+		if _, _, err := (&matrixFile{}).versionFromItem(item, DefaultRegistry); err == nil || !strings.Contains(err.Error(), "invalid mirror") {
+			t.Errorf("source %q: expected invalid mirror, got %v", ref, err)
+		}
 	}
 }

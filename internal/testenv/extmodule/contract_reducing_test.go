@@ -51,7 +51,7 @@ func newReducingFixture(t *testing.T, e *testenv.Env, name string) reducingFixtu
 	}
 	container, err := st.AuditedComputeContainers(store.SystemAudit(store.AuditSourceSeed, "tests.prepare")).InTenant(store.DefaultTenantID).CreateComputeContainer(
 		ccrow.ComputeContainer{UserID: 1, Name: name, Image: "ubuntu:24.04"}, nil,
-		ccrow.Claim{Candidates: []ccrow.Candidate{{NodeID: node.ID, CPUMillis: 1000, MemoryBytes: 1 << 30, ShmBytes: 1 << 26}}})
+		ccrow.Claim{Candidates: []ccrow.Candidate{{NodeID: node.ID, CPUMillis: 1000, MemoryBytes: 1 << 30, ShmBytes: 1 << 26, NodeMemoryBytes: 1 << 40}}})
 	if err != nil {
 		t.Fatal(err)
 	}

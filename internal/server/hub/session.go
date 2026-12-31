@@ -56,11 +56,12 @@ type Session struct {
 	// reconciliation (network_sync.go); the full desired state a fleet-wide
 	// change asks for (node_resync.go); and the catalog's image refs, latest
 	// list wins (image_refs.go).
-	networkSync   syncWorker
-	resync        syncWorker
-	imageRefsSync syncWorker
-	imageRefsMu   sync.Mutex
-	imageRefs     []string
+	debugPolicySync syncWorker
+	networkSync     syncWorker
+	resync          syncWorker
+	imageRefsSync   syncWorker
+	imageRefsMu     sync.Mutex
+	imageRefs       []string
 	// kubeSettingsMu orders the read and send of kube.settings (kube_settings.go).
 	kubeSettingsMu sync.Mutex
 	// kubeSettingsSent is set once the initial replay carried kube.settings:
@@ -109,7 +110,8 @@ type Session struct {
 	// which completes before hub.register publishes the session; every reader
 	// reaches it through hub.session() under the hub mutex, so that pairing is
 	// the happens-before edge and no extra lock is needed here.
-	caps []string
+	caps    []string
+	capsPtr atomic.Pointer[[]string]
 	// managedDirGroups are the managed directory groups the agent's hello
 	// listed (proto.Hello.ManagedDirGroups); written and read like caps.
 	managedDirGroups []string
@@ -223,6 +225,7 @@ func (s *Session) handshake() error {
 	}
 	s.proto = negotiated
 	s.caps = hello.Caps
+	s.setCaps(hello.Caps)
 	s.managedDirGroups = hello.ManagedDirGroups
 	s.resourceLimitsUnavailable = hello.ResourceLimitsUnavailable
 	s.rememberAssetDigests(hello.RuntimeAssetDigests)
@@ -349,6 +352,8 @@ func (s *Session) handle(env proto.Envelope) {
 	switch env.T {
 	case proto.THeartbeat:
 		s.handleHeartbeat()
+	case proto.TCapsUpdate:
+		s.handleCapsUpdate(env.D)
 	case proto.TStatusNode:
 		s.handleStatusNode(env.D)
 	case proto.TStatusImageNode:

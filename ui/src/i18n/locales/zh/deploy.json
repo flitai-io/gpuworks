@@ -134,6 +134,8 @@
     "IMAGE_OVERRIDE_INCOMPATIBLE": "手动指定的镜像 {{image}} 与当前节点的厂商、框架、操作系统或主机架构不兼容，请更换镜像或节点。",
     "IMAGE_ENGINE_DEFAULT_INCOMPATIBLE": "当前引擎默认镜像 {{image}} 仅适用于 NVIDIA CUDA 节点，与所选节点不兼容，请更换镜像或节点。",
     "IMAGE_OVERRIDE_UNVERIFIED": "手动指定的镜像 {{image}} 未收录在镜像目录中，无法自动验证与当前节点的兼容性。",
+    "IMAGE_PARSER_UNSUPPORTED": "镜像 {{image}} 未内置 {{parser}} 解析器。请使用模板镜像，或选择该镜像支持的解析器。",
+    "REASONING_PARSER_TOKENS_UNVERIFIED": "{{parser}} 推理解析器要求分词器能识别 <think> 和 </think> 两个标记。请确认当前模型支持两者，否则请清空该解析器设置。",
     "TEMPLATE_IMAGE_OVERRIDDEN": "模板参数是在 {{image}} 上验证的，换用其他镜像可能因参数不被支持而无法启动。",
     "TEMPLATE_IMAGE_PINNED_BY_RUNTIME_PATCH": "该模板会在容器内修补引擎，补丁按它自己的镜像 {{image}} 编写。{{requested}} 可能启动失败；除非确认补丁适用于另一镜像，否则请用 {{image}}。",
     "MANUAL_DRAFT_UNAVAILABLE": "本部署的各 rank 有平台变量表达不了的差异（例如两个节点的 RDMA 设备名不同），无法用一段脚本启动所有 rank，因此不能编辑命令。下方分别展示各 rank 的实际启动配置。",
@@ -1169,7 +1171,7 @@
     "title": "编辑部署：{{name}}",
     "cloneTitle": "克隆部署：{{name}}",
     "description": {
-      "edit": "模型、引擎、模板和名称不可修改",
+      "edit": "可修改部署名称；模型、目标芯片、引擎、模板、对外模型名等不可修改",
       "from": "基于该部署的配置副本，修改后创建为新部署"
     },
     "back": "返回部署",

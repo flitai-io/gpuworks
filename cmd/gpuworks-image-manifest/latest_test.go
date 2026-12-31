@@ -58,6 +58,32 @@ func TestManualReleaseDoesNotDisplaceAutomaticWinner(t *testing.T) {
 	}
 }
 
+func TestGenerateKeepsExplicitDGPURefusalOnOlderRevision(t *testing.T) {
+	// The catalog before GWKS-666 declared the restriction on r1 only.
+	matrix := []byte(`defaults:
+  platforms: [linux/arm64]
+items:
+  - id: cann9.2-910b-vllm0.32.0rc1
+    revision: r1
+    capabilities: {dgpu: false}
+  - id: cann9.2-910b-vllm0.32.0rc1
+    revision: r2
+`)
+	out, err := generate(matrix, options{Date: "2026-12-29"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	catalog, err := manifest.Parse(out)
+	if err != nil {
+		t.Fatal(err)
+	}
+	versions := catalog.Series[0].Versions
+	if len(versions) != 2 || versions[0].AutoSelect != "manual" || versions[0].Capabilities.DGPU == nil ||
+		*versions[0].Capabilities.DGPU || versions[1].Capabilities.DGPU != nil {
+		t.Fatalf("want only the old revision explicitly restricted: %+v", versions)
+	}
+}
+
 func TestSupersededReleaseKeepsItsCapabilityDeclarations(t *testing.T) {
 	for _, tc := range []struct {
 		id   string

@@ -36,7 +36,8 @@ type Config struct {
 	// logstore under source=server. Nil disables that drain.
 	SelfLog *selflog.Collector
 	// DebugLog writes the server's side of a debug session (diagnostics).
-	DebugLog *debuglog.Tee
+	DebugLog     *debuglog.Tee
+	RollingDebug *debuglog.Rolling
 	// LogFile is the server's log file; a diagnostics collection reads it
 	// and its rotated generations.
 	LogFile string
@@ -123,6 +124,9 @@ type Config struct {
 	TLSKeyFile                   string
 	OutboundAllowPrivateHosts    []string
 	OutboundRestrictPrivateHosts bool
+	WebTermMaxMode               string
+	AllowContainerHostAccess     bool
+	ConsoleUpgrade               string
 	StorageProbeRoots            []string
 	// TrustedOrigins are exact browser origins for the trusted-proxy fallback.
 	TrustedOrigins []string
@@ -145,12 +149,14 @@ type Config struct {
 
 	ProxyMaxBodyBytes int64 // max /v1 request body spooled to disk before routing (413 beyond)
 
-	RecoveryEnabled             bool
-	RecoveryGracePeriod         time.Duration
-	RecoveryInitialInterval     time.Duration
-	RecoveryBackoffMultiplier   float64
-	RecoveryMaxInterval         time.Duration
-	RecoveryRestartWait         time.Duration
+	RecoveryEnabled           bool
+	RecoveryGracePeriod       time.Duration
+	RecoveryInitialInterval   time.Duration
+	RecoveryBackoffMultiplier float64
+	RecoveryMaxInterval       time.Duration
+	RecoveryRestartWait       time.Duration
+	// UsageFlushEvery is how often token usage is written; zero is every minute.
+	UsageFlushEvery             time.Duration
 	StaleCheckInterval          time.Duration
 	StaleAfter                  time.Duration
 	ServerDialReconnectInterval time.Duration

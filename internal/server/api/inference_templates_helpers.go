@@ -7,6 +7,8 @@ import (
 	"sort"
 	"strings"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -42,4 +44,20 @@ func (a *apiHandlers) readInferenceTemplateDocumentation(model store.InferenceMo
 		return ""
 	}
 	return string(data)
+}
+
+// Keep an empty guide on an unmatched spec so a single-spec preview cannot
+// present a different spec's results as its own.
+func attachSpecGuides(model *dto.InferenceTemplate) {
+	zh, byZH, errZH := inferencecatalog.SpecGuides(model.ReadmeZHCNContent)
+	en, byEN, errEN := inferencecatalog.SpecGuides(model.ReadmeENContent)
+	if errZH != nil || errEN != nil || (byZH == nil && byEN == nil) {
+		return
+	}
+	model.ReadmeZHCNContent, model.ReadmeENContent = zh, en
+	for i := range model.Specs {
+		spec := &model.Specs[i]
+		key := spec.Source + ":" + spec.Name
+		spec.Guide = &dto.InferenceSpecGuide{ZHCN: byZH[key], EN: byEN[key]}
+	}
 }

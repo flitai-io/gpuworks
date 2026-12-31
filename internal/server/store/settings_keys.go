@@ -108,6 +108,10 @@ const (
 	// generic settings routes neither list nor accept it.
 	SettingDataRetention SettingKey = "data_retention"
 
+	// SettingBackgroundDebugPolicy stores diagnostics.BackgroundPolicy as JSON for servers and agents.
+	// Ownership: platform.
+	SettingBackgroundDebugPolicy SettingKey = "background_debug_policy"
+
 	// SettingAuditRetentionDays holds how many days audit events are kept
 	// before age-based trimming (ADR 0104 decision 6, revision 3). Kept
 	// separate from SettingDataRetention so community writes cannot overwrite
@@ -138,6 +142,7 @@ func SettingKeys() []SettingKey {
 		SettingMCPEnabled,
 		SettingTelemetryExport,
 		SettingDataRetention,
+		SettingBackgroundDebugPolicy,
 		SettingAccessAddress,
 	}
 }

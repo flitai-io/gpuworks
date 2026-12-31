@@ -48,7 +48,7 @@
   },
   "backfill": {
     "label": "由请求记录补算",
-    "note": "浅色背景的时段由请求记录补算",
+    "note": "带底色的时段由请求记录补算",
     "usageHelp": "这些时段的数据由逐请求记录补算，可能含抽样，且不含 /v1/messages、/v1/responses 请求。其余时段按小时汇总，统计全部请求。",
     "qualityHelp": "这些时段的数据由逐请求记录补算，可能含抽样。其余时段按小时汇总，统计全部请求。"
   },
@@ -63,7 +63,10 @@
     "batch": "批处理（{{user}}）",
     "batchAnonymous": "批处理",
     "evaluation": "评测（{{user}}）",
-    "evaluationAnonymous": "评测"
+    "evaluationAnonymous": "评测",
+    "computeContainers": "算力容器",
+    "deletedAccount": "已删除的账号 #{{id}}",
+    "noOwner": "未记录所有者"
   },
   "usage": {
     "filters": {
@@ -310,7 +313,7 @@
   "gpuTime": {
     "cards": {
       "hours": "总卡时",
-      "hoursSub": "各部署占用卡时之和",
+      "hoursSub": "部署与算力容器占用卡时之和",
       "hoursTip": "卡时 = 占用卡数 × 小时。dGPU 按份额折算：占用半张卡 1 小时记 0.5 卡时。",
       "allocation": "分配率",
       "allocationSub": "已分配 {{allocated}} / 可调度 {{schedulable}} 卡时",
@@ -323,9 +326,9 @@
       "noOutput": "没有输出 token"
     },
     "chart": {
-      "title": "各部署卡时（{{granularity}}）",
+      "title": "卡时分布（{{granularity}}）",
       "hours": "{{value}} 卡时",
-      "aria": "各部署卡时随时间变化"
+      "aria": "卡时随时间变化"
     },
     "table": {
       "title": "按部署",
@@ -341,6 +344,13 @@
       "output": "输出 token",
       "perMillionOutput": "每百万输出 token 卡时",
       "perMillionAll": "每百万总 token 卡时"
+    },
+    "accounts": {
+      "title": "按账号",
+      "account": "账号",
+      "tenant": "租户",
+      "deployments": "部署",
+      "total": "合计卡时"
     },
     "export": {
       "deployment": "部署",

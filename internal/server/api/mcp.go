@@ -166,6 +166,16 @@ func (a *apiHandlers) putMCPSettings(w http.ResponseWriter, r *http.Request) {
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
+	if req.Enabled {
+		enabled, err := a.mcpEnabledContext(r.Context())
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		if !enabled && !a.requireStepUp(w, r, "mcp_enable") {
+			return
+		}
+	}
 	if err := a.d.Store.SetMCPEnabledAudited(r.Context(), a.audit(r), req.Enabled); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return

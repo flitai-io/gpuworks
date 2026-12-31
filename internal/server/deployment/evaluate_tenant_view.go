@@ -32,6 +32,8 @@ var fleetParamKeys = map[string]bool{
 var codeFleetParamKeys = map[string]map[string]bool{
 	// expected is the compute network the other node is on.
 	messages.ErrorComputeNetworkMismatch: {"expected": true},
+	// available lists the host's RDMA rail netdevs for this rank.
+	messages.ErrorRankTransportEnvInvalid: {"available": true},
 }
 
 // hiddenAddress stands for a peer's address in a launch preview that is

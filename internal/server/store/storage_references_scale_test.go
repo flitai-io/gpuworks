@@ -2,6 +2,7 @@ package store
 
 import (
 	"context"
+	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
@@ -15,7 +16,15 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/bus"
 )
 
+// Asking which models use a storage reads their replicas by index, not whole.
+//
+// A fleet-scale case: the nightly l2-fleet-redeploy-churn job runs it.
+//
+//	make test-fleet-scale-in-process
 func TestStorageUsersBoundsReplicaReads(t *testing.T) {
+	if os.Getenv("GPUWORKS_TEST_PERF") != "1" {
+		t.Skip("fleet-scale case; make test-fleet-scale-in-process runs it")
+	}
 	st, err := Open(filepath.Join(t.TempDir(), "storage.db"), bus.New())
 	if err != nil {
 		t.Fatal(err)

@@ -27,6 +27,8 @@
 | `cuda13.0-vllm0.30.0-r4` | amd64, arm64 | `vllm/vllm-openai:v0.30.0` | 保留官方 CUDA、Torch 与 Mooncake，加入运维工具、DP/Ray 端口及 Mooncake 指标补丁。r4 带 `decord2==3.4.0`、`moviepy==2.2.1`，用于 ERNIE 视频输入。 |
 | `cuda13.0-vllm0.33.0-r1` | amd64 | `vllm/vllm-openai:v0.33.0` | 预制 amd64。保留基底 Mooncake，补 decord2 与 MoviePy。 |
 | `cuda13.0-vllm0.34.0-r1` | amd64 | `vllm/vllm-openai:v0.34.0` | 预制 amd64。保留基底 Mooncake CUDA 13，补 decord2 与 MoviePy；独立 arm64 发布件见下文。 |
+| `cuda13.2-vllm0.35.0-r2` | amd64, arm64 | `vllm/vllm-openai:v0.35.0` | 预制双架构。上游索引原样发布，摘要 `sha256:626d4b15…`，没有补丁和附加包；amd64 与 r1 是同一份清单。`catalog: false`，默认镜像目录不收录。 |
+| `cuda13.2-vllm0.36.0-r1` | amd64, arm64 | `vllm/vllm-openai:v0.36.0` | 预制双架构。上游索引原样发布，摘要 `sha256:690e6f53…`，没有补丁和附加包。`catalog: false`，默认镜像目录不收录。 |
 | `cuda13.0-vllm-omni0.30.0-r4` | amd64, arm64 | `vllm/vllm-openai:v0.30.0` | 安装 Omni 0.30.0，约束 Transformers `<5.15` 和 Accelerate `1.12.0`，加 IndexTTS 前端和 VoxCPM，修参考音频设备。ARM 前端缺 `tn`。 |
 | `cuda13.0-vllm-omni0.32.0-r2` | amd64, arm64 | `vllm/vllm-omni:v0.32.0` | 预制双架构，基于官方完整 Omni，加运行契约、IndexTTS 前端和 VoxCPM，r2 清理历史构建文件。 |
 | `cuda13.0-vllm-omni0.34.0-r1` | amd64 | `vllm/vllm-openai:v0.34.0` | 矩阵只构建 amd64。装 Omni 0.34，约束 Accelerate、Transformers 和 Diffusers，将 OpenTelemetry 对齐到 1.45.2、对齐两个 OpenCV 包，只启用适用补丁。独立双架构制品走另一条配方。 |
@@ -42,6 +44,7 @@
 | `cuda13.2-flare0.5.3-r1` | amd64 | `ubuntu:24.04` + `NVIDIA/hyperflare-inference` v0.5.3 | 预制 amd64 制品，按 `build/flare-runner` 配方打包官方发布二进制，矩阵固定成品摘要 `sha256:89be3f30…`。目录仅供手选。 |
 | `cuda13.0-basalt0.7.0-r1` | amd64 | `nvidia/cuda:13.0.3-runtime-ubuntu24.04` + `jesdga95/basalt` v0.7.0 | 预制 amd64 制品，按 `build/basalt-runner` 配方打包官方发布包，矩阵固定成品摘要 `sha256:51fd9f52…`。目录仅供手选。 |
 | `cuda12.8-qwen4fast0.4.0-r1` | amd64 | `nvidia/cuda:12.8.1-runtime-ubuntu24.04` + `chenwainuo/qwen4_fast` v0.4.0 | 预制 amd64 制品，按 `build/qwen4fast-runner` 配方打包官方发布包，矩阵固定成品摘要 `sha256:0cdb8b09…`。目录仅供手选。 |
+| `cuda13.0-aldrise8.3.2-r1` | arm64 | `nvidia/cuda:13.0.3-runtime-ubuntu24.04` + `Aldrise/aldrise-qwen4-spark` v8.3.2 | 预制 arm64 制品，按 `build/aldrise-runner` 配方从未修改的上游源码为 GB10（sm_121）编译，矩阵固定成品摘要 `sha256:83119e95…`。`catalog: false`，默认镜像目录不收录。 |
 | `cuda12.8-sglang0.5.9-r1` | amd64, arm64 | 历史制品，父镜像未确认 | 矩阵固定 SWR 双架构成品摘要，沿用已发布的镜像层。 |
 | `cuda12.8-vllm0.17.1-r1` | amd64, arm64 | 历史制品，父镜像未确认 | 矩阵固定 SWR 双架构成品摘要，沿用已发布的镜像层。 |
 | `cuda12.9-sglang0.5.19-r1` | amd64, arm64 | 历史制品，父镜像未确认 | 矩阵固定 SWR 双架构成品摘要，沿用已发布的镜像层。 |

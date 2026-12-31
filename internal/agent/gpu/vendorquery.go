@@ -28,7 +28,14 @@ var (
 	vendorQueryMaxAge = 10 * time.Minute
 )
 
-// vendorQuery is one distinct query (binary and arguments).
+// Cache answers separately by command, environment and output mode.
+// Invalidation targets the binary across all of these views.
+type vendorQueryKey struct {
+	name, args, env string
+	stdoutOnly      bool
+}
+
+// vendorQuery is one distinct read-only query.
 type vendorQuery struct {
 	running chan struct{} // closed when the current run ends; nil while idle
 
@@ -55,13 +62,14 @@ type vendorBinary struct {
 	// this, not the two clocks agreeing, is what makes the CLI slow by the
 	// time that caller returns. The next query to finish clears it.
 	outwaited bool
+	pending   int // queued and running queries, including private reads
 }
 
 var vendorQueries = struct {
 	sync.Mutex
-	byKey    map[string]*vendorQuery
+	byKey    map[vendorQueryKey]*vendorQuery
 	binaries map[string]*vendorBinary
-}{byKey: map[string]*vendorQuery{}, binaries: map[string]*vendorBinary{}}
+}{byKey: map[vendorQueryKey]*vendorQuery{}, binaries: map[string]*vendorBinary{}}
 
 // VendorCLISlow reports whether a CLI answers slower than callers wait: its
 // last query ran past vendorCLITimeout, the one running now has, or a caller
@@ -89,11 +97,7 @@ func vendorCLISlowLocked(name string) bool {
 // vendorQueryMaxAge, and ErrCLIUnresponsive after that. A completed run's
 // own failure is returned as is.
 func QueryVendorCLI(ctx context.Context, name string, args ...string) (string, error) {
-	out, began, at, err := queryVendorCLI(ctx, name, args...)
-	if err == nil {
-		RecordResultSpan(ctx, began, at)
-	}
-	return out, err
+	return vendorCLI{name: name}.query(ctx, false, args...)
 }
 
 // queryLogged is QueryVendorCLI with the probers' usual command logging.
@@ -109,7 +113,25 @@ func queryLogged(ctx context.Context, vendor, name string, args ...string) (stri
 // QueryVendorCLIStdout keeps stderr diagnostics out of structured stdout.
 // It shares the per-binary process slot, but never a combined-output cache entry.
 func QueryVendorCLIStdout(ctx context.Context, name string, args ...string) (string, error) {
-	out, began, at, err := queryVendorCLIOutput(ctx, true, name, args...)
+	return vendorCLI{name: name}.query(ctx, true, args...)
+}
+
+// A CLI owns its queue and health even when it needs a wrapper to set
+// environment variables in the host namespace. Apply them only at exec.
+type vendorCLI struct {
+	name string
+	env  []string
+}
+
+func (cli vendorCLI) cacheKey(stdoutOnly bool, args ...string) vendorQueryKey {
+	return vendorQueryKey{
+		name: cli.name, args: strings.Join(args, "\x00"),
+		env: strings.Join(cli.env, "\x00"), stdoutOnly: stdoutOnly,
+	}
+}
+
+func (cli vendorCLI) query(ctx context.Context, stdoutOnly bool, args ...string) (string, error) {
+	out, began, at, err := cli.output(ctx, stdoutOnly, args)
 	if err == nil {
 		RecordResultSpan(ctx, began, at)
 	}
@@ -129,16 +151,10 @@ func InvalidateVendorCLI(name string) {
 	vendorQueries.Lock()
 	defer vendorQueries.Unlock()
 	for key := range vendorQueries.byKey {
-		entry := strings.TrimPrefix(key, "stdout\x00")
-		cmdName, _, _ := strings.Cut(entry, "\x00")
-		if binaryKey(cmdName) == target {
+		if binaryKey(key.name) == target {
 			delete(vendorQueries.byKey, key)
 		}
 	}
-}
-
-func queryVendorCLI(ctx context.Context, name string, args ...string) (out string, began, at time.Time, err error) {
-	return queryVendorCLIOutput(ctx, false, name, args...)
 }
 
 func vendorBinaryLocked(name string) *vendorBinary {
@@ -165,14 +181,12 @@ func optionalVendorRead(ctx context.Context, name string, args ...string) (strin
 	}
 }
 
-// queryVendorCLIOutput also returns when the run that produced the answer
+// output also returns when the run that produced the answer
 // started and when it completed: what the answer shows was read from the
 // driver somewhere between the two.
-func queryVendorCLIOutput(ctx context.Context, stdoutOnly bool, name string, args ...string) (out string, began, at time.Time, err error) {
-	key := name + "\x00" + strings.Join(args, "\x00")
-	if stdoutOnly {
-		key = "stdout\x00" + key
-	}
+func (cli vendorCLI) output(ctx context.Context, stdoutOnly bool, args []string) (out string, began, at time.Time, err error) {
+	name := cli.name
+	key := cli.cacheKey(stdoutOnly, args...)
 	vendorQueries.Lock()
 	q := vendorQueries.byKey[key]
 	if q == nil {
@@ -182,7 +196,8 @@ func queryVendorCLIOutput(ctx context.Context, stdoutOnly bool, name string, arg
 	b := vendorBinaryLocked(name)
 	if q.running == nil {
 		q.running = make(chan struct{})
-		go runVendorQuery(q, b, q.running, name, args, stdoutOnly)
+		b.pending++
+		go cli.runQuery(q, b, q.running, args, stdoutOnly, nil)
 	}
 	running := q.running
 	// A slow CLI's earlier answer is served at once: waiting would only
@@ -221,7 +236,45 @@ func queryVendorCLIOutput(ctx context.Context, stdoutOnly bool, name string, arg
 
 func fresh(at time.Time) bool { return !at.IsZero() && time.Since(at) <= vendorQueryMaxAge }
 
-func runVendorQuery(q *vendorQuery, b *vendorBinary, done chan struct{}, name string, args []string, stdoutOnly bool) {
+// A private query uses the same driver slot and health clock as public
+// queries. Only the caller's parser sees its output, which can include
+// command line arguments. Never publish or log that output.
+type privateVendorQuery struct {
+	binary      *vendorBinary
+	done        chan struct{}
+	commandDone bool // Set under vendorQueries while the command ends; parsing may still be running.
+}
+
+func (cli vendorCLI) startPrivateQuery(args []string, parse func(string, time.Time, time.Time, error)) *privateVendorQuery {
+	vendorQueries.Lock()
+	b := vendorBinaryLocked(cli.name)
+	b.pending++
+	vendorQueries.Unlock()
+	pending := &privateVendorQuery{binary: b, done: make(chan struct{})}
+	go func() {
+		var result vendorQuery
+		cli.runQuery(&result, b, nil, args, true, pending)
+		parse(result.out, result.began, result.at, result.err)
+		vendorQueries.Lock()
+		b.pending--
+		close(pending.done)
+		vendorQueries.Unlock()
+	}()
+	return pending
+}
+
+func (q *privateVendorQuery) outwaited() {
+	vendorQueries.Lock()
+	defer vendorQueries.Unlock()
+	if !q.commandDone {
+		q.binary.outwaited = true
+	}
+}
+
+// done is non-nil for a shared query with waiters. A private query
+// returns directly to its worker and never publishes its answer.
+func (cli vendorCLI) runQuery(q *vendorQuery, b *vendorBinary, done chan struct{}, args []string, stdoutOnly bool, private *privateVendorQuery) {
+	name := cli.name
 	b.slot <- struct{}{}
 	defer func() { <-b.slot }()
 
@@ -232,7 +285,7 @@ func runVendorQuery(q *vendorQuery, b *vendorBinary, done chan struct{}, name st
 	ctx, cancel := context.WithTimeout(context.Background(), vendorQueryLimit)
 	defer cancel()
 	var buf bytes.Buffer
-	cmd := cliCommand(ctx, name, args...)
+	cmd := cliCommandEnv(ctx, cli.env, name, args...)
 	killGroupOnCancel(cmd)
 	cmd.Stdout = &buf
 	cmd.Stderr = &buf
@@ -245,30 +298,43 @@ func runVendorQuery(q *vendorQuery, b *vendorBinary, done chan struct{}, name st
 	// exits, so no second one joins it; callers are served the last answer
 	// meanwhile.
 	err := cmd.Run()
-	if stdoutOnly && err != nil {
+	shared := done != nil
+	if shared && stdoutOnly && err != nil {
 		slog.Warn("structured gpu query failed", "command", name, "stderr_tail", stderr.String())
 	}
 	took := time.Since(start)
 	if ctx.Err() != nil {
+		if shared {
+			slog.Warn("gpu query killed at its time limit", "command", name, "args", strings.Join(args, " "), "took", took.Round(time.Second))
+		} else {
+			slog.Warn("private gpu query killed at its time limit", "command", binaryKey(name), "took", took.Round(time.Millisecond))
+		}
 		err = fmt.Errorf("%s: no answer within %s: %w", name, vendorQueryLimit, ErrCLIUnresponsive)
-		slog.Warn("gpu query killed at its time limit", "command", name, "args", strings.Join(args, " "), "took", took.Round(time.Second))
-	} else if took > vendorCLITimeout {
+	} else if shared && took > vendorCLITimeout {
 		slog.Warn("gpu query slow; callers are served its last answer meanwhile", "command", name, "args", strings.Join(args, " "), "took", took.Round(time.Second))
 	}
 
 	now := time.Now()
 	vendorQueries.Lock()
 	q.out, q.err, q.began, q.at = buf.String(), err, start, now
-	if err == nil {
-		q.okOut, q.okBegan, q.okAt = q.out, start, now
+	if private != nil {
+		private.commandDone = true
 	}
-	q.running = nil
+	if shared {
+		if err == nil {
+			q.okOut, q.okBegan, q.okAt = q.out, start, now
+		}
+		q.running = nil
+		b.pending--
+	}
 	b.runningSince, b.lastTook, b.outwaited = time.Time{}, took, false
 	vendorQueries.Unlock()
-	close(done)
+	if shared {
+		close(done)
+	}
 }
 
-// ResultTime collects when the answers used during one call were produced.
+// ResultTime records when one call obtained its answers.
 type ResultTime struct {
 	mu     sync.Mutex
 	oldest time.Time

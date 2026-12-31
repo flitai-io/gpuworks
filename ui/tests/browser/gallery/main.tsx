@@ -4,7 +4,7 @@
 //
 // A sample is <Sample id="component/state">. Add one when a component gains a
 // state the pages use; tests/componentGallery.test.ts fails for a component
-// without any. Popups carry `open`: the walker clicks their first button.
+// without any. Popups carry `open`: the default trigger is the first button.
 import { useState } from "react";
 import { createRoot } from "react-dom/client";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
@@ -38,7 +38,7 @@ import { FeedbackHost } from "@/ui-kit/feedback";
 import { Notice } from "@/ui-kit/Notice";
 import { KitSamples } from "./kit";
 import { MoreSamples } from "./more";
-import { language, Sample, TabItem, Tabs, TabsList, full, row, words } from "./sample";
+import { language, selectedSample, Sample, TabItem, Tabs, TabsList, full, row, words } from "./sample";
 import "@/app.css";
 import "@/theme/layers.css";
 
@@ -58,7 +58,7 @@ function TabsSample({ variant }: { variant: "pill" | "underline" }) {
 function Gallery() {
   const [level, setLevel] = useState<SliderValue>(40);
   return (
-    <main className="app-shell bg-surface-base text-fg-default" style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", padding: 16, height: "auto", overflow: "visible" }}>
+    <main data-sample={selectedSample()} className="app-shell bg-surface-base text-fg-default" style={{ display: "flex", flexWrap: "wrap", alignItems: "flex-start", padding: 16, height: "auto", overflow: "visible" }}>
       <Sample id="button/variants">{variants.map((v) => <div key={v} style={row}><Button variant={v}>{words.save}</Button><Button variant={v} disabled>{words.save}</Button><Button variant={v} loading>{words.save}</Button></div>)}</Sample>
       <Sample id="button/sizes"><div style={row}>{sizes.map((s) => <Button key={s} size={s} variant="secondary">{words.save}</Button>)}</div><Button variant="secondary">{words.long}</Button></Sample>
       <Sample id="button/focus" focus><Button variant="secondary">{words.save}</Button></Sample>
@@ -120,11 +120,16 @@ function Gallery() {
       <Sample id="skeleton/line"><Skeleton style={{ width: 200, height: 16 }} /></Sample>
       <MoreSamples />
       <KitSamples />
+      {business && <business.OptionSamples />}
       <FeedbackHost />
     </main>
   );
 }
 
+document.documentElement.lang = language;
 await loadConsoleLanguage(language);
 await i18n.changeLanguage(language);
+// Older comparison trees may not have these business components.
+const business = import.meta.env.MODE === "popup" ? await import("./options") : null;
+business?.installOptionData();
 createRoot(document.getElementById("root")!).render(<Gallery />);

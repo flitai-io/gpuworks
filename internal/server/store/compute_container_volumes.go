@@ -40,7 +40,7 @@ func loadVolumes(db *gorm.DB, rows []ComputeContainerVolume) ([]ccrow.Volume, er
 	out := make([]ccrow.Volume, len(rows))
 	for i, r := range rows {
 		out[i] = ccrow.Volume{ID: r.ID, TenantID: uint(r.TenantID), UserID: r.UserID, Name: r.Name, StorageID: r.StorageID,
-			NodeID: r.NodeID, LimitBytes: r.LimitBytes, CreatedAt: r.CreatedAt, UsedBytes: r.UsedBytes, MeasuredAt: r.MeasuredAt,
+			NodeID: r.NodeID, Format: r.Format, LimitBytes: r.LimitBytes, CreatedAt: r.CreatedAt, UsedBytes: r.UsedBytes, MeasuredAt: r.MeasuredAt,
 			Enforced: r.Enforced, State: r.State, PurgeAt: r.PurgeAt, ComputeContainerID: mounts[r.ID]}
 	}
 	return out, nil

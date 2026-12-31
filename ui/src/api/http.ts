@@ -1,5 +1,6 @@
 import i18n from "../i18n";
 import { APIError, apiErrorText, apiResponseError, ProxyErrorPage } from "../apiError";
+import { requestStepUp } from "../stepUp";
 
 // Every collection endpoint answers an envelope, never a bare array
 // (docs/reference/api-conventions.md). List is a whole, unpaged collection:
@@ -82,23 +83,43 @@ export async function localizedResponseError(
   return error;
 }
 
+export async function fetchWithStepUp(
+  path: string,
+  exec: () => Promise<Response>,
+): Promise<Response> {
+  let res = await exec();
+  if (!res.ok) {
+    const err = await localizedResponseError(res, `${path}: ${res.status}`);
+    if (err instanceof APIError && err.code === "STEP_UP_REQUIRED") {
+      const methods = Array.isArray(err.params?.methods) ? err.params.methods.map(String) : ["password"];
+      if (await requestStepUp(methods)) {
+        res = await exec();
+        if (!res.ok) {
+          throw await localizedResponseError(res, `${path}: ${res.status}`);
+        }
+        return res;
+      }
+      throw err;
+    }
+    throw err;
+  }
+  return res;
+}
+
 export async function sendJSON<T>(
   method: string,
   path: string,
   body?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
-  const res = await fetch(path, {
+  const res = await fetchWithStepUp(path, () => fetch(path, {
     method,
     credentials: "include",
     headers:
       body !== undefined ? { "Content-Type": "application/json" } : undefined,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal,
-  });
-  if (!res.ok) {
-    throw await localizedResponseError(res, `${path}: ${res.status}`);
-  }
+  }));
   const text = await res.text();
   return text ? (JSON.parse(text) as T) : (undefined as T);
 }

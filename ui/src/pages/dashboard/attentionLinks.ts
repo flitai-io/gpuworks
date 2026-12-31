@@ -14,6 +14,7 @@ const LIST_PAGES: Record<string, string> = {
   providers: "/providers",
   kube_clusters: "/providers",
   slurm_clusters: "/providers",
+  storages: "/storage",
 };
 
 /** Whether the console has a page for the item's list; an item of a list it does not know is not shown. */
@@ -49,6 +50,9 @@ export function attentionObjectLink(item: AttentionItem, object: AttentionObject
       break;
     case "deployments":
       params.set("deployment", object.id);
+      break;
+    case "storages":
+      params.set("storage", object.id);
       break;
     case "providers":
       params.set("open", `p${object.id}`);

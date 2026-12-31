@@ -355,7 +355,7 @@ func launchParams(req LaunchRequest, gpu store.GPU, assigned int, parallel paral
 		NNodes:    req.Topology.NNodes, NodeRank: req.Topology.NodeRank,
 		DistGroup: req.Topology.Group, DistRole: req.Topology.Role, DistAttempt: req.Topology.Attempt,
 		MasterAddr: req.MasterAddr, MasterPort: req.MasterPort,
-		Headless: req.Topology.Headless, NodeAddress: req.Topology.NodeAddress,
+		Headless: req.Topology.Headless, NodeName: req.Node.DisplayName(), NodeAddress: req.Topology.NodeAddress,
 		ComputeNetwork:     req.Topology.Network,
 		Peers:              req.Topology.Peers,
 		PD:                 req.PD,

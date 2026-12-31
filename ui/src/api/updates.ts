@@ -69,8 +69,10 @@ export interface UpdateStatus {
     installable: boolean;
     /** True when the console can upgrade this server in place. */
     self_upgrade: boolean;
-    /** Why it cannot: no_service_manager, not_installed, not_installed_binary, cluster_member, shared_root or not_writable. */
+    /** Why it cannot: no_service_manager, not_installed, not_installed_binary, cluster_member, shared_root, not_writable or disabled_by_server_config. */
     self_upgrade_blocker?: string;
+    /** Read-only server.yaml policy: "signed_only" (default), "off", or "all". */
+    console_upgrade?: "off" | "signed_only" | "all";
     /** The installation directory the server runs from, when it was installed. */
     install_dir?: string;
     /** The command that upgrades this server on its host, when it cannot upgrade itself but can with the CLI; shown and copied as is, and no command is offered without it. */

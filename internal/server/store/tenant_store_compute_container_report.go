@@ -50,6 +50,7 @@ func (t *TenantStore) applyComputeContainerReport(r ccrow.Report) error {
 	var out reported
 	var before ComputeContainer
 	var savedImage string
+	var ready []string // the members of its set, once all may start
 	err := t.db().Transaction(func(tx *gorm.DB) error {
 		row, err := t.computeContainerRow(t.mark(tx), r.ID)
 		if errors.Is(err, ccrow.ErrNotFound) {
@@ -70,13 +71,26 @@ func (t *TenantStore) applyComputeContainerReport(r ccrow.Report) error {
 				return err
 			}
 		}
+		if out.row.Created && !row.Created && proto.IsComputeContainerImage(row.Image) {
+			// Deleting the image asks the nodes known to hold it. The node's own
+			// list of images comes later, and the image may be deleted by then.
+			if err := reconcileImagePresence(tx, row.NodeID, []proto.ImagePresence{{ImageRef: row.Image, Present: true}}); err != nil {
+				return err
+			}
+		}
 		if out.release {
 			if err := t.releaseComputeContainer(tx, row.ID); err != nil {
 				return err
 			}
 		}
 		out.row.UpdatedAt = time.Now().UTC()
-		return t.saveComputeContainer(tx, &out.row)
+		if err := t.saveComputeContainer(tx, &out.row); err != nil {
+			return err
+		}
+		if out.row.State == proto.ComputeContainerPrepared && out.row.SetID != "" {
+			ready, err = t.preparedSet(tx, out.row.SetID)
+		}
+		return err
 	})
 	if err != nil || !out.changes(before) {
 		return err
@@ -86,6 +100,9 @@ func (t *TenantStore) applyComputeContainerReport(r ccrow.Report) error {
 		return nil
 	}
 	t.s.computeContainerChanged(t.id, r.ID, out.bodyChanged(before))
+	for _, id := range ready {
+		t.s.publishOwned(t.id, ccrow.TopicDesired, id, ccrow.ChangeUpdated)
+	}
 	if savedImage != "" {
 		t.s.Bus.PublishChange("image", savedImage, "created")
 	}
@@ -93,7 +110,7 @@ func (t *TenantStore) applyComputeContainerReport(r ccrow.Report) error {
 }
 
 // observedStates are what a node may say of a container that is to run.
-var observedStates = []string{proto.ComputeContainerPending, proto.ComputeContainerPulling, proto.ComputeContainerStarting,
+var observedStates = []string{proto.ComputeContainerPending, proto.ComputeContainerPulling, proto.ComputeContainerPrepared, proto.ComputeContainerStarting,
 	proto.ComputeContainerRunning, proto.ComputeContainerStopping, proto.ComputeContainerSnapshotting}
 
 // applyReportedState moves row by the report and says whether the node no
@@ -121,7 +138,9 @@ func applyReportedState(row *ComputeContainer, r ccrow.Report, now time.Time) (r
 	case row.Desired == proto.ComputeContainerDesiredStopped:
 		return applyWhileStopping(row, r, now)
 	case slices.Contains(observedStates, r.State):
-		if r.State == proto.ComputeContainerRunning && row.State != r.State {
+		// Saving an image of a running container does not start it again.
+		saved := row.State == proto.ComputeContainerSnapshotting && row.StartedAt != nil && row.StoppedAt == nil
+		if r.State == proto.ComputeContainerRunning && row.State != r.State && !saved {
 			row.StartedAt, row.StoppedAt = &now, nil
 		}
 		row.State, row.Code, row.Message = r.State, r.Code, r.Message

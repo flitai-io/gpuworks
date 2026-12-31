@@ -384,6 +384,10 @@ test("same-name registrations expose full revision and ready file locations befo
   assert.ok(within(dropdown).getByText("2 node(s) · 1 shared storage(s)"));
   assert.ok(within(dropdown).getByText(deployLocale.weightSourceModal.noFiles));
   assert.ok(dropdown.querySelector(`[title="${downloadedRevision}"]`), "long revision remains available as a full title");
+  assert.deepEqual(within(dropdown).getAllByRole("option").map(option => option.title), [
+    `Same registered name · huggingface · Revision: release-a · ${deployLocale.weightSourceModal.noFiles}`,
+    `Same registered name · huggingface · Revision: ${downloadedRevision} · 2 node(s) · 1 shared storage(s)`,
+  ]);
   const user = userEvent.setup({ document: dom.window.document });
   await user.type(modelSelect(), downloadedRevision);
   await waitFor(() => assert.equal(fake.pages.at(-1)?.q, downloadedRevision));

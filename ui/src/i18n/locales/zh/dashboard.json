@@ -208,6 +208,13 @@
           "kind": "外部平台",
           "reason": "集群长时间未接入"
         }
+      },
+      "STORAGE_LOW_SPACE": {
+        "storages": {
+          "group": "剩余空间不足的存储 {{count}} 个",
+          "kind": "存储",
+          "reason": "剩余空间不足"
+        }
       }
     },
     "attentionCategory": {

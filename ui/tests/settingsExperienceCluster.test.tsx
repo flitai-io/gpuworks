@@ -32,7 +32,7 @@ const original = {
 function stubAPIs(experienceAvailable?: boolean) {
   let manifestCalls = 0;
   let experienceCalls = 0;
-  apiModule.api.branding = async () => ({ product_name: "", console_title: "", login_description: "", logo: "" });
+  apiModule.api.branding = async () => ({ product_name: "", console_title: "", login_description: "", logo: "", logo_dark: "", theme_color: "", theme_mode: "" });
   apiModule.api.agentFleetSummary = async () => ({ target: "1.0.0", align: 0, check: 0 });
   // Intentionally never resolve updates to prove ExperienceCard does not wait on GET /api/v1/updates.
   apiModule.api.updates = () => new Promise(() => {});

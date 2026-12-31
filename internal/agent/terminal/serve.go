@@ -100,6 +100,18 @@ func Serve(rw io.ReadWriter, spec Spec) error {
 	go func() { inDone <- pumpInput(rw, sess, spec.writeInput) }()
 
 	select {
+	case reason := <-spec.Cancel:
+		if reason == "" {
+			reason = proto.TermExitDisabledOnNode
+		}
+		slog.Info("terminal session ended by local node policy", "reason", reason)
+		err := cleanup()
+		<-outDone
+		frameErr := sw.frame(proto.TermExit, proto.EncodeExit(-1, reason))
+		if spec.Cleanup != nil {
+			return errors.Join(err, frameErr)
+		}
+		return nil
 	case <-outDone:
 		// An owned runtime session can outlive the local CLI. Its close result
 		// must be known before the server consumes the single terminal outcome.

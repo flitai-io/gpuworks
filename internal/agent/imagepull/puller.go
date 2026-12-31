@@ -362,9 +362,7 @@ func (p *Puller) pullContext(ctx context.Context, driver runtime.Driver, opts Op
 	if opts.LaunchIntent {
 		ctx = runtime.WithLaunchIntent(ctx)
 	}
-	if p.cfg.Auth != nil {
-		ctx = runtime.WithRegistryAuth(ctx, p.cfg.Auth())
-	}
+	ctx = p.withLogins(ctx)
 	switch {
 	case opts.LegacyProxy != nil:
 		ctx = runtime.WithPullProxy(ctx, *opts.LegacyProxy)

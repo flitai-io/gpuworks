@@ -16,12 +16,12 @@ import (
 func (a *apiHandlers) listComputeContainerVolumes(w http.ResponseWriter, r *http.Request) {
 	list, err := a.d.ComputeContainers.Volumes(a.computeContainerCaller(r), r.URL.Query().Get("mine") == "true")
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	shown, err := a.d.ComputeContainers.ShowVolumes(list...)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]dto.ComputeContainerVolume{"items": shown})
@@ -30,12 +30,12 @@ func (a *apiHandlers) listComputeContainerVolumes(w http.ResponseWriter, r *http
 // changedVolume answers a changed volume, or why it was not changed.
 func (a *apiHandlers) changedVolume(w http.ResponseWriter, r *http.Request, status int, v computecontainer.VolumeRow, err error) {
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	shown, err := a.d.ComputeContainers.ShowVolumes(v)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, status, shown[0])
@@ -79,7 +79,7 @@ func (a *apiHandlers) restoreComputeContainerVolume(w http.ResponseWriter, r *ht
 func (a *apiHandlers) listSSHKeys(w http.ResponseWriter, r *http.Request) {
 	keys, err := a.d.ComputeContainers.Keys(a.computeContainerCaller(r))
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]dto.SSHKey{"items": keys})
@@ -92,7 +92,7 @@ func (a *apiHandlers) addSSHKey(w http.ResponseWriter, r *http.Request) {
 	}
 	key, err := a.d.ComputeContainers.AddKey(a.computeContainerCaller(r), req)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusCreated, key)
@@ -101,34 +101,47 @@ func (a *apiHandlers) addSSHKey(w http.ResponseWriter, r *http.Request) {
 func (a *apiHandlers) removeSSHKey(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	if err := a.d.ComputeContainers.RemoveKey(a.computeContainerCaller(r), id); err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }
 
-func (a *apiHandlers) computeContainerPolicy(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, a.d.ComputeContainers.Policy())
+func (a *apiHandlers) computeContainerPolicy(w http.ResponseWriter, r *http.Request) {
+	a.writeComputeContainerPolicy(w, r)
+}
+
+// writeComputeContainerPolicy answers the policy and what became of its entry.
+func (a *apiHandlers) writeComputeContainerPolicy(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, struct {
+		computecontainer.Policy
+		EntryState dto.ComputeContainerEntryState `json:"entry_state"`
+	}{a.d.ComputeContainers.Policy(), a.d.ComputeContainers.EntryState(a.managementRequestOrigin(r))})
 }
 
 // setComputeContainerPolicy replaces the policy. The body is laid over the present
 // one, so a client that predates a field leaves it as it is.
 func (a *apiHandlers) setComputeContainerPolicy(w http.ResponseWriter, r *http.Request) {
 	p := a.d.ComputeContainers.Policy()
+	env := p.Env
+	p.Env = nil // JSON adds to a map; the body's replaces it
 	if !decodeJSONBody(w, r, &p) {
 		return
 	}
+	if p.Env == nil {
+		p.Env = env
+	}
 	if err := a.d.ComputeContainers.SetPolicy(a.computeContainerCaller(r), p); err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusOK, a.d.ComputeContainers.Policy())
+	a.writeComputeContainerPolicy(w, r)
 }
 
 func (a *apiHandlers) listComputeContainerSharedDirs(w http.ResponseWriter, r *http.Request) {
 	dirs, err := a.d.ComputeContainers.SharedDirs()
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string][]dto.ComputeContainerSharedDir{"items": dirs})
@@ -154,7 +167,7 @@ func (a *apiHandlers) saveComputeContainerSharedDir(w http.ResponseWriter, r *ht
 	}
 	dir, err := a.d.ComputeContainers.SaveSharedDir(a.computeContainerCaller(r), id, req)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, status, dir)
@@ -163,7 +176,7 @@ func (a *apiHandlers) saveComputeContainerSharedDir(w http.ResponseWriter, r *ht
 func (a *apiHandlers) deleteComputeContainerSharedDir(w http.ResponseWriter, r *http.Request) {
 	id := parseUint(chi.URLParam(r, "id"))
 	if err := a.d.ComputeContainers.DeleteSharedDir(a.computeContainerCaller(r), id); err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -204,7 +217,7 @@ func (a *apiHandlers) answerComputeContainerQuota(w http.ResponseWriter, r *http
 	}
 	quota, err := act(a.computeContainerCaller(r), uint(user.TenantID), user.ID)
 	if err != nil {
-		writeComputeContainerError(w, r, err)
+		WriteComputeContainerError(w, r, err)
 		return
 	}
 	writeJSON(w, http.StatusOK, quota)

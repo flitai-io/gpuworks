@@ -10,15 +10,15 @@ import (
 
 func TestEntryPortsAreHeldWhileAComputeContainerRuns(t *testing.T) {
 	f := newWSFixture(t, 0)
-	pool := ccrow.PortRange{First: 20000, Last: 20001}
+	pool := ccrow.EntryPool{Protocol: ccrow.PortHTTP, First: 20000, Last: 20001}
 	report := func(id, state string) {
 		t.Helper()
 		w := f.get(t, id)
 		f.apply(t, ccrow.Report{NodeID: w.NodeID, ID: id, State: state, Generation: w.Generation, Binding: w.Binding, Start: w.Start, Container: true})
 	}
-	assign := func(pool ccrow.PortRange) {
+	assign := func(pool ccrow.EntryPool) {
 		t.Helper()
-		if err := f.s.AssignComputeContainerEntryPortsAcrossTenants(pool, nil); err != nil {
+		if err := f.s.AssignComputeContainerEntryPortsAcrossTenants(pool); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -69,15 +69,17 @@ func TestEntryPortsAreHeldWhileAComputeContainerRuns(t *testing.T) {
 		t.Fatalf("held = %v", held)
 	}
 	// One more port that nothing listens on is given to nobody.
-	wider := ccrow.PortRange{First: pool.First, Last: pool.Last + 1}
-	if given, err := freeEntryPorts(f.s.reader(), wider, []int{wider.Last}); err != nil || len(given) != 0 {
+	wider := ccrow.EntryPool{Protocol: ccrow.PortHTTP, First: pool.First, Last: pool.Last + 1}
+	unserved := wider
+	unserved.Unserved = []int{wider.Last}
+	if given, err := freeEntryPorts(f.s.reader(), unserved); err != nil || len(given) != 0 {
 		t.Fatalf("a port nothing serves was given: %v %v", given, err)
 	}
-	if given, err := freeEntryPorts(f.s.reader(), wider, nil); err != nil || len(given) != 1 || given[0].EntryPort != wider.Last {
+	if given, err := freeEntryPorts(f.s.reader(), wider); err != nil || len(given) != 1 || given[0].EntryPort != wider.Last {
 		t.Fatalf("the port once it is served: %v %v", given, err)
 	}
 	// With the pool used up, asking again plans nothing, so nothing is written.
-	if given, err := freeEntryPorts(f.s.reader(), pool, nil); err != nil || len(given) != 0 {
+	if given, err := freeEntryPorts(f.s.reader(), pool); err != nil || len(given) != 0 {
 		t.Fatalf("a full pool still gives %v %v", given, err)
 	}
 	if id, port, err := f.s.ComputeContainerBehindEntryPortAcrossTenants(20001); err != nil || id != held[20001] || port != 80 {
@@ -97,21 +99,29 @@ func TestEntryPortsAreHeldWhileAComputeContainerRuns(t *testing.T) {
 		t.Fatalf("the one that waited has %d", entry(without))
 	}
 	// Another pool moves everyone.
-	if assign(ccrow.PortRange{First: 30000, Last: 30009}); entry(without) < 30000 {
+	if assign(ccrow.EntryPool{Protocol: ccrow.PortHTTP, First: 30000, Last: 30009}); entry(without) < 30000 {
 		t.Fatalf("still at %d", entry(without))
+	}
+	// The pool of TCP ports gives to those alone.
+	web := entry(without)
+	assign(ccrow.EntryPool{Protocol: ccrow.PortTCP, First: 40000, Last: 40009})
+	for _, p := range f.get(t, without.ID).Ports {
+		if tcp := p.Protocol == ccrow.PortTCP; tcp != (p.EntryPort >= 40000) || (!tcp && p.EntryPort != web) {
+			t.Errorf("%s port %d has %d", p.Protocol, p.Port, p.EntryPort)
+		}
 	}
 }
 
 // Which port a compute container is given follows from what it is, not from
 // what else runs, so it comes back to its address.
 func TestEntryPortsAreTheSameAgainAfterAStop(t *testing.T) {
-	pool := ccrow.PortRange{First: 20000, Last: 20099}
+	pool := ccrow.EntryPool{Protocol: ccrow.PortHTTP, First: 20000, Last: 20099}
 	port := ComputeContainerPort{ComputeContainerID: "cc-0123456789ab", Port: 8888}
 	want := preferredEntry(pool, port)
 	if want < pool.First || want > pool.Last || want != preferredEntry(pool, port) {
 		t.Fatalf("preferred = %d", want)
 	}
-	one := ccrow.PortRange{First: 20000, Last: 20000}
+	one := ccrow.EntryPool{Protocol: ccrow.PortHTTP, First: 20000, Last: 20000}
 	if got := preferredEntry(one, port); got != one.First {
 		t.Fatalf("preferred of a single port = %d", got)
 	}
@@ -128,7 +138,7 @@ func TestEntryPortsAreTheSameAgainAfterAStop(t *testing.T) {
 		t.Helper()
 		w := f.get(t, id)
 		f.apply(t, ccrow.Report{NodeID: w.NodeID, ID: id, State: state, Generation: w.Generation, Binding: w.Binding, Start: w.Start, Container: true})
-		if err := f.s.AssignComputeContainerEntryPortsAcrossTenants(pool, nil); err != nil {
+		if err := f.s.AssignComputeContainerEntryPortsAcrossTenants(pool); err != nil {
 			t.Fatal(err)
 		}
 	}

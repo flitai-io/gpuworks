@@ -186,7 +186,7 @@ function TileBar({ label, percent, value, hideBar }: { label: string; percent?: 
         <span className="text-label">{value}</span>
       </div>
       {!hideBar && (
-        <Progress label={label} style={{ visibility: percent == null ? "hidden" : undefined }} percent={percent ?? 0} size="small" showInfo={false} strokeColor={colors.chartPrimary} trailColor={colors.borderSoft} />
+        <Progress label={label} style={{ visibility: percent == null ? "hidden" : undefined }} percent={percent ?? 0} size="small" showInfo={false} strokeColor={colors.chartPrimary} trailColor={colors.track} />
       )}
     </div>
   );

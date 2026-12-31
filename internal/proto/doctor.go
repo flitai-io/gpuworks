@@ -138,6 +138,8 @@ const (
 	DoctorCheckMacOSVersion          = "macos_version"
 	DoctorCheckMacOSSleep            = "macos_sleep"
 	DoctorCheckUCXNetlink            = "ucx_netlink"
+	DoctorCheckDockerSubnets         = "docker_subnets"
+	DoctorCheckLXCFS                 = "lxcfs"
 )
 
 // Doctor finding codes that are not accelerator health codes (those use the
@@ -186,6 +188,15 @@ const (
 	// way that hangs UCX 1.20-1.22 (bundled with NIXL), so PD over NIXL cannot
 	// start here. Evidence: the kernel release and the commands that stop it.
 	DoctorUCXNetlinkHang = "UCX_NETLINK_HANG"
+	// DoctorDockerSubnetsOverlap: Docker gives new networks addresses that
+	// this node uses for something else, which can cut it off from them.
+	// Evidence: the pools, what uses them, the networks that already overlap,
+	// and a daemon.json setting that avoids it.
+	DoctorDockerSubnetsOverlap = "DOCKER_SUBNETS_OVERLAP"
+	// DoctorLXCFSHidesCPU: the node's lxcfs runs without --enable-cfs, so a
+	// compute container sees its own memory but the machine's CPUs. Evidence:
+	// the systemd drop-in that adds the option.
+	DoctorLXCFSHidesCPU = "LXCFS_HIDES_CPU"
 )
 
 // Why a doctor check was skipped (a finding with Status CheckSkip). The

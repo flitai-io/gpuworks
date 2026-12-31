@@ -1,31 +1,5 @@
 package api
 
-// sessionClass is how a route stands toward agent sessions (ADR 0126
-// decision 3, docs/adr/0126-agent-network-events-outside-control-plane-only-businesses.md):
-//
-//   - routeControlPlane neither reads nor calls an agent session: it answers
-//     from the replicated database, the member's own memory and outside
-//     services alone, so an agent's network event does not touch it;
-//   - routeSessionDisplay reads session state only to show it (a node's
-//     online flag, its capabilities, the progress agents report): it answers
-//     through an agent's network event, with what it shows following the
-//     node's state;
-//   - routeSession calls a session or a node's host, and is guaranteed as
-//     the agent path it takes is.
-//
-// scripts/sessionreach (make check-architecture) follows each route's
-// handler to the members of Deps it reaches (deps_sessions.go): a
-// control_plane route may reach memberNone members only, a session_display
-// route memberRead ones as well. A route that reads the router itself to
-// re-enter it in process (the assistant's tools) counts as calling.
-type sessionClass string
-
-const (
-	routeControlPlane   sessionClass = "control_plane"
-	routeSessionDisplay sessionClass = "session_display"
-	routeSession        sessionClass = "session"
-)
-
 // routeSessionClasses classifies every route of the inventory
 // (fullRouteInventory, keyed "METHOD /path" without the action). A new
 // route fails TestEveryRouteHasASessionClass until it is classified here;
@@ -79,6 +53,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"DELETE /api/v1/users/{id}/identities/{identityID}":          routeControlPlane,
 	"DELETE /api/v1/users/{id}/compute-container-quota":          routeControlPlane,
 	"DELETE /api/v1/compute-container-shared-dirs/{id}":          routeControlPlane,
+	"DELETE /api/v1/compute-container-images/{id}":               routeControlPlane,
 	"DELETE /api/v1/compute-container-volumes/{id}":              routeControlPlane,
 	"DELETE /api/v1/compute-containers/{id}":                     routeControlPlane,
 	"DELETE /api/v1/compute-containers/{id}/ports/{port}":        routeSessionDisplay,
@@ -120,6 +95,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"GET /api/v1/benchmarks/{id}/points/{seq}/timeline":          routeControlPlane,
 	"GET /api/v1/benchmarks/{id}/report":                         routeControlPlane,
 	"GET /api/v1/branding":                                       routeControlPlane,
+	"GET /api/v1/branding/options":                               routeControlPlane,
 	"GET /api/v1/community/copies":                               routeControlPlane,
 	"GET /api/v1/community/plans":                                routeControlPlane,
 	"GET /api/v1/community/plans/{plan_id}":                      routeControlPlane,
@@ -139,6 +115,10 @@ var routeSessionClasses = map[string]sessionClass{
 	"GET /api/v1/diagnostics/bundles":                            routeControlPlane,
 	"GET /api/v1/diagnostics/bundles/{id}":                       routeControlPlane,
 	"GET /api/v1/diagnostics/bundles/{id}/download":              routeControlPlane,
+	"GET /api/v1/diagnostics/background-policy":                  routeControlPlane,
+	"GET /api/v1/diagnostics/debug-session/{id}/download":        routeSession,
+	"GET /api/v1/diagnostics/request-scope":                      routeControlPlane,
+	"PUT /api/v1/diagnostics/background-policy":                  routeControlPlane,
 	"GET /api/v1/diagnostics/debug-session":                      routeControlPlane,
 	"GET /api/v1/engines":                                        routeControlPlane,
 	"GET /api/v1/events":                                         routeControlPlane,
@@ -289,6 +269,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"GET /api/v1/compute-container-policy":                       routeControlPlane,
 	"GET /api/v1/compute-container-shared-dirs":                  routeControlPlane,
 	"GET /api/v1/compute-container-volumes":                      routeControlPlane,
+	"GET /api/v1/compute-container-images":                       routeControlPlane,
 	"GET /api/v1/compute-containers":                             routeSessionDisplay,
 	"GET /api/v1/compute-containers/offers":                      routeSessionDisplay,
 	"GET /api/v1/compute-containers/{id}":                        routeSessionDisplay,
@@ -346,6 +327,7 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/auth/login/mfa":                                routeControlPlane,
 	"POST /api/v1/auth/logout":                                   routeControlPlane,
 	"POST /api/v1/auth/password":                                 routeControlPlane,
+	"POST /api/v1/auth/step-up":                                  routeControlPlane,
 	"GET /api/v1/auth/mfa":                                       routeControlPlane,
 	"POST /api/v1/auth/mfa/totp/enrollment":                      routeControlPlane,
 	"POST /api/v1/auth/mfa/totp":                                 routeControlPlane,
@@ -488,6 +470,8 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/storages/{id}/remount":                         routeSession,
 	"POST /api/v1/storages/{id}/scan":                            routeSession,
 	"POST /api/v1/telemetry/export/test":                         routeControlPlane,
+	"POST /api/v1/terminal/sessions/{id}/disconnect":             routeControlPlane,
+	"POST /api/v1/terminal/sessions/disconnect-all":              routeControlPlane,
 	"POST /api/v1/updates/prefetch":                              routeSessionDisplay,
 	"POST /api/v1/updates/server":                                routeControlPlane,
 	"POST /api/v1/updates/server/upload":                         routeControlPlane,
@@ -510,8 +494,11 @@ var routeSessionClasses = map[string]sessionClass{
 	"POST /api/v1/compute-container-volumes":                     routeControlPlane,
 	"POST /api/v1/compute-container-volumes/{id}/restore":        routeControlPlane,
 	"POST /api/v1/compute-containers":                            routeSessionDisplay,
+	"POST /api/v1/compute-container-images/{id}/push":            routeControlPlane,
+	"POST /api/v1/compute-containers/image-program":              routeSession,
 	"POST /api/v1/compute-containers/{id}/images":                routeSessionDisplay,
 	"POST /api/v1/compute-containers/{id}/keep":                  routeSessionDisplay,
+	"POST /api/v1/compute-containers/{id}/move":                  routeSessionDisplay,
 	"POST /api/v1/compute-containers/{id}/ports":                 routeSessionDisplay,
 	"POST /api/v1/compute-containers/{id}/ports/{port}/open":     routeControlPlane,
 	"POST /api/v1/compute-containers/{id}/restart":               routeSessionDisplay,
@@ -576,6 +563,8 @@ var routeSessionClasses = map[string]sessionClass{
 	"PUT /api/v1/users/{id}/compute-container-quota":             routeControlPlane,
 	"PUT /api/v1/compute-container-policy":                       routeControlPlane,
 	"PUT /api/v1/compute-container-shared-dirs/{id}":             routeControlPlane,
+	"PUT /api/v1/compute-containers/{id}/network":                routeSessionDisplay,
+	"PUT /api/v1/compute-containers/{id}/ssh-keys":               routeSessionDisplay,
 	"PUT /serve/*":                                               routeSession,
 	"PUT /v1/*":                                                  routeSession,
 	"QUERY /*":                                                   routeControlPlane,

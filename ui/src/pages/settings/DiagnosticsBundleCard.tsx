@@ -11,7 +11,7 @@ import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
 import { TableHeader, TableHead, TableBody, TableRow, TableCell } from "../../components/ui/table";
 import ResourceTable, { type ResourceColumn } from "../../components/resourceTable/ResourceTable";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
 import { useTranslation } from "react-i18next";
 import { api, usePolling } from "../../api";
@@ -25,11 +25,18 @@ import { DateTimeRange, type InstantRange } from "../../ui-kit/DateTimeRange";
 import { HelpTip } from "../../ui-kit/HelpTip";
 import { Notice } from "../../ui-kit/Notice";
 import { DiagnosticsBundleScopeNotice, ScopeTagList } from "./DiagnosticsBundleScope";
+import { Checkbox } from "../../components/ui/checkbox";
 import SettingsSection from "./SettingsSection";
 
 
 // The windows offered besides a custom range, in hours.
 const WINDOW_HOURS = [1, 6, 24];
+
+function collectionWindow(choice: string, range: InstantRange | null) {
+  const end = dayjs();
+  const bounds = choice === "custom" ? range && [dayjs(range.from), dayjs(range.to)] : [end.subtract(Number(choice), "hour"), end];
+  return bounds && { from: bounds[0].toISOString().replace(/\.\d+Z$/, "Z"), to: bounds[1].toISOString().replace(/\.\d+Z$/, "Z") };
+}
 
 function when(iso?: string): string {
   return iso ? dayjs(iso).format("YYYY-MM-DD HH:mm:ss") : "—";
@@ -64,27 +71,31 @@ export default function DiagnosticsBundleCard() {
   const [nodeUUIDs, setNodeUUIDs] = useState<string[]>([]);
   const [doctor, setDoctor] = useState(true);
   const [busy, setBusy] = useState(false);
-  const scopeInitialized = useRef(false);
 
   const limits = bundles.data?.limits;
   const windowChoice = chosenWindow ?? String((limits?.default_window_seconds ?? 86400) / 3600);
+  const [checkedScope, setCheckedScope] = useState("");
+  const scopeKey = JSON.stringify([deploymentIDs, windowChoice, range]);
+  const scope = usePolling(async () => {
+    const bounds = collectionWindow(windowChoice, range);
+    const result = bounds && deploymentIDs.length ? await api.diagnosticRequestScope(bounds.from, bounds.to) : null;
+    return { key: scopeKey, available: deploymentIDs.some(id => result?.deployment_ids.includes(id)) };
+  }, deploymentIDs.length ? 30000 : 0, [scopeKey]);
+  const rawAvailable = !scope.error && scope.data?.key === scopeKey && scope.data.available;
+  const rawConsent = rawAvailable && checkedScope === scopeKey;
+  function clearConsent() {
+    setCheckedScope("");
+  }
   const [suggested, setSuggested] = useState<DiagnosticsSuggestedScope>();
   const hasSuggested = Boolean(suggested && (suggested.deployment_ids.length > 0 || suggested.node_uuids.length > 0));
   const silent = bundles.data?.unavailable_members ?? [];
   const clustered = (bundles.data?.bundles ?? []).some((b) => b.member);
   const running = (bundles.data?.bundles ?? []).some((b) => b.state === "running");
 
-  // Asked once when the card opens. Without an answer nothing is pre-selected,
-  // and the confirmation says what an empty selection collects.
   useEffect(() => {
     let alive = true;
     api.diagnosticsSuggestedScope().then((scope) => {
-      if (!alive || !scope) return;
-      setSuggested(scope);
-      if (scopeInitialized.current) return;
-      scopeInitialized.current = true;
-      setDeploymentIDs(scope.deployment_ids);
-      setNodeUUIDs(scope.node_uuids);
+      if (alive) setSuggested(scope);
     }, () => undefined);
     return () => { alive = false; };
   }, []);
@@ -116,33 +127,30 @@ export default function DiagnosticsBundleCard() {
 
   const applySuggested = () => {
     if (!suggested) return;
-    scopeInitialized.current = true;
+    clearConsent();
     setDeploymentIDs(suggested.deployment_ids);
     setNodeUUIDs(suggested.node_uuids);
   };
 
   const clearScope = () => {
-    scopeInitialized.current = true;
+    clearConsent();
     setDeploymentIDs([]);
     setNodeUUIDs([]);
   };
 
   const start = async () => {
-    let from: string | undefined;
-    let to: string | undefined;
-    if (windowChoice === "custom") {
-      if (!range) {
-        message.error(t("diagnostics.bundle.rangeRequired"));
-        return;
-      }
-      [from, to] = [new Date(range.from).toISOString(), new Date(range.to).toISOString()];
-    } else {
-      const end = dayjs();
-      [from, to] = [end.subtract(Number(windowChoice), "hour").toISOString(), end.toISOString()];
+    const bounds = collectionWindow(windowChoice, range);
+    if (!bounds) {
+      message.error(t("diagnostics.bundle.rangeRequired"));
+      return;
     }
     setBusy(true);
     try {
-      await api.startDiagnosticsBundle({ from: from.replace(/\.\d+Z$/, "Z"), to: to.replace(/\.\d+Z$/, "Z"), deployment_ids: deploymentIDs, node_uuids: nodeUUIDs, doctor });
+      await api.startDiagnosticsBundle({
+        ...bounds, deployment_ids: deploymentIDs, node_uuids: nodeUUIDs, doctor: doctor && nodeUUIDs.length > 0,
+        include_request_bodies: !!rawConsent,
+      });
+      clearScope();
       message.success(t("diagnostics.bundle.started"));
       await bundles.refresh();
     } catch (error) {
@@ -152,7 +160,7 @@ export default function DiagnosticsBundleCard() {
     }
   };
 
-  const failure = (b: DiagnosticsBundle) => (b.code ? productMessageText(tCommon, { code: b.code, message: b.error ?? "" }) : b.error || "—");
+  const failure = (b: DiagnosticsBundle) => (b.code ? productMessageText(tCommon, { code: b.code, params: b.params, message: b.error ?? "" }) : b.error || "—");
   const itemNote = (item: DiagnosticsBundleItem) => item.code ? <>
     {productMessageText(tCommon, { code: item.code, params: item.params, message: item.message ?? "" })}
     {item.evidence && <>{" "}<code>{item.evidence}</code></>}
@@ -201,7 +209,7 @@ export default function DiagnosticsBundleCard() {
   );
 
   return (
-    <SettingsSection title={t("diagnostics.bundle.title")}>
+    <SettingsSection id="diagnostics-bundle" title={t("diagnostics.bundle.title")}>
       <p className="mb-4 text-fg-muted">{t("diagnostics.bundle.description")} <HelpTip content={t("diagnostics.bundle.descriptionHelp", { days: limits?.keep_days ?? 7 })} /></p>
       {bundles.error && <Notice tone="danger" title={apiErrorText(tCommon, bundles.error)} className="mb-3" />}
       {silent.length > 0 && <div style={{ marginBottom: 12 }}><Notice tone="warning" title={t("diagnostics.bundle.unavailableMembers", { members: silent.join(", ") })} /></div>}
@@ -213,7 +221,7 @@ export default function DiagnosticsBundleCard() {
               aria-label={t("diagnostics.bundle.window")}
               style={{ width: 180 }}
               value={windowChoice}
-              onChange={setWindowChoice}
+              onChange={choice => { setWindowChoice(choice); clearConsent(); }}
               options={[
                 ...WINDOW_HOURS.map((h) => ({ value: String(h), label: t("diagnostics.bundle.lastHours", { count: h }) })),
                 { value: "custom", label: t("diagnostics.bundle.custom") },
@@ -223,23 +231,19 @@ export default function DiagnosticsBundleCard() {
           {windowChoice === "custom" && (
             <div className="flex flex-col gap-1.5">
               <span className="text-body">{t("diagnostics.bundle.range")}</span>
-              <DateTimeRange label={t("diagnostics.bundle.range")} disabled={!isAdmin} value={range} onChange={setRange} onClear={() => setRange(null)} defaultOpen={!range}
+              <DateTimeRange label={t("diagnostics.bundle.range")} disabled={!isAdmin} value={range} onChange={v => { setRange(v); clearConsent(); }} onClear={() => { setRange(null); clearConsent(); }} defaultOpen={!range}
                 startFrom={{ from: Date.now() - 3_600_000, to: Date.now() }} />
             </div>
           )}
-          <div className="flex flex-col gap-1.5">
-            <span className="text-body">{t("diagnostics.bundle.doctor")}</span>
-            <Switch disabled={!isAdmin} labelVisibility="sr-only" label={t("diagnostics.bundle.doctor")} checked={doctor} onCheckedChange={setDoctor} />
-            <span className="text-label text-fg-muted">{t("diagnostics.bundle.doctorHint")}</span>
-          </div>
         </div>
         <div className="flex flex-col gap-1.5">
           <span className="text-body">{t("diagnostics.bundle.deployments")}</span>
           <MultiSelect
             aria-label={t("diagnostics.bundle.deployments")}
+            placeholder={t("diagnostics.bundle.deploymentPlaceholder")}
             className="max-h-24 overflow-y-auto"
             value={deploymentIDs.map(String)}
-            onChange={(ids) => { scopeInitialized.current = true; setDeploymentIDs(ids.map(Number)); }}
+            onChange={(ids) => { clearConsent(); setDeploymentIDs(ids.map(Number)); }}
             options={(deployments.data?.items ?? []).map((d) => ({ value: String(d.id), label: d.name }))}
           />
           <span className="text-label text-fg-muted">{t("diagnostics.bundle.deploymentsHint")} <HelpTip content={t("diagnostics.bundle.deploymentsHelp")} /></span>
@@ -248,9 +252,10 @@ export default function DiagnosticsBundleCard() {
           <span className="text-body">{t("diagnostics.bundle.nodes")}</span>
           <MultiSelect
             aria-label={t("diagnostics.bundle.nodes")}
+            placeholder={t("diagnostics.bundle.nodePlaceholder")}
             className="max-h-24 overflow-y-auto"
             value={nodeUUIDs}
-            onChange={(ids) => { scopeInitialized.current = true; setNodeUUIDs(ids); }}
+            onChange={(ids) => { clearConsent(); setNodeUUIDs(ids); }}
             options={(nodes.data?.items ?? []).map((n) => ({ value: n.uuid, label: nodeDisplayName(n) }))}
           />
           <span className="text-label text-fg-muted">{t("diagnostics.bundle.nodesHelp", { max: limits?.max_nodes ?? 64 })}</span>
@@ -258,7 +263,7 @@ export default function DiagnosticsBundleCard() {
         {(hasSuggested || !scopeEmpty) && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-label text-fg-muted">
-              {usingSuggested && suggested
+              {hasSuggested && suggested
                 ? t(
                     suggested.failed_deployment_ids.length > 0
                       ? "diagnostics.bundle.suggestedFailedHint"
@@ -281,6 +286,25 @@ export default function DiagnosticsBundleCard() {
             </div>
           </div>
         )}
+        <div className="flex flex-wrap items-center gap-2">
+          <Switch label={t("diagnostics.bundle.doctor")} disabled={!isAdmin || !nodeUUIDs.length}
+            checked={nodeUUIDs.length > 0 && doctor} onCheckedChange={setDoctor} />
+          <span className="text-label text-fg-muted">{t(nodeUUIDs.length ? "diagnostics.bundle.doctorHint" : "diagnostics.bundle.doctorNeedsNodes")}</span>
+        </div>
+        <div className="rounded-md border-s-2 border-border bg-surface-base px-3 py-2 text-body text-fg-muted" aria-live="polite">
+          <div className="mb-1 font-medium text-fg-default">{t("diagnostics.bundle.scopeTitle")}</div>
+          {scopeEmpty ? t("diagnostics.bundle.emptyScope") :
+            <div>{t("diagnostics.bundle.platform")} {deploymentIDs.length > 0 && t("diagnostics.bundle.deploymentScope")} {nodeUUIDs.length > 0 && t(doctor ? "diagnostics.bundle.nodeDoctorScope" : "diagnostics.bundle.nodeScope")}</div>}
+          <div>{t(nodeUUIDs.length ? "diagnostics.bundle.debugNodes" : "diagnostics.bundle.debugServer")}</div>
+        </div>
+        {scope.error && deploymentIDs.length > 0 && <Notice tone="danger" title={apiErrorText(tCommon, scope.error)} />}
+        {rawAvailable && <div className="flex items-center gap-1">
+          <label className="inline-flex items-center gap-2">
+            <Checkbox disabled={!isAdmin} checked={!!rawConsent} aria-label={t("diagnostics.bundle.includeRaw")} onCheckedChange={value => { setCheckedScope(value ? scopeKey : ""); }} />
+            {t("diagnostics.bundle.includeRaw")}
+          </label>
+          <HelpTip content={t("diagnostics.bundle.rawHelp")} />
+        </div>}
         <ConfirmPopover title={t(scopeEmpty ? "diagnostics.bundle.startConfirmEmpty" : "diagnostics.bundle.startConfirm")} onConfirm={start} trigger={
           <Button className="self-start" aria-live="polite" disabled={!isAdmin || running || busy} aria-busy={busy || running}>
             {(busy || running) ? <Spinner label={running ? t("diagnostics.bundle.running") : t("diagnostics.bundle.start")} /> : t("diagnostics.bundle.start")}

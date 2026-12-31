@@ -8,6 +8,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
 	"gpuworks.ai/gpuworks/internal/server/messages"
+	"gpuworks.ai/gpuworks/internal/server/sshkeys"
 )
 
 // NoCardsError refuses a start whose cards are taken, with what the caller
@@ -43,8 +44,14 @@ func refusal(cc ccrow.ComputeContainer, err error) error {
 		return notFound("compute_container")
 	case errors.Is(err, ccrow.ErrVolumeMissing):
 		return notFound("volume")
+	case errors.Is(err, sshkeys.ErrMissing):
+		return notFound("key")
+	case errors.Is(err, ccrow.ErrImageMissing):
+		return notFound("image")
 	case errors.Is(err, ccrow.ErrNameTaken):
 		return messages.WrapProductError(messages.ErrorComputeContainerNameTaken, "you already have one named "+cc.Name, map[string]any{"name": cc.Name}, err)
+	case errors.Is(err, ccrow.ErrTooManyPorts):
+		return invalid("ports", ReasonTooMany)
 	case errors.Is(err, ccrow.ErrVolumeInUse):
 		return messages.WrapProductError(messages.ErrorComputeContainerVolumeInUse, "another container uses the data volume", nil, err)
 	case errors.Is(err, ccrow.ErrQueueFull):
@@ -55,11 +62,24 @@ func refusal(cc ccrow.ComputeContainer, err error) error {
 	return err
 }
 
+// imageRefusal is refusal for a request about saved image i itself.
+func imageRefusal(i ccrow.SavedImage, err error) error {
+	switch {
+	case errors.Is(err, ccrow.ErrNotFound):
+		return notFound("image")
+	case errors.Is(err, ccrow.ErrState):
+		return messages.WrapProductError(messages.ErrorComputeContainerImagePushState, "the image is being pushed or deleted, was pushed already, or is on no node", nil, err)
+	}
+	return refusal(ccrow.ComputeContainer{Name: i.Name}, err)
+}
+
 // volumeRefusal is refusal for a request about volume v itself.
 func volumeRefusal(v ccrow.Volume, err error) error {
 	switch {
 	case errors.Is(err, ccrow.ErrNotFound):
 		return notFound("volume")
+	case errors.Is(err, ccrow.ErrVolumeShrinks):
+		return invalid("limit_bytes", ReasonShrinks)
 	case errors.Is(err, ccrow.ErrState):
 		return messages.WrapProductError(messages.ErrorComputeContainerState, "the data volume is "+string(v.State)+", which does not allow this",
 			map[string]any{"state": string(v.State)}, err)

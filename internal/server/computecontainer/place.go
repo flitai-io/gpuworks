@@ -12,62 +12,60 @@ type Node struct {
 	ccrow.Node
 	// Capable: connected, with an agent that runs compute containers.
 	Capable bool
+	// Privileged: its agent also runs privileged ones.
+	Privileged bool
+	// HostNetwork: it also runs those on the node's own network.
+	HostNetwork bool
 }
 
 // Why a node cannot take a compute container.
 const (
-	NodeClosed      = "closed"      // the site did not open it
+	NodeClosed      = "closed"      // the site did not open it, to privileged ones if it is one
+	NodeSame        = "same"        // it is there already
 	NodeOffline     = "offline"     // not connected
 	NodeAgent       = "agent"       // its agent or runtime runs no compute containers
 	NodeBatch       = "batch"       // a batch system hands out its cards
 	NodeCordoned    = "cordoned"    // an operator keeps new work off it
+	NodeImage       = "image"       // it does not hold the saved image
 	NodeStorage     = "storage"     // a storage or model is not there
 	NodeCards       = "cards"       // it has too few such cards, free or not
 	NodeUnmeasured  = "unmeasured"  // its CPU or memory is unknown
+	NodeSizeLimit   = "size_limit"  // the size asked for passes the site's maximum
+	NodeMemory      = "memory"      // it has less memory than the size asked for
 	NodeCardsNamed  = "cards_named" // it has no card of a named index
 	NodeNotSelected = "not_selected"
+	NodeStorageFull = "storage_full" // the data volume's storage is down to its reserve
 )
 
 // nodeReasons orders them from the farthest to the closest to a yes.
-var nodeReasons = []string{NodeNotSelected, NodeClosed, NodeOffline, NodeAgent, NodeBatch, NodeCordoned, NodeStorage, NodeCards, NodeCardsNamed, NodeUnmeasured}
+var nodeReasons = []string{NodeNotSelected, NodeClosed, NodeSame, NodeImage, NodeOffline, NodeAgent, NodeBatch, NodeCordoned, NodeStorage, NodeCards, NodeCardsNamed, NodeUnmeasured, NodeSizeLimit, NodeMemory, NodeStorageFull}
 
-// Size is the CPU and memory a compute container of count cards gets on a node: each
-// card brings an equal share of what the site does not reserve. Without cards
-// it is the policy's fixed size. ok is false when the node's size is unknown.
-func Size(p ccrow.Policy, node Node, count int) (cpuMillis, memoryBytes, shmBytes int64, ok bool) {
-	if count == 0 {
-		return p.CPUOnlyMillis, p.CPUOnlyMemoryBytes, p.CPUOnlyMemoryBytes / 2, true
-	}
-	cards := int64(len(node.Cards))
-	if cards == 0 || node.CPUMillis <= 0 || node.MemoryBytes <= 0 {
-		return 0, 0, 0, false
-	}
-	usable := int64(100 - p.ReservePercent)
-	// Divide before multiplying by the count, so that the shares of all the
-	// cards never add up to more than the node has.
-	cpuMillis = node.CPUMillis * usable / 100 / cards * int64(count)
-	memoryBytes = node.MemoryBytes / 100 * usable / cards * int64(count)
-	return cpuMillis, memoryBytes, memoryBytes / 2, cpuMillis > 0 && memoryBytes > 0
+// Files says of a node, by ID, what a compute container's files need of it; nil
+// needs nothing.
+type Files struct {
+	// There: the storages and models it mounts are there.
+	There func(uint) bool
+	// Room: the storage of its data volume has free space left.
+	Room func(uint) bool
 }
 
 // refuse says why node can never take want as it is set up now, "" when it
-// can, at once or after a wait. mounts reports whether the storages and
-// models the compute container mounts are there.
-func refuse(p ccrow.Policy, node Node, want ccrow.Want, mounts func(uint) bool) string {
+// can, at once or after a wait.
+func refuse(p ccrow.Policy, node Node, want ccrow.Want, files Files) string {
 	switch {
 	case want.NodeID != 0 && want.NodeID != node.ID:
 		return NodeNotSelected
-	case !p.Opens(node.UUID, node.Labels):
+	case want.Privileged && !p.Privileged.Has(node.UUID, node.Labels), !want.Machine && !p.Opens(node.UUID, node.Labels):
 		return NodeClosed
 	case !node.Online:
 		return NodeOffline
-	case !node.Capable:
+	case !node.Capable, want.Privileged && !node.Privileged, want.Set && !node.HostNetwork:
 		return NodeAgent
 	case node.Batch:
 		return NodeBatch
 	case !node.Schedulable:
 		return NodeCordoned
-	case !mounts(node.ID):
+	case files.There != nil && !files.There(node.ID):
 		return NodeStorage
 	}
 	matching := 0
@@ -84,8 +82,11 @@ func refuse(p ccrow.Policy, node Node, want ccrow.Want, mounts func(uint) bool) 
 			return NodeCardsNamed
 		}
 	}
-	if _, _, _, ok := Size(p, node, want.Count); !ok {
-		return NodeUnmeasured
+	if _, why := size(p, node, want); why != "" {
+		return why
+	}
+	if files.Room != nil && !files.Room(node.ID) {
+		return NodeStorageFull
 	}
 	return ""
 }
@@ -106,7 +107,7 @@ func freeCards(node Node, want ccrow.Want) int {
 // cards, so that whole nodes stay whole for bigger requests. Among nodes that
 // have to be waited for, the one closest to having the cards comes first. free
 // reports whether the first one seems to have them now.
-func Candidates(p ccrow.Policy, nodes []Node, want ccrow.Want, mounts func(uint) bool, hasImage map[uint]bool) (list []ccrow.Candidate, refused map[uint]string, free bool) {
+func Candidates(p ccrow.Policy, nodes []Node, want ccrow.Want, files Files, hasImage map[uint]bool) (list []ccrow.Candidate, refused map[uint]string, free bool) {
 	refused = map[uint]string{}
 	type ranked struct {
 		node Node
@@ -114,7 +115,7 @@ func Candidates(p ccrow.Policy, nodes []Node, want ccrow.Want, mounts func(uint)
 	}
 	var able []ranked
 	for _, n := range nodes {
-		if why := refuse(p, n, want, mounts); why != "" {
+		if why := refuse(p, n, want, files); why != "" {
 			refused[n.ID] = why
 			continue
 		}
@@ -141,8 +142,9 @@ func Candidates(p ccrow.Policy, nodes []Node, want ccrow.Want, mounts func(uint)
 	})
 	out := make([]ccrow.Candidate, 0, len(able))
 	for _, r := range able {
-		cpu, memory, shm, _ := Size(p, r.node, want.Count)
-		out = append(out, ccrow.Candidate{NodeID: r.node.ID, CPUMillis: cpu, MemoryBytes: memory, ShmBytes: shm})
+		got, _ := size(p, r.node, want)
+		out = append(out, ccrow.Candidate{NodeID: r.node.ID, CPUMillis: got.CPUMillis, MemoryBytes: got.MemoryBytes,
+			ShmBytes: got.MemoryBytes / 2, NodeMemoryBytes: usable(p, r.node).MemoryBytes})
 	}
 	return out, refused, len(able) > 0 && able[0].free >= want.Count
 }

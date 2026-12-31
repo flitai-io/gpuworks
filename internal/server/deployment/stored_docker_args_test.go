@@ -38,7 +38,7 @@ func TestKeepMissingTransportEnvReadsAStoredRowWithAHiddenManagedOption(t *testi
 		t.Fatalf("nodes = %v", dep.NodeIDList())
 	}
 	missing := New(Deps{Store: st}).keepMissingTransportEnv(dep, []string{"n1"})
-	if missing == nil || missing("NCCL_SOCKET_IFNAME") || !missing("GLOO_SOCKET_IFNAME") {
-		t.Fatal("the stored NCCL_SOCKET_IFNAME is not seen, or GLOO_SOCKET_IFNAME is")
+	if missing == nil || missing("NCCL_SOCKET_IFNAME", false) || !missing("GLOO_SOCKET_IFNAME", false) || missing("GLOO_SOCKET_IFNAME", true) {
+		t.Fatal("the stored NCCL_SOCKET_IFNAME is not seen, or GLOO_SOCKET_IFNAME inheritance is wrong")
 	}
 }

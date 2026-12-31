@@ -23,11 +23,11 @@ func (t *TenantStore) volumeRow(db *gorm.DB, id string) (ComputeContainerVolume,
 }
 
 // createComputeContainerVolume is the write of the method of that name.
-func (t *TenantStore) createComputeContainerVolume(by *Audit, v ccrow.Volume) (ccrow.Volume, error) {
+func (t *TenantStore) createComputeContainerVolume(by *Audit, v ccrow.Volume, most int) (ccrow.Volume, error) {
 	var id string
 	err := t.s.computeContainerWrite(by, t.db(), func(tx *gorm.DB, w *written) error {
 		var err error
-		if id, err = t.createVolume(tx, v); err != nil {
+		if id, err = t.createVolume(tx, v, most); err != nil {
 			return err
 		}
 		t.volumeChanged(w, id, v.Name, ccrow.ChangeUpdated)
@@ -45,7 +45,17 @@ func (t *TenantStore) volumeChanged(w *written, id, name, reason string) {
 	w.then(func() { t.s.publishOwned(t.id, ComputeContainerVolumeTopic, id, reason) })
 }
 
-func (t *TenantStore) createVolume(tx *gorm.DB, v ccrow.Volume) (string, error) {
+// volumesLeft refuses account userID one more volume when it keeps most (0: no
+// limit). Those in the trash count: they take up space as the others do.
+func (t *TenantStore) volumesLeft(tx *gorm.DB, userID uint, most int) error {
+	var kept int64
+	if err := t.computeContainerVolumes(t.mark(tx)).Where("user_id = ? AND state <> ?", userID, ccrow.VolumeDeleting).Count(&kept).Error; err != nil {
+		return err
+	}
+	return oneMore(ccrow.QuotaVolumes, int(kept), most)
+}
+
+func (t *TenantStore) createVolume(tx *gorm.DB, v ccrow.Volume, most int) (string, error) {
 	if err := t.requireAccount(tx, v.UserID); err != nil {
 		return "", err
 	}
@@ -59,12 +69,15 @@ func (t *TenantStore) createVolume(tx *gorm.DB, v ccrow.Volume) (string, error) 
 	if err := t.volumeNameFree(tx, v.UserID, v.Name); err != nil {
 		return "", err
 	}
+	if err := t.volumesLeft(tx, v.UserID, most); err != nil {
+		return "", err
+	}
 	id, err := newRandomID("vol-")
 	if err != nil {
 		return "", err
 	}
 	return id, computeContainerVolumeWriteError(t.mark(tx).Create(&ComputeContainerVolume{ID: id, TenantID: t.id, UserID: v.UserID, Name: v.Name,
-		StorageID: v.StorageID, LimitBytes: v.LimitBytes, State: ccrow.VolumeActive, CreatedAt: time.Now().UTC()}).Error)
+		StorageID: v.StorageID, Format: v.Format, LimitBytes: v.LimitBytes, State: ccrow.VolumeActive, CreatedAt: time.Now().UTC()}).Error)
 }
 
 func computeContainerVolumeWriteError(err error) error {
@@ -89,11 +102,11 @@ func (t *TenantStore) volumeNameFree(tx *gorm.DB, userID uint, name string) erro
 
 // attachVolume is the volume a new compute container w mounts: a new one, or the
 // owner's w.VolumeID that no compute container mounts, or none.
-func (t *TenantStore) attachVolume(tx *gorm.DB, w ccrow.ComputeContainer, newVolume *ccrow.Volume) (string, error) {
+func (t *TenantStore) attachVolume(tx *gorm.DB, w ccrow.ComputeContainer, newVolume *ccrow.Volume, most int) (string, error) {
 	if newVolume != nil {
 		v := *newVolume
 		v.UserID = w.UserID
-		return t.createVolume(tx, v)
+		return t.createVolume(tx, v, most)
 	}
 	if w.VolumeID == "" {
 		return "", nil
@@ -168,6 +181,9 @@ func (t *TenantStore) resizeComputeContainerVolume(by *Audit, id string, limitBy
 		}
 		if !row.State.CanMount() {
 			return ccrow.ErrState
+		}
+		if limitBytes < (ccrow.Volume{Format: row.Format, LimitBytes: row.LimitBytes}).MinLimitBytes() {
+			return ccrow.ErrVolumeShrinks
 		}
 		if err := t.computeContainerVolumes(t.mark(tx)).Where("id = ?", id).Update("limit_bytes", limitBytes).Error; err != nil {
 			return err

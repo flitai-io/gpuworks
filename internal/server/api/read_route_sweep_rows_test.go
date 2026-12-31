@@ -180,6 +180,7 @@ func (r *sweepRig) seedRows(t *testing.T, files sweepFiles, node *store.Node, mo
 	r.requests["POST /api/v1/deployments/preflight"] = sweepRequest{body: fmt.Sprintf(`{"node_uuids":[%q,%q]}`, node.UUID, second.UUID)}
 	r.requests["POST /api/v1/pull/source-rules/test"] = sweepRequest{body: fmt.Sprintf(`{"match":"https://huggingface.co","allow_upstream":true,"node_uuid":%q}`, node.UUID)}
 	r.requests["POST /api/v1/storages/probe"] = sweepRequest{body: fmt.Sprintf(`{"type":"local","path":"/sweep","node_uuid":%q}`, node.UUID)}
+	r.requests["GET /api/v1/diagnostics/request-scope"] = sweepRequest{query: "from=2026-12-01T00:00:00Z&to=2026-12-01T01:00:00Z"}
 	r.requests["GET /api/v1/monitor/series"] = sweepRequest{query: "metric=gpuworks_gpu_utilization&range=1h"}
 	r.requests["GET /api/v1/metrics/query"] = sweepRequest{query: "metric=gpuworks_gpu_utilization&range=1h"}
 	r.requests["GET /api/v1/logs/context"] = sweepRequest{query: "instance=sweep-instance&ts=1&id=1&before=5&after=5"}
@@ -187,6 +188,9 @@ func (r *sweepRig) seedRows(t *testing.T, files sweepFiles, node *store.Node, mo
 	// The node routes: the rig has no agent to answer them.
 	r.requests["POST /api/v1/images/nodes/{uuid}/preview-archive-path"] = sweepRequest{body: `{"archive_path":"/sweep/image.tar"}`}
 	r.requests["POST /api/v1/images/nodes/{uuid}/runtime-images/inspect"] = sweepRequest{body: `{"runtime":"docker","ref":"example.invalid/sweep:1","identity":"sha256:0"}`}
+	// The compute containers' stand-in for a node answers what an image runs.
+	openComputeContainerNode(t, r.st)
+	r.requests["POST /api/v1/compute-containers/image-program"] = sweepRequest{body: `{"image":"ubuntu:24.04"}`}
 	r.requests["POST /api/v1/models/local/preview"] = sweepRequest{body: fmt.Sprintf(`{"node_uuid":%q,"path":"/sweep/model"}`, node.UUID)}
 }
 

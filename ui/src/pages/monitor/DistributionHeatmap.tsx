@@ -1,16 +1,13 @@
 import { useMemo, useState, type KeyboardEvent } from "react";
 import type { MonitorGridCell } from "../../monitorRequestsApi";
-import { colors } from "../../theme/tokens";
+import { colors, sequentialRamp } from "../../theme/tokens";
 import { gridView, shareOf } from "./requestShape";
 
-// One hue, light to dark, for request counts (log scaled: a distribution's
-// tail is a handful of requests beside thousands).
-const RAMP = ["#ceefff", "#9bd9ff", "#5db8ff", "#0076f7", "#005bd4", "#052e82"];
-
+// Log scaled: a distribution's tail is a handful of requests beside thousands.
 export function rampColor(n: number, max: number): string {
-  if (n <= 0 || max <= 0) return colors.borderSoft;
+  if (n <= 0 || max <= 0) return "var(--surface-raised)";
   const t = Math.log1p(n) / Math.log1p(max);
-  return RAMP[Math.min(RAMP.length - 1, Math.floor(t * RAMP.length))];
+  return sequentialRamp[Math.min(sequentialRamp.length - 1, Math.floor(t * sequentialRamp.length))];
 }
 
 interface Props {
@@ -109,7 +106,7 @@ export default function DistributionHeatmap(props: Props) {
                   style={{
                     background: rampColor(n, view.max),
                     borderRadius: 1,
-                    boxShadow: selected ? `inset 0 0 0 2px ${colors.ink}` : undefined,
+                    boxShadow: selected ? `inset 0 0 0 1px ${colors.ink}, inset 0 0 0 3px ${colors.white}` : undefined,
                   }}
                 />
               );

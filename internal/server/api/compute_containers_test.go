@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"golang.org/x/crypto/ssh"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
@@ -220,7 +222,7 @@ func TestComputeContainerWire(t *testing.T) {
 	got := strings.ReplaceAll(strings.TrimSpace(rec.Body.String()), cc.ID, "ID")
 	got = regexp.MustCompile(`"\d{4}-\d\d-\d\dT[^"]*"`).ReplaceAllString(got, `"TIME"`)
 	got = regexp.MustCompile(`"owner_id":\d+`).ReplaceAllString(got, `"owner_id":N`)
-	const want = `{"id":"ID","name":"train","owner_id":N,"owner":"ann","state":"pending","node_uuid":"cc-node","node":"cc-node","image":"ubuntu:24.04","template":"","gpu":{"vendor":"nvidia","model":"H100","count":1,"indexes":[0]},"cpu_millis":57600,"memory_bytes":247390116210,"volume":null,"mounts":[],"ports":[{"port":8888,"name":"jupyter","protocol":"http","visibility":"public","url":"","address":""}],"snapshot":null,"ssh_command":"","ssh_config":"","system_disk_bytes":null,"unisolated":false,"queue_ahead":null,"wait_deadline":null,"idle_since":null,"idle_stop_at":null,"idle_stop_soon":false,"actions":["delete","edit_ports","stop"],"created_at":"TIME","started_at":null,"stopped_at":null}`
+	const want = `{"id":"ID","name":"train","owner_id":N,"owner":"ann","state":"pending","node_uuid":"cc-node","node":"cc-node","image":"ubuntu:24.04","template":"","privileged":false,"gpu":{"vendor":"nvidia","model":"H100","count":1,"indexes":[0]},"cpu_millis":8000,"memory_bytes":85899345920,"volume":null,"mounts":[],"ports":[{"port":8888,"name":"jupyter","protocol":"http","visibility":"public","url":"","address":""}],"snapshot":null,"move":null,"ssh_keys":[],"network":{"mode":"site","allow_networks":[],"deny_networks":[]},"ssh_command":"","ssh_config":"","system_disk_bytes":null,"unisolated":false,"program_exit_code":null,"limits_hidden":"","queue_ahead":null,"wait_deadline":null,"idle_since":null,"idle_stop_at":null,"idle_stop_soon":false,"actions":["delete","edit_ports","edit_ssh_keys","stop"],"created_at":"TIME","started_at":null,"stopped_at":null}`
 	if got != want {
 		t.Fatalf("wire =\n%s\nwant\n%s", got, want)
 	}
@@ -230,14 +232,60 @@ func TestComputeContainerWire(t *testing.T) {
 	}
 }
 
+// A container runs a program only for whoever asks for the image's or names one.
+func TestAProgramRunsOnlyWhenAsked(t *testing.T) {
+	site := newComputeContainerSite(t)
+	ann := site.signIn(store.DefaultTenantID, "ann", "user")
+	for name, body := range map[string]string{"image": `"run_program":true`, "command": `"command":["serve"]`, "entrypoint": `"entrypoint":["/bin/sh","-c","serve"]`} {
+		site.decode(site.do(ann, "POST", "/api/v1/compute-containers", `{"name":"`+name+`","image":"ubuntu:24.04",`+body+`,"gpu":{"count":0}}`), http.StatusCreated)
+	}
+	specs, _, err := computeContainersOn(site.st).NodeState(site.node)
+	if err != nil || len(specs) != 3 {
+		t.Fatalf("the node is told %d containers (%v)", len(specs), err)
+	}
+	for _, spec := range specs {
+		if !spec.RunProgram {
+			t.Errorf("%s does not run its program", spec.Name)
+		}
+	}
+}
+
+// Of the official images those with a web interface run it unless told not to,
+// and a client that does not know them needs no rule of its own.
+func TestAnOfficialImageRunsItsWebInterfaceUnlessToldNotTo(t *testing.T) {
+	site := newComputeContainerSite(t)
+	ann, bob := site.signIn(store.DefaultTenantID, "ann", "user"), site.signIn(store.DefaultTenantID, "bob", "user")
+	var offers dto.ComputeContainerOffers
+	if err := json.Unmarshal(site.do(ann, "GET", "/api/v1/compute-containers/offers", "").Body.Bytes(), &offers); err != nil || len(offers.Images) == 0 {
+		t.Fatalf("%d official images (%v)", len(offers.Images), err)
+	}
+	want := map[string]bool{}
+	for _, image := range offers.Images {
+		byDefault, told := image.ID+"-default", image.ID+"-told"
+		want[byDefault], want[told] = image.WebPort != 0, false
+		site.decode(site.do(ann, "POST", "/api/v1/compute-containers", `{"name":"`+byDefault+`","image":"`+image.Image+`","gpu":{"count":0}}`), http.StatusCreated)
+		site.decode(site.do(bob, "POST", "/api/v1/compute-containers", `{"name":"`+told+`","image":"`+image.Image+`","run_program":false,"gpu":{"count":0}}`), http.StatusCreated)
+	}
+	specs, _, err := computeContainersOn(site.st).NodeState(site.node)
+	if err != nil || len(specs) != len(want) {
+		t.Fatalf("the node is told %d containers of %d (%v)", len(specs), len(want), err)
+	}
+	for _, spec := range specs {
+		if spec.RunProgram != want[spec.Name] {
+			t.Errorf("%s runs its program: %v", spec.Name, spec.RunProgram)
+		}
+	}
+}
+
 // What the owner chose is what the node is told.
 func TestTheNodeIsToldWhatTheOwnerChose(t *testing.T) {
 	site := newComputeContainerSite(t)
 	ann := site.signIn(store.DefaultTenantID, "ann", "user")
-	site.decode(site.do(ann, "POST", "/api/v1/compute-containers", `{"name":"train","image":"ubuntu:24.04","env":{"TOKEN":"abc"},"gpu":{"model":"H100","count":1}}`), http.StatusCreated)
-	if rec := site.do(ann, "POST", "/api/v1/ssh-keys", `{"public_key":"`+testPublicKey+`"}`); rec.Code != http.StatusCreated {
+	rec := site.do(ann, "POST", "/api/v1/ssh-keys", `{"public_key":"`+testPublicKey+`"}`)
+	if rec.Code != http.StatusCreated {
 		t.Fatalf("register a key: %d %s", rec.Code, rec.Body)
 	}
+	site.decode(site.do(ann, "POST", "/api/v1/compute-containers", `{"name":"train","image":"ubuntu:24.04","env":{"TOKEN":"abc"},"ssh_key_ids":[`+answeredID(t, rec)+`],"gpu":{"model":"H100","count":1}}`), http.StatusCreated)
 	specs, network, err := computeContainersOn(site.st).NodeState(site.node)
 	if err != nil || len(specs) != 1 || network == nil {
 		t.Fatalf("the node is told %d containers, network %v (%v)", len(specs), network, err)
@@ -246,7 +294,106 @@ func TestTheNodeIsToldWhatTheOwnerChose(t *testing.T) {
 	if spec.Image != "ubuntu:24.04" || spec.Env["TOKEN"] != "abc" || len(spec.GPUIndexes) != 1 || spec.CPUMillis <= 0 || spec.MemoryBytes <= 0 {
 		t.Errorf("the node is told %+v", spec)
 	}
+	if spec.RunProgram {
+		t.Error("the image's program runs although nobody asked for it")
+	}
+	if _, err := ssh.ParsePrivateKey([]byte(spec.Access.SSHHostKey)); err != nil {
+		t.Errorf("the container's host key: %v", err)
+	}
 	if !strings.Contains(strings.Join(spec.Access.AuthorizedKeys, "\n"), strings.Fields(testPublicKey)[1]) {
 		t.Errorf("the owner's key is not among %v", spec.Access.AuthorizedKeys)
+	}
+}
+
+func TestAnImageSaysWhatItRuns(t *testing.T) {
+	site := newComputeContainerSite(t)
+	ann := site.signIn(store.DefaultTenantID, "ann", "user")
+	const route = "/api/v1/compute-containers/image-program"
+	if rec := site.do(ann, "POST", route, `{"image":"ubuntu:24.04"}`); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"command":"/entry serve --port=80"}` {
+		t.Fatalf("answered %d %s", rec.Code, rec.Body)
+	}
+	site.want(site.do(ann, "POST", route, `{"image":""}`), http.StatusBadRequest, "COMPUTE_CONTAINER_REQUEST_INVALID")
+}
+
+func TestAnImageIsNotReadWithoutAnOpenNode(t *testing.T) {
+	site := newComputeContainerSite(t, func(p *ccrow.Policy) { p.Open = ccrow.OpenNone })
+	rec := site.do(site.signIn(store.DefaultTenantID, "ann", "user"), "POST", "/api/v1/compute-containers/image-program", `{"image":"ubuntu:24.04"}`)
+	site.want(rec, http.StatusConflict, "COMPUTE_CONTAINER_IMAGE_UNREAD")
+}
+
+func TestOffersSayWhatTheSiteAllows(t *testing.T) {
+	site := newComputeContainerSite(t, func(p *ccrow.Policy) {
+		p.PublicPorts, p.MaxKeepHours, p.CPUOnlyMillis, p.CPUOnlyMemoryBytes = false, 12, 4000, 16<<30
+	})
+	ann := site.signIn(store.DefaultTenantID, "ann", "user")
+	rec := site.do(ann, "GET", "/api/v1/compute-containers/offers", "")
+	const want = `"usable_nodes":1,"privileged":null,"cpu_only":{"cpu_millis":4000,"memory_bytes":17179869184},"max_cpu_only":{"cpu_millis":8000,"memory_bytes":34359738368},"public_ports":false,"max_keep_hours":12,"volume_limit_bytes":214748364800,"volume_hard_limit":true,"images":[{"id":"torch","image":"gpuworks/gpuworks-compute-container:torch2.13.0-cuda12.9-r1","web_port":8888,"run_program":true,"vendor":"nvidia"},`
+	if body := rec.Body.String(); rec.Code != http.StatusOK || !strings.HasPrefix(body, `{"items":[{"vendor":"nvidia","model":"H100"`) || !strings.Contains(body, want) {
+		t.Fatalf("offers = %d %s", rec.Code, body)
+	}
+}
+
+func TestOffersCountTheNodesThatCanTakeAContainer(t *testing.T) {
+	for open, want := range map[string]int{ccrow.OpenAll: 1, ccrow.OpenNone: 0} {
+		t.Run(open, func(t *testing.T) {
+			site := newComputeContainerSite(t, func(p *ccrow.Policy) { p.Open = open })
+			rec := site.do(site.signIn(store.DefaultTenantID, "ann", "user"), "GET", "/api/v1/compute-containers/offers", "")
+			var got struct {
+				UsableNodes *int `json:"usable_nodes"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil || got.UsableNodes == nil || *got.UsableNodes != want {
+				t.Errorf("offers = %d %s", rec.Code, rec.Body)
+			}
+		})
+	}
+}
+
+func TestTheListTakesTextAndStates(t *testing.T) {
+	site := newComputeContainerSite(t)
+	ann, bob := site.signIn(store.DefaultTenantID, "ann", "user"), site.signIn(store.DefaultTenantID, "bob", "user")
+	train := site.create(ann, "train", 0, false)
+	site.create(ann, "eval", 0, false)
+	site.create(bob, "train", 0, false)
+	for query, total := range map[string]int64{"q=TRAI": 1, "q=train&state=pending,running": 1, "state=pending,running": 2, "q=none": 0} {
+		rec := site.do(ann, "GET", "/api/v1/compute-containers?"+query, "")
+		var page dto.ComputeContainerPage
+		if err := json.Unmarshal(rec.Body.Bytes(), &page); err != nil || rec.Code != http.StatusOK || page.Total != total {
+			t.Errorf("%s: %d, total %d, want %d (%v)", query, rec.Code, page.Total, total, err)
+		} else if strings.HasPrefix(query, "q=TRAI") && page.Items[0].ID != train.ID {
+			t.Errorf("%s found %s", query, page.Items[0].ID)
+		}
+	}
+	site.want(site.do(ann, "GET", "/api/v1/compute-containers?state=gone", ""), http.StatusBadRequest, "LIST_FILTER_INVALID")
+}
+
+// A change of the policy names only its fields. The variables it names replace
+// the stored ones, and the answer says what became of the entry.
+func TestAPolicyChangeNamesOnlyItsFields(t *testing.T) {
+	site := newComputeContainerSite(t)
+	admin := site.signIn(store.DefaultTenantID, "root", "admin")
+	put := func(body string, status int) map[string]json.RawMessage {
+		t.Helper()
+		rec := site.do(admin, "PUT", "/api/v1/compute-container-policy", body)
+		out := map[string]json.RawMessage{}
+		if err := json.Unmarshal(rec.Body.Bytes(), &out); rec.Code != status || err != nil {
+			t.Fatalf("PUT %s = %d %s", body, rec.Code, rec.Body)
+		}
+		return out
+	}
+	put(`{"env":{"A":"1","B":"2"}}`, http.StatusOK)
+	got := put(`{"env":{"B":"3"}}`, http.StatusOK)
+	if string(got["env"]) != `{"B":"3"}` {
+		t.Fatalf("env = %s", got["env"])
+	}
+	got = put(`{"entry":{"ssh_listen":["0.0.0.0:2222"],"ssh_address":"","http_listen":"","http_address":""}}`, http.StatusOK)
+	if string(got["env"]) != `{"B":"3"}` || string(got["entry"]) != `{"ssh_listen":["0.0.0.0:2222"],"ssh_address":"","http_address":"","http_listen":"","tcp_listen":"","tcp_address":""}` {
+		t.Fatalf("policy = env %s, entry %s", got["env"], got["entry"])
+	}
+	const state = `{"from_file":true,"ssh":null,"http":{"host":"*.apps.example.com","port":"","listening":true,"failures":[]},"tcp":null,"http_on_console_host":false,"suggested_ssh_listen":"0.0.0.0:2222","suggested_http_listen":"0.0.0.0:20000-20099","suggested_tcp_listen":"0.0.0.0:21000-21099"}`
+	if string(got["entry_state"]) != state {
+		t.Fatalf("entry_state = %s, want %s", got["entry_state"], state)
+	}
+	if got := put(`{"entry":{"ssh_listen":["nonsense"]}}`, http.StatusBadRequest); string(got["code"]) != `"COMPUTE_CONTAINER_POLICY_INVALID"` {
+		t.Fatalf("refusal = %v", got)
 	}
 }

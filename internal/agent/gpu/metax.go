@@ -32,8 +32,8 @@ import (
 //     before the shared occupancy check receives them.
 //
 // Indexes are ephemeral: a card leaving the host can renumber the others.
-// Runtime device injection grants one card at a time after verifying its
-// identity and device nodes (metax_injection.go).
+// Runtime device injection grants the selected cards after verifying each
+// card's identity and device nodes (metax_injection.go).
 type MetaXProber struct {
 	run      metaxCommandRunner
 	lookPath func(string) (string, error)

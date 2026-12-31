@@ -19,6 +19,15 @@ import (
 // places compute containers only on such nodes.
 const CapComputeContainers = "compute_containers"
 
+// CapPrivilegedComputeContainers: the agent also runs those with
+// ComputeContainer.Privileged; an older one would run them without.
+const CapPrivilegedComputeContainers = "compute_containers.privileged"
+
+// CapHostNetworkComputeContainers: the agent also runs those with
+// ComputeContainer.HostNetwork and knows ComputeContainer.Prepare; an older one
+// would start them on the compute containers' own network, each when it can.
+const CapHostNetworkComputeContainers = "compute_containers.host_network"
+
 // TStatusComputeContainer carries one ComputeContainerStatus (agent -> server).
 const TStatusComputeContainer = "status.compute_container"
 
@@ -35,6 +44,11 @@ type ComputeContainerTunnelReply struct {
 	Code    string `json:"code,omitempty"`
 	Message string `json:"message,omitempty"`
 }
+
+// ComputeContainerSSHPort is where the platform's SSH server listens, on the
+// loopback inside every compute container. It is not 22, which belongs to an
+// sshd the user's image may have.
+const ComputeContainerSSHPort = 39022
 
 // ComputeContainerPrefix names every compute container:
 // ComputeContainerPrefix + ID. No other sweep's prefix matches it, and the
@@ -60,12 +74,15 @@ const (
 )
 
 // ComputeContainer states (ComputeContainerStatus.State, and the ones the
-// server sets: ComputeContainerWaiting before the cards are claimed,
+// server sets: ComputeContainerMoving while the files come from the compute
+// container it replaces, ComputeContainerWaiting before the cards are claimed,
 // ComputeContainerDeleting while the node removes it).
 const (
+	ComputeContainerMoving       = "moving"
 	ComputeContainerWaiting      = "waiting"
 	ComputeContainerPending      = "pending"
 	ComputeContainerPulling      = "pulling"
+	ComputeContainerPrepared     = "prepared"
 	ComputeContainerStarting     = "starting"
 	ComputeContainerRunning      = "running"
 	ComputeContainerStopping     = "stopping"
@@ -77,7 +94,7 @@ const (
 
 // ComputeContainerStates are all of them.
 func ComputeContainerStates() []string {
-	return []string{ComputeContainerWaiting, ComputeContainerPending, ComputeContainerPulling, ComputeContainerStarting, ComputeContainerRunning,
+	return []string{ComputeContainerMoving, ComputeContainerWaiting, ComputeContainerPending, ComputeContainerPulling, ComputeContainerPrepared, ComputeContainerStarting, ComputeContainerRunning,
 		ComputeContainerStopping, ComputeContainerStopped, ComputeContainerFailed, ComputeContainerSnapshotting, ComputeContainerDeleting}
 }
 
@@ -119,6 +136,23 @@ type ComputeContainer struct {
 
 	Image               string               `json:"image"`
 	ImagePullCandidates []ImagePullCandidate `json:"image_pull_candidates,omitempty"`
+	// RunProgram: run the image's program (its entrypoint and command) beside
+	// the platform's SSH server. Without it the container only stays up: many
+	// images start a service by themselves, which would take the cards the
+	// user came for.
+	RunProgram bool `json:"run_program,omitempty"`
+	// Privileged: the container runs with every capability and device of the
+	// node. The server sends it to agents with CapPrivilegedComputeContainers.
+	Privileged bool `json:"privileged,omitempty"`
+	// HostNetwork: the container is on the node's own network and not on the
+	// compute containers'. The server gives nodes a member
+	// only when their agents have CapHostNetworkComputeContainers, and at most
+	// one.
+	HostNetwork *ComputeContainerHostNetwork `json:"host_network,omitempty"`
+	// Prepare: have the image on the node, report ComputeContainerPrepared and
+	// go no further until a body without it comes. It says nothing about a
+	// container that exists.
+	Prepare bool `json:"prepare,omitempty"`
 	// Entrypoint and Command override the image's; empty keeps them.
 	Entrypoint []string          `json:"entrypoint,omitempty"`
 	Command    []string          `json:"command,omitempty"`
@@ -143,6 +177,9 @@ type ComputeContainer struct {
 	// mounts read-only at ComputeContainerAccessDir and rewrites it in place: a
 	// change needs no restart, and a committed image does not contain it.
 	Access ComputeContainerAccess `json:"access"`
+	// Reach is what this one reaches instead of what ComputeContainerNetwork
+	// says; nil for that. It can change while the container runs.
+	Reach *ComputeContainerReach `json:"reach,omitempty"`
 
 	// Snapshot asks for the container to be committed to an image; nil
 	// for none. The agent commits once per Snapshot.Seq and reports the
@@ -151,18 +188,58 @@ type ComputeContainer struct {
 	Snapshot *ComputeContainerSnapshot `json:"snapshot,omitempty"`
 }
 
+// ComputeContainerHostNetwork is what a container on its node's own network has
+// to do with others. All of it but Address and RDMA can change while the container
+// runs.
+type ComputeContainerHostNetwork struct {
+	// Address is the node's address the peers use; the container's SSH server
+	// listens there too, on ComputeContainerSSHPort.
+	Address string `json:"address"`
+	// RDMA gives the container the node's RDMA devices.
+	RDMA bool `json:"rdma,omitempty"`
+	// Peers are the containers it belongs together with, itself included. It
+	// reaches the nodes of these and of no others that have one.
+	Peers []ComputeContainerPeer `json:"peers,omitempty"`
+	// PeerKey is the private SSH key, in PEM, they log in to each other with.
+	// At Address nobody else can: users come through the platform's gateway.
+	PeerKey string `json:"peer_key,omitempty"`
+}
+
+// ComputeContainerPeer is a container on its node's network.
+type ComputeContainerPeer struct {
+	// Name is what the others call it (ssh <name>).
+	Name    string `json:"name"`
+	Address string `json:"address"`
+	// HostKey is the public key of its SSH server, as authorized_keys has one.
+	HostKey string `json:"host_key"`
+	// NodeAddresses are all addresses of its node.
+	NodeAddresses []string `json:"node_addresses,omitempty"`
+}
+
 // ComputeContainerMount is a directory below a storage's root, bound at Target.
 type ComputeContainerMount struct {
 	StorageID uint   `json:"storage_id"`
 	Rel       string `json:"rel"`
 	Target    string `json:"target"`
 	ReadOnly  bool   `json:"read_only,omitempty"`
-	// Volume marks the compute container's data volume: the agent creates the
-	// directory when missing, measures its size, and applies LimitBytes
-	// (0: none) as a project quota where the filesystem has them.
-	Volume     bool  `json:"volume,omitempty"`
-	LimitBytes int64 `json:"limit_bytes,omitempty"`
+	// Volume marks the compute container's data volume: the agent creates it
+	// when missing, measures its size, and holds it to LimitBytes (0: none)
+	// as its Format (ComputeContainerVolume*) can.
+	Volume     bool   `json:"volume,omitempty"`
+	Format     string `json:"format,omitempty"`
+	LimitBytes int64  `json:"limit_bytes,omitempty"`
 }
+
+// How a data volume keeps its files, fixed when it is made.
+const (
+	// ComputeContainerVolumeDirectory: a directory of the storage. LimitBytes
+	// holds where the file system has project quotas.
+	ComputeContainerVolumeDirectory = "directory"
+	// ComputeContainerVolumeDisk: a disk image of LimitBytes in that directory.
+	// It holds on any storage, grows and never shrinks, and one node has it
+	// at a time.
+	ComputeContainerVolumeDisk = "disk"
+)
 
 // ComputeContainerModelMount is a platform model's directory on the node.
 type ComputeContainerModelMount struct {
@@ -173,14 +250,20 @@ type ComputeContainerModelMount struct {
 
 // ComputeContainerAccessDir is where a container finds its
 // ComputeContainerAccess, one file each: authorized_keys (one key a line),
-// web_password_hash.
+// ssh_host_key, web_password_hash. One on its node's network also has peer_key,
+// ssh_config and known_hosts, for ssh to its peers, and ssh_listen, the further
+// address its SSH server listens on.
 const ComputeContainerAccessDir = "/etc/gpuworks/access"
 
 // ComputeContainerAccess is what lets the user in.
 type ComputeContainerAccess struct {
 	AuthorizedKeys []string `json:"authorized_keys,omitempty"`
-	// WebPasswordHash is the web interface's login password as
-	// "sha256:<hex salt>:<hex sha256(password+salt)>", empty for none.
+	// SSHHostKey is the private host key of the container's SSH server, in
+	// PEM. It is the container's as long as it exists, wherever it runs.
+	SSHHostKey string `json:"ssh_host_key,omitempty"`
+	// WebPasswordHash is the web interface's login password as an encoded
+	// argon2id hash ("$argon2id$v=…"), which JupyterLab and code-server both
+	// check, empty for none.
 	WebPasswordHash string `json:"web_password_hash,omitempty"`
 }
 
@@ -190,9 +273,22 @@ type ComputeContainerAccess struct {
 type ComputeContainerNetwork struct {
 	// Pool is the IPv4 prefix the node takes the compute containers' own subnet from
 	// when it creates their network.
-	Pool      string   `json:"pool,omitempty"`
-	Deny      []string `json:"deny,omitempty"`
-	NodePorts []int    `json:"node_ports,omitempty"`
+	Pool string `json:"pool,omitempty"`
+	// What those reach that have no ComputeContainer.Reach.
+	ComputeContainerReach
+	NodePorts []int `json:"node_ports,omitempty"`
+	// Machines are the addresses of the nodes that have a container on their
+	// own network (ComputeContainer.HostNetwork). No compute container but its
+	// peers reaches one.
+	Machines []string `json:"machines,omitempty"`
+}
+
+// ComputeContainerReach is what compute containers may not reach.
+type ComputeContainerReach struct {
+	// Allow are the prefixes they reach although Deny covers them. An agent
+	// that does not know Allow keeps to Deny alone, which only denies more.
+	Allow []string `json:"allow,omitempty"`
+	Deny  []string `json:"deny,omitempty"`
 }
 
 // ComputeContainerSnapshot is one snapshot the server asks for.
@@ -258,20 +354,35 @@ type ComputeContainerStatus struct {
 	// Snapshot is the outcome of the last snapshot the agent took (or is
 	// taking), nil for none.
 	Snapshot *ComputeContainerSnapshotStatus `json:"snapshot,omitempty"`
+	// ProgramExitCode is how the program of the running container ended
+	// (ComputeContainer.RunProgram), nil while it runs or none was started.
+	ProgramExitCode *int `json:"program_exit_code,omitempty"`
 	// CPU and memory of the running container, when the runtime reports
 	// them (nil otherwise).
 	CPUPercent  *float64 `json:"cpu_percent,omitempty"`
 	MemoryBytes *int64   `json:"memory_bytes,omitempty"`
 	// SystemDiskBytes is the writable layer's size, VolumeBytes the data
 	// volume's, measured now and then (nil otherwise); VolumeQuota says the
-	// filesystem enforces the volume's limit.
+	// volume cannot grow over its limit.
 	SystemDiskBytes *int64 `json:"system_disk_bytes,omitempty"`
 	VolumeBytes     *int64 `json:"volume_bytes,omitempty"`
 	VolumeQuota     bool   `json:"volume_quota,omitempty"`
 	// Unisolated is why the container's network rules are not in force on
 	// this node (ErrorComputeContainerUnisolated's English detail), "" when they are.
 	Unisolated string `json:"unisolated,omitempty"`
+	// LimitsHidden is which of the machine's numbers programs in the running
+	// container read in place of its own (ComputeContainerLimitsHidden*), for
+	// want of an lxcfs on the node; "" for none, or not known. The limits hold
+	// all the same.
+	LimitsHidden string `json:"limits_hidden,omitempty"`
 }
+
+// What a container without lxcfs, or with one that leaves out the CPU limit,
+// reads of the machine (ComputeContainerStatus.LimitsHidden).
+const (
+	ComputeContainerLimitsHiddenAll = "cpu_memory"
+	ComputeContainerLimitsHiddenCPU = "cpu"
+)
 
 // Snapshot outcomes (ComputeContainerSnapshotStatus.State).
 const (
@@ -307,6 +418,9 @@ const (
 	// to run (the message names its exit code); its files are kept, start
 	// it again.
 	ErrorComputeContainerExited = "COMPUTE_CONTAINER_EXITED"
+	// ErrorComputeContainerMove: the files of the compute container it moves
+	// from did not arrive; those are kept, start it to try again.
+	ErrorComputeContainerMove = "COMPUTE_CONTAINER_MOVE_FAILED"
 	// ErrorComputeContainerRebind: committing the stopped container to change its
 	// cards failed; the container is kept as it was.
 	ErrorComputeContainerRebind = "COMPUTE_CONTAINER_REBIND_FAILED"
@@ -317,6 +431,9 @@ const (
 	ErrorComputeContainerImagePull = "COMPUTE_CONTAINER_IMAGE_PULL_FAILED"
 	// ErrorComputeContainerMount: a directory could not be mounted.
 	ErrorComputeContainerMount = "COMPUTE_CONTAINER_MOUNT_FAILED"
+	// ErrorComputeContainerStorageNotReady: a storage it mounts is not mounted
+	// on the node yet; the start waits for it (a warning, never a failure).
+	ErrorComputeContainerStorageNotReady = "COMPUTE_CONTAINER_STORAGE_NOT_READY"
 	// ErrorComputeContainerNetwork: the compute containers' network could not
 	// be made.
 	ErrorComputeContainerNetwork = "COMPUTE_CONTAINER_NETWORK_FAILED"

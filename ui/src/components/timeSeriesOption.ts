@@ -155,7 +155,9 @@ export function buildTimeSeriesOption(
     // top room for the unit above the y-axis.
     grid: { containLabel: true, top: axisName || dualAxis ? 28 : 18, right: 20, bottom: showLegend ? 30 : 6, left: 8 },
     tooltip: { trigger: "axis", axisPointer: { type: "cross" }, valueFormatter: (value) => `${valueFmt(Number(value))}${unit ? ` ${unit}` : ""}` },
-    legend: { show: showLegend, type: "scroll", bottom: 2, left: 8, right: 8, textStyle: { color: colors.text, fontSize: 12 }, data: legend },
+    // With replaceMerge, ECharts keeps selections only for a matching id.
+    // A new set of names must not inherit a hidden line from the old legend.
+    legend: { id: JSON.stringify(legend), show: showLegend, type: "scroll", bottom: 2, left: 8, right: 8, textStyle: { color: colors.text, fontSize: 12 }, data: legend },
     xAxis: { type: "time", boundaryGap: [0, 0], ...(xMin !== undefined ? { min: xMin, max: xMax } : {}), axisLabel: { color: colors.chartTick, hideOverlap: true, ...(span ? { formatter: spacedTimeLabels(span) } : {}) }, axisLine: { lineStyle: { color: colors.chartGrid } }, splitLine: { lineStyle: { color: colors.chartGrid, type: "dashed" } } },
     yAxis: dualAxis ? [valueAxis(axisName, yRange, "left"), valueAxis(rightAxis?.name, rightAxis?.yRange, "right")] : valueAxis(axisName, yRange, "left"),
     series: visibleSeries.map((entry, index) => ({

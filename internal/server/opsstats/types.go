@@ -113,7 +113,7 @@ type TermStore interface {
 	LastMeteringMinute(ctx context.Context) (int64, error)
 	CommitMeteringMinute(ctx context.Context, m MeteringMinute) (MeteringCommit, error)
 	StatsRolledDays(ctx context.Context, from, to rollup.Day) (map[rollup.Day]bool, error)
-	UsageDayRolled(ctx context.Context, day rollup.Day) (bool, error)
+	UsageDayRolled(ctx context.Context, day rollup.Day, loc *time.Location) (bool, error)
 	RollupUsageDay(ctx context.Context, day rollup.Day, loc *time.Location) error
 	StatsDayRolled(ctx context.Context, day rollup.Day) (bool, error)
 	RollupStatsDay(ctx context.Context, day rollup.Day, loc *time.Location) error

@@ -2,6 +2,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "rea
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { HelpTip } from "../ui-kit/HelpTip";
+import { Notice } from "../ui-kit/Notice";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
 import { NumberInput } from "../ui-kit/NumberInput";
 import { message } from "../ui-kit/feedback";
@@ -14,17 +15,18 @@ import { NavItem, NavItemContent, NavItemLabel, NavItemTrailing, NavItemTrigger 
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from "@/ui-kit/Select";
 import { Switch } from "@/ui-kit/Switch";
 import { TabItem, Tabs, TabsList } from "@/ui-kit/Tabs";
+import { followCard } from "./settings/followCard";
 import AccessAddressCard from "./settings/AccessAddressCard";
 import ServerListenCard from "./settings/ServerListenCard";
 import PlatformSSHKeyCard from "./settings/PlatformSSHKeyCard";
+import ComputeContainerSettings from "./settings/computeContainers/ComputeContainerSettings";
 import DeploymentPolicyCard from "./settings/DeploymentPolicyCard";
 import SecurityCard from "./settings/SecurityCard";
 import OutboundPolicyCard from "./settings/OutboundPolicyCard";
 import UpdatesCard from "./settings/UpdatesCard";
 import MCPCard from "./settings/MCPCard";
 import TelemetryCard from "./settings/TelemetryCard";
-import DebugSessionCard from "./settings/DebugSessionCard";
-import DiagnosticsBundleCard from "./settings/DiagnosticsBundleCard";
+import DiagnosticSettingsCards from "./settings/DiagnosticSettingsCards";
 import { PullCredentialsSection, PullProxiesSection, PullRulesSection, SyncGroupsSection } from "./settings/pull/PullSettingsCard";
 import BrandingCard from "./settings/BrandingCard";
 import DataRetentionCard from "./settings/DataRetentionCard";
@@ -33,7 +35,7 @@ import AICard, { externalHost } from "./settings/AIConfigCard";
 import ExperienceCard, { EXPERIENCE_ANCHOR } from "./settings/ExperienceCard";
 import SettingsSearch from "./settings/SettingsSearchBox";
 import { anchorsOf, LEGACY_FRAGMENTS, SETTINGS_CARDS, SHOW_TEMPLATE_REPOSITORY_SETTINGS, type SearchItem } from "./settings/settingsSearch";
-import { SettingsActionsSlot } from "../extensions/settingsActions";
+import { PageActionsSlot } from "../extensions/pageActions";
 import { consoleExtensions, isExtensionTab, mergeSettingsCards, mergeSettingsTabs, type ResolvedSettingsCard, type ResolvedSettingsTab } from "../extensions";
 import { useExperienceAvailable } from "../extensions/featureAccess";
 import { FeatureSlot, useExtensionAvailability, useViewerIsAdmin } from "../extensions/shell";
@@ -101,6 +103,7 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
   category("general", "common", () => <GeneralSettingsCards />),
   category("access", "common", () => <><Card$ id="access-address"><AccessAddressCard /></Card$><Card$ id="listen"><ServerListenCard /></Card$><SecurityCard /><OutboundPolicyCard /><Card$ id="terminal"><TerminalCard /></Card$><Card$ id="ssh-key"><PlatformSSHKeyCard /></Card$></>),
   category("inference", "common", () => <><Card$ id="deployment"><DeploymentPolicyCard /></Card$><PrioritySettingsCard /><Card$ id="orphan-cleanup"><OrphanCleanupCard /></Card$></>),
+  category("compute-containers", "common", () => <ComputeContainerSettings />),
   category("integrations", "common", () => <><Card$ id="ai-services"><AICard /></Card$><Card$ id="mcp"><MCPCard /></Card$><TelemetryCard /></>),
   {
     key: "pull",
@@ -118,7 +121,7 @@ const SETTINGS_CATEGORIES: SettingsCategory[] = [
   { ...category("sync", "sources", () => <SyncGroupsSection />), lead: true },
   { ...category("updates", "system", () => <UpdatesCard />), lead: true },
   { ...category("data", "system", () => <DataRetentionCard />), lead: true },
-  category("diagnostics", "system", () => <><Card$ id="diagnostics-bundle"><DiagnosticsBundleCard /></Card$><DebugSessionCard /></>),
+  category("diagnostics", "system", () => <DiagnosticSettingsCards />),
 ];
 
 type Shown = ReturnType<typeof mergeSettingsTabs<SettingsCategory>>[number];
@@ -253,14 +256,15 @@ export default function SettingsPage() {
     const fragment = hash.replace(/^#/, "");
     if (!fragment || categories.some((item) => item.key === fragment || (!isExtensionTab(item) && item.tabs?.some((inner) => inner.key === fragment)))) return;
     let frame = 0;
+    let stop: (() => void) | undefined;
     const deadline = Date.now() + 2000;
-    const jump = () => {
+    const find = () => {
       const card = document.getElementById(fragment);
-      if (card) card.scrollIntoView?.({ block: "start" });
-      else if (Date.now() < deadline) frame = requestAnimationFrame(jump);
+      if (card) stop = followCard(card);
+      else if (Date.now() < deadline) frame = requestAnimationFrame(find);
     };
-    jump();
-    return () => cancelAnimationFrame(frame);
+    find();
+    return () => { cancelAnimationFrame(frame); stop?.(); };
   }, [hash, categories]);
 
   const cards = (() => {
@@ -329,9 +333,9 @@ export default function SettingsPage() {
               </TabsList>
             </Tabs>
           )}
-          <SettingsActionsSlot.Provider value={actionsSlot}>
+          <PageActionsSlot.Provider value={actionsSlot}>
               <div key={activeTab ? `${active.key}/${activeTab.key}` : active.key} className="settings-cards" data-lead={lead || undefined} data-bare={bare || undefined}>{cards}</div>
-          </SettingsActionsSlot.Provider>
+          </PageActionsSlot.Provider>
         </section>
       </div>
     </div>
@@ -388,7 +392,9 @@ function TerminalNumberField({ label, help, value, min, max, onChange }: {
 function TerminalCard() {
   const { t } = useTranslation("settings");
   const [cfg, setCfg] = useState<TerminalDraft>(defaultTerminalSettings);
+  const [maxMode, setMaxMode] = useState<"off" | "container" | "host">("host");
   const [saving, setSaving] = useState(false);
+  const [disconnecting, setDisconnecting] = useState(false);
   const savingRef = useRef(false);
   useEffect(() => {
     let cancelled = false;
@@ -400,6 +406,11 @@ function TerminalCard() {
         const value: unknown = settings?.terminal;
         if (typeof value !== "object" || value === null || Array.isArray(value) || unreadableSetting(value)) return;
         setCfg((current) => ({ ...current, ...(value as Partial<TerminalSettings>) }));
+      })
+      .catch(() => {});
+    api.securitySettings()
+      .then((sec) => {
+        if (!cancelled && sec.webterm_max_mode) setMaxMode(sec.webterm_max_mode);
       })
       .catch(() => {});
     return () => { cancelled = true; };
@@ -418,9 +429,31 @@ function TerminalCard() {
       setSaving(false);
     }
   };
+  const disconnectAll = async () => {
+    setDisconnecting(true);
+    try {
+      const res = await api.disconnectAllTerminalSessions();
+      message.success(res.disconnected > 0 ? t("terminal.disconnectedCount", { count: res.disconnected }) : t("terminal.noActiveSessions"));
+    } catch (e) {
+      message.error(t("error.save", { detail: (e as { message?: string })?.message ?? String(e) }));
+    } finally {
+      setDisconnecting(false);
+    }
+  };
   return (
-    <SettingsSection title={t("terminal.title")} extra={<Button variant="primary" loading={saving} onClick={() => void save()}>{t("common.save")}</Button>}>
+    <SettingsSection
+      title={t("terminal.title")}
+      extra={(
+        <div className="flex items-center gap-2">
+          <Button variant="secondary" loading={disconnecting} onClick={() => void disconnectAll()}>{t("terminal.disconnectAll")}</Button>
+          <Button variant="primary" loading={saving} onClick={() => void save()}>{t("common.save")}</Button>
+        </div>
+      )}
+    >
       <div className="flex w-full flex-col gap-3">
+        {maxMode !== "host" && (
+          <Notice tone="info" title={t(maxMode === "off" ? "terminal.maxModeOff" : "terminal.maxModeContainer")} />
+        )}
         <p className="m-0 text-body text-fg-muted">
           {t("terminal.description")}{" "}
           <strong className="font-semibold text-fg-default">{t("terminal.privacy")}</strong>{" "}

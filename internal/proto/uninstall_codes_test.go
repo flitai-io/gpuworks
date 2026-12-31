@@ -12,7 +12,7 @@ import (
 
 func TestUninstallAgentProcessCodesHaveClientText(t *testing.T) {
 	codes := UninstallAgentProcessCodes()
-	if len(codes) != 4 {
+	if _, ok := codes["UNINSTALL_GPU_PROCESS_LIST_PARTIAL"]; !ok || len(codes) != 5 {
 		t.Fatalf("UninstallAgentProcessCodes lists %v", codes)
 	}
 	placeholder := regexp.MustCompile(`{{\s*([a-z_]+)\s*}}`)

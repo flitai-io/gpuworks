@@ -11,6 +11,7 @@ import (
 // else (ADR 0147 decision 3 B).
 func TestReadOnlyRPCsAreExactlyTheseMethods(t *testing.T) {
 	want := []string{
+		"compute_container.image.program",
 		"fs.list",
 		"fs.read_file",
 		"fs.stat",

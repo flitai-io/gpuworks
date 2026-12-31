@@ -112,6 +112,9 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
     // the newer release.
     return t("settings:error.releaseTooOldForAudit", { ...params, defaultValue: error.fallback || error.code });
   }
+  if ((error.code === "DOCKER_ARG_HOST_ACCESS_REFUSED" || error.code === "MOUNT_HOST_PATH_HOST_ACCESS_REFUSED" || error.code === "ENV_HOST_ACCESS_REFUSED") && params.locked_by === "server_config") {
+    return t(`settings:hostAccessServerConfig.${error.code}`, { ...params, defaultValue: error.fallback || error.code });
+  }
   if (error.code === "SETTING_REMOVED") {
     const target = params.setting === "default_model_source" ? "modelSource"
       : params.route === "/api/v1/pull/source-rules" ? "sourceRules"
@@ -127,6 +130,14 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   if ((error.code === "STORAGE_REMOUNT_PROBE_FAILED" || error.code === "STORAGE_REMOUNT_MOUNT_FAILED") && typeof params.reason === "string" && params.reason) {
     // The mount's reason in the words the storage pages use for it.
     params.reason = t(`storageReason.${params.reason}`, { ns: ["common", "storage"], defaultValue: params.reason });
+  }
+  if (error.code === "COMPUTE_CONTAINER_REQUEST_INVALID") {
+    // "ports.password", or "env.NAME" with a name of the user's.
+    const field = String(params.field ?? "");
+    const [, name] = /^env\.(.+)$/.exec(field) ?? [];
+    params.field = name
+      ? `${t("computeContainers:requestField.env", { defaultValue: "env" })} ${name}`
+      : t(`computeContainers:requestField.${field.replaceAll(".", "_")}`, { defaultValue: field });
   }
   if (error.code === "PULL_SETTING_INVALID") {
     const field = String(params.field ?? "");

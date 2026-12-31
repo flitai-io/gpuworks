@@ -25,6 +25,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/diagnostics"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/network"
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -488,9 +489,16 @@ func wireAuditDiagnostics(t *testing.T, rig *tokenRig, withTerm bool) *diagnosti
 			mgr.RunTerm(termCtx, time.Second)
 		}()
 		t.Cleanup(func() { endTerm(); <-done })
+		// StartBundle checks the term before the scope. A missing deployment
+		// proves the term is ready without starting a collection.
 		for deadline := time.Now().Add(5 * time.Second); ; {
-			if _, err := mgr.StartBundle(context.Background(), diagnostics.BundleRequest{DeploymentIDs: []uint{999999}}); err == nil || !strings.Contains(err.Error(), "leader") {
+			_, err := mgr.StartBundle(context.Background(), diagnostics.BundleRequest{DeploymentIDs: []uint{999999}})
+			code := productErrorCode(t, err)
+			if code == ErrorDiagnosticsScopeUnknown {
 				break
+			}
+			if code != messages.ErrorDiagnosticsCollectionTermEnded {
+				t.Fatalf("unexpected diagnostics term probe result: %s (%v)", code, err)
 			}
 			if time.Now().After(deadline) {
 				t.Fatal("diagnostics term did not start")

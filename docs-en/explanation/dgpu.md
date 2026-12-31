@@ -39,8 +39,9 @@ Implementations and upstreams per backend: NVIDIA uses [HAMi-core](https://githu
 > [!WARNING] Never silently falls back to whole-GPU deployment
 > The server derives partition capability status/reason from hardware facts, assets, and behavioral probes; the agent does not declare ready on its own. When capability requirements are not met, full-GPU deployment remains available, but a request with a dGPU memory limit fails explicitly (for example, `partition_unavailable`) rather than silently dropping the quota. NVIDIA and AMD are exempt from behavioral probes but must still meet asset, architecture, and runtime requirements; Ascend, PPU, and Hygon must pass a per-GPU behavioral probe. For platform and environment boundaries, see the [Support Matrix](../reference/support-matrix.md).
 
-> [!NOTE] Known image restriction: `cann9.2-910b-vllm0.32.0rc1-r1`
-> The image catalog marks this image as unsupported for dGPU memory quotas (with older agents and slicing libraries on Ascend 910B4, the per-card probe passed while the inference worker still budgeted against full device memory and exceeded an 8 GiB limit). Running instances continue to serve after a catalog update, while restarts, failovers, scale-outs, or edits that create new instances return `DGPU_QUOTA_IMAGE_UNSUPPORTED`. Choose another image or disable the quota to create new instances (the image remains supported for full-device deployments).
+> [!WARNING] Before using `cann9.2-910b-vllm0.32.0rc1-r1` on Ascend 910B
+> The system catalog now allows memory quotas for this revision. The per-card probe only checks reported memory, so a worker can still exceed the quota even when the probe passes. Restarts, failovers, and scale-outs also use the updated catalog.
+> Before updating the catalog or upgrading the server, [cordon](../how-to/connect-nodes.md#维护节点停止调度与驱逐) eligible nodes that have yet to be verified. Follow the [upgrade order](../how-to/upgrade-and-compatibility.md) for the server, agents, and slicing library. Before resuming scheduling on each node, use this image to verify that vLLM sees the quota as total device memory, inference succeeds within the quota, and allocations over the quota fail.
 
 On a PPU, `GPU 0` in the container log refers to the first device visible inside that container. When troubleshooting memory errors, check the device UUID against the host PPU index assigned to the instance. The numeric suffix of the device file can also differ from the host index.
 
@@ -71,7 +72,7 @@ If one is specified, only that backend can be used. Automatic placement does not
 With automatic placement, the deployment form determines whether dGPU can be enabled from the backends available on candidate nodes, not from the node chosen by the scheduler:
 when every GPU already has an instance, full GPU deployment cannot find a node, which is exactly when partitioning is needed most.
 
-<!-- translation-source-sha256: 2788d4797768dde81254867674e6d298ec198709d8c2992ce158dd9a9e0051b9 # What dGPU Is and Is Not -->
+<!-- translation-source-sha256: f69adfae050fcf28b7e6b7c9beaddbf5ac832821216feba66a3b87b23b292a43 # What dGPU Is and Is Not -->
 
 <!-- translation-source-sha256: 543be05d41f0c90eb1a9a4a2f57ddeac69a700a145fdaccd7a69bb56a34eac9d ## Quota Changes: Immediate on the Platform, Engine-Dependent in Use -->
 

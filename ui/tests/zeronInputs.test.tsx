@@ -2,6 +2,7 @@
 // it), the legacy InputFieldGroup/InputField, Input, Checkbox and Button.
 import { dom } from "./helpers/dom.ts";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { after, afterEach, before, test } from "node:test";
 import React, { useState } from "react";
 
@@ -393,4 +394,41 @@ test("button forwards its ref to the native button", () => {
   assert.equal(ref.current, screen.getByRole("button", { name: "Ref" }));
   act(() => { ref.current!.focus(); });
   assert.equal(document.activeElement, ref.current);
+});
+
+test("only cinnabar destructive buttons get the outline, including held buttons and links", () => {
+  const css = readFileSync(new URL("../src/theme/layers.css", import.meta.url), "utf8");
+  const selector = (declaration: string) => {
+    const rule = [...css.matchAll(/^([^{}\n]+) \{([^{}]*)\}/gm)].find(([, , body]) => body.includes(declaration));
+    assert.ok(rule, declaration);
+    return rule[1];
+  };
+  const foreground = selector("color: var(--fg-danger)");
+  const outline = selector("border: 1px solid var(--danger-border)");
+  const hover = selector("background-color: var(--danger-surface)");
+  const { container } = render(<>
+    <Button variant="destructive">Delete</Button>
+    <Button variant="destructive" active>Held</Button>
+    <Button variant="destructive" disabled>Disabled</Button>
+    <Button variant="destructive" loading>Loading</Button>
+    <Button variant="destructive" iconOnly aria-label="Remove"><ProbeIcon /></Button>
+    <Button variant="destructive" asChild><a href="#delete">Link</a></Button>
+    <Button variant="destructive" asChild disabled><a href="#delete">Blocked</a></Button>
+    <Button>Save</Button>
+    <Button tone="warning">Warning</Button>
+    <Button variant="ghost"><span className="bg-destructive-action">Badge</span></Button>
+  </>);
+  container.dataset.themeColor = "sky";
+  assert.equal(container.querySelector(foreground), null);
+  assert.equal(container.querySelector(outline), null);
+  container.dataset.themeColor = "cinnabar";
+  const actions = ["Delete", "Held", "Disabled", "Loading", "Remove"].map(name => screen.getByRole("button", { name }));
+  actions.push(...screen.getAllByRole("link"));
+  assert.deepEqual([...container.querySelectorAll(foreground)], actions);
+  assert.deepEqual([...container.querySelectorAll(outline)], actions.map(action => action.querySelector('[data-slot="button-background"]')));
+  for (const action of actions) {
+    fireEvent.mouseOver(action);
+    assert.equal(Boolean(action.querySelector(hover)), !action.matches(':disabled, [aria-disabled="true"]'));
+    fireEvent.mouseOut(action);
+  }
 });

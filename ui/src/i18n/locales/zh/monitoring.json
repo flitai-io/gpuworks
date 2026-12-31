@@ -37,7 +37,7 @@
     "clusterTokensGeneration": "Generation tok/s",
     "inputOutput": "整体输入输出分布",
     "help": {
-      "inputOutput": "时间范围内经网关转发的全部请求，按引擎报告的输入 token（横轴）与输出 token（纵轴）分档计数。颜色越深请求越多；鼠标悬停或聚焦后用方向键查看每一格。"
+      "inputOutput": "时间范围内经网关转发的全部请求，按引擎报告的输入 token（横轴）与输出 token（纵轴）分档计数。颜色越醒目请求越多；鼠标悬停或聚焦后用方向键查看每一格。"
     }
   },
   "signals": {

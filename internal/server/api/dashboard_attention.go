@@ -44,6 +44,7 @@ func (a *apiHandlers) dashboardAttention(w http.ResponseWriter, _ *http.Request)
 		{messages.AttentionDeploymentFailed, a.attentionFailedDeployments},
 		{messages.AttentionCloudAccountInvalid, a.attentionInvalidAccounts},
 		{messages.AttentionClusterEnrollmentStalled, func() ([]attentionFound, error) { return a.attentionStalledClusters(now) }},
+		{messages.AttentionStorageLowSpace, a.attentionLowStorages},
 	}
 	out := dto.DashboardAttention{Items: []dto.AttentionItem{}, Unavailable: []string{}}
 	var named [][]dto.AttentionObject

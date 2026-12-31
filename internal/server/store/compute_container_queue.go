@@ -3,6 +3,7 @@ package store
 import (
 	"maps"
 	"slices"
+	"time"
 
 	"gorm.io/gorm"
 
@@ -18,6 +19,9 @@ import (
 func (p claimPlan) moves(row *ComputeContainer) bool {
 	if p.on != nil {
 		return true
+	}
+	if !p.mayKeep {
+		return row.WaitNodeID != 0
 	}
 	if keepsWaitNode(p.candidates, row) {
 		return false
@@ -64,20 +68,23 @@ func (s *Store) ClaimableComputeContainersAcrossTenants(claims map[string]ccrow.
 type passFacts struct {
 	queue   waitingQueue
 	owner   map[string]uint // compute container to account, of the waiting's owners
+	refused map[uint]error  // why an account may be given nothing
 	held    map[uint]int    // cards held by account
 	heldBy  map[string]int  // cards held by compute container
 	volumes map[string]ComputeContainerVolume
 	local   map[uint]bool // storage is local to a node
 	bounds  map[string][]ComputeContainerBoundCard
+	nodes   map[uint]bool // the candidates that are there, with cards or without
 	free    map[uint][]freeCard
+	memory  map[uint]int64
 }
 
 // readPass reads the facts of the claims' compute containers and their rows, those
 // that still wait.
 func (s *Store) readPass(claims map[string]ccrow.Claim) (*passFacts, []ComputeContainer, error) {
 	db := s.reader()
-	f := &passFacts{owner: map[string]uint{}, held: map[uint]int{}, heldBy: map[string]int{},
-		volumes: map[string]ComputeContainerVolume{}, local: map[uint]bool{}, bounds: map[string][]ComputeContainerBoundCard{}, free: map[uint][]freeCard{}}
+	f := &passFacts{owner: map[string]uint{}, refused: map[uint]error{}, held: map[uint]int{}, heldBy: map[string]int{},
+		volumes: map[string]ComputeContainerVolume{}, local: map[uint]bool{}, bounds: map[string][]ComputeContainerBoundCard{}, nodes: map[uint]bool{}, free: map[uint][]freeCard{}, memory: map[uint]int64{}}
 	var err error
 	if f.queue, err = readQueue(db); err != nil {
 		return nil, nil, err
@@ -91,12 +98,27 @@ func (s *Store) readPass(claims map[string]ccrow.Claim) (*passFacts, []ComputeCo
 	}); err != nil {
 		return nil, nil, err
 	}
-	for _, read := range []func(*gorm.DB, []ComputeContainer) error{f.readHeld, f.readVolumes, f.readBounds} {
+	for _, read := range []func(*gorm.DB, []ComputeContainer) error{f.readRefused, f.readHeld, f.readVolumes, f.readBounds} {
 		if err := read(db, rows); err != nil {
 			return nil, nil, err
 		}
 	}
 	return f, rows, f.readCards(db, claims)
+}
+
+func (f *passFacts) readRefused(db *gorm.DB, rows []ComputeContainer) error {
+	users := map[uint]bool{}
+	for _, r := range rows {
+		users[r.UserID] = true
+	}
+	return inChunks(slices.Sorted(maps.Keys(users)), func(chunk []uint) error {
+		var owners []User
+		err := acrossTenants(db).db.Select(accountStateColumns).Where("id IN ?", chunk).Find(&owners).Error
+		for i := range owners {
+			f.refused[owners[i].ID] = AccountRefusal(&owners[i], AccountUseAPIKey, time.Now().UTC())
+		}
+		return err
+	})
 }
 
 func (f *passFacts) readHeld(db *gorm.DB, rows []ComputeContainer) error {
@@ -109,7 +131,7 @@ func (f *passFacts) readHeld(db *gorm.DB, rows []ComputeContainer) error {
 		var owned []ComputeContainer
 		// The tenants are named for the index over (tenant, owner).
 		err := acrossTenants(db).db.Select("id", "user_id").
-			Where("tenant_id IN ? AND user_id IN ?", slices.Sorted(maps.Keys(tenants)), chunk).Find(&owned).Error
+			Where("tenant_id IN ? AND user_id IN ? AND set_module = ''", slices.Sorted(maps.Keys(tenants)), chunk).Find(&owned).Error
 		for _, w := range owned {
 			f.owner[w.ID] = w.UserID
 			ids = append(ids, w.ID)
@@ -175,7 +197,8 @@ func (f *passFacts) readBounds(db *gorm.DB, rows []ComputeContainer) error {
 	})
 }
 
-// readCards reads the free cards of every candidate of the pass.
+// readCards reads which candidates of the pass are there, their free cards and
+// the memory given there.
 func (f *passFacts) readCards(db *gorm.DB, claims map[string]ccrow.Claim) error {
 	nodes := map[uint]bool{}
 	least := 0
@@ -189,11 +212,25 @@ func (f *passFacts) readCards(db *gorm.DB, claims map[string]ccrow.Claim) error 
 		}
 	}
 	return inChunks(slices.Sorted(maps.Keys(nodes)), func(chunk []uint) error {
+		var there []uint
+		if err := db.Model(&Node{}).Where("id IN ?", chunk).Pluck("id", &there).Error; err != nil {
+			return err
+		}
+		for _, id := range there {
+			f.nodes[id] = true
+		}
 		found, err := freeCards(db, chunk, "", least) // a waiting compute container holds none
+		if err != nil {
+			return err
+		}
 		maps.Copy(f.free, found)
+		given, err := memoryGiven(db, onNodes(chunk), "") // nor any memory
+		maps.Copy(f.memory, given)
 		return err
 	})
 }
+
+func (f *passFacts) refusesOwner(row *ComputeContainer) error { return f.refused[row.UserID] }
 
 func (f *passFacts) used(row *ComputeContainer) (int, error) {
 	return f.held[row.UserID] - f.heldBy[row.ID], nil
@@ -235,6 +272,7 @@ func (c passCards) on(node uint) ([]ccrow.Card, bool, error) {
 }
 
 func (c passCards) exists(node uint) (bool, error) {
-	_, ok := c.f.free[node]
-	return ok, nil
+	return c.f.nodes[node], nil
 }
+
+func (c passCards) memoryGiven(node uint) (int64, error) { return c.f.memory[node], nil }

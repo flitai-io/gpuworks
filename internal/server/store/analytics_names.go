@@ -99,6 +99,19 @@ func (s *Store) UserNamesAcrossTenants(ids []uint) (map[uint]string, error) {
 	return out, nil
 }
 
+// TenantNames names the tenants of ids.
+func (s *Store) TenantNames(ids []TenantID) (map[TenantID]string, error) {
+	var tenants []Tenant
+	if err := s.reader().Select("ID", "Name").Where("id IN ?", ids).Find(&tenants).Error; err != nil {
+		return nil, err
+	}
+	out := make(map[TenantID]string, len(tenants))
+	for _, t := range tenants {
+		out[t.ID] = t.Name
+	}
+	return out, nil
+}
+
 // InventoryCard is a card the inventory holds now, with its node's identity.
 type InventoryCard struct {
 	NodeUUID string

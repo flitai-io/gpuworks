@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -30,8 +31,8 @@ func TestAHeldNodeKeepsItsWorkWhileItsReplicaMayRecoverInPlace(t *testing.T) {
 	holder := &fakeHolder{}
 	mod := &fakeModule{name: "fake", holder: holder}
 	e := testenv.NewWithExtensions(t, app.Extensions{Modules: []app.Module{mod}}, nil)
-	e.SetControllerRetryPolicy(20*time.Second, 2)
-	agent := e.AddNode("recover-work", testenv.WithGPUs(2, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"))
+	e.SetControllerRetryPolicy(12*time.Second, 2)
+	agent := e.AddNode("recover-work", testenv.WithGPUs(2, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"), testenv.WithCadence(agentapp.Cadence{Liveness: 500 * time.Millisecond}))
 	e.WaitNodeOnline(t, "recover-work")
 	e.WaitNodeGPUs(t, "recover-work", 2)
 	nodes, err := e.Store().ListNodes()

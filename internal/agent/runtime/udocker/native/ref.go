@@ -71,11 +71,14 @@ func ParseRef(image string) Ref {
 // dockerHubHosts are the names Docker treats as Docker Hub.
 var dockerHubHosts = map[string]bool{DockerHub: true, "docker.io": true, "index.docker.io": true}
 
+// OnDockerHub reports whether r names an image of Docker Hub.
+func (r Ref) OnDockerHub() bool { return dockerHubHosts[r.Registry] }
+
 // FullName is the reference in Docker's fully qualified form
 // (docker.io/library/alpine:3.20), which containerd image stores require.
 func (r Ref) FullName() string {
 	host, remote := r.Registry, r.Remote
-	if dockerHubHosts[host] {
+	if r.OnDockerHub() {
 		host = "docker.io"
 		if !strings.Contains(remote, "/") {
 			remote = "library/" + remote

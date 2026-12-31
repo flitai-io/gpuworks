@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strconv"
 	"strings"
@@ -36,9 +37,39 @@ type ContainerStarter interface {
 }
 
 // Committer commits a container (running or stopped) to image ref, pausing
-// a running one while it does when pause is set.
+// a running one while it does when pause is set. The new image starts what the
+// container's image starts (ImageCommandChanges), not what the container was
+// started with, which is the platform's init.
 type Committer interface {
 	Commit(ctx context.Context, id, ref string, pause bool) error
+}
+
+// ImageCommandChanges are the options of a commit that give the new image the
+// entrypoint and command of config, the JSON of an image's configuration as
+// docker and nerdctl print it. The container of an image without an entrypoint
+// must have none: docker keeps the container's where a change asks for none. It
+// does so for the command too, so an image that runs nothing gets a shell.
+func ImageCommandChanges(config string) ([]string, error) {
+	var image struct{ Entrypoint, Cmd []string }
+	if err := json.Unmarshal([]byte(config), &image); err != nil {
+		return nil, fmt.Errorf("read the image's configuration: %w", err)
+	}
+	command := append([]string{}, image.Cmd...) // [], never null
+	var out []string
+	if len(image.Entrypoint) > 0 {
+		entrypoint, err := json.Marshal(image.Entrypoint)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, "--change", "ENTRYPOINT "+string(entrypoint))
+	} else if len(command) == 0 {
+		command = []string{"/bin/sh"}
+	}
+	cmd, err := json.Marshal(command)
+	if err != nil {
+		return nil, err
+	}
+	return append(out, "--change", "CMD "+string(cmd)), nil
 }
 
 // InitPIDer names the init process of a running container as the host numbers
@@ -47,10 +78,11 @@ type InitPIDer interface {
 	InitPID(ctx context.Context, id string) (int, error)
 }
 
-// CNINetworker is a NetworkCommander whose networks are CNI configurations in
-// CNIConfigDir that its CLI cannot set up fully.
+// CNINetworker is a NetworkCommander whose networks are CNI configurations its
+// CLI cannot set up fully. CNIConfigFile is the file that configures a network
+// that exists.
 type CNINetworker interface {
-	CNIConfigDir() string
+	CNIConfigFile(ctx context.Context, network string) (string, error)
 }
 
 // NetworkCommander is the command, with the options that select the runtime's

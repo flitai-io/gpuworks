@@ -54,6 +54,7 @@ export default function GpuTable({ rows, group }: { rows: GpuRow[]; group: GpuGr
           {r.deployments.map((d) => (
             <div key={d.name}>{d.name}{r.cardCount > 1 && <span className="text-label text-fg-muted"> × {d.cards}</span>}</div>
           ))}
+          {r.computeContainers > 0 && <div>{t("names.computeContainers")}{r.cardCount > 1 && <span className="text-label text-fg-muted"> × {r.computeContainers}</span>}</div>}
           {r.unassigned > 0 && <div><span className="text-fg-muted">{t("gpus.table.unassigned")}{r.cardCount > 1 ? ` × ${r.unassigned}` : ""}</span></div>}
         </div>
       ),

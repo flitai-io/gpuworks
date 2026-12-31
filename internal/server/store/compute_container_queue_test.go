@@ -68,3 +68,79 @@ func TestClaimableAnswersAsTheClaimsWould(t *testing.T) {
 	claims = map[string]ccrow.Claim{late.ID: both, "cc-000000000000": both}
 	check("an unknown id and a free node", late.ID)
 }
+
+// Requests of one person keep no more free cards from others than that person
+// could have at once; the rest still take what is free in their turn.
+func TestWaitersKeepNoMoreThanTheirOwnersQuota(t *testing.T) {
+	f := newWSFixture(t, 2, 2, 2)
+	ten := f.tenant(DefaultTenantID)
+	taken := []ccrow.ComputeContainer{}
+	for i, n := range f.nodes {
+		taken = append(taken, f.create(t, f.bob, "taken-"+string(rune('a'+i)), f.claim(2, n)))
+	}
+	limited := func(n *Node) ccrow.Claim {
+		c := f.claim(2, n)
+		c.Quota = ccrow.Quota{MaxCards: 2}
+		return c
+	}
+	first := f.create(t, f.alice, "first", f.waiting(limited(f.nodes[0])))
+	second := f.create(t, f.alice, "second", f.waiting(limited(f.nodes[1])))
+	free := func(i int) {
+		t.Helper()
+		if _, err := ten.StopComputeContainer(taken[i].ID, "", ""); err != nil {
+			t.Fatal(err)
+		}
+		f.apply(t, reportOf(f.get(t, taken[i].ID), proto.ComputeContainerStopped))
+	}
+	// second keeps nothing, so a pass has nothing to do for it, and what came
+	// free on its node is there for a new request.
+	claims := map[string]ccrow.Claim{first.ID: limited(f.nodes[0]), second.ID: limited(f.nodes[1])}
+	if got, err := f.s.ClaimableComputeContainersAcrossTenants(claims); err != nil || len(got) != 0 {
+		t.Fatalf("claimable while all is taken = %v, %v", got, err)
+	}
+	free(1)
+	if got := f.create(t, f.bob, "new", f.claim(1, f.nodes[1])); len(got.Held) != 1 {
+		t.Fatalf("a node kept beyond the quota: %+v", got)
+	}
+	free(0)
+	var busy *ccrow.BusyError
+	if _, err := ten.CreateComputeContainer(ccrow.ComputeContainer{UserID: f.bob, Name: "barges", Image: "example.com/base:1"}, nil, f.claim(2, f.nodes[0])); !errors.As(err, &busy) {
+		t.Fatalf("the first request keeps its node: %v", err)
+	}
+	// Cards free for it are its own to take, before the first even.
+	free(2)
+	if got, err := ten.ClaimWaitingComputeContainer(second.ID, limited(f.nodes[2])); err != nil || len(got.Held) != 2 {
+		t.Fatalf("the second request = %+v, %v", got, err)
+	}
+}
+
+func TestADisabledOwnersRequestGetsNothing(t *testing.T) {
+	f := newWSFixture(t, 1)
+	ten := f.tenant(DefaultTenantID)
+	holder := f.create(t, f.bob, "holder", f.claim(1, f.nodes[0]))
+	waiter := f.create(t, f.alice, "waiter", f.waiting(f.claim(1, f.nodes[0])))
+	by := SystemAudit(AuditSourceSeed, "tests.prepare")
+	if _, err := f.s.DisableUser(by, f.alice); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ten.StopComputeContainer(holder.ID, "", ""); err != nil {
+		t.Fatal(err)
+	}
+	f.apply(t, reportOf(holder, proto.ComputeContainerStopped))
+	claims := map[string]ccrow.Claim{waiter.ID: f.claim(1, f.nodes[0])}
+	if got, err := f.s.ClaimableComputeContainersAcrossTenants(claims); err != nil || !got[waiter.ID] {
+		t.Fatalf("it has a node to give up: %v, %v", got, err)
+	}
+	if _, err := ten.ClaimWaitingComputeContainer(waiter.ID, claims[waiter.ID]); !errors.Is(err, ErrUserDisabled) {
+		t.Fatalf("claim = %v", err)
+	}
+	if got, err := f.s.ClaimableComputeContainersAcrossTenants(claims); err != nil || len(got) != 0 {
+		t.Fatalf("and is left alone then: %v, %v", got, err)
+	}
+	if _, err := f.s.EnableUser(by, f.alice); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ten.ClaimWaitingComputeContainer(waiter.ID, claims[waiter.ID]); err != nil || len(got.Held) != 1 {
+		t.Fatalf("enabled again = %+v, %v", got, err)
+	}
+}

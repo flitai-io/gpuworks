@@ -2,6 +2,7 @@ package selfinstall
 
 import (
 	"archive/tar"
+	"bufio"
 	"compress/gzip"
 	"context"
 	"errors"
@@ -195,7 +196,15 @@ func (i *Installer) writeBackupEntries(path string, at time.Time, entries []back
 		tmp.Close()
 		return err
 	}
-	gz := gzip.NewWriter(tmp)
+	// Upgrade snapshots run inside the service-stop window; BestSpeed with a
+	// 256 KiB output buffer cuts compression latency on ~100 MiB binaries
+	// while keeping standard tar.gz archives readable by any tar/gzip tool.
+	bw := bufio.NewWriterSize(tmp, 256<<10)
+	gz, err := gzip.NewWriterLevel(bw, gzip.BestSpeed)
+	if err != nil {
+		tmp.Close()
+		return err
+	}
 	writer := tar.NewWriter(gz)
 	for _, entry := range entries {
 		if err := addToArchive(writer, entry, at); err != nil {
@@ -211,6 +220,10 @@ func (i *Installer) writeBackupEntries(path string, at time.Time, entries []back
 		return err
 	}
 	if err := gz.Close(); err != nil {
+		tmp.Close()
+		return err
+	}
+	if err := bw.Flush(); err != nil {
 		tmp.Close()
 		return err
 	}

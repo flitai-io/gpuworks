@@ -9,6 +9,8 @@ import (
 	"errors"
 	"io"
 	"net"
+	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -34,9 +36,11 @@ func (node) PushToNode(string, proto.StateUpdate) error { return nil }
 func (node) CallNode(context.Context, string, string, any) (json.RawMessage, error) {
 	return nil, errors.New("not expected")
 }
-func (node) ImagePullPlan(uint, string) ([]proto.ImagePullCandidate, error) { return nil, nil }
+func (node) ImagePullPlan(uint, string, []string) ([]proto.ImagePullCandidate, error) {
+	return nil, nil
+}
 func (node) OpenComputeContainerTunnel(_ context.Context, nodeUUID, id string, port int) (net.Conn, error) {
-	if nodeUUID != "node-uuid" || !proto.ValidComputeContainerID(id) || port != 22 {
+	if nodeUUID != "node-uuid" || !proto.ValidComputeContainerID(id) || port != proto.ComputeContainerSSHPort {
 		return nil, errors.New("wrong target")
 	}
 	near, far := net.Pipe()
@@ -77,14 +81,14 @@ func newSite(t *testing.T) *site {
 	s.alice = s.account(t, "alice", "user")
 	s.cc, err = s.writes().CreateComputeContainer(
 		ccrow.ComputeContainer{UserID: s.alice, Name: "dev", Image: "ubuntu:24.04"}, nil,
-		ccrow.Claim{Candidates: []ccrow.Candidate{{NodeID: n.ID, CPUMillis: 1000, MemoryBytes: 1 << 30, ShmBytes: 1 << 26}}})
+		ccrow.Claim{Candidates: []ccrow.Candidate{{NodeID: n.ID, CPUMillis: 1000, MemoryBytes: 1 << 30, ShmBytes: 1 << 26, NodeMemoryBytes: 1 << 40}}})
 	if err != nil {
 		t.Fatal(err)
 	}
 	s.container = s.cc.ID
 	s.report(t, proto.ComputeContainerRunning)
 	svc := computecontainer.New(computecontainer.Config{Store: st, InTenant: computecontainer.InTenant(st.InTenant), Nodes: node{}, Metrics: noMetrics{},
-		ServerPorts: func() []int { return nil }})
+		ServerPorts: func() []int { return nil }, HostKey: func(string) (string, error) { return "", nil }})
 	key, err := HostKey("master")
 	if err != nil {
 		t.Fatal(err)
@@ -130,9 +134,32 @@ func (s *site) account(t *testing.T, name, role string) uint {
 	return u.ID
 }
 
-// login registers a new key with the accounts and returns it.
+// login registers a new key with the accounts, each of which gives it to the
+// container, and returns it.
 func (s *site) login(t *testing.T, users ...uint) ssh.Signer {
 	t.Helper()
+	signer, ids := s.register(t, users...)
+	cc, err := s.st.GetComputeContainerAcrossTenants(s.container)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i, user := range users {
+		own := ids[i : i+1 : i+1]
+		for _, k := range cc.Keys {
+			if k.UserID == user {
+				own = append(own, k.ID)
+			}
+		}
+		if _, err := s.writes().SetComputeContainerSSHKeys(s.container, user, own); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return signer
+}
+
+func (s *site) register(t *testing.T, users ...uint) (ssh.Signer, []uint) {
+	t.Helper()
+	var ids []uint
 	_, private, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -147,11 +174,13 @@ func (s *site) login(t *testing.T, users ...uint) ssh.Signer {
 			t.Fatal(err)
 		}
 		key.UserID, key.Name = user, "k"
-		if _, err := s.writes().AddSSHKey(key); err != nil {
+		added, err := s.writes().AddSSHKey(key)
+		if err != nil {
 			t.Fatal(err)
 		}
+		ids = append(ids, added.ID)
 	}
-	return signer
+	return signer, ids
 }
 
 func (s *site) dial(key ssh.Signer) (*ssh.Client, error) {
@@ -173,12 +202,17 @@ func TestSSHReachesAContainerForItsOwnerAndAdministrators(t *testing.T) {
 	t.Parallel()
 	s := newSite(t)
 	other, admin := s.account(t, "bob", "user"), s.account(t, "root", auth.RoleAdmin)
+	spare, _ := s.register(t, s.alice)
+	admins, _ := s.register(t, admin)
+	// The gateway tells the owner, who may know, why the key does not do.
 	for name, tc := range map[string]struct {
 		key  ssh.Signer
 		want string // part of the refusal, "" for none
 	}{
 		"owner":                       {s.login(t, s.alice), ""},
 		"administrator":               {s.login(t, admin), ""},
+		"the owner's other key":       {spare, sshgateway.ErrKeyNotGiven.Error()},
+		"an administrator's unadded":  {admins, sshgateway.ErrKeyNotGiven.Error()},
 		"another account":             {s.login(t, other), sshgateway.ErrDenied.Error()},
 		"a key shared with the owner": {s.login(t, other, s.alice), ""},
 		"an unregistered key":         {s.login(t), "unable to authenticate"},
@@ -228,10 +262,32 @@ func TestDisablingAnAccountCutsItsSSHSession(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.g.Recheck()
-	ended := make(chan error, 1)
-	go func() { _, err := conn.Read(make([]byte, 1)); ended <- err }()
+	ended(t, conn)
+}
+
+// Taking the key from the container ends the session it has open.
+func TestTakingAKeyBackCutsItsSSHSession(t *testing.T) {
+	t.Parallel()
+	s := newSite(t)
+	conn, done, err := s.reach(s.login(t, s.alice))
+	defer done()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.writes().SetComputeContainerSSHKeys(s.container, s.alice, nil); err != nil {
+		t.Fatal(err)
+	}
+	s.g.Recheck()
+	ended(t, conn)
+}
+
+// ended waits for the other end to close conn.
+func ended(t *testing.T, conn net.Conn) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { _, err := conn.Read(make([]byte, 1)); done <- err }()
 	select {
-	case err := <-ended:
+	case err := <-done:
 		if err == nil {
 			t.Fatal("the session went on")
 		}
@@ -247,7 +303,7 @@ func TestASharedKeyActsForTheOwner(t *testing.T) {
 	s := newSite(t)
 	root := s.account(t, "root", auth.RoleAdmin)
 	key := s.login(t, root, s.alice)
-	svc := computecontainer.New(computecontainer.Config{Store: s.st, InTenant: computecontainer.InTenant(s.st.InTenant), Nodes: node{}, Metrics: noMetrics{}, ServerPorts: func() []int { return nil }})
+	svc := computecontainer.New(computecontainer.Config{Store: s.st, InTenant: computecontainer.InTenant(s.st.InTenant), Nodes: node{}, Metrics: noMetrics{}, ServerPorts: func() []int { return nil }, HostKey: func(string) (string, error) { return "", nil }})
 	grant, err := SSHAccess{Containers: svc, Accounts: s.st}.Authorize(t.Context(), sshkeys.Fingerprint(key.PublicKey()), s.container)
 	if err != nil || grant.UserID != s.alice {
 		t.Fatalf("grant = %+v, %v, want alice", grant, err)
@@ -264,5 +320,54 @@ func TestHostKeyFollowsTheMasterSecret(t *testing.T) {
 	}
 	if !bytes.Equal(of("a"), of("a")) || bytes.Equal(of("a"), of("b")) {
 		t.Fatal("the host key is not a function of the master secret")
+	}
+}
+
+// A container's own host key is one the server in it can read, the same every
+// time, and nobody else's.
+func TestAContainerKeepsItsHostKey(t *testing.T) {
+	of := func(master, id string) string {
+		key, err := ContainerHostKey(master, id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := ssh.ParsePrivateKey([]byte(key)); err != nil {
+			t.Fatal(err)
+		}
+		return key
+	}
+	key := of("a", "cc-1")
+	if key != of("a", "cc-1") || key == of("a", "cc-2") || key == of("b", "cc-1") {
+		t.Fatal("the host key is not a function of the master secret and the container")
+	}
+}
+
+// The members of a set log in to each other with OpenSSH's client, which reads
+// fewer formats than the library does.
+func TestOpenSSHReadsAContainersKey(t *testing.T) {
+	keygen, err := exec.LookPath("ssh-keygen")
+	if err != nil {
+		if os.Getenv("GPUWORKS_TEST_STRICT") == "1" {
+			t.Fatal(err)
+		}
+		t.Skip("needs ssh-keygen")
+	}
+	for _, id := range []string{"cc-1", "set cg-0f3a9c21d7be"} {
+		key, err := ContainerHostKey("master", id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		signer, err := ssh.ParsePrivateKey([]byte(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		file := filepath.Join(t.TempDir(), "key")
+		if err := os.WriteFile(file, []byte(key), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		out, err := exec.Command(keygen, "-y", "-P", "", "-f", file).CombinedOutput()
+		if want := strings.TrimSpace(string(ssh.MarshalAuthorizedKey(signer.PublicKey()))); err != nil || strings.TrimSpace(string(out)) != want {
+			t.Errorf("ssh-keygen: %s (%v), want %s", out, err, want)
+		}
 	}
 }

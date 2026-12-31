@@ -84,8 +84,8 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if strings.Join(names, ",") != wantSeries {
 		t.Fatalf("series = %v", names)
 	}
-	if len(versions) != 78 {
-		t.Fatalf("versions = %d, want 78", len(versions))
+	if len(versions) != 79 {
+		t.Fatalf("versions = %d, want 79", len(versions))
 	}
 	if v, ok := versions["rocm10.0-vllm0.33.0-r2"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:6445d0621ea84a3a3c205b2ded4cecf83f3cb68f320af35716326f16c03cdc11" {
 		t.Fatalf("rocm10.0-vllm0.33.0-r2 = %+v (ok=%v), want the pinned manual catalog entry", v, ok)
@@ -95,6 +95,9 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	}
 	if v, ok := versions["cann9.3-910b-vllm0.34.0rc1-r2"]; !ok || v.AutoSelect != "manual" {
 		t.Fatalf("cann9.3-910b-vllm0.34.0rc1-r2 = %+v (ok=%v), want manual catalog entry", v, ok)
+	}
+	if v, ok := versions["cann9.3-910b-vllm0.34.0rc1-r3"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:b54bc4e702b7a14085d94e2f3481f71121b5700923d5ae1d96c65077e8aa4334" {
+		t.Fatalf("cann9.3-910b-vllm0.34.0rc1-r3 = %+v (ok=%v), want pinned manual catalog entry", v, ok)
 	}
 	if v, ok := versions["cann9.3-910b-vllm0.35.0.dev1-r1"]; !ok || v.AutoSelect != "manual" || v.RegistryDigest != "sha256:f1fb0bd533108eff2ad282735fd8c7a63173b2c4bcc93a4206a5dce79d03678f" {
 		t.Fatalf("cann9.3-910b-vllm0.35.0.dev1-r1 = %+v (ok=%v), want pinned manual catalog entry", v, ok)
@@ -114,12 +117,7 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 		}
 	}
 	for name, version := range versions {
-		dgpu := version.Capabilities.DGPU
-		if name == "cann9.2-910b-vllm0.32.0rc1-r1" {
-			if dgpu == nil || *dgpu {
-				t.Errorf("%s: want explicit capabilities.dgpu=false", name)
-			}
-		} else if dgpu != nil {
+		if version.Capabilities.DGPU != nil {
 			t.Errorf("%s: want capabilities.dgpu absent", name)
 		}
 	}
@@ -611,6 +609,19 @@ func TestGenerateRejectsRevisionOutsideTheGrammar(t *testing.T) {
 		if _, err := generate([]byte(input), options{Date: "2026-11-24"}); err == nil || !strings.Contains(err.Error(), "is not r<number>") {
 			t.Errorf("revision %q: generate = %v", revision, err)
 		}
+	}
+}
+
+// ALDRISE runners stay out of the catalog, so only the grammar names them.
+func TestAldriseRunnerTagIsACallableServer(t *testing.T) {
+	match := releaseTagPattern.FindStringSubmatch("cuda13.0-aldrise8.3.2-r1")
+	if match == nil {
+		t.Fatal("cuda13.0-aldrise8.3.2-r1 is outside the runner tag grammar")
+	}
+	engine := match[releaseTagPattern.SubexpIndex("engine")]
+	version := match[releaseTagPattern.SubexpIndex("engver")]
+	if engine != "aldrise" || version != "8.3.2" || catalogEngine(engine) != "callable" {
+		t.Fatalf("engine %q version %q catalog engine %q", engine, version, catalogEngine(engine))
 	}
 }
 

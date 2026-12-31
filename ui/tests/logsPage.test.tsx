@@ -56,7 +56,6 @@ let failContext = false;
 const { MemoryRouter } = await import("react-router-dom");
 const { cleanup, render, screen, fireEvent, waitFor } = await import("@testing-library/react");
 const nodeCalls: string[] = [];
-const { logColors } = await import("../src/theme/terminalTheme");
 const { default: userEvent } = await import("@testing-library/user-event");
 const instanceCalls: string[] = [];
 const fleetInstances = [
@@ -150,10 +149,8 @@ test("log console: chips combine, results color and highlight, filters reach the
 	assert.match(rows[0].textContent!, /6f9a1c2d/);
 	assert.ok(!rows[0].textContent!.includes("6f9a1c2daaaabbbb"), "full UUID must not be shown raw");
 	assert.equal(screen.getAllByTestId("log-level")[0].textContent, "error");
-  const swatch = document.createElement("span");
-  swatch.style.color = logColors.error;
-  assert.equal(levelColor("fatal"), logColors.error);
-  assert.equal(screen.getAllByTestId("log-level")[0].style.color, swatch.style.color);
+	assert.equal(levelColor("fatal"), "var(--fg-danger)");
+	assert.equal(screen.getAllByTestId("log-level")[0].style.color, "var(--fg-danger)");
 	// The default head search: instance source, newest-first page request.
 	const head = searchCalls[0];
 	assert.ok(head.includes("source=instance"), `expected instance source: ${head}`);
@@ -586,11 +583,19 @@ test("context window adjusts line count via preset and number input, closes, and
   await user.paste("1001");
   assert.ok(screen.getByText(/上下文 ±15 行/));
   assert.equal(contextCalls.length, count);
-  const swatch = document.createElement("span");
-  swatch.style.background = logColors.background;
-  for (const surface of [screen.getByTestId("log-rows"), screen.getByText("loading model weights").closest(".dark")]) {
-    assert.equal((surface as HTMLElement).style.background, swatch.style.background);
+  // Search results and context rows follow the console theme instead of a forced dark surface,
+  // and the context panel expands inline directly below the clicked row rather than above the list.
+  const rowsContainer = screen.getByTestId("log-rows");
+  const contextPanel = screen.getByTestId("log-context-panel");
+  const activeRow = screen.getByTestId("log-row");
+  assert.equal(rowsContainer.contains(contextPanel), true);
+  assert.equal(activeRow.nextElementSibling, contextPanel);
+  assert.equal(screen.getByTestId("context-button").getAttribute("aria-expanded"), "true");
+  for (const surface of [rowsContainer, screen.getByTestId("log-context-rows")]) {
+    assert.equal(surface.classList.contains("dark"), false);
+    assert.equal(surface.style.background, "");
   }
+  assert.equal(screen.queryByRole("heading", { name: i18n.t("search.title") }), null);
   // Close button dismisses the context panel.
   await user.click(screen.getByRole("button", { name: i18n.t("search.contextClose") }));
   assert.equal(screen.queryByText(/上下文 ±15 行/) === null, true);

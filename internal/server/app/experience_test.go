@@ -124,7 +124,7 @@ func TestSeedHistoryWritesAndRollsUp(t *testing.T) {
 	if rolled, err := st.StatsDayRolled(ctx, yesterday); err != nil || !rolled {
 		t.Fatalf("stats day rolled = %v, %v", rolled, err)
 	}
-	if rolled, err := st.UsageDayRolled(ctx, yesterday); err != nil || !rolled {
+	if rolled, err := st.UsageDayRolled(ctx, yesterday, ops.Location()); err != nil || !rolled {
 		t.Fatalf("usage day rolled = %v, %v", rolled, err)
 	}
 	if err := a.SeedHistory(ctx, History{Requests: h.Requests}); err == nil {

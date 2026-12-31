@@ -9,7 +9,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
-	"sync/atomic"
+	"sync"
 	"testing"
 	"time"
 
@@ -88,25 +88,22 @@ func testBatchUploadRefusalSurvivesAnUnfinishedUpload(t *testing.T, application 
 // that stop or keep sending beyond that allowance cannot hold the handler.
 func testBatchUploadRefusalBoundsStalledCancelledAndOversizedBodies(t *testing.T, application *App) {
 	t.Helper()
-	// Each case watches its own upload's handler. The signal never blocks
-	// the handler: a case that failed before it read the signal must not hold
-	// the next case's upload (or srv.Close) until the test times out.
-	var current atomic.Pointer[chan struct{}]
+	// Each case watches its own upload's handler, which it names in a header.
+	// The signal never blocks the handler: a case that failed before it read
+	// the signal must not hold srv.Close until the test times out.
+	const caseHeader = "X-Upload-Case"
+	var watched sync.Map
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		upload := r.Method == http.MethodPost && (r.URL.Path == "/api/v1/batches" || r.URL.Path == "/v1/files")
-		var finished *chan struct{}
-		if upload {
-			finished = current.Load()
-		}
 		application.http.Handler.ServeHTTP(w, r)
-		if finished != nil {
+		if finished, ok := watched.Load(r.Header.Get(caseHeader)); ok && upload {
 			select {
-			case *finished <- struct{}{}:
+			case finished.(chan struct{}) <- struct{}{}:
 			default:
 			}
 		}
 	}))
-	defer srv.Close()
+	t.Cleanup(srv.Close)
 	token := login(t, srv.URL)
 	key, err := application.store.InTenant(store.DefaultTenantID).CreateAPIKey(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "bounded-upload-refusal", 0)
 	if err != nil {
@@ -118,8 +115,11 @@ func testBatchUploadRefusalBoundsStalledCancelledAndOversizedBodies(t *testing.T
 	} {
 		for _, mode := range []string{"stalled", "stalled-chunked", "cancelled", "oversized"} {
 			t.Run(tc.path+"/"+mode, func(t *testing.T) {
+				if strings.HasPrefix(mode, "stalled") {
+					t.Parallel() // idle until the server gives up on the body
+				}
 				finished := make(chan struct{}, 1)
-				current.Store(&finished)
+				watched.Store(tc.path+mode, finished)
 				const boundary = "bounded-batch-upload"
 				head := "--" + boundary + "\r\nContent-Disposition: form-data; name=\"file\"; filename=\"bad.jsonl\"\r\n\r\nnot-json\n"
 				conn, err := net.Dial("tcp", strings.TrimPrefix(srv.URL, "http://"))
@@ -135,6 +135,7 @@ func testBatchUploadRefusalBoundsStalledCancelledAndOversizedBodies(t *testing.T
 					body := io.MultiReader(strings.NewReader(head), io.LimitReader(src, 240<<20))
 					req, _ := http.NewRequest(http.MethodPost, srv.URL+tc.path, body)
 					req.ContentLength = -1 // real chunked upload with no declared length
+					req.Header.Set(caseHeader, tc.path+mode)
 					req.Header.Set("Authorization", "Bearer "+tc.token)
 					req.Header.Set("Content-Type", "multipart/form-data; boundary="+boundary)
 					written := make(chan error, 1)
@@ -159,7 +160,7 @@ func testBatchUploadRefusalBoundsStalledCancelledAndOversizedBodies(t *testing.T
 					if mode == "stalled-chunked" {
 						length = "Transfer-Encoding: chunked"
 					}
-					_, err := fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer %s\r\nContent-Type: multipart/form-data; boundary=%s\r\n%s\r\n\r\n", tc.path, tc.token, boundary, length)
+					_, err := fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: localhost\r\nAuthorization: Bearer %s\r\nContent-Type: multipart/form-data; boundary=%s\r\n%s: %s\r\n%s\r\n\r\n", tc.path, tc.token, boundary, caseHeader, tc.path+mode, length)
 					if err != nil {
 						t.Fatal(err)
 					}

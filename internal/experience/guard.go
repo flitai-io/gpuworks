@@ -109,6 +109,7 @@ var openReads = map[string]string{
 	"/api/v1/branding":                            "the console's logo",
 	"/api/v1/platform-tokens":                     "the platform token page",
 	"/api/v1/events":                              "the console's live updates",
+	"/api/v1/ssh-keys":                            "the create dialog of compute containers",
 	"/api/v1/instances/{uuid}/logs":               "the simulated engines' logs",
 	"/api/v1/inference-templates/export/{digest}": "a template archive built from the environment's own data",
 	"/api/v1/models/{id}/logo":                    "model logos",

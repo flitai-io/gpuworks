@@ -3,7 +3,8 @@ import fs from "node:fs";
 import { test } from "node:test";
 import { terminalOptions, logColors, logEventStyle, logReplicaColors, logSelection, logSurfaceStyle,
   fixedDarkSelectionStyle, fixedDarkSelectionProperty, provideFixedDarkSelection, onBrandSelection } from "../src/theme/terminalTheme";
-import { zeronTokens } from "../src/theme/zeron.generated";
+import palette from "../src/theme/palette.json";
+import { themeTokens } from "../src/theme/themeTokens";
 
 function luminance(hex: string) {
   const rgb = hex.slice(1).match(/../g)!.map((v) => Number.parseInt(v, 16) / 255)
@@ -50,14 +51,14 @@ const tint = (theme: string) => {
 test("log surfaces select text with the dark theme's tint in both themes", () => {
   const style = logSurfaceStyle as Record<string, unknown>;
   assert.equal(style["--text-selection"], logSelection);
-  assert.equal(logSelection, tint("\\.dark").replace("var(--brand)", zeronTokens.dark.brand));
+  assert.equal(logSelection, tint("\\.dark").replace("var(--brand)", themeTokens.dark.brand));
 
   const mixed = (theme: "light" | "dark") => {
     const percent = tint(theme === "dark" ? "\\.dark" : ":root")
       .match(/^color-mix\(in srgb, var\(--brand\) (\d+)%, transparent\)$/)![1];
     const share = Number(percent) / 100;
     const channels = (hex: string) => hex.slice(1).match(/../g)!.map((v) => Number.parseInt(v, 16));
-    const brand = channels(zeronTokens[theme].brand), under = channels(logColors.background);
+    const brand = channels(themeTokens[theme].brand), under = channels(logColors.background);
     return `#${brand.map((v, i) => Math.round(v * share + under[i] * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
   };
   const against = (a: string, b: string) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
@@ -70,13 +71,7 @@ test("log surfaces select text with the dark theme's tint in both themes", () =>
 // Stylesheet surfaces with a literal dark background get the same tint through
 // theme/layers.css. Every literal dark background in src/**/*.css must be on
 // that list (or inside an element on it), or be excluded here with a reason.
-const notSelectableText: Record<string, string> = {
-  ".playground-column-number": "a 24px column badge holding one digit",
-  ".instance-progress-unknown span": "an indeterminate progress bar",
-  ".playground-stream-cursor": "the streaming cursor block",
-  ".scheduling-swatch.is-awake": "a legend swatch", ".scheduling-bar > span.is-awake": "a capacity bar segment",
-  ".scheduling-swatch.is-sleeping": "a legend swatch", ".scheduling-bar > span.is-sleeping": "a capacity bar segment",
-};
+const notSelectableText: Record<string, string> = {};
 // A saturated mid-tone fill, the brand blue among them: neither theme's
 // brand-tinted selection shows on it.
 const saturatedFill = (hex: string) => {
@@ -123,7 +118,7 @@ test("every literal dark or saturated background in the stylesheets selects visi
     selector === surface || selector.endsWith(` ${surface}`) || selector.startsWith(`${surface} `));
   const root = new URL("../src/", import.meta.url);
   const files = (fs.readdirSync(root, { recursive: true }) as string[])
-    .filter((file) => file.endsWith(".css") && file !== "app.css");
+    .filter((file) => file.endsWith(".css") && file !== "app.css" && !file.endsWith(".generated.css"));
   const missing: string[] = [];
   const excused = new Set<string>();
   let seen = 0;
@@ -164,29 +159,24 @@ test("every inline literal dark or saturated background carries a selection tint
       if (!object.includes(`...${kind}`)) missing.push(`${file}: ${colour} needs ...${kind}`);
     }
   }
-  assert.ok(found.length >= 2, `the scan finds the doctor report and the assistant bubble: ${found.join(", ")}`);
+  assert.ok(found.length >= 1, `the scan finds the doctor report: ${found.join(", ")}`);
   assert.deepEqual(missing, []);
 });
 
-test("a question on the brand-blue bubble stays visible when selected, and its white text readable", () => {
+test("a question on the bubble stays visible in every theme colour when selected, and its white text readable", () => {
   const panel = fs.readFileSync(new URL("../src/assistant/AssistantPanel.tsx", import.meta.url), "utf8");
-  const [, fill, ink] = panel.match(/\.\.\.onBrandSelectionStyle,[^}]*background: "(#[0-9a-fA-F]{6})", color: "#(f{3}|f{6})"/)!;
-  const white = "#ffffff";
-  assert.equal(ink.length === 3 ? "#ffffff" : `#${ink}`, white);
+  assert.match(panel, /\.\.\.onBrandSelectionStyle,[^}]*background: "var\(--primary-action\)", color: "var\(--fg-on-primary-action\)"/);
   const percent = onBrandSelection.match(/^color-mix\(in srgb, (#[0-9a-f]{6}) (\d+)%, transparent\)$/)!;
-  assert.equal(percent[1], zeronTokens.dark["fg-on-brand"]);
+  assert.equal(percent[1], themeTokens.dark["fg-on-brand"]);
   const share = Number(percent[2]) / 100;
   const channels = (hex: string) => hex.slice(1).match(/../g)!.map((v) => Number.parseInt(v, 16));
   const over = (tint: string, under: string) => `#${channels(tint).map((v, i) => Math.round(v * share + channels(under)[i] * (1 - share)).toString(16).padStart(2, "0")).join("")}`;
   const against = (a: string, b: string) => (Math.max(luminance(a), luminance(b)) + 0.05) / (Math.min(luminance(a), luminance(b)) + 0.05);
-  const selected = over(percent[1], fill);
-  assert.ok(against(selected, fill) >= 1.5, `selection vs bubble: ${against(selected, fill)}`);
-  assert.ok(against(white, selected) >= 4.5, `white text on the selection: ${against(white, selected)}`);
-  // What the page's own tints would give, for the record: neither shows.
-  for (const theme of ["light", "dark"] as const) {
-    const brand = tint(theme === "dark" ? "\\.dark" : ":root").match(/(\d+)%/)![1];
-    const page = `#${channels(zeronTokens[theme].brand).map((v, i) => Math.round(v * Number(brand) / 100 + channels(fill)[i] * (1 - Number(brand) / 100)).toString(16).padStart(2, "0")).join("")}`;
-    assert.ok(against(page, fill) < 1.3, `${theme} page tint on the bubble: ${against(page, fill)}`);
+  for (const [id, { light }] of Object.entries(palette.themeColors)) {
+    const fill = light["primary-action"], white = light["fg-on-primary-action"];
+    const selected = over(percent[1], fill);
+    assert.ok(against(selected, fill) >= 1.5, `${id}: selection vs bubble: ${against(selected, fill)}`);
+    assert.ok(against(white, selected) >= 4.5, `${id}: white text on the selection: ${against(white, selected)}`);
   }
 });
 

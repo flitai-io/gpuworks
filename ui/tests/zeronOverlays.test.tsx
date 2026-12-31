@@ -551,16 +551,54 @@ test("a controlled dialog follows its open prop and renders into an ambient port
   ambient.remove();
 });
 
-test("the sticky footer rule in layers.css still finds a centred dialog's DialogFooter", async () => {
+test("the sticky footer rule in layers.css still finds a centred dialog's DialogFooter and tracks elevated surfaces", async () => {
   const layers = readFileSync(new URL("../src/theme/layers.css", import.meta.url), "utf8").replace(/\/\*[\s\S]*?\*\//g, "");
-  const selector = layers.match(/([^{}]*)\{[^}]*position: sticky;[^}]*\}/)?.[1].trim();
+  const match = layers.match(/([^{}]*)\{([^}]*position: sticky;[^}]*)\}/);
+  const selector = match?.[1].trim();
+  const body = match?.[2] ?? "";
   assert.ok(selector, "layers.css has the sticky footer rule");
+  assert.match(body, /background:\s*var\(--dialog-surface\);/);
+  const rules = [...layers.matchAll(/([^{}]+)\{([^{}]*)\}/g)];
+  const baseSurfaceMatch = rules.find(
+    ([, sel, decls]) => /--dialog-surface:\s*var\(--surface-overlay\)/.test(decls) && sel.includes('data-placement="center"'),
+  );
+  const topSurfaceMatch = rules.find(
+    ([, sel, decls]) => /--dialog-surface:\s*var\(--surface-top\)/.test(decls) && sel.includes(".bg-surface-top"),
+  );
+  assert.ok(baseSurfaceMatch, "layers.css sets --dialog-surface to --surface-overlay for top-level centred dialogs");
+  assert.ok(topSurfaceMatch, "layers.css switches --dialog-surface to --surface-top for nested dialogs");
+  const baseSurfaceSelector = baseSurfaceMatch[1].trim();
+  const topSurfaceSelector = topSurfaceMatch[1].trim();
   for (const className of [undefined, "justify-between", "shrink-0"]) {
-    const { unmount } = render(<Dialog defaultOpen><DialogContent><DialogTitle>Long</DialogTitle><DialogFooter className={className} data-testid="footer"><DialogClose>Save</DialogClose></DialogFooter></DialogContent></Dialog>);
+    const { unmount } = render(<Dialog defaultOpen><DialogContent data-testid="top-dialog"><DialogTitle>Long</DialogTitle><DialogFooter className={className} data-testid="footer"><DialogClose>Save</DialogClose></DialogFooter></DialogContent></Dialog>);
+    const dialog = await screen.findByTestId("top-dialog");
     const footer = await screen.findByTestId("footer");
+    assert.equal(dialog.matches(baseSurfaceSelector), true, "top-level dialog matches base surface rule");
+    assert.equal(dialog.matches(topSurfaceSelector), false, "top-level dialog does not match elevated surface rule");
     assert.equal(footer.matches(selector), true, `footer with ${className ?? "no"} class`);
     unmount();
   }
+  const { unmount } = render(
+    <Dialog defaultOpen>
+      <DialogContent placement="right">
+        <DialogTitle>Outer drawer</DialogTitle>
+        <Dialog defaultOpen>
+          <DialogContent nestedBackdrop data-testid="nested-dialog">
+            <DialogTitle>Nested confirm</DialogTitle>
+            <form>
+              <DialogFooter data-testid="nested-footer"><DialogClose>Stop</DialogClose></DialogFooter>
+            </form>
+          </DialogContent>
+        </Dialog>
+      </DialogContent>
+    </Dialog>,
+  );
+  const nestedDialog = await screen.findByTestId("nested-dialog");
+  const nestedFooter = await screen.findByTestId("nested-footer");
+  assert.equal(nestedDialog.matches(baseSurfaceSelector), true, "nested dialog also matches base dialog selector");
+  assert.equal(nestedDialog.matches(topSurfaceSelector), true, "nested dialog matches elevated surface rule");
+  assert.equal(nestedFooter.matches(selector), true, "nested form dialog footer matches sticky footer rule");
+  unmount();
 });
 
 test("the tooltip wrapping rule in layers.css still matches a Zeron Tooltip popup", async () => {

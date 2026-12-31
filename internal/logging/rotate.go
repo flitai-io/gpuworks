@@ -352,17 +352,11 @@ func newLogger(base *slog.Logger, opts FileOptions) (*slog.Logger, func(), []*qu
 		out = io.MultiWriter(file, stderr)
 		queues = append(queues, stderr)
 	}
-	for _, q := range queues {
-		track(q, true)
-	}
 	// Once the closer has run, a record goes straight to stderr.
 	sink := &queuedOutput{queues: out, fallback: os.Stderr}
 	h := urgentHandler{Handler: slog.NewTextHandler(sink, &slog.HandlerOptions{Level: opts.Level}), queues: queues}
 	return slog.New(h), func() {
 		sink.close()
-		for _, q := range queues {
-			track(q, false)
-		}
 		// One bound for both: they drain side by side.
 		flushed := make(chan bool, 1)
 		go func() { flushed <- stderr == nil || stderr.Close(flushTimeout) }()

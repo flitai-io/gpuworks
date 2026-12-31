@@ -145,7 +145,7 @@ export default function SignalTile({
       </span>
 
       <span className="monitor-signal-tile__spark" data-testid="signal-spark-slot">
-        <Sparkline points={signal.spark} color={colors.primary} />
+        <Sparkline points={signal.spark} color={colors.chartPrimary} />
       </span>
     </button>
   );

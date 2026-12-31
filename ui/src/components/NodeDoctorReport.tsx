@@ -87,7 +87,7 @@ function AcceleratorFinding({ finding }: { finding: DoctorFinding }) {
 const nodeFindingCodes = new Set([
   "DISK_LOW", "RUNTIME_UNAVAILABLE", "RUNTIME_PROVISION_FAILED", "RUNTIME_STATE_UNTRAVERSABLE", "PATH_NOEXEC", "PATH_READ_ONLY", "PATH_EPHEMERAL",
   "ACCELERATOR_PROBE_FAILED", "ACCELERATOR_UNRECOGNIZED", "CUDA_INIT_FAILED", "MULTI_GPU_CHECK_FAILED", "MACOS_UNSUPPORTED", "MACOS_IDLE_SLEEP",
-  "PEER_MEMORY_MISSING", "UCX_NETLINK_HANG",
+  "PEER_MEMORY_MISSING", "UCX_NETLINK_HANG", "DOCKER_SUBNETS_OVERLAP", "LXCFS_HIDES_CPU",
   // Why a check did not run.
   "MOUNT_TABLE_UNREADABLE", "CUDA_CHECK_NOT_PASSED", "CHECK_PREREQUISITE_MISSING", "CHECK_TOOL_FAILED", "CHECK_CANCELLED", "CHECK_BUDGET_EXHAUSTED",
   "CARD_UNADDRESSABLE", "RUNTIME_CHECK_TIMED_OUT",
@@ -154,6 +154,8 @@ function evidenceParams(finding: DoctorFinding) {
     stateDir: evidenceValue(finding, "state_dir"),
     module: evidenceValue(finding, "module"),
     fix: evidenceValue(finding, "fix"),
+    pools: evidenceValue(finding, "pools"),
+    used: evidenceValue(finding, "used"),
   };
 }
 

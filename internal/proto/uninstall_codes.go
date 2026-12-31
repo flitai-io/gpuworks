@@ -1,8 +1,7 @@
 package proto
 
-// Uninstall checklist reason codes for agent.safety.processes when Linux
-// process inventory cannot be established (ADR 0067). Scripts and clients read
-// Code and Params instead of parsing Summary.
+// Uninstall checklist reasons for incomplete process inventories (ADR 0067).
+// Scripts and clients read Code and Params instead of parsing Summary.
 const (
 	// ErrorUninstallAgentProcDirUnreadable: /proc itself could not be listed.
 	ErrorUninstallAgentProcDirUnreadable = "UNINSTALL_AGENT_PROC_DIR_UNREADABLE"
@@ -17,9 +16,12 @@ const (
 	// ErrorUninstallAgentExecutableUnavailable: the running uninstall binary's
 	// own executable path could not be resolved.
 	ErrorUninstallAgentExecutableUnavailable = "UNINSTALL_AGENT_EXECUTABLE_UNAVAILABLE"
+	// ErrorUninstallGPUProcessListPartial: the vendor could not establish
+	// a complete list, even if it returned some compute processes.
+	ErrorUninstallGPUProcessListPartial = "UNINSTALL_GPU_PROCESS_LIST_PARTIAL"
 )
 
-// UninstallAgentProcessCodes lists the agent.safety.processes reason codes
+// UninstallAgentProcessCodes lists the agent process inventory reason codes
 // with the param names each item carries, for the check that clients carry
 // en/zh text matching those params.
 func UninstallAgentProcessCodes() map[string][]string {
@@ -28,5 +30,6 @@ func UninstallAgentProcessCodes() map[string][]string {
 		ErrorUninstallAgentProcessCmdlineUnreadable: {"pid"},
 		ErrorUninstallAgentProcessExeUnreadable:     {"pid"},
 		ErrorUninstallAgentExecutableUnavailable:    nil,
+		ErrorUninstallGPUProcessListPartial:         nil,
 	}
 }

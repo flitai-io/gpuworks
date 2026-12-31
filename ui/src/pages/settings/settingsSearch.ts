@@ -21,11 +21,11 @@ export interface SettingsCard {
 export const SHOW_TEMPLATE_REPOSITORY_SETTINGS = false;
 
 export const SETTINGS_CARDS: readonly SettingsCard[] = [
-  { anchor: "branding", category: "general", titleKey: "branding.title", termKeys: ["branding.logo", "branding.productName", "branding.consoleTitle", "branding.loginDescription"] },
+  { anchor: "branding", category: "general", titleKey: "branding.title", termKeys: ["branding.logo", "branding.themeMode", "branding.themeColor", "branding.consoleTitle", "branding.productName", "branding.loginDescription"] },
   { anchor: "experience", category: "general", titleKey: "experience.title", termKeys: ["experience.reset", "experience.changePassword"] },
   { anchor: "access-address", category: "access", titleKey: "accessAddress.title", termKeys: ["accessAddress.url", "accessAddress.check", "accessAddress.convergence"] },
   { anchor: "listen", category: "access", titleKey: "listen.title", termKeys: ["listen.console", "listen.agent", "listen.gateway"] },
-  { anchor: "security", category: "access", titleKey: "security.title", termKeys: ["security.previewNetwork", "security.inferenceOpenAccess"] },
+  { anchor: "security", category: "access", titleKey: "security.title", termKeys: ["security.previewNetwork", "security.inferenceOpenAccess", "security.containerHostAccess"] },
   { anchor: "outbound-policy", category: "access", titleKey: "outboundPolicy.title", termKeys: ["outboundPolicy.restrict", "outboundPolicy.hosts"] },
   { anchor: "terminal", category: "access", titleKey: "terminal.title", termKeys: ["terminal.enabled", "terminal.idle", "terminal.nodeLimit", "terminal.globalLimit"] },
   { anchor: "ssh-key", category: "access", titleKey: "sshKey.title", termKeys: ["sshKey.publicKey", "sshKey.fingerprint", "sshKey.authorizeCommand"] },
@@ -35,6 +35,15 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
   { anchor: "deployment", category: "inference", titleKey: "deployment.title", termKeys: ["deployment.startTimeout", "deployment.foreignHeadroom"] },
   { anchor: "request-priority", category: "inference", titleKey: "priority.title", termKeys: ["priority.class"] },
   { anchor: "orphan-cleanup", category: "inference", titleKey: "orphanCleanup.title", termKeys: ["orphanCleanup.enabled"] },
+  { anchor: "compute-container-nodes", category: "compute-containers", titleKey: "computeContainers.nodes.title", termKeys: ["computeContainers.nodes.maxGpus", "computeContainers.nodes.maxContainers"] },
+  { anchor: "compute-container-privileged", category: "compute-containers", titleKey: "computeContainers.privileged.title", termKeys: ["computeContainers.privileged.open"] },
+  { anchor: "compute-container-entry", category: "compute-containers", titleKey: "computeContainers.entry.title", termKeys: ["computeContainers.entry.ssh", "computeContainers.entry.http"] },
+  { anchor: "compute-container-size", category: "compute-containers", titleKey: "computeContainers.size.title", termKeys: ["computeContainers.size.cpuPerGpu", "computeContainers.size.minMemory", "computeContainers.size.maxPercent"] },
+  { anchor: "compute-container-network", category: "compute-containers", titleKey: "computeContainers.network.title", termKeys: ["computeContainers.network.allow", "computeContainers.network.deny", "computeContainers.network.publicPorts"] },
+  { anchor: "compute-container-env", category: "compute-containers", titleKey: "computeContainers.env.title", termKeys: [] },
+  { anchor: "compute-container-keeping", category: "compute-containers", titleKey: "computeContainers.keeping.title", termKeys: ["computeContainers.keeping.idle", "computeContainers.keeping.wait", "computeContainers.keeping.trash", "computeContainers.keeping.volumeLimit"] },
+  { anchor: "compute-container-repository", category: "compute-containers", titleKey: "computeContainers.repository.title", termKeys: ["computeContainers.repository.address"] },
+  { anchor: "compute-container-shared", category: "compute-containers", titleKey: "computeContainers.shared.title", termKeys: [] },
   { anchor: "pull-rules", category: "pull", tab: "pull-rules", titleKey: "pull.tabs.rules", termKeys: ["pull.fields.match", "pull.fields.endpoints"] },
   { anchor: "pull-proxies", category: "pull", tab: "pull-proxies", titleKey: "pull.tabs.proxies", termKeys: ["pull.fields.http_proxy", "pull.fields.https_proxy", "pull.fields.no_proxy"] },
   { anchor: "pull-credentials", category: "pull", tab: "pull-credentials", titleKey: "pull.tabs.credentials", termKeys: ["pull.fields.host", "pull.fields.username"] },
@@ -44,8 +53,9 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
   { anchor: "sync-groups", category: "sync", titleKey: "pull.tabs.groups", termKeys: ["pull.fields.name", "pull.fields.rate_limit"] },
   { anchor: "updates", category: "updates", titleKey: "updates.title", termKeys: ["updates.check", "updates.server", "updates.images", "updates.templates", "usageReport.title"] },
   { anchor: "data-retention", category: "data", titleKey: "dataRetention.title", termKeys: ["dataRetention.groups.metrics.title", "dataRetention.groups.logs.title", "dataRetention.groups.requests.title", "dataRetention.groups.usage.title"] },
+  { anchor: "background-debug-settings", category: "diagnostics", titleKey: "diagnostics.background.title", termKeys: ["diagnostics.background.retention", "diagnostics.background.capacity"] },
   { anchor: "diagnostics-bundle", category: "diagnostics", titleKey: "diagnostics.bundle.title", termKeys: [] },
-  { anchor: "diagnostics", category: "diagnostics", titleKey: "diagnostics.debug.title", termKeys: [] },
+  { anchor: "timed-debug", category: "diagnostics", titleKey: "diagnostics.debug.title", termKeys: ["diagnostics.debug.duration", "diagnostics.debug.size"] },
 ];
 
 /**

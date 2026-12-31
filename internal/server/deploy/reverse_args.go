@@ -73,6 +73,9 @@ func reverseArgs(engine string, args []string) (map[string]any, map[string]strin
 		token := args[index]
 		flag, inlineValue, hasInlineValue := splitInlineFlag(token)
 		entries := byFlag[flag]
+		if engine == EngineVLLM && flag == "--reasoning_parser" {
+			entries = byFlag[normalizeLongFlag(flag)]
+		}
 		if recognized, consumed, ok := recognizeKVBackendToken(adapter, args, index, flag, inlineValue, hasInlineValue); ok {
 			// The object a KV offload backend renders is that backend's
 			// selection, not an opaque connector (ADR 0069).

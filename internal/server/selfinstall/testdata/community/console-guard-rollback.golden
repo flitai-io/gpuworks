@@ -11,7 +11,7 @@ commands:
 stdout:
 stderr:
 history:
-  {"rolled_back":true,"action":"upgrade","result":"failed","release_id":"v2.0.0","previous_release_id":"v1.0.0","backup":"<dir>/backups/v1.0.0-20260304T050607Z.tar.gz","mode":"systemd","by":"admin","at":"2026-03-04T05:06:07Z","error":"v2.0.0 did not come up after 3 starts"}
+  {"rolled_back":true,"action":"upgrade","result":"failed","release_id":"v2.0.0","previous_release_id":"v1.0.0","backup":"<dir>/backups/v1.0.0-20260304T050607Z.tar.gz","mode":"systemd","by":"admin","at":"2026-03-04T05:06:07Z","stopped_at":"2026-03-04T05:06:07Z","downtime_seconds":0,"error":"v2.0.0 did not come up after 3 starts"}
 snapshot v1.0.0-20260304T050607Z.tar.gz:
   bin/gpuworks = "old binary"
   data/gpuworks.db = "live copy"

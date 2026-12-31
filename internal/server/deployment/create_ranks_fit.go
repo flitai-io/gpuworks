@@ -98,7 +98,7 @@ func (c *createState) checkRanksCanEverFit(overrides deploy.ContainerOverrides) 
 		}
 		return warnings, nil
 	}
-	group, err := c.s.ComputeGroup(c.distNodes)
+	group, err := c.s.ComputeGroupForParallel(c.distNodes, c.placement.PP, c.dp)
 	if err != nil {
 		return nil, err
 	}

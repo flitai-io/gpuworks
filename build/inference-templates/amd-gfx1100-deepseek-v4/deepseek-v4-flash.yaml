@@ -1,0 +1,292 @@
+# Candidate import templates for DeepSeek-V4-Flash on AMD RDNA 3 (gfx1100)
+# 48 GB cards (Radeon PRO W7800 48 GB / W7900 / W7900D).
+#
+# Status:
+# - iq4xs-llamacpp-amd-gfx1100-1x48g-offload: live boot & generation verified
+#   on 1 x Radeon PRO W7900D 48 GB with llama.cpp b13559 (HIP gfx1100);
+#   bare-metal CPU throughput tuning pending (test pod was 16-vCPU capped).
+# - iq4xs-llamacpp-amd-gfx1100-4x48g, w4a16-vllm-amd-gfx1100-tp4:
+#   UNVERIFIED on 4-card hardware. Control-plane import, planning, and static
+#   wheel/binary checks passed; promote to built-in catalog only after live
+#   4 x 48 GB validation.
+models:
+- model_id: deepseek-ai/deepseek-v4-flash
+  display_title: DeepSeek-V4-Flash
+  specs:
+  - name: iq4xs-llamacpp-amd-gfx1100-4x48g
+    display_name_zh_cn: W7800 / W7900 × 4 · IQ4_XS · 32K（待验证）
+    display_name_en: W7800 / W7900 x 4 · IQ4_XS · 32K (unverified)
+    scenario: balanced
+    engine: callable
+    image: quay.io/gpuworks/gpuworks-runner:rocm10.0-llama.cpp-b13559-r2
+    image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:rocm10.0-llama.cpp-b13559-r2
+    - docker.io/gpuworks/gpuworks-runner:rocm10.0-llama.cpp-b13559-r2
+    weights:
+      quantization: IQ4_XS
+      sources:
+      - modelscope:
+          repo_id: unsloth/DeepSeek-V4-Flash-GGUF
+          revision: f32b5809297f19e09b3e3ba231a161f5abcb2fb0
+          subfolder: UD-IQ4_XS
+      - huggingface:
+          repo_id: unsloth/DeepSeek-V4-Flash-GGUF
+          revision: e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0
+          subfolder: UD-IQ4_XS
+    weight_bytes: 137903959808
+    gpus:
+      vendor: amd
+      arch_id: gfx1100
+    entrypoint:
+    - llama-server
+    args:
+    - -m
+    - ${GPUWORKS_MODEL_PATH}/UD-IQ4_XS/DeepSeek-V4-Flash-UD-IQ4_XS-00001-of-00004.gguf
+    - --alias
+    - ${GPUWORKS_SERVED_MODEL_NAME}
+    - --host
+    - ${GPUWORKS_API_HOST}
+    - --port
+    - ${GPUWORKS_API_PORT}
+    - -ngl
+    - '99'
+    - -c
+    - '32768'
+    - -np
+    - '2'
+    - -fa
+    - 'on'
+    - --kv-unified
+    - --jinja
+    - --metrics
+    start_timeout_sec: 1800
+    placement:
+      max_nodes: 1
+      language: starlark
+      resolver: |
+        def resolve(gpu):
+            if gpu.nnodes != 1 or gpu.count != 4:
+                return reject("this profile requires exactly 4 gfx1100 GPUs on one node")
+            if gpu.min_memory_gib < 44:
+                return reject("each GPU requires at least 48 GB VRAM (44 GiB usable)")
+            return accept(gpu_memory_mib_per_device=40960)
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream
+      metrics:
+        map:
+          'llamacpp:requests_processing': requests_running
+          'llamacpp:requests_deferred': requests_waiting
+          'llamacpp:prompt_tokens_total': prompt_tokens_total
+          'llamacpp:prompt_tokens_cached_total': prompt_tokens_cache_hit_total
+          'llamacpp:tokens_predicted_total': generation_tokens_total
+      request_stats:
+        timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+        timings.predicted_ms: {to: decode_seconds, scale: 0.001}
+  - name: iq4xs-llamacpp-amd-gfx1100-1x48g-offload
+    display_name_zh_cn: W7800 / W7900 · IQ4_XS · 单卡卸载（待调优）
+    display_name_en: W7800 / W7900 · IQ4_XS · 1x48G offload (pending tuning)
+    scenario: balanced
+    engine: callable
+    image: quay.io/gpuworks/gpuworks-runner:rocm10.0-llama.cpp-b13559-r2
+    image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:rocm10.0-llama.cpp-b13559-r2
+    - docker.io/gpuworks/gpuworks-runner:rocm10.0-llama.cpp-b13559-r2
+    weights:
+      quantization: IQ4_XS
+      sources:
+      - modelscope:
+          repo_id: unsloth/DeepSeek-V4-Flash-GGUF
+          revision: f32b5809297f19e09b3e3ba231a161f5abcb2fb0
+          subfolder: UD-IQ4_XS
+      - huggingface:
+          repo_id: unsloth/DeepSeek-V4-Flash-GGUF
+          revision: e3aa0d6a5fa4f820d9e132ac1fd1d01e1b2b49e0
+          subfolder: UD-IQ4_XS
+    weight_bytes: 137903959808
+    gpus:
+      vendor: amd
+      arch_id: gfx1100
+    entrypoint:
+    - llama-server
+    args:
+    - -m
+    - ${GPUWORKS_MODEL_PATH}/UD-IQ4_XS/DeepSeek-V4-Flash-UD-IQ4_XS-00001-of-00004.gguf
+    - --alias
+    - ${GPUWORKS_SERVED_MODEL_NAME}
+    - --host
+    - ${GPUWORKS_API_HOST}
+    - --port
+    - ${GPUWORKS_API_PORT}
+    - --fit
+    - 'on'
+    - -c
+    - '32768'
+    - -np
+    - '2'
+    - -fa
+    - 'on'
+    - --kv-unified
+    - --jinja
+    - --metrics
+    start_timeout_sec: 1800
+    placement:
+      max_nodes: 1
+      language: starlark
+      resolver: |
+        def resolve(gpu):
+            if gpu.nnodes != 1 or gpu.count != 1:
+                return reject("this CPU-offload profile requires one gfx1100 GPU on one node")
+            if gpu.min_memory_gib < 44:
+                return reject("the GPU requires at least 48 GB VRAM (44 GiB usable)")
+            return accept(gpu_memory_mib_per_device=44032)
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream
+      metrics:
+        map:
+          'llamacpp:requests_processing': requests_running
+          'llamacpp:requests_deferred': requests_waiting
+          'llamacpp:prompt_tokens_total': prompt_tokens_total
+          'llamacpp:prompt_tokens_cached_total': prompt_tokens_cache_hit_total
+          'llamacpp:tokens_predicted_total': generation_tokens_total
+      request_stats:
+        timings.prompt_ms: {to: prefill_seconds, scale: 0.001}
+        timings.predicted_ms: {to: decode_seconds, scale: 0.001}
+  - name: w4a16-vllm-amd-gfx1100-tp4
+    display_name_zh_cn: W7800 / W7900 × 4 · W4A16 · TP4（待验证）
+    display_name_en: W7800 / W7900 x 4 · W4A16 · TP4 (unverified)
+    scenario: balanced
+    engine: vllm
+    image: quay.io/gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2
+    image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2
+    weights:
+      quantization: int4
+      sources:
+      - modelscope:
+          repo_id: Intel/DeepSeek-V4-Flash-W4A16-AutoRound
+          revision: a4553cad0f5349ba7ecbc236453d6f0b9ad9f269
+      - huggingface:
+          repo_id: Intel/DeepSeek-V4-Flash-W4A16-AutoRound
+          revision: a4819250708609291a142b3fd244201367ccbc1c
+    weight_bytes: 155610740556
+    runtime_weight_bytes: 155590474496
+    shm_bytes: 17179869184
+    gpus:
+      vendor: amd
+      arch_id: gfx1100
+    args:
+    - --trust-remote-code
+    - --tensor-parallel-size
+    - '4'
+    - --max-model-len
+    - '32768'
+    - --gpu-memory-utilization
+    - '0.9'
+    - --max-num-batched-tokens
+    - '8192'
+    - --max-num-seqs
+    - '16'
+    - --enable-prefix-caching
+    - --block-size
+    - '256'
+    - --tokenizer-mode
+    - deepseek_v4
+    - --enable-auto-tool-choice
+    - --tool-call-parser
+    - deepseek_v4
+    - --reasoning-parser
+    - deepseek_v4
+    - --reasoning-config
+    - '{"reasoning_parser":"deepseek_v4","reasoning_start_str":"","reasoning_end_str":""}'
+    start_timeout_sec: 1800
+    placement:
+      max_nodes: 1
+      language: starlark
+      resolver: |
+        def resolve(gpu):
+            if gpu.nnodes != 1 or gpu.count != 4:
+                return reject("this profile requires exactly 4 gfx1100 GPUs on one node")
+            if gpu.min_memory_gib < 45:
+                return reject("each GPU requires at least 48 GB VRAM (45 GiB usable)")
+            return accept(gpu_memory_mib_per_device=40960)
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream
+- model_id: deepseek-ai/deepseek-v4-flash-0731
+  display_title: DeepSeek-V4-Flash-0731
+  specs:
+  - name: w4a16-vllm-amd-gfx1100-tp4
+    display_name_zh_cn: W7800 / W7900 × 4 · W4A16 · TP4（待验证）
+    display_name_en: W7800 / W7900 x 4 · W4A16 · TP4 (unverified)
+    scenario: balanced
+    engine: vllm
+    image: quay.io/gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2
+    image_sources:
+    - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:rocm10.0-vllm0.33.0-r2
+    weights:
+      quantization: int4
+      sources:
+      - modelscope:
+          repo_id: Intel/DeepSeek-V4-Flash-0731-W4A16-AutoRound
+          revision: 360b5673ae3d34fa11a622b1a33b98db75b97254
+      - huggingface:
+          repo_id: Intel/DeepSeek-V4-Flash-0731-W4A16-AutoRound
+          revision: c838af0996ae78d27a0184d3da9772f46eb34e25
+    weight_bytes: 162688362284
+    runtime_weight_bytes: 162673342384
+    shm_bytes: 17179869184
+    gpus:
+      vendor: amd
+      arch_id: gfx1100
+    args:
+    - --trust-remote-code
+    - --tensor-parallel-size
+    - '4'
+    - --max-model-len
+    - '32768'
+    - --gpu-memory-utilization
+    - '0.9'
+    - --max-num-batched-tokens
+    - '8192'
+    - --max-num-seqs
+    - '16'
+    - --enable-prefix-caching
+    - --block-size
+    - '256'
+    - --tokenizer-mode
+    - deepseek_v4
+    - --enable-auto-tool-choice
+    - --tool-call-parser
+    - deepseek_v4
+    - --reasoning-parser
+    - deepseek_v4
+    - --reasoning-config
+    - '{"reasoning_parser":"deepseek_v4","reasoning_start_str":"","reasoning_end_str":""}'
+    start_timeout_sec: 1800
+    placement:
+      max_nodes: 1
+      language: starlark
+      resolver: |
+        def resolve(gpu):
+            if gpu.nnodes != 1 or gpu.count != 4:
+                return reject("this profile requires exactly 4 gfx1100 GPUs on one node")
+            if gpu.min_memory_gib < 46.5:
+                return reject("each GPU requires at least 48 GB VRAM (46.5 GiB usable, ECC off)")
+            return accept(gpu_memory_mib_per_device=42496)
+    api:
+      health_endpoint: /health
+      operations:
+      - type: openai.chat
+        endpoint: /v1/chat/completions
+        mode: stream

@@ -33,10 +33,13 @@ func TestPPUIPCRequiresPatchedImageBeforeCreationAndEdits(t *testing.T) {
 		return fmt.Sprintf(`{"name":"ppu-ipc","model_id":%d,"engine":"sglang","image":%q,"target_vendor":"ppu","placement":{"pd":{"mode":"sglang-ppu-mooncake-ipc","fallback":"fail","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"au-1","gpus":[0]}]},"decode":{"tp":1,"units":[{"node_uuid":"au-1","gpus":[1]}]}}}}}`, modelID, image)
 	}
 	const unpatched = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1"
+	const dockerHubR1 = "gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r1"
 	const unpatchedR6 = "gpuworks/gpuworks-runner:hggc13.0-sglang0.5.23-r6"
 	const code = "PD_IMAGE_UNSUPPORTED"
 	for _, tt := range []struct{ name, image, resolved string }{
 		{"explicit r1", unpatched, unpatched},
+		{"Docker Hub r1 short name", dockerHubR1, dockerHubR1},
+		{"Docker Hub r1 explicit host", "docker.io/" + dockerHubR1, "docker.io/" + dockerHubR1},
 		{"explicit r6", unpatchedR6, unpatchedR6},
 		{"automatic", "", unpatchedR6},
 	} {

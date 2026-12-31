@@ -31,7 +31,7 @@ ui_copy_en_strings	55	max
 ui_copy_inline_help_refs	70	max
 ui_common_locale_keys	569	max
 ee_ui_internal_imports	0	max
-ui_raw_color	207	max
+ui_raw_color	66	max
 ui_raw_radius	45	max
 ui_old_tables	5	max
 ui_antd_sites	0	max
@@ -86,7 +86,7 @@ api_raw_request_body_reads	18	max
 api_route_session_violations	0	max
 api_routes_unclassified	0	max
 api_deps_members_unclassified	0	max
-api_routes_session	140	max
+api_routes_session	142	max
 store_domain_imports	0	max
 agent_direct_exec	0	max
 bare_time_now_ctrl_hub	9	max

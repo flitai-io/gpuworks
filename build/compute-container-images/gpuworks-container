@@ -1,0 +1,31 @@
+#!/bin/bash
+# gpuworks-container [command...]: PID 1's child in GPUWorks' compute container images.
+#
+# Runs on every start, so each step can be repeated. sshd takes the keys of
+# /etc/gpuworks/access/authorized_keys, which the node keeps up to date while
+# the container runs. The command (the image's web interface) runs next to
+# sshd; when it ends the container stays, so the user can still get in.
+set -euo pipefail
+
+log() { printf 'gpuworks-container: %s\n' "$*" >&2; }
+
+# The container's environment for ssh sessions, which pam_env reads from here.
+# A value of several lines cannot be written there.
+while IFS= read -r -d '' pair; do
+	case "$pair" in
+	HOME=* | PWD=* | OLDPWD=* | SHLVL=* | HOSTNAME=* | TERM=* | _=* | *$'\n'*) ;;
+	*) printf '%s\n' "$pair" ;;
+	esac
+done < <(env -0) >/etc/environment
+
+mkdir -p /run/sshd /workspace
+# Made here, never in the image: containers must not share host keys.
+ssh-keygen -A >/dev/null
+
+if [ "$#" -gt 0 ]; then
+	(
+		cd /workspace
+		"$@" || log "$1 ended with status $?; ssh and the console's terminal still work"
+	) &
+fi
+exec /usr/sbin/sshd -D -e

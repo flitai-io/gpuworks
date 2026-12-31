@@ -87,7 +87,7 @@ func clusterDiagnosticsHandler(bundle *enrollmentBundle, requests *materials.Req
 			defer func() { <-slot }()
 			// What the log's own goroutine still holds belongs in the part.
 			logging.Flush()
-			_ = writer.CloseWithError(diagnostics.WriteMemberPart(ctx, writer, source, request.From, request.To))
+			_ = writer.CloseWithError(diagnostics.WriteMemberPartWithDebug(ctx, writer, source, request.From, request.To, local.RollingDebug, request.IncludeDebug))
 		}()
 		// When the request or the listener's request owner is cancelled, the
 		// copy below ends at once: the pipe is dropped and the write

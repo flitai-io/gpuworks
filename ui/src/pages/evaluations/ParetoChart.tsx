@@ -9,6 +9,8 @@ import { buildParetoOption } from "./paretoOption";
 import type { ECElementEvent } from "echarts/core";
 import { useTranslation } from "react-i18next";
 import type { BenchmarkPoint } from "../../api";
+import { chartOption } from "../../theme/chartTheme";
+import { useColorMode } from "../../theme/colorMode";
 import { colors } from "../../theme/tokens";
 import { format } from "./evaluationUtils";
 import { paretoData, type ParetoLabels } from "./paretoUtils";
@@ -19,6 +21,7 @@ const CHART_HEIGHT = 192;
 
 export default function ParetoChart({ points, selectedSeq, onSelect }: { points: BenchmarkPoint[]; selectedSeq?: number; onSelect?: (point: BenchmarkPoint) => void }) {
 	const { t } = useTranslation("evaluations");
+	const mode = useColorMode();
 	const hostRef = useRef<HTMLDivElement>(null);
 	const chartRef = useRef<ReturnType<typeof echarts.init> | null>(null);
 	const selectRef = useRef(onSelect);
@@ -61,8 +64,8 @@ export default function ParetoChart({ points, selectedSeq, onSelect }: { points:
 			return;
 		}
 		const option = buildParetoOption(plotted, selected?.seq, t("pareto", { returnObjects: true }) as ParetoLabels);
-		chart.setOption(option, { notMerge: false, lazyUpdate: true, replaceMerge: ["series"] });
-	}, [plotted, selected?.seq, t]);
+		chart.setOption(chartOption(option, mode), { notMerge: false, lazyUpdate: true, replaceMerge: ["series"] });
+	}, [plotted, selected?.seq, t, mode]);
 
 	return <div style={{ position: "relative" }}>
 		<div ref={hostRef} role="img" aria-label={t("pareto.aria")} style={{ width: "100%", height: CHART_HEIGHT }} />

@@ -3,18 +3,20 @@ package store
 import (
 	"context"
 	"errors"
-	"slices"
 	"time"
 
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
-	"gpuworks.ai/gpuworks/internal/server/sshkeys"
 )
 
-// deleteSSHKeysTx removes the keys ids, which the caller read.
+// deleteSSHKeysTx removes the keys ids, which the caller read, also from the
+// compute containers they log in to.
 func deleteSSHKeysTx(tx *gorm.DB, ids []uint) error {
 	return inChunks(ids, func(chunk []uint) error {
+		if err := acrossTenants(tx).db.Where("ssh_key_id IN ?", chunk).Delete(&ComputeContainerSSHKey{}).Error; err != nil {
+			return err
+		}
 		return acrossTenants(tx).db.Where("id IN ?", chunk).Delete(&UserSSHKey{}).Error
 	})
 }
@@ -58,53 +60,4 @@ func (s *Store) ConsoleLoginAcrossTenants(ctx context.Context, hash string) (aut
 		return auth.Claims{}, false, nil
 	}
 	return auth.Claims{}, false, err
-}
-
-// SSHKeysOfAccountsAcrossTenants are the keys of the accounts userIDs, by
-// account.
-func (s *Store) SSHKeysOfAccountsAcrossTenants(userIDs []uint) (map[uint][]sshkeys.Key, error) {
-	out := map[uint][]sshkeys.Key{}
-	err := inChunks(sortedUnique(userIDs), func(chunk []uint) error {
-		var rows []UserSSHKey
-		if err := acrossTenants(s.reader()).db.Where("user_id IN ?", chunk).Order("user_id, id").Find(&rows).Error; err != nil {
-			return err
-		}
-		for _, r := range rows {
-			out[r.UserID] = append(out[r.UserID], r.key())
-		}
-		return nil
-	})
-	return out, err
-}
-
-// AdministratorSSHKeysAcrossTenants are the keys of the administrators who may
-// sign in now, by tenant: the site's (the default tenant's) under 0, another
-// tenant's under its id.
-func (s *Store) AdministratorSSHKeysAcrossTenants() (map[uint][]sshkeys.Key, error) {
-	var admins []User
-	// The role is written into the condition as idx_users_admins states it.
-	if err := acrossTenants(s.reader()).users().Where("role = '" + auth.RoleAdmin + "'").Order("tenant_id, id").Find(&admins).Error; err != nil {
-		return nil, err
-	}
-	now := time.Now().UTC()
-	ids := make([]uint, 0, len(admins))
-	admins = slices.DeleteFunc(admins, func(u User) bool {
-		return s.TenantRefusal(u.TenantID) != nil || AccountRefusal(&u, AccountUseManagementSession, now) != nil
-	})
-	for _, u := range admins {
-		ids = append(ids, u.ID)
-	}
-	keys, err := s.SSHKeysOfAccountsAcrossTenants(ids)
-	if err != nil {
-		return nil, err
-	}
-	out := map[uint][]sshkeys.Key{}
-	for _, u := range admins {
-		tenant := uint(u.TenantID)
-		if u.TenantID == DefaultTenantID {
-			tenant = 0
-		}
-		out[tenant] = append(out[tenant], keys[u.ID]...)
-	}
-	return out, nil
 }

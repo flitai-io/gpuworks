@@ -113,6 +113,10 @@ test("a cross-NUMA clique leaves each NUMA heading clear", () => {
 	assert.equal(container.querySelectorAll("svg path[d^='M ']").length, 28, "all links retained");
 	const bands = Array.from(container.querySelectorAll('rect[stroke-dasharray="4 4"]'));
 	assert.ok(bands.length > 0, "clique still visible");
+	const highlighted = container.querySelector('g[filter="url(#gpu-glow)"] rect');
+	assert.equal(highlighted?.getAttribute("stroke"), "var(--chart-1)");
+	assert.equal(highlighted?.getAttribute("fill"), "color-mix(in srgb, var(--chart-1) 14%, var(--surface-floating))");
+	assert.ok(container.querySelector('line[stroke="var(--chart-1)"]'), "matching selected-link legend");
 	for (const name of ["NUMA 1", "NUMA 3"]) {
 		const y = Number(screen.getByText(name).closest("text")?.getAttribute("y"));
 		assert.ok(y > 0 && bands.every(b => {
@@ -136,4 +140,13 @@ test("the second clique label clears the preceding card row within one NUMA grou
 	const bottom = Number(first?.getAttribute("y")) + Number(first?.getAttribute("height"));
 	const secondTop = Number(labels[1].getAttribute("y")) - Number(labels[1].getAttribute("font-size"));
 	assert.ok(bottom > 0 && secondTop > bottom, "reserve space above the second row");
+});
+
+test("PCIe switch lines use their category ink at full opacity and labels use text ink", () => {
+	const pix = link("PIX", 5, "switch");
+	const topology = { ...wire, gpus: wire.gpus.slice(0, 2), matrix: [[self, pix], [pix, self]], fast_cliques: [], nvlink_cliques: [], numa_groups: { 0: [0, 1] } };
+	const { container } = render(<I18nextProvider i18n={i18n}><TopologyGraph topology={topology} /></I18nextProvider>);
+	assert.equal(screen.getByText("PIX").getAttribute("fill"), "var(--fg-default)");
+	const edge = container.querySelector('path[stroke="var(--chart-5)"]');
+	assert.equal(edge?.getAttribute("opacity"), "1");
 });

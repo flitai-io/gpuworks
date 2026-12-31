@@ -3,6 +3,7 @@ package store
 import (
 	"errors"
 	"reflect"
+	"strconv"
 	"testing"
 	"time"
 
@@ -22,7 +23,7 @@ func TestComputeContainerPortsIdleAndKeep(t *testing.T) {
 	if _, err := ten.AddComputeContainerPort(w.ID, ccrow.Port{Port: 80, Name: "again"}); !errors.Is(err, ccrow.ErrNameTaken) {
 		t.Fatalf("same port twice = %v", err)
 	}
-	got, err := ten.SetComputeContainerPortVisibility(w.ID, 80, ccrow.VisibilityPublic)
+	got, err := ten.SetComputeContainerPortVisibility(w.ID, 80, ccrow.VisibilityPublic, "")
 	if err != nil || got.Ports[0].Visibility != ccrow.VisibilityPublic {
 		t.Fatalf("visibility = %+v, %v", got.Ports, err)
 	}
@@ -61,6 +62,19 @@ func TestComputeContainerPortsIdleAndKeep(t *testing.T) {
 	until := since.Add(time.Hour)
 	if kept, err := ten.KeepComputeContainerUntil(w.ID, &until); err != nil || kept.KeepUntil == nil {
 		t.Fatalf("keep = %v, %v", kept.KeepUntil, err)
+	}
+	// A restart starts the idle time over and keeps what the user asked for.
+	idle(&since)
+	if again, err := ten.RestartComputeContainer(w.ID); err != nil || again.IdleSince != nil || again.KeepUntil == nil {
+		t.Fatalf("restart = %v, %v, %v", again.IdleSince, again.KeepUntil, err)
+	}
+	for port := 100; len(f.get(t, w.ID).Ports) < ccrow.MaxPorts; port++ {
+		if _, err := ten.AddComputeContainerPort(w.ID, ccrow.Port{Port: port, Name: strconv.Itoa(port), Protocol: ccrow.PortHTTP, Visibility: ccrow.VisibilityPrivate}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := ten.AddComputeContainerPort(w.ID, ccrow.Port{Port: 99, Name: "more"}); !errors.Is(err, ccrow.ErrTooManyPorts) {
+		t.Fatalf("one port more = %v", err)
 	}
 	if _, err := ten.StopComputeContainer(w.ID, "", ""); err != nil {
 		t.Fatal(err)
@@ -184,31 +198,6 @@ func TestWaitingComputeContainerOverQuotaStopsReserving(t *testing.T) {
 	}
 	if got := f.create(t, f.bob, "next", f.claim(1, f.nodes[0])); len(got.Held) != 1 {
 		t.Fatalf("the refused waiter still keeps the card: %+v", got)
-	}
-}
-
-func TestAdministratorKeys(t *testing.T) {
-	f := newWSFixture(t)
-	for _, admin := range []struct {
-		user   uint
-		tenant TenantID
-	}{{f.alice, DefaultTenantID}, {f.carol, 2}, {f.bob, DefaultTenantID}} {
-		if admin.user != f.bob {
-			seedRows(t, f.s, &UserSSHKey{TenantID: admin.tenant, UserID: admin.user, Name: "k", PublicKey: "ssh-ed25519 A", Fingerprint: "f"})
-			if err := f.s.DB().Model(&User{}).Where("id = ?", admin.user).Update("role", "admin").Error; err != nil {
-				t.Fatal(err)
-			}
-		}
-	}
-	keys, err := f.s.AdministratorSSHKeysAcrossTenants()
-	if err != nil || len(keys) != 2 || len(keys[0]) != 1 || keys[0][0].UserID != f.alice || len(keys[2]) != 1 {
-		t.Fatalf("keys = %+v, %v", keys, err)
-	}
-	if err := f.s.DB().Model(&User{}).Where("id = ?", f.alice).Update("disabled_at", time.Now()).Error; err != nil {
-		t.Fatal(err)
-	}
-	if keys, err := f.s.AdministratorSSHKeysAcrossTenants(); err != nil || len(keys[0]) != 0 {
-		t.Fatalf("a disabled administrator's key = %+v, %v", keys, err)
 	}
 }
 

@@ -7,6 +7,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/agent/gpu"
 	"gpuworks.ai/gpuworks/internal/agent/terminal"
+	"gpuworks.ai/gpuworks/internal/debuglog"
 	"gpuworks.ai/gpuworks/internal/proto"
 )
 
@@ -90,6 +91,20 @@ func TestValidatedContainerCapsAreRuntimeSpecific(t *testing.T) {
 	}
 	if got := validatedContainerCaps("udocker", all); len(got) != 1 || got[0] != proto.CapWebtermContainerUdocker {
 		t.Fatalf("udocker caps=%v", got)
+	}
+}
+
+func TestHelloAdvertisesOnlyAvailableRollingStorage(t *testing.T) {
+	r, err := debuglog.NewRolling(t.TempDir(), false, debuglog.AgentMaxBytes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(r.Close)
+	for _, storage := range []*debuglog.Rolling{nil, r} {
+		hello := helloFrom(t, &streamTestHandlers{}, func(c *Conn) { c.SetRollingDebug(storage) })
+		if got := slices.Contains(hello.Caps, proto.CapRollingDebug); got != (storage != nil) {
+			t.Fatalf("storage available=%v, hello caps=%v", storage != nil, hello.Caps)
+		}
 	}
 }
 

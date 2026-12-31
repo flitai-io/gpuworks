@@ -16,6 +16,7 @@ var deleteRoutesOnTheRule = map[string]string{
 	"DELETE /api/v1/nodes/{uuid}":                       "node",
 	"DELETE /api/v1/deployments/{id}":                   "deployment",
 	"DELETE /api/v1/compute-containers/{id}":            "compute_container",
+	"DELETE /api/v1/compute-container-images/{id}":      "saved_image",
 	"DELETE /api/v1/compute-container-volumes/{id}":     "compute_container_volume",
 	"DELETE /api/v1/compute-container-shared-dirs/{id}": "compute_container_shared_dir",
 	"DELETE /api/v1/users/{id}/compute-container-quota": "compute_container_quota",

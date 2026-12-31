@@ -5,7 +5,6 @@ package docker
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
@@ -105,81 +104,6 @@ func localDockerHost() (string, bool) {
 func isUnixSocket(path string) bool {
 	info, err := os.Stat(path)
 	return err == nil && info.Mode()&os.ModeSocket != 0
-}
-
-// ImageExists reports whether the image is present locally.
-func (d *Driver) ImageExists(ctx context.Context, image string) (bool, error) {
-	slog.Debug("runtime command", "runtime", "docker", "args", commandlog.Argv([]string{"image", "inspect", image}))
-	out, err := exec.CommandContext(ctx, "docker", "image", "inspect", image).CombinedOutput()
-	if ctx.Err() != nil {
-		return false, ctx.Err()
-	}
-	if err == nil {
-		return true, nil
-	}
-	if cliNoSuchImage(string(out)) {
-		return false, nil
-	}
-	return false, fmt.Errorf("docker image inspect: %w: %s", err, strings.TrimSpace(string(out)))
-}
-
-// RemoveImage deletes a local image. Docker refuses while a container still
-// uses it, and that refusal is what the operator needs to see.
-func (d *Driver) RemoveImage(ctx context.Context, image string) error {
-	slog.Info("runtime command", "runtime", "docker", "args", commandlog.Argv([]string{"image", "rm", image}))
-	out, err := exec.CommandContext(ctx, "docker", "image", "rm", image).CombinedOutput()
-	if ctx.Err() != nil {
-		return ctx.Err()
-	}
-	if err != nil {
-		return fmt.Errorf("docker image rm: %w: %s", err, strings.TrimSpace(string(out)))
-	}
-	return nil
-}
-
-func (d *Driver) InspectImage(ctx context.Context, image string) (runtime.ImageInspection, error) {
-	// Render the complete object instead of indexing optional Config fields in a
-	// Go template. Docker omits nil fields (for example Entrypoint on alpine),
-	// and the template engine treats a missing map key as an error.
-	out, err := output(ctx, 10*time.Second, "image", "inspect", "--format", "{{json .}}", image)
-	if err != nil {
-		if ctx.Err() == nil && cliNoSuchImage(out) {
-			return runtime.ImageInspection{}, fmt.Errorf("docker image inspect: %w: %s", runtime.ErrImageNotFound, strings.TrimSpace(out))
-		}
-		if ctx.Err() == nil && cliPermissionDenied(err, out) {
-			return runtime.ImageInspection{}, fmt.Errorf("docker image inspect: %w: %s", runtime.ErrPermissionDenied, strings.TrimSpace(out))
-		}
-		return runtime.ImageInspection{}, fmt.Errorf("docker image inspect: %w: %s", err, strings.TrimSpace(out))
-	}
-	var raw struct {
-		Architecture string
-		ID           string `json:"Id"`
-		Size         *int64 `json:"Size"`
-		Config       struct {
-			Labels     map[string]string
-			Entrypoint []string       `json:"Entrypoint"`
-			Cmd        []string       `json:"Cmd"`
-			Env        []string       `json:"Env"`
-			Volumes    map[string]any `json:"Volumes"`
-		} `json:"Config"`
-	}
-	if err := json.Unmarshal([]byte(strings.TrimSpace(out)), &raw); err != nil {
-		return runtime.ImageInspection{}, err
-	}
-	env := map[string]string{}
-	for _, kv := range raw.Config.Env {
-		if i := strings.IndexByte(kv, '='); i > 0 {
-			env[kv[:i]] = kv[i+1:]
-		}
-	}
-	vols := make([]string, 0, len(raw.Config.Volumes))
-	for v := range raw.Config.Volumes {
-		vols = append(vols, v)
-	}
-	if raw.Size != nil && *raw.Size < 0 {
-		raw.Size = nil
-	}
-	return runtime.ImageInspection{Architecture: raw.Architecture, Labels: raw.Config.Labels, RuntimeSizeBytes: raw.Size, ID: raw.ID, Entrypoint: raw.Config.Entrypoint, Cmd: raw.Config.Cmd, Env: env, Volumes: vols}, nil
 }
 
 // PullImage pulls an image, streaming progress lines to onLine.
@@ -428,7 +352,7 @@ func (d *Driver) Stop(ctx context.Context, id string) error {
 
 // Remove force-deletes a container.
 func (d *Driver) Remove(ctx context.Context, id string) error {
-	if err := d.checkPendingRun(ctx, id); err != nil {
+	if handled, err := d.checkPendingRun(ctx, id); handled {
 		return err
 	}
 	return d.remove(ctx, id)
@@ -444,7 +368,7 @@ func (d *Driver) remove(ctx context.Context, id string) error {
 
 // Status inspects a container.
 func (d *Driver) Status(ctx context.Context, id string) (runtime.Status, error) {
-	if err := d.checkPendingRun(ctx, id); err != nil {
+	if _, err := d.checkPendingRun(ctx, id); err != nil {
 		return runtime.Status{}, err
 	}
 	format := "{{.State.Running}}|{{.State.ExitCode}}|{{.State.OOMKilled}}|{{if .State.Health}}{{.State.Health.Status}}{{end}}"

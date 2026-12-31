@@ -1,4 +1,3 @@
-import { logColors } from "../../theme/terminalTheme";
 import type { LogEntry } from "../../api";
 
 // A traceback head starts a Python exception dump; frame lines indent with
@@ -93,10 +92,10 @@ export function HighlightedLine({ line, tokens }: { line: string; tokens: string
 }
 
 const LEVEL_COLORS: Record<string, string> = {
-  error: logColors.error,
-  fatal: logColors.error,
-  warn: logColors.warning,
-  debug: logColors.muted,
+  error: "var(--fg-danger)",
+  fatal: "var(--fg-danger)",
+  warn: "var(--fg-warning)",
+  debug: "var(--fg-subtle)",
 };
 
 export function levelColor(level?: string): string | undefined {

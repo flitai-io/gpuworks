@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/agent/runtime"
@@ -33,13 +34,19 @@ type worker struct {
 
 	// Owned by the worker goroutine.
 	last         *proto.ComputeContainerStatus
-	ran          bool // the container ran under this worker since its last start
+	ran          bool      // the container ran under this worker since its last start
+	lackingSince time.Time // when a step first lacked something (notReady)
 	statsAt      time.Time
 	cpu          *float64
 	memory       *int64
+	initPID      int                                   // of the running container, 0 until asked for
+	limitsHidden string                                // proto.ComputeContainerStatus.LimitsHidden, "" until looked at
+	limitsWarned bool                                  // a failed ShowLimits was logged, the ones after it are not
+	programExit  *int                                  // how its program ended, nil while it has not
 	snapshot     *proto.ComputeContainerSnapshotStatus // resent with every status
-	quotaApplied *int64                                // the volume limit last handed to the filesystem
-	quota        bool                                  // and whether it holds it
+	limitApplied *int64                                // the volume limit last put into force
+	limited      bool                                  // and whether the volume cannot grow over it
+	limitWarned  bool                                  // a failed try was logged, the ones after it are not
 }
 
 type cardSet struct {
@@ -157,6 +164,15 @@ type failure struct {
 
 func (f *failure) Error() string { return f.code + ": " + f.message }
 
+// notReady is a step that lacks something the node is still getting: after a
+// reboot its storages are mounted a moment later than its containers start,
+// or much later when the file server went down with it. The step is tried
+// again, for at most limit when that is set, and then fails.
+type notReady struct {
+	failure
+	limit time.Duration
+}
+
 // failureMessageMax bounds a status message.
 const failureMessageMax = 512
 
@@ -180,9 +196,25 @@ func boundMessage(s string) string {
 
 // after turns a step's error into its outcome: nothing to wait for on success
 // (the next step reports the state), a retry when the attempt was superseded,
-// else a failure with its code.
+// or something is not ready yet, else a failure with its code.
 func (w *worker) after(spec proto.ComputeContainer, err error) time.Duration {
-	if err == nil || errors.Is(err, context.Canceled) {
+	if errors.Is(err, context.Canceled) {
+		return 0
+	}
+	var lacking *notReady
+	if errors.As(err, &lacking) {
+		if w.lackingSince.IsZero() {
+			w.lackingSince = time.Now()
+		}
+		if lacking.limit == 0 || time.Since(w.lackingSince) < lacking.limit {
+			gen, binding := w.seen()
+			w.report(spec, proto.ComputeContainerStatus{State: proto.ComputeContainerStarting, Code: lacking.code, Message: boundMessage(lacking.message)}, gen, binding)
+			return w.m.cfg.Backoff
+		}
+		err = &lacking.failure
+	}
+	w.lackingSince = time.Time{}
+	if err == nil {
 		return 0
 	}
 	var f *failure
@@ -190,6 +222,14 @@ func (w *worker) after(spec proto.ComputeContainer, err error) time.Duration {
 		return w.fail(spec, f.code, f.message)
 	}
 	return w.fail(spec, proto.ErrorComputeContainerStart, err.Error())
+}
+
+// seen is the generation and binding of the container last reported, 0 for none.
+func (w *worker) seen() (gen, binding int64) {
+	if w.last == nil || !w.last.Container {
+		return 0, 0
+	}
+	return w.last.Generation, w.last.Binding
 }
 
 // fail reports a failure and holds to it until the lifecycle changes.
@@ -217,13 +257,14 @@ func (w *worker) report(spec proto.ComputeContainer, st proto.ComputeContainerSt
 		st.Snapshot = &copied
 	}
 	if st.State == proto.ComputeContainerRunning {
-		st.CPUPercent, st.MemoryBytes = w.cpu, w.memory
+		st.CPUPercent, st.MemoryBytes, st.ProgramExitCode = w.cpu, w.memory, w.programExit
+		st.LimitsHidden = w.limitsHidden
 	}
 	w.m.mu.Lock()
 	st.SystemDiskBytes, st.VolumeBytes = w.disk.system, w.disk.volume
 	w.m.mu.Unlock()
-	st.VolumeQuota = w.quota
-	st.Unisolated = w.m.unisolated(w.m.ctx)
+	st.VolumeQuota = w.limited
+	st.Unisolated = w.m.unisolated(w.m.ctx, spec)
 	if w.last != nil && reflect.DeepEqual(*w.last, st) {
 		return
 	}
@@ -254,12 +295,17 @@ func (w *worker) setExists(exists bool) {
 	w.m.mu.Unlock()
 }
 
-// sourcesOf are the host directories of a container's storage and model
-// mounts.
-func sourcesOf(mounts []runtime.Mount) []string {
-	out := make([]string, 0, len(mounts))
-	for _, m := range mounts {
-		out = append(out, m.Source)
+// boundOn are the host directories the mounts of spec keep in use. A volume that
+// is a disk is bound where it is attached, but uses its storage too.
+func (m *Manager) boundOn(spec proto.ComputeContainer, mounts []runtime.Mount) []string {
+	out := make([]string, 0, len(mounts)+1)
+	for _, mount := range mounts {
+		out = append(out, mount.Source)
+	}
+	if mount := volumeMount(spec); mount != nil {
+		if dir, err := m.storageDir(*mount, false, unknownUser); err == nil && !slices.Contains(out, dir) {
+			out = append(out, dir)
+		}
 	}
 	return out
 }

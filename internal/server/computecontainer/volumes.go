@@ -3,8 +3,10 @@ package computecontainer
 import (
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
 // FindVolume is data volume id when c may see it: like Find, another's reads
@@ -40,11 +42,15 @@ func (s *Service) Volumes(c Caller, mine bool) ([]ccrow.Volume, error) {
 
 // CreateVolume makes a data volume no compute container mounts yet.
 func (s *Service) CreateVolume(c Caller, req dto.ComputeContainerVolumeRequest) (ccrow.Volume, error) {
-	v, err := s.newVolume(c, req, "", s.Store.ComputeContainerPolicy())
+	policy := s.Store.ComputeContainerPolicy()
+	v, err := s.newVolume(c, req, "", policy)
 	if err != nil {
 		return v, err
 	}
-	out, err := c.Writes(c.TenantID).CreateComputeContainerVolume(v)
+	if err := s.mayGrow(v); err != nil {
+		return v, err
+	}
+	out, err := c.Writes(c.TenantID).CreateComputeContainerVolume(v, policy.MaxVolumes)
 	return out, volumeRefusal(v, err)
 }
 
@@ -58,7 +64,41 @@ func (s *Service) ResizeVolume(c Caller, id string, limitBytes int64) (ccrow.Vol
 	if limitBytes < 0 || (!c.administers(v.TenantID) && beyond(limitBytes, s.Store.ComputeContainerPolicy().VolumeLimitBytes)) {
 		return v, invalid("limit_bytes", ReasonRange)
 	}
+	if beyond(limitBytes, v.LimitBytes) {
+		if err := s.mayGrow(v); err != nil {
+			return v, err
+		}
+	}
 	return s.changeVolume(c, id, func(t TenantWrites) error { return t.ResizeComputeContainerVolume(id, limitBytes) })
+}
+
+// mayGrow refuses more files to v when its storage has no room for them where v
+// is; a volume that is on no node yet needs one node with room.
+func (s *Service) mayGrow(v ccrow.Volume) error {
+	room, err := s.roomFor(v.StorageID, 0)
+	if err != nil {
+		return err
+	}
+	nodes := map[uint]bool{v.NodeID: true}
+	if v.NodeID == 0 {
+		if nodes, err = s.Store.StorageReadyNodes(v.StorageID); err != nil {
+			return err
+		}
+	}
+	for id := range nodes {
+		if room(id) {
+			return nil
+		}
+	}
+	if len(nodes) == 0 {
+		return nil // it is ready nowhere, which a start will say
+	}
+	names, err := s.Store.StorageNames([]uint{v.StorageID})
+	if err != nil {
+		return err
+	}
+	name := names[v.StorageID].Name
+	return messages.NewProductError(messages.ErrorComputeContainerStorageFull, "storage "+name+" has less free space than the site keeps in reserve", map[string]any{"storage": name})
 }
 
 // DeleteVolume puts a volume into the trash for as long as the site's policy
@@ -120,7 +160,24 @@ func (s *Service) newVolume(c Caller, req dto.ComputeContainerVolumeRequest, nam
 	if _, ok := storages[req.StorageID]; !ok {
 		return out, notFound("storage")
 	}
-	return out, nil
+	out.Format, err = volumeFormat(req.HardLimit, p.VolumeHardLimit, out.LimitBytes)
+	return out, err
+}
+
+// volumeFormat is how a new volume of limitBytes keeps its files: a disk where
+// a hard limit is asked for, or is the site's way and there is a limit at all.
+func volumeFormat(asked *bool, usual bool, limitBytes int64) (string, error) {
+	hard := usual && limitBytes > 0
+	if asked != nil {
+		hard = *asked
+	}
+	switch {
+	case !hard:
+		return proto.ComputeContainerVolumeDirectory, nil
+	case limitBytes < ccrow.MinDiskBytes:
+		return "", invalid("volume.limit_bytes", ReasonRange)
+	}
+	return proto.ComputeContainerVolumeDisk, nil
 }
 
 // beyond reports a size limit above most, where 0 is no limit.

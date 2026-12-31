@@ -1,6 +1,8 @@
 import { getInstanceByDom } from "echarts/core";
 import type { BenchmarkCurveResponse, BenchmarkRun } from "../../api";
 import i18n from "../../i18n";
+import palette from "../../theme/palette.json";
+import { themeTokens } from "../../theme/themeTokens";
 import { renderBenchmarkReport, downloadBenchmarkReport } from "./benchmarkReportExport";
 import type { CurveField, CurveMetric } from "./benchmarkCurveSeries";
 import type { ReportChartData } from "./standaloneCharts";
@@ -61,8 +63,25 @@ function restoreSafeConfiguration(doc: Document, cfg: ReturnType<typeof configur
 	}
 }
 
+// The snapshot freezes computed styles. Keep live controls readable when
+// the offline reader selects another metric or point, even without a snapshot.
+export function applyReportTheme(doc: Document, id?: string) {
+	const brand = Object.entries(palette.themeColors).find(([key]) => key === id)?.[1].light ?? palette.themeColors.sky.light;
+	const style = doc.documentElement.style;
+	style.colorScheme = "light";
+	style.setProperty("--report-brand", brand.brand);
+	style.setProperty("--report-brand-soft", brand["brand-soft"]);
+	style.setProperty("--report-fg-on-brand", brand["fg-on-brand"]);
+	style.setProperty("--report-focus-ring", brand["focus-ring"]);
+	style.setProperty("--report-fg-default", themeTokens.light["fg-default"]);
+	style.setProperty("--report-fg-muted", themeTokens.light["fg-muted"]);
+	style.setProperty("--report-surface-floating", themeTokens.light["surface-floating"]);
+	style.setProperty("--report-border", themeTokens.light.border);
+}
+
 export async function downloadChartReport(href: string, view: ReportView, runID: number) {
 	const url = new URL(href, location.href);
+	const themeColor = document.documentElement.dataset.themeColor;
 	const zh = url.searchParams.get("lang")?.toLowerCase().split("-")[0] === "zh";
 	const t = (key: string) => reportText(key, !!zh);
 	const host = view.root?.querySelector<HTMLElement>('[data-report-curve] [_echarts_instance_]');
@@ -77,6 +96,7 @@ export async function downloadChartReport(href: string, view: ReportView, runID:
 	]);
 	const doc = snapshot ? new DOMParser().parseFromString(await snapshot.text(), "text/html") : document.implementation.createHTMLDocument(legacy.title);
 	doc.documentElement.lang = zh ? "zh" : "en";
+	applyReportTheme(doc, themeColor);
 	const policy = doc.querySelector<HTMLMetaElement>('meta[http-equiv="Content-Security-Policy"]') ?? doc.createElement("meta");
 	policy.httpEquiv = "Content-Security-Policy";
 	policy.content = `default-src 'none'; script-src 'sha256-${integrity.default}'; img-src data:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'`;

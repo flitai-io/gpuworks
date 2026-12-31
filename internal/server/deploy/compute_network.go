@@ -1,10 +1,13 @@
 package deploy
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/netplan"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 )
@@ -19,7 +22,8 @@ type ComputeNetwork struct {
 	// HCAs are the rails: RDMA ports as "device:port", handed to NCCL (all
 	// rails) and UCX, or accelerator cards, which no environment names (HCCL
 	// uses the cards the container was given).
-	HCAs []string
+	HCAs        []string
+	RailNetDevs []string
 	// LinkLayer is "infiniband" or "roce" as detected on this node's ports.
 	LinkLayer string
 }
@@ -64,17 +68,18 @@ func RequiresCollectiveInterface(p Params) bool {
 	return accelerator.RequiresCollectiveInterface(p.Vendor, p.NNodes, p.TensorParallel*pp*dp)
 }
 
-// computeNetworkEnv is the system-layer environment for a multi-node rank or
+// ComputeNetworkEnv is the system-layer environment for a multi-node rank or
 // a target whose single-node multi-device collective needs a real interface.
 // Host RDMA networks force the IB transport so a container that cannot see
 // the verbs devices fails at startup instead of silently falling back to TCP
-// sockets at a fraction of the bandwidth. An accelerator network names
-// the host address and interface the vendor's collective library builds its
+// sockets at a fraction of the bandwidth. An accelerator network (or a host
+// Ethernet network carrying Ascend inter-node PP traffic) names the host
+// address and interface the vendor's collective library builds its
 // communicator over (accelerator.CardNetworkOf says in which variables): left
 // to pick among a host's interfaces HCCL picks wrong and no rank reaches the
-// root (docs/adr/0024-network-objects.md); the data itself moves on the
-// cards' ports. Template and user environment layers still override every key.
-func computeNetworkEnv(p Params) map[string]string {
+// root (docs/adr/0024-network-objects.md). Template and user environment
+// layers still override every key.
+func ComputeNetworkEnv(p Params) map[string]string {
 	n := p.ComputeNetwork
 	if n.Type == "" {
 		return nil
@@ -88,27 +93,28 @@ func computeNetworkEnv(p Params) map[string]string {
 	env := map[string]string{}
 	if n.Accelerator() {
 		cards, _ := accelerator.CardNetworkOf(p.Vendor)
-		if n.Interface != "" {
-			env["GLOO_SOCKET_IFNAME"] = n.Interface
-			for _, key := range cards.InterfaceEnv {
-				env[key] = n.Interface
-			}
-		}
-		if p.NodeAddress != "" && !n.AcceleratorHCCS() {
-			for _, key := range cards.AddressEnv {
-				env[key] = p.NodeAddress
-			}
-		}
+		applyCardNetworkSocketEnv(env, cards, n.Interface, p.NodeAddress, !n.AcceleratorHCCS())
 		cards.ApplyCardTransport(env, netplan.CardProtocol(n.Type))
+		return env
+	}
+	if !n.HostRDMA() {
+		if cards, ok := accelerator.CardNetworkOf(p.Vendor); ok {
+			applyCardNetworkSocketEnv(env, cards, n.Interface, p.NodeAddress, true)
+			return env
+		}
+		if n.Interface != "" {
+			env["NCCL_SOCKET_IFNAME"] = n.Interface
+			env["GLOO_SOCKET_IFNAME"] = n.Interface
+		}
+		env["NCCL_IB_DISABLE"] = "1"
 		return env
 	}
 	if n.Interface != "" {
 		env["NCCL_SOCKET_IFNAME"] = n.Interface
 		env["GLOO_SOCKET_IFNAME"] = n.Interface
 	}
-	if !n.HostRDMA() {
-		env["NCCL_IB_DISABLE"] = "1"
-		return env
+	if transport, ok := accelerator.CrossHostTransportOf(p.Vendor); ok && transport.NICsEnv != "" && len(n.RailNetDevs) > 0 {
+		env[transport.NICsEnv] = strings.Join(n.RailNetDevs, ",")
 	}
 	env["NCCL_IB_DISABLE"] = "0"
 	env["NCCL_NET"] = "IB"
@@ -119,6 +125,49 @@ func computeNetworkEnv(p Params) map[string]string {
 		env["UCX_NET_DEVICES"] = n.HCAs[0]
 	}
 	return env
+}
+
+// checkRankRailEnv validates the merged rank environment when a deployment or
+// template overrides a vendor's per-rank host-RDMA netdev list: an override
+// applies to every rank, even when the selected network uses different device
+// names on each host, so every named netdev must belong to this rank's
+// resolved rails. Order and repeated rails are preserved as stated. When
+// replaying a stored launch whose rails could not be reconstructed (such as a
+// legacy pre-rail-netdev instance), validation is skipped.
+func checkRankRailEnv(p Params, env map[string]string, stored bool) error {
+	transport, ok := accelerator.CrossHostTransportOf(p.Vendor)
+	if !ok || transport.NICsEnv == "" || p.NNodes <= 1 || !p.ComputeNetwork.HostRDMA() || p.Symbolic {
+		return nil
+	}
+	if stored && len(p.ComputeNetwork.RailNetDevs) == 0 {
+		return nil
+	}
+	key := transport.NICsEnv
+	raw, provided := env[key]
+	// A missing or blank value leaves the rank with no mapping; preflight and
+	// agent admission report the missing variable directly.
+	if !provided || strings.TrimSpace(raw) == "" {
+		return nil
+	}
+	available := "—"
+	if len(p.ComputeNetwork.RailNetDevs) > 0 {
+		available = strings.Join(p.ComputeNetwork.RailNetDevs, ", ")
+	}
+	for _, nic := range strings.Split(raw, ",") {
+		if nic == "" || !slices.Contains(p.ComputeNetwork.RailNetDevs, nic) {
+			node := p.NodeName
+			if node == "" {
+				node = p.NodeAddress
+			}
+			if node == "" {
+				node = fmt.Sprintf("rank %d", p.NodeRank)
+			}
+			return messages.NewProductError(messages.ErrorRankTransportEnvInvalid,
+				fmt.Sprintf("rank %d on %s: %s names %q outside selected rails (%s)", p.NodeRank, node, key, nic, available),
+				map[string]any{"node": node, "env": key, "netdev": nic, "available": available})
+		}
+	}
+	return nil
 }
 
 // onComputeNetwork reports whether the instance's traffic rides its
@@ -169,6 +218,22 @@ func computeNetworkMounts(p Params) []Mount {
 		out = append(out, Mount{Source: file, Target: file, ReadOnly: true, Purpose: proto.MountPurposeComputeNetwork})
 	}
 	return out
+}
+
+// applyCardNetworkSocketEnv sets GLOO and card-network host socket interface
+// and address variables without setting NVIDIA NCCL variables.
+func applyCardNetworkSocketEnv(env map[string]string, cards accelerator.CardNetwork, iface, addr string, setAddr bool) {
+	if iface != "" {
+		env["GLOO_SOCKET_IFNAME"] = iface
+		for _, key := range cards.InterfaceEnv {
+			env[key] = iface
+		}
+	}
+	if setAddr && addr != "" {
+		for _, key := range cards.AddressEnv {
+			env[key] = addr
+		}
+	}
 }
 
 // hasDockerArgValue matches "--flag value" and "--flag=value" forms.

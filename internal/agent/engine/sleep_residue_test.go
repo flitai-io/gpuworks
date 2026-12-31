@@ -224,6 +224,33 @@ func TestSleepResidueIsUnmeasuredWhenProcessesCannotBeListed(t *testing.T) {
 	}
 }
 
+func TestSleepResidueIsUnmeasuredWhenProcessListIsPartial(t *testing.T) {
+	cases := map[string][]gpu.ComputeProcess{
+		"with process": {{PID: 99, Name: "python", PCIeBDF: "0000:3f:00.0"}},
+		"empty":        nil,
+	}
+	for name, procs := range cases {
+		t.Run(name, func(t *testing.T) {
+			h := newSleepHTTPServer(t)
+			prober := newResidueProber(map[int]float64{0: 2 << 30})
+			prober.procs = procs
+			prober.procsErr = gpu.ErrPartialProcessList
+			e, reported := newResidueEngine(t, prober)
+			spec := residueSpec(h, t, "res-partial", 0)
+			e.setDesiredLocked(spec)
+
+			spec.DesiredSleep = 1
+			e.reconcileSleep(context.Background(), spec)
+			if st := <-reported; st.SleepLevel != 1 || st.SleepResidueBytes != 0 {
+				t.Fatalf("report = level %d residue %d, want level 1 and unmeasured", st.SleepLevel, st.SleepResidueBytes)
+			}
+			if prober.reads != 0 {
+				t.Fatalf("metrics reads = %d, want 0", prober.reads)
+			}
+		})
+	}
+}
+
 func TestSleepStillSucceedsWhenMetricsFailOrLackTheCard(t *testing.T) {
 	cases := map[string]*residueProber{
 		"metrics error":    {FixedProber: newResidueProber(nil).FixedProber, metricsErr: errors.New("nvidia-smi: driver not loaded")},

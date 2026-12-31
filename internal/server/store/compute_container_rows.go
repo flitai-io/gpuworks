@@ -20,9 +20,12 @@ func oneComputeContainer(db *gorm.DB, row ComputeContainer) (ccrow.ComputeContai
 // computeContainerRows are the child rows of a set of compute containers.
 type computeContainerRows struct {
 	args   []ComputeContainerArg
+	nets   []ComputeContainerNetwork
 	envs   []ComputeContainerEnv
+	sets   []ComputeContainerSetEnv
 	mounts []ComputeContainerMount
 	ports  []ComputeContainerPort
+	keys   []ComputeContainerSSHKey
 	bound  []ComputeContainerBoundCard
 	claims []CardClaim
 }
@@ -40,18 +43,28 @@ func loadComputeContainers(db *gorm.DB, rows []ComputeContainer) ([]ccrow.Comput
 		ids[i], at[r.ID] = r.ID, i
 		out[i] = r.ccrow()
 	}
+	var attached []ComputeContainerSSHKey
 	err := inChunks(ids, func(chunk []string) error {
 		var c computeContainerRows
 		if err := computeContainerChildren(db, chunk).Order("compute_container_id, list, pos").Find(&c.args).Error; err != nil {
 			return err
 		}
+		if err := computeContainerChildren(db, chunk).Order("compute_container_id, list, pos").Find(&c.nets).Error; err != nil {
+			return err
+		}
 		if err := computeContainerChildren(db, chunk).Order("compute_container_id, pos").Find(&c.envs).Error; err != nil {
+			return err
+		}
+		if err := computeContainerChildren(db, chunk).Order("compute_container_id, pos").Find(&c.sets).Error; err != nil {
 			return err
 		}
 		if err := computeContainerChildren(db, chunk).Order("compute_container_id, pos").Find(&c.mounts).Error; err != nil {
 			return err
 		}
 		if err := computeContainerChildren(db, chunk).Order("compute_container_id, pos").Find(&c.ports).Error; err != nil {
+			return err
+		}
+		if err := computeContainerChildren(db, chunk).Order("compute_container_id, ssh_key_id").Find(&c.keys).Error; err != nil {
 			return err
 		}
 		if err := computeContainerChildren(db, chunk).Order("compute_container_id, gpu_index").Find(&c.bound).Error; err != nil {
@@ -61,9 +74,17 @@ func loadComputeContainers(db *gorm.DB, rows []ComputeContainer) ([]ccrow.Comput
 			return err
 		}
 		c.addTo(out, at)
-		return nil
+		attached = append(attached, c.keys...)
+		moves, err := movesFrom(db, chunk)
+		for from, to := range moves {
+			out[at[from]].MovingTo = to
+		}
+		return err
 	})
-	return out, err
+	if err != nil {
+		return out, err
+	}
+	return out, addSSHKeysTo(db, out, at, attached)
 }
 
 func (c computeContainerRows) addTo(out []ccrow.ComputeContainer, at map[string]int) {
@@ -75,9 +96,22 @@ func (c computeContainerRows) addTo(out []ccrow.ComputeContainer, at map[string]
 			w.Command = append(w.Command, a.Value)
 		}
 	}
+	for _, n := range c.nets {
+		reach := &out[at[n.ComputeContainerID]].Reach
+		if n.List == computeContainerAllow {
+			reach.Allow = append(reach.Allow, n.Prefix)
+		} else {
+			reach.Deny = append(reach.Deny, n.Prefix)
+		}
+	}
 	for _, e := range c.envs {
 		w := &out[at[e.ComputeContainerID]]
 		w.Env = append(w.Env, ccrow.Env{Name: e.Name, Value: e.Value})
+	}
+	for _, e := range c.sets {
+		if set := out[at[e.ComputeContainerID]].Set; set != nil {
+			set.Env = append(set.Env, ccrow.Env{Name: e.Name, Value: e.Value})
+		}
 	}
 	for _, m := range c.mounts {
 		w := &out[at[m.ComputeContainerID]]
@@ -85,7 +119,7 @@ func (c computeContainerRows) addTo(out []ccrow.ComputeContainer, at map[string]
 	}
 	for _, p := range c.ports {
 		w := &out[at[p.ComputeContainerID]]
-		w.Ports = append(w.Ports, ccrow.Port{Port: p.Port, Name: p.Name, Protocol: p.Protocol, Visibility: p.Visibility, EntryPort: p.EntryPort})
+		w.Ports = append(w.Ports, ccrow.Port{Port: p.Port, Name: p.Name, Protocol: p.Protocol, Visibility: p.Visibility, PasswordHash: p.PasswordHash, EntryPort: p.EntryPort})
 	}
 	for _, b := range c.bound {
 		w := &out[at[b.ComputeContainerID]]
@@ -105,18 +139,24 @@ func (c computeContainerRows) addTo(out []ccrow.ComputeContainer, at map[string]
 }
 
 func (r ComputeContainer) ccrow() ccrow.ComputeContainer {
-	return ccrow.ComputeContainer{
+	out := ccrow.ComputeContainer{
 		ID: r.ID, TenantID: uint(r.TenantID), UserID: r.UserID, Name: r.Name, NodeID: r.NodeID, Template: r.Template,
 		Desired: r.Desired, State: r.State, Code: r.Code, Message: r.Message,
 		Generation: r.Generation, Binding: r.Binding, Start: r.StartSeq, Created: r.Created,
-		Image: r.Image, VolumeID: r.VolumeID, SSHUser: r.SSHUser, WebPasswordHash: r.WebPasswordHash,
+		Image: r.Image, RunProgram: r.RunProgram, Privileged: r.Privileged, VolumeID: r.VolumeID, SSHUser: r.SSHUser, WebPasswordHash: r.WebPasswordHash,
 		CPUMillis: r.CPUMillis, MemoryBytes: r.MemoryBytes, ShmBytes: r.ShmBytes,
-		Want:      ccrow.Want{Vendor: r.WantVendor, Model: r.WantModel, Count: r.WantCount, NodeID: r.WantNodeID},
-		WaitSince: r.WaitSince, WaitDeadline: r.WaitDeadline, IdleSince: r.IdleSince, KeepUntil: r.KeepUntil,
+		Want: ccrow.Want{Vendor: r.WantVendor, Model: r.WantModel, Count: r.WantCount, NodeID: r.WantNodeID,
+			Size: ccrow.Size{CPUMillis: r.WantCPUMillis, MemoryBytes: r.WantMemoryBytes}},
+		WaitSince: r.WaitSince, WaitDeadline: r.WaitDeadline, WaitNodeID: r.WaitNodeID, IdleSince: r.IdleSince, KeepUntil: r.KeepUntil,
 		CreatedAt: r.CreatedAt, UpdatedAt: r.UpdatedAt, StartedAt: r.StartedAt, StoppedAt: r.StoppedAt,
 		Snapshot: ccrow.Snapshot{Seq: r.SnapshotSeq, Name: r.SnapshotName, State: r.SnapshotState,
 			Code: r.SnapshotCode, Message: r.SnapshotMessage, SizeBytes: r.SnapshotSizeBytes},
+		MovesFrom: r.MovesFrom, Reach: ccrow.Reach{Mode: r.NetworkMode},
 	}
+	if r.SetID != "" {
+		out.Set = &ccrow.Member{ID: r.SetID, Module: r.SetModule, Pos: r.SetPos, Address: r.SetAddress, RDMA: r.SetRDMA}
+	}
+	return out
 }
 
 // computeContainerChanged announces a committed change of compute container id

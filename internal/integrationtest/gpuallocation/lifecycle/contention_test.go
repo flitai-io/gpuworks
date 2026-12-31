@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
 	"gpuworks.ai/gpuworks/internal/integrationtest/gpuallocation/internal/fixtures"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -43,9 +44,13 @@ func waitRunning(t *testing.T, env *testenv.Env, id uint) {
 func TestConcurrentDeploymentsRetainClaimsUntilCleanup(t *testing.T) {
 	for _, partition := range []bool{false, true} {
 		t.Run(fmt.Sprintf("partition-%v", partition), func(t *testing.T) {
+			t.Parallel()
 			env := testenv.New(t)
+			// A waiting deployment is retried by a node report once its settle
+			// backoff has passed: both shortened, neither skipped.
+			env.SetControllerPoolSettleBackoff(2 * time.Second)
 			driver := testenv.NewFakeDriver("docker")
-			env.AddNode("contention", testenv.WithGPUs(1, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriver(driver))
+			env.AddNode("contention", testenv.WithGPUs(1, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriver(driver), testenv.WithCadence(agentapp.Cadence{Status: time.Second}))
 			env.WaitNodeOnline(t, "contention")
 			nodes, err := env.Store().ListNodes()
 			if err != nil || len(nodes) != 1 {
@@ -168,11 +173,10 @@ func TestConcurrentDeploymentsRetainClaimsUntilCleanup(t *testing.T) {
 				}
 			}
 			allowRemoval.Store(true)
-			// Other deployments retry on the next periodic node report (one
-			// minute), after the pool's 20-second settle backoff. Teardown's
-			// own instance event reconciles only its owning deployment.
-			// Allow two report periods, the backoff and loaded-runner slack.
-			if !env.EventuallyNoFail(3*time.Minute, func() bool {
+			// Other deployments retry on the next periodic node report after
+			// the pool's settle backoff. Teardown's own instance event
+			// reconciles only its owning deployment. The bound is runner slack.
+			if !env.EventuallyNoFail(time.Minute, func() bool {
 				rows, err := env.Store().ListInstances()
 				if err != nil || len(rows) != slots {
 					return false

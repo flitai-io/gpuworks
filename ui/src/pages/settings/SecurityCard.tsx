@@ -7,16 +7,16 @@ import { useTranslation } from "react-i18next";
 import { api, type SecuritySettings } from "../../api";
 import { apiErrorText } from "../../apiError";
 import { useIsAdmin } from "../../components/useIsAdmin";
-import { Field, FieldDescription } from "../../components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "../../components/ui/field";
+import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { Switch } from "../../ui-kit/Switch";
 import SettingsSection from "./SettingsSection";
+import { followCard } from "./followCard";
 
 
 /** SECURITY_ANCHOR is the fragment the playground links to (/settings#security). */
 export const SECURITY_ANCHOR = "security";
 
-/** How long a deep link keeps the card in view while the cards above it load. */
-const SETTLE_MS = 3000;
 
 export default function SecurityCard() {
   const { t } = useTranslation("settings");
@@ -25,6 +25,7 @@ export default function SecurityCard() {
   const [previewNetwork, setPreviewNetwork] = useState<boolean>();
   const [openAccess, setOpenAccess] = useState<boolean>();
   const [hostAccess, setHostAccess] = useState<boolean>();
+  const [stepUpMode, setStepUpMode] = useState<SecuritySettings["step_up_mode"]>();
   // The policy as last read from (or written to) the server. Comparing against
   // it keeps a save to the switches the administrator actually moved, so the
   // partial PATCH never carries a stale value for the other one.
@@ -38,6 +39,7 @@ export default function SecurityCard() {
       setPreviewNetwork(settings.playground_preview_network);
       setOpenAccess(settings.inference_open_access);
       setHostAccess(settings.container_host_access);
+      setStepUpMode(settings.step_up_mode ?? "off");
       setStored(settings);
       setLoadError("");
     })
@@ -49,27 +51,7 @@ export default function SecurityCard() {
   // their own data and grow afterwards. Follow the card while the page
   // settles, until the user scrolls on their own.
   useEffect(() => {
-    if (window.location.hash !== `#${SECURITY_ANCHOR}` || typeof ResizeObserver === "undefined") return;
-    const card = cardRef.current;
-    if (!card) return;
-    const jump = () => card.scrollIntoView?.({ block: "start" });
-    const observer = new ResizeObserver(jump);
-    const stop = () => {
-      observer.disconnect();
-      window.removeEventListener("wheel", stop);
-      window.removeEventListener("touchmove", stop);
-      window.removeEventListener("keydown", stop);
-    };
-    jump();
-    observer.observe(document.body);
-    window.addEventListener("wheel", stop, { passive: true });
-    window.addEventListener("touchmove", stop, { passive: true });
-    window.addEventListener("keydown", stop);
-    const timer = window.setTimeout(stop, SETTLE_MS);
-    return () => {
-      window.clearTimeout(timer);
-      stop();
-    };
+    if (window.location.hash === `#${SECURITY_ANCHOR}` && cardRef.current) return followCard(cardRef.current);
   }, []);
 
   // The backend patches only the fields it is given; send exactly the ones the
@@ -85,6 +67,9 @@ export default function SecurityCard() {
     if (hostAccess !== undefined && hostAccess !== stored.container_host_access) {
       pending.container_host_access = hostAccess;
     }
+    if (stepUpMode !== undefined && stepUpMode !== (stored.step_up_mode ?? "off")) {
+      pending.step_up_mode = stepUpMode;
+    }
   }
   const dirty = Object.keys(pending).length > 0;
 
@@ -96,6 +81,7 @@ export default function SecurityCard() {
       setPreviewNetwork(saved.playground_preview_network);
       setOpenAccess(saved.inference_open_access);
       setHostAccess(saved.container_host_access);
+      setStepUpMode(saved.step_up_mode ?? "off");
       setStored(saved);
       message.success(t("security.saved"));
     } catch (error) {
@@ -106,10 +92,17 @@ export default function SecurityCard() {
   };
 
   const loaded = previewNetwork !== undefined && openAccess !== undefined && hostAccess !== undefined;
+  const hostAccessLocked = stored !== undefined && stored.allow_container_host_access === false;
   const switches = [
-    { id: "security-preview-network", label: t("security.previewNetwork"), risk: t("security.previewNetworkRisk"), help: t("security.previewNetworkHelp"), checked: previewNetwork, onChange: setPreviewNetwork },
-    { id: "security-inference-open-access", label: t("security.inferenceOpenAccess"), risk: t("security.inferenceOpenAccessRisk"), help: t("security.inferenceOpenAccessHelp"), checked: openAccess, onChange: setOpenAccess },
-    { id: "security-container-host-access", label: t("security.containerHostAccess"), risk: t("security.containerHostAccessRisk"), help: t("security.containerHostAccessHelp"), checked: hostAccess, onChange: setHostAccess },
+    { id: "security-preview-network", label: t("security.previewNetwork"), risk: t("security.previewNetworkRisk"), help: t("security.previewNetworkHelp"), checked: previewNetwork, onChange: setPreviewNetwork, locked: false, lockedHint: "" },
+    { id: "security-inference-open-access", label: t("security.inferenceOpenAccess"), risk: t("security.inferenceOpenAccessRisk"), help: t("security.inferenceOpenAccessHelp"), checked: openAccess, onChange: setOpenAccess, locked: false, lockedHint: "" },
+    { id: "security-container-host-access", label: t("security.containerHostAccess"), risk: t("security.containerHostAccessRisk"), help: t("security.containerHostAccessHelp"), checked: hostAccess, onChange: setHostAccess, locked: hostAccessLocked, lockedHint: t("security.containerHostAccessLockedByServerConfig") },
+  ];
+  const stepUpOptions = [
+    { value: "off", label: t("security.stepUpOff") },
+    { value: "password", label: t("security.stepUpPassword") },
+    { value: "totp", label: t("security.stepUpTOTP") },
+    { value: "password_and_totp", label: t("security.stepUpPasswordAndTOTP") },
   ];
   return (
     <div id={SECURITY_ANCHOR} ref={cardRef}>
@@ -121,7 +114,7 @@ export default function SecurityCard() {
           {loadError && <Notice tone="danger" title={loadError} action={<Button variant="secondary" size="sm" onClick={() => void load()}>{tCommon("actions.retry")}</Button>} />}
           {!isAdmin && <Notice tone="info" title={t("security.adminOnly")} />}
           <div className="flex flex-col gap-4">
-            {switches.map(({ id, label, risk, help, checked, onChange }) => (
+            {switches.map(({ id, label, risk, help, checked, onChange, locked, lockedHint }) => (
               <Field key={id}>
                 <Switch
                   id={id}
@@ -129,12 +122,26 @@ export default function SecurityCard() {
                   className="w-fit p-0"
                   checked={checked ?? false}
                   aria-busy={!loaded && !loadError}
-                  disabled={!isAdmin || !loaded}
+                  disabled={!isAdmin || !loaded || locked}
                   onCheckedChange={onChange}
                 />
-                <FieldDescription>{risk} <HelpTip content={help} /></FieldDescription>
+                <FieldDescription>{locked ? lockedHint : risk} <HelpTip content={help} /></FieldDescription>
               </Field>
             ))}
+            <Field>
+              <FieldLabel htmlFor="security-step-up-mode">{t("security.stepUpMode")}</FieldLabel>
+              <div className="w-fit min-w-[240px]">
+                <OptionSelect
+                  id="security-step-up-mode"
+                  aria-label={t("security.stepUpMode")}
+                  value={stepUpMode ?? "off"}
+                  options={stepUpOptions}
+                  disabled={!isAdmin || !loaded}
+                  onChange={(value) => setStepUpMode(value as SecuritySettings["step_up_mode"])}
+                />
+              </div>
+              <FieldDescription>{t("security.stepUpHint")} <HelpTip content={t("security.stepUpHelp")} /></FieldDescription>
+            </Field>
           </div>
         </div>
       </SettingsSection>

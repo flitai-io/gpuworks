@@ -121,7 +121,7 @@ type pendingInstall struct {
 // have used up what a step needs (free space). A refusal then restarts the
 // service and removes the snapshot. A refusal claims only that this run
 // changed nothing.
-func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installation, hasPrevious bool) (stoppedSnapshot, error) {
+func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installation, hasPrevious bool, coldBackup string) (stoppedSnapshot, StopObservation, error) {
 	var svc *Service
 	if hasPrevious {
 		s := i.service(previous.Mode, previous.ServiceUser, i.unitConfig(previous.ServiceUser, previous.Mode))
@@ -130,7 +130,7 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 	wasActive := false
 	restart := func() {
 		if svc != nil && wasActive {
-			if err := svc.Start(ctx); err != nil {
+			if err := svc.Start(context.WithoutCancel(ctx)); err != nil {
 				i.io.Warn("warning: could not start the previous service again: %v", err)
 			}
 		}
@@ -138,81 +138,106 @@ func (i *Installer) stopForStoppedSteps(ctx context.Context, previous installati
 	// A record that cannot be read leaves the way back to the operator: the
 	// service is not stopped and no snapshot taken in its place.
 	if _, unreadable := i.readPendingRecord(); unreadable != nil {
-		return stoppedSnapshot{}, fmt.Errorf("%w; this run changed nothing", unreadable)
+		return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("%w; this run changed nothing", unreadable)
 	}
 	if err := i.checkSnapshotSpace("pre-install"); err != nil {
-		return stoppedSnapshot{}, fmt.Errorf("%w; %s", err, i.unchanged())
+		return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("%w; %s", err, i.unchanged())
 	}
+	// Hash this binary before stopping the running service so the stop window
+	// does not pay for reading ~100 MiB of the new executable.
+	self, err := i.selfSum()
+	if err != nil {
+		return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("read this binary: %w; %s", err, i.unchanged())
+	}
+	var stopObs StopObservation
 	if svc != nil {
 		wasActive = svc.Active(ctx)
+		stopObs = i.observeStop(ctx, *svc, wasActive)
 		i.io.Say("stopping the service: this install changes its data while it is stopped")
 		if err := svc.Stop(ctx); err != nil {
-			return stoppedSnapshot{}, fmt.Errorf("stop the service: %w", err)
+			return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("stop the service: %w", err)
 		}
 		if err := i.checkAddrsReleased(ctx, previous.Config, "install"); err != nil {
 			restart()
-			return stoppedSnapshot{}, fmt.Errorf("%w; %s", err, i.unchanged())
+			return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("%w; %s", err, i.unchanged())
 		}
 	}
-	self, err := i.selfSum()
-	if err != nil {
-		restart()
-		return stoppedSnapshot{}, fmt.Errorf("read this binary: %w; %s", err, i.unchanged())
+	if coldBackup != "" {
+		i.io.Say("writing cold backup to %s", coldBackup)
+		if err := i.createColdBackup(ctx, coldBackup); err != nil {
+			restart()
+			return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("create the cold backup: %w; %s", err, i.unchanged())
+		}
+	}
+	// If a later pre-mutation check aborts and claims nothing was changed,
+	// remove the cold backup written in this run so retrying with the same
+	// --cold-backup path does not fail with "already exists".
+	removeColdBackup := func() {
+		if coldBackup != "" {
+			_ = os.Remove(coldBackup)
+		}
 	}
 	record, way, unreadable := i.pendingWayBack()
 	if way == wayUnreadable {
+		removeColdBackup()
 		restart()
-		return stoppedSnapshot{}, fmt.Errorf("%w; this run changed nothing", unreadable)
+		return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("%w; this run changed nothing", unreadable)
 	}
 	if way != wayNone {
 		record.InstalledSHA256 = self
 		if err := i.writeRecord(ctx, record); err != nil {
+			removeColdBackup()
 			restart()
-			return stoppedSnapshot{}, fmt.Errorf("update the pending-install record: %w; %s", err, i.unchanged())
+			return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("update the pending-install record: %w; %s", err, i.unchanged())
 		}
 		if way == wayReuse {
 			i.io.Say("an earlier run of install already replaced the binary; the way back is %s", record.Snapshot)
-			return stoppedSnapshot{path: record.Snapshot}, nil
+			return stoppedSnapshot{path: record.Snapshot}, stopObs, nil
 		}
 		i.io.Warn("warning: the snapshot an earlier run of install recorded, %s, is gone; the way back is the cold backup", record.Snapshot)
-		return stoppedSnapshot{coldBackup: true, gone: record.Snapshot}, nil
+		return stoppedSnapshot{coldBackup: true, gone: record.Snapshot}, stopObs, nil
 	}
 	unchanged := i.unchanged()
 	i.io.Say("backing up the database, master key, server.yaml and current binary")
 	path, err := i.createBackup(ctx, previous.ReleaseID)
 	if err != nil {
+		removeColdBackup()
 		restart()
-		return stoppedSnapshot{}, fmt.Errorf("create the pre-install snapshot: %w; %s", err, unchanged)
+		return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("create the pre-install snapshot: %w; %s", err, unchanged)
 	}
 	if err := i.verifySnapshot(path); err != nil {
 		_ = os.Remove(path)
+		removeColdBackup()
 		restart()
-		return stoppedSnapshot{}, fmt.Errorf("%w; %s", err, unchanged)
+		return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("%w; %s", err, unchanged)
 	}
 	for n, step := range i.stoppedSteps {
 		if _, err := step.Check(ctx, i.deps.Run, i.layout); err != nil {
 			_ = os.Remove(path)
+			removeColdBackup()
 			restart()
-			return stoppedSnapshot{}, fmt.Errorf("install step %d with the service stopped (%T), checked again after the snapshot: %w; %s", n+1, step, err, unchanged)
+			return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("install step %d with the service stopped (%T), checked again after the snapshot: %w; %s", n+1, step, err, unchanged)
 		}
 	}
 	held, err := fileSum(i.layout.Binary())
 	if err != nil {
 		_ = os.Remove(path)
+		removeColdBackup()
 		restart()
-		return stoppedSnapshot{}, fmt.Errorf("read the installed binary: %w; %s", err, unchanged)
+		return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("read the installed binary: %w; %s", err, unchanged)
 	}
 	if held == self {
 		// The snapshot holds this binary: no way back to record.
 		i.forgetSnapshot()
-		return stoppedSnapshot{path: path, coldBackup: true}, nil
+		return stoppedSnapshot{path: path, coldBackup: true}, stopObs, nil
 	}
 	if err := i.writeRecord(ctx, pendingInstall{Snapshot: path, ReplacedSHA256: held, InstalledSHA256: self}); err != nil {
 		_ = os.Remove(path)
+		removeColdBackup()
 		restart()
-		return stoppedSnapshot{}, fmt.Errorf("record the pre-install snapshot: %w; %s", err, unchanged)
+		return stoppedSnapshot{}, StopObservation{}, fmt.Errorf("record the pre-install snapshot: %w; %s", err, unchanged)
 	}
-	return stoppedSnapshot{path: path}, nil
+	return stoppedSnapshot{path: path}, stopObs, nil
 }
 
 // pendingWay is what the record says at a stop.

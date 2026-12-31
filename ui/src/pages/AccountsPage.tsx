@@ -22,6 +22,7 @@ import { formatTime } from "../i18n/datetime";
 import NotFoundPage from "./NotFoundPage";
 import { CreateAccountDialog, DisplayNameDialog, LockAccountDialog, ResetPasswordDialog } from "./accounts/AccountDialogs";
 import { AccountIdentitiesDialog } from "./accounts/AccountIdentitiesDialog";
+import { ComputeContainerQuotaDialog } from "./accounts/ComputeContainerQuotaDialog";
 
 const PAGE_SIZE = 20;
 
@@ -46,10 +47,10 @@ export default function AccountsPage() {
   if (!actions.has("users.read") || !offered) return <NotFoundPage />;
   const canManage = actions.has("users.manage");
   const showTenants = actions.has("tenants.manage") && manifest.state === "answered" && manifest.offers?.has("tenants") === true;
-  return <AccountList canManage={canManage} showTenants={showTenants} />;
+  return <AccountList canManage={canManage} canSetQuota={canManage && actions.has("compute_containers.read")} showTenants={showTenants} />;
 }
 
-function AccountList({ canManage, showTenants }: { canManage: boolean; showTenants: boolean }) {
+function AccountList({ canManage, canSetQuota, showTenants }: { canManage: boolean; canSetQuota: boolean; showTenants: boolean }) {
   const { t } = useTranslation("accounts");
   const { t: tCommon } = useTranslation("common");
   const { t: tAuth } = useTranslation("auth");
@@ -74,6 +75,7 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
   const [creating, setCreating] = useState(false);
   const [editingName, setEditingName] = useState<ManagedUser | null>(null);
   const [resettingPassword, setResettingPassword] = useState<ManagedUser | null>(null);
+  const [quotaFor, setQuotaFor] = useState<ManagedUser | null>(null);
   const [locking, setLocking] = useState<ManagedUser | null>(null);
   const [identitiesFor, setIdentitiesFor] = useState<ManagedUser | null>(null);
 
@@ -158,6 +160,8 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
       render: (_, user) => {
         const menuItems: { key: string; label: string; danger?: boolean; onSelect: () => void }[] = [
           { key: "identities", label: t("action.identities"), onSelect: () => setIdentitiesFor(user) },
+          // Quotas are set within the caller's own tenant.
+          ...(canSetQuota && apiTenantId === undefined ? [{ key: "quota", label: t("action.computeContainerQuota"), onSelect: () => setQuotaFor(user) }] : []),
         ];
         if (canManage) {
           menuItems.push({ key: "displayName", label: t("action.displayName"), onSelect: () => setEditingName(user) });
@@ -306,6 +310,7 @@ function AccountList({ canManage, showTenants }: { canManage: boolean; showTenan
         onRefresh={refresh}
         pagination={{ current: page, pageSize, total: data?.total ?? 0, onChange: (next, size) => { setPage(next); setPageSize(size); } }}
       />
+      {quotaFor && <ComputeContainerQuotaDialog user={quotaFor} onClose={() => setQuotaFor(null)} onSaved={() => message.success(t("quotaDialog.saved", { username: quotaFor.username }))} />}
       <CreateAccountDialog
         open={creating}
         tenantId={apiTenantId}

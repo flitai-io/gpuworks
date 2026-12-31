@@ -12,8 +12,10 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/datafloor"
+	"gpuworks.ai/gpuworks/internal/server/distribution"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/selfinstall"
+	"gpuworks.ai/gpuworks/internal/server/serverconfig"
 	"gpuworks.ai/gpuworks/internal/version"
 )
 
@@ -137,6 +139,14 @@ func (s *serverSettings) RaiseDataFileTenancy(version int) error {
 }
 
 func (s *serverSettings) Upgrade(ctx context.Context, archive io.Reader, by string, target dto.ServerUpgradeSelection) (dto.ServerUpgradeStarted, error) {
+	mode := s.ConsoleUpgrade()
+	if mode == serverconfig.ConsoleUpgradeOff {
+		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{
+			Code:     messages.ErrorConsoleUpgradeDisabledByServerConfig,
+			Fallback: "console upgrades are disabled by server.yaml (console_upgrade: off); run `sudo gpuworks upgrade` (or `sudo gpuworks upgrade --archive <file>`) on the server host, or set `console_upgrade: signed_only` or `all` in server.yaml and restart the server",
+			Params:   map[string]any{"mode": mode},
+		}
+	}
 	layout, blocker := s.installLayout()
 	if blocker != "" {
 		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: api.ErrorServerUpgradeUnavailable,
@@ -150,14 +160,36 @@ func (s *serverSettings) Upgrade(ctx context.Context, archive io.Reader, by stri
 	deps.ServeArgs = s.cfg.ServeArgs
 	installer := selfinstall.New(layout, deps, &selfinstall.IO{Out: io.Discard, Err: io.Discard, Quiet: true})
 	db := selfinstall.InServiceDatabase{Snapshot: s.snapshot, Replicated: s.replicated, ReleaseGuard: s.ReleaseRefusedByData}
+	if target.Uploaded && mode == serverconfig.ConsoleUpgradeSignedOnly {
+		db.RequireSignature = true
+		if s.cfg.Distribution.IsZero() {
+			db.SignatureKeys = distribution.TrustedKeys()
+		} else {
+			db.SignatureKeys = s.cfg.Distribution.Keys
+		}
+	}
 	up, err := installer.StageSelectedInService(ctx, version.Version, archive, db, strings.TrimSpace(by), target.Version, target.Attempt)
 	var archiveErr *selfinstall.ArchiveError
 	var tooLarge *http.MaxBytesError
 	var editionErr *selfinstall.EditionMismatchError
 	var protocolErr *selfinstall.ConsoleProtocolError
 	var preflightErr *selfinstall.StartPreflightError
+	var sigRequired *selfinstall.SignatureRequiredError
+	var sigInvalid *selfinstall.SignatureInvalidError
 	var tooOld *messages.ProductError
 	switch {
+	case errors.As(err, &sigRequired):
+		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{
+			Code:     messages.ErrorConsoleUpgradeSignatureRequired,
+			Fallback: err.Error(),
+			Params:   map[string]any{"mode": mode},
+		}
+	case errors.As(err, &sigInvalid):
+		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{
+			Code:     messages.ErrorConsoleUpgradeSignatureInvalid,
+			Fallback: err.Error(),
+			Params:   map[string]any{"reason": sigInvalid.Reason},
+		}
 	case errors.As(err, &preflightErr):
 		return dto.ServerUpgradeStarted{}, &api.ServerSettingsError{Code: messages.ErrorServerUpgradeStartPreflightFailed, Fallback: err.Error(),
 			Params: map[string]any{"release": preflightErr.Release, "detail": preflightErr.Detail}}

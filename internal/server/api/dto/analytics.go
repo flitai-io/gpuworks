@@ -271,6 +271,8 @@ type GPUCardRow struct {
 	GPUModel    string `json:"gpu_model"`
 	// Deployments hold the card now (empty when none, or the card is gone).
 	Deployments []string `json:"deployments"`
+	// ComputeContainer says a compute container holds the card now.
+	ComputeContainer bool `json:"compute_container"`
 	// Present says the card is in the inventory now, whether its node is
 	// online or not.
 	Present bool `json:"present"`
@@ -301,9 +303,11 @@ type GPUGroupRow struct {
 	Nodes  int      `json:"nodes"`
 	Models []string `json:"models"`
 	// Deployments hold the group's cards now, each with how many;
-	// Unassigned counts the cards no deployment holds.
+	// Unassigned counts the cards nothing holds.
 	Deployments []GPUHolding `json:"deployments"`
 	Unassigned  int          `json:"unassigned"`
+	// ComputeContainerCards counts the cards compute containers hold now.
+	ComputeContainerCards int `json:"compute_container_cards"`
 	GPUFigures
 }
 
@@ -343,8 +347,10 @@ type GPUAnalytics struct {
 	HeatTotal int `json:"heat_total"`
 }
 
-// GPUTimeRow is a deployment's card time on a model over the range.
+// GPUTimeRow is a deployment's card time on a model over the range; the one
+// of all compute containers together has ComputeContainers and no deployment.
 type GPUTimeRow struct {
+	ComputeContainers bool    `json:"compute_containers"`
 	DeploymentID      uint    `json:"deployment_id"`
 	DeploymentName    string  `json:"deployment_name"`
 	ServedName        string  `json:"served_name"`
@@ -362,11 +368,13 @@ type GPUTimeRow struct {
 	GPUHoursPerMillionAllTokens *float64 `json:"gpu_hours_per_million_tokens"`
 }
 
-// GPUTimeSeries is a deployment's GPU hours per bucket.
+// GPUTimeSeries is a deployment's GPU hours per bucket, or the compute
+// containers'.
 type GPUTimeSeries struct {
-	DeploymentID   uint      `json:"deployment_id"`
-	DeploymentName string    `json:"deployment_name"`
-	GPUHours       []float64 `json:"gpu_hours"`
+	ComputeContainers bool      `json:"compute_containers"`
+	DeploymentID      uint      `json:"deployment_id"`
+	DeploymentName    string    `json:"deployment_name"`
+	GPUHours          []float64 `json:"gpu_hours"`
 }
 
 // GPUCapacity is the cluster's cards over the range, in GPU hours.
@@ -377,12 +385,29 @@ type GPUCapacity struct {
 	AllocatedGPUHours float64 `json:"allocated_gpu_hours"`
 }
 
+// GPUTimeAccount is the card time of an account over the range, from the
+// metered card time (ADR 0103): what its deployments and its compute
+// containers held. UserID is 0 for a deployment with no recorded owner;
+// UserDeleted marks an account that is gone.
+type GPUTimeAccount struct {
+	TenantID                 uint    `json:"tenant_id"`
+	TenantName               string  `json:"tenant_name"`
+	UserID                   uint    `json:"user_id"`
+	UserName                 string  `json:"user_name"`
+	UserDeleted              bool    `json:"user_deleted"`
+	DeploymentGPUHours       float64 `json:"deployment_gpu_hours"`
+	ComputeContainerGPUHours float64 `json:"compute_container_gpu_hours"`
+	GPUHours                 float64 `json:"gpu_hours"`
+	WholeGPUHours            float64 `json:"whole_gpu_hours"`
+}
+
 // GPUTimeAnalytics is the card time over a range.
 type GPUTimeAnalytics struct {
-	Range    AnalyticsRange  `json:"range"`
-	Rows     []GPUTimeRow    `json:"rows"`
-	Series   []GPUTimeSeries `json:"series"`
-	Capacity []GPUCapacity   `json:"capacity"`
+	Range    AnalyticsRange   `json:"range"`
+	Rows     []GPUTimeRow     `json:"rows"`
+	Series   []GPUTimeSeries  `json:"series"`
+	Capacity []GPUCapacity    `json:"capacity"`
+	Accounts []GPUTimeAccount `json:"accounts"`
 }
 
 // KeyUsage is one API key's tokens today and over the last 7 days (today

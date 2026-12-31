@@ -69,6 +69,7 @@ export const navGroups: NavGroup[] = [
     { key: "/gpus", icon: icon(ConsoleIcon.gpus), labelKey: "navigation.gpus", reads: ["fleet.read"] },
     { key: "/storage", icon: icon(ConsoleIcon.storage), labelKey: "navigation.storage", reads: ["storages.read"] },
     { key: "/networks", icon: icon(ConsoleIcon.networks), labelKey: "navigation.networks", reads: ["networks.read"] },
+    { key: "/compute-containers", icon: icon(ConsoleIcon.terminal), labelKey: "computeContainers:menu", action: "compute_containers.read" },
   ] },
   { id: "models", labelKey: "navigation.groups.models", items: [
     { key: "/models", icon: icon(ConsoleIcon.models), labelKey: "navigation.models", reads: ["models.read"] },

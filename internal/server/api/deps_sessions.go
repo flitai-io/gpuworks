@@ -117,6 +117,12 @@ var depsMemberGroups = map[string]memberGroup{
 	"CatalogPackages.RemoveReceived":           memberNone,
 	"CatalogPackages.SetMaterials":             memberNone,
 	"CatalogTemplates.Export":                  memberCall, // probes the running instance through the gateway
+	"Diagnostics.BackgroundPolicyApplyFailed":  memberNone,
+	"Diagnostics.BackgroundPolicyNeedsRepair":  memberNone,
+	"Diagnostics.BackgroundPolicy":             memberNone,
+	"Diagnostics.UpdateBackgroundPolicy":       memberNone,
+	"Diagnostics.OpenSessionArchive":           memberCall,
+	"Diagnostics.RequestDeployments":           memberNone,
 	"Outside.Marketplace.AnnotateCopies":       memberNone,
 	"Outside.Marketplace.ReadOriginal":         memberNone,
 	"Outside.Marketplace.VerifyDeployment":     memberNone,
@@ -229,6 +235,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Monitor.Requests":                         memberRead,
 	"Monitor.Series":                           memberRead,
 	"Monitor.Signals":                          memberRead,
+	"Networks.Addresses":                       memberNone,
 	"Networks.Attach":                          memberNone,
 	"Networks.AttachAudited":                   memberNone,
 	"Networks.AttachNodes":                     memberNone,
@@ -380,7 +387,9 @@ var depsMemberGroups = map[string]memberGroup{
 	"SchedulingActivity.DeploymentsOnNodes":    memberNone,
 	"SchedulingActivity.SharingRows":           memberNone, // reads the series through the query it is given: MetricsQuery's group
 	"SchedulingActivity.SharingStats":          memberNone,
+	"Server.AllowContainerHostAccess":          memberNone,
 	"Server.AutoCheckUpdates":                  memberNone,
+	"Server.ConsoleUpgrade":                    memberNone,
 	"Server.InstallDir":                        memberNone,
 	"Server.InstallID":                         memberNone,
 	"Server.Listen":                            memberNone,
@@ -396,6 +405,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Server.UpdateChannel":                     memberNone,
 	"Server.UpdateListen":                      memberNone,
 	"Server.Upgrade":                           memberNone,
+	"Server.WebTermMaxMode":                    memberNone,
 	"ServerDialAgent":                          memberCall,
 	"Store.*":                                  memberNone, // the replicated database: every method, by type (deps_sessions_test.go)
 	"Telemetry.Export":                         memberNone,
@@ -403,7 +413,10 @@ var depsMemberGroups = map[string]memberGroup{
 	"Telemetry.UpdateExport":                   memberNone,
 	"Terminal.Open":                            memberCall,
 	"Terminal.Sessions.Active":                 memberNone, // store only: admission and audit
+	"Terminal.Sessions.Admits":                 memberNone, // store only: admission
 	"Terminal.Sessions.Begin":                  memberNone, // store only: admission and audit
+	"Terminal.Sessions.Disconnect":             memberNone, // in-process session handle kick
+	"Terminal.Sessions.DisconnectAll":          memberNone, // in-process session handle kick
 	"UIHandler.ServeHTTP":                      memberNone,
 	"UsageReport.Counters":                     memberNone,
 	"UsageReport.Preview":                      memberRead, // the report counts online nodes from the session count
@@ -415,16 +428,22 @@ var depsMemberGroups = map[string]memberGroup{
 	"ComputeContainers.Create":                 memberRead, // what the nodes reported, and whether one is connected
 	"ComputeContainers.CreateVolume":           memberNone,
 	"ComputeContainers.Delete":                 memberNone,
+	"ComputeContainers.DeleteImage":            memberNone,
+	"ComputeContainers.PushImage":              memberNone,
 	"ComputeContainers.DeleteSharedDir":        memberNone,
 	"ComputeContainers.DeleteVolume":           memberNone,
 	"ComputeContainers.RestoreVolume":          memberNone,
 	"ComputeContainers.Find":                   memberNone,
+	"ComputeContainers.ImageProgram":           memberCall, // a node reads it
+	"ComputeContainers.Images":                 memberNone,
 	"ComputeContainers.Keep":                   memberNone,
 	"ComputeContainers.Keys":                   memberNone,
 	"ComputeContainers.List":                   memberRead, // what the nodes reported, and whether one is connected
+	"ComputeContainers.Move":                   memberRead, // what the nodes reported, and whether one is connected
 	"ComputeContainers.Offers":                 memberRead, // what the nodes reported, and whether one is connected
 	"ComputeContainers.OpenPort":               memberNone,
 	"ComputeContainers.Policy":                 memberNone,
+	"ComputeContainers.EntryState":             memberNone,
 	"ComputeContainers.Quota":                  memberNone,
 	"ComputeContainers.RemoveKey":              memberNone,
 	"ComputeContainers.RemovePort":             memberNone,
@@ -432,6 +451,8 @@ var depsMemberGroups = map[string]memberGroup{
 	"ComputeContainers.Restart":                memberNone,
 	"ComputeContainers.Save":                   memberNone,
 	"ComputeContainers.SaveSharedDir":          memberNone,
+	"ComputeContainers.SetKeys":                memberNone,
+	"ComputeContainers.SetReach":               memberNone,
 	"ComputeContainers.SetPolicy":              memberNone,
 	"ComputeContainers.SetPortVisibility":      memberNone,
 	"ComputeContainers.SetQuota":               memberNone,

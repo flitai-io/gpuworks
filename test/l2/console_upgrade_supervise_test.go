@@ -26,6 +26,7 @@ func TestConsoleUpgradeUnderTheNoSystemdSupervisor(t *testing.T) {
 	fx := installControlPlane(t, "v1.2.3")
 	supervisor := readPidFile(t, filepath.Join(fx.dir, "gpuworks.pid"))
 	token := loginWithPassword(t, fx.base, controlPlanePassword)
+	enableUnsignedConsoleUpgradesOnRunning(t, fx, token)
 
 	status, body := consoleUpload(t, fx.base, token, archive)
 	if status != http.StatusAccepted || !strings.Contains(body, `"from":"v1.2.3","to":"v1.2.4"`) {
@@ -57,6 +58,7 @@ func TestConsoleUpgradeRollsBackUnderTheNoSystemdSupervisor(t *testing.T) {
 	archive := releasePackage(t, "v2.0.0", []byte(wrapper))
 	fx := installControlPlane(t, "v1.2.3")
 	token := loginWithPassword(t, fx.base, controlPlanePassword)
+	enableUnsignedConsoleUpgradesOnRunning(t, fx, token)
 
 	status, body := consoleUpload(t, fx.base, token, archive)
 	if status != http.StatusAccepted || !strings.Contains(body, `"to":"v2.0.0"`) {
@@ -89,6 +91,7 @@ func TestSupervisorInTheForegroundAfterTheOldOneWasKilled(t *testing.T) {
 	pidPath := filepath.Join(fx.dir, "gpuworks.pid")
 	_ = syscall.Kill(readPidFile(t, pidPath), syscall.SIGKILL)
 	waitUnanswered(t, fx.base)
+	allowUnsignedConsoleUpgrades(t, fx.dir)
 
 	entry := exec.Command(fx.bin, "serve", "--supervise", "--config", filepath.Join(fx.dir, "server.yaml"))
 	log, err := os.Create(filepath.Join(t.TempDir(), "entrypoint.log"))

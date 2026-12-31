@@ -59,7 +59,7 @@ function KvBar({ pct }: { pct: number | null }) {
   const color = colors.chartPrimary;
   return (
     <div style={{ display: "flex", alignItems: "center", gap: 6, minWidth: 84 }}>
-      <div style={{ flex: 1, height: 6, borderRadius: 3, background: colors.borderSoft, overflow: "hidden" }}>
+      <div style={{ flex: 1, height: 6, borderRadius: 3, background: colors.track, overflow: "hidden" }}>
         <div style={{ width: `${Math.min(100, Math.max(0, pct))}%`, height: "100%", background: color }} />
       </div>
       <span style={{ fontVariantNumeric: "tabular-nums" }}>{pct.toFixed(0)}%</span>

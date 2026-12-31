@@ -133,6 +133,7 @@ const (
 	AuditMFAEnrollStart   = "auth.mfa_enroll_start"
 	AuditMFAEnrollConfirm = "auth.mfa_enroll_confirm"
 	AuditMFARemove        = "auth.mfa_remove"
+	AuditStepUp           = "auth.step_up"
 	AuditNoticesRead      = "auth.notices_read"
 	AuditTrim             = "audit.trim"
 	AuditTrimSize         = "audit.trim_size"
@@ -168,7 +169,7 @@ const (
 func AuditOnlyActions() []string {
 	return []string{
 		AuditSignIn, AuditMFASignIn, AuditPasswordAccepted, AuditSignOut, AuditPassword,
-		AuditMFAEnrollStart, AuditMFAEnrollConfirm, AuditMFARemove, AuditNoticesRead, AuditTrim, AuditTrimSize, AuditRestore,
+		AuditMFAEnrollStart, AuditMFAEnrollConfirm, AuditMFARemove, AuditStepUp, AuditNoticesRead, AuditTrim, AuditTrimSize, AuditRestore,
 		AuditUserCreate, AuditUserRename, AuditUserDisable, AuditUserEnable, AuditUserLock, AuditUserUnlock, AuditUserGrantAdmin, AuditUserRevokeAdmin,
 		AuditUserResetPassword, AuditUserResetMFA, AuditUserRevokeAPIKeys, AuditUserSetDisplayName, AuditUserLinkIdentity, AuditUserUnlinkIdentity,
 		AuditUserSetQuota, AuditUserResetQuota,

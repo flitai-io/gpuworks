@@ -1,4 +1,7 @@
+import CancelCircle from "@hugeicons/core-free-icons/CancelCircleIcon";
 import Moon01 from "@hugeicons/core-free-icons/Moon01Icon";
+import Pause from "@hugeicons/core-free-icons/PauseIcon";
+import ShutDown from "@hugeicons/core-free-icons/ShutDownIcon";
 import { HugeiconsIcon } from "@hugeicons/react";
 import assert from "node:assert/strict";
 import { afterEach, test } from "node:test";
@@ -17,6 +20,20 @@ test("sleep uses the crescent moon", () => {
   const { container } = render(<><ConsoleIcon.sleep /><HugeiconsIcon icon={Moon01} /></>);
   const [actual, moon] = container.querySelectorAll("svg");
   assert.equal(drawing(actual), drawing(moon));
+});
+
+test("pause, cancel and stop use distinct non-empty glyphs for resumable, irreversible and power actions", () => {
+  for (const [name, expected] of [
+    ["pause", Pause],
+    ["cancel", CancelCircle],
+    ["stop", ShutDown],
+  ] as const) {
+    const Icon = ConsoleIcon[name];
+    const { container, unmount } = render(<><Icon /><HugeiconsIcon icon={expected} /></>);
+    const [actual, glyph] = container.querySelectorAll("svg");
+    assert.equal(drawing(actual), drawing(glyph), name);
+    unmount();
+  }
 });
 
 test("every console icon draws an svg at the size its slot gives", () => {

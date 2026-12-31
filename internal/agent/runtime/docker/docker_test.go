@@ -466,3 +466,14 @@ func TestBuildRunArgsRendersWorkloadLabels(t *testing.T) {
 		t.Fatalf("labels must come before the image: %q", args)
 	}
 }
+
+func TestHubMirrorsAreTheDaemons(t *testing.T) {
+	installFakeDocker(t, `echo '{"Mirrors":["https://mirror.example/"],"IndexConfigs":{}}'`)
+	if got := New().HubMirrors(t.Context()); !slices.Equal(got, []string{"https://mirror.example/"}) {
+		t.Errorf("mirrors = %q", got)
+	}
+	installFakeDocker(t, "echo 'Cannot connect to the Docker daemon' >&2; exit 1")
+	if got := New().HubMirrors(t.Context()); got != nil {
+		t.Errorf("a daemon that does not answer has mirrors %q", got)
+	}
+}

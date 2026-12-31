@@ -36,10 +36,17 @@ func nerdctlCLI(t *testing.T, dir string, created *int) Runner {
 	}
 }
 
+// configIn is a driver that finds the configuration in dir.
+func configIn(dir string) func(context.Context, string) (string, error) {
+	return func(_ context.Context, network string) (string, error) {
+		return filepath.Join(dir, "nerdctl-"+network+".conflist"), nil
+	}
+}
+
 func TestCNINetworkGetsOurBridgeAndKeepsContainersApart(t *testing.T) {
 	dir, created := t.TempDir(), 0
 	for range 2 {
-		if err := EnsureCNINetwork(t.Context(), nerdctlCLI(t, dir, &created), "nerdctl", dir, testPool); err != nil {
+		if err := EnsureCNINetwork(t.Context(), nerdctlCLI(t, dir, &created), "nerdctl", configIn(dir), testPool); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -68,19 +75,23 @@ func TestCNINetworkFailures(t *testing.T) {
 	refused := func(context.Context, string, string, ...string) (string, error) {
 		return "permission denied", errors.New("exit status 1")
 	}
-	if err := EnsureCNINetwork(t.Context(), refused, "nerdctl", t.TempDir(), testPool); err == nil || !strings.Contains(err.Error(), "permission denied") {
+	if err := EnsureCNINetwork(t.Context(), refused, "nerdctl", configIn(t.TempDir()), testPool); err == nil || !strings.Contains(err.Error(), "permission denied") {
 		t.Fatalf("err = %v", err)
 	}
 	// The CLI keeps its configuration elsewhere: not usable unisolated.
 	created := 0
-	if err := EnsureCNINetwork(t.Context(), nerdctlCLI(t, t.TempDir(), &created), "nerdctl", t.TempDir(), testPool); err == nil {
+	if err := EnsureCNINetwork(t.Context(), nerdctlCLI(t, t.TempDir(), &created), "nerdctl", configIn(t.TempDir()), testPool); err == nil {
 		t.Fatal("a network whose configuration was not found was accepted")
+	}
+	unknown := func(context.Context, string) (string, error) { return "", errors.New("not listed") }
+	if err := EnsureCNINetwork(t.Context(), nerdctlCLI(t, t.TempDir(), &created), "nerdctl", unknown, testPool); err == nil || !strings.Contains(err.Error(), "not listed") {
+		t.Fatalf("err = %v", err)
 	}
 	dir := t.TempDir()
 	if err := os.WriteFile(filepath.Join(dir, "nerdctl-"+Network+".conflist"), []byte(`{"plugins":[{"type":"macvlan"}]}`), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	if err := EnsureCNINetwork(t.Context(), nerdctlCLI(t, dir, &created), "nerdctl", dir, testPool); err == nil {
+	if err := EnsureCNINetwork(t.Context(), nerdctlCLI(t, dir, &created), "nerdctl", configIn(dir), testPool); err == nil {
 		t.Fatal("a network without a bridge was accepted")
 	}
 }

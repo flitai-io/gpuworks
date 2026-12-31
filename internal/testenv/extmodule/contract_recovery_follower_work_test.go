@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	agentapp "gpuworks.ai/gpuworks/internal/agent/app"
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/app"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -33,10 +34,12 @@ func TestAHeldFollowerNodeKeepsItsWorkWhileItsReplicaMayRecover(t *testing.T) {
 	holder := &fakeHolder{}
 	mod := &fakeModule{name: "fake", holder: holder}
 	e := testenv.NewWithExtensions(t, app.Extensions{Modules: []app.Module{mod}}, nil)
-	e.SetControllerRetryPolicy(30*time.Second, 2)
+	// Counted from the launch: the first generation is watched for some
+	// seconds before it is failed.
+	e.SetControllerRetryPolicy(20*time.Second, 2)
 	agents := map[string]*testenv.Node{}
 	for _, name := range []string{"follower-work-lead", "follower-work-follow"} {
-		agents[name] = e.AddNode(name, testenv.WithGPUs(2, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"))
+		agents[name] = e.AddNode(name, testenv.WithGPUs(2, testenv.GPUSpec{Model: "A100", VRAMMB: 24576}), testenv.WithDriverName("docker"), testenv.WithCadence(agentapp.Cadence{Liveness: 500 * time.Millisecond}))
 		e.WaitNodeOnline(t, name)
 		e.WaitNodeGPUs(t, name, 2)
 	}

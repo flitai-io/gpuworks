@@ -92,9 +92,8 @@ func (c UsageCounts) Rollup() rollup.Usage {
 type UsageRolledDay struct {
 	Day int32 `gorm:"primaryKey;autoIncrement:false"`
 	// CardSamples is how many minutes of the day the scheduling leader
-	// sampled card time in, to be summed from its hours' periods when the
-	// day is rolled up after every one of them closed (ADR 0103 decision 2,
-	// implementation step 3; nothing writes it before that step), so the
+	// sampled card time in, summed from its hours' periods when the day is
+	// rolled up after every one of them closed (ADR 0103 decision 2), so the
 	// day's coverage outlives its hours. Nil for a day that is no metering
 	// day: before metering began, or the day it began in.
 	CardSamples *int64
@@ -296,13 +295,18 @@ func backfillTenants(tx *gorm.DB, delta map[rollup.UsageKey]rollup.Usage) (func(
 	}, nil
 }
 
-// RollupUsageDay writes day's rows from its hours, replacing any written
-// before, and records it as rolled. Each tenant's day is rolled up from its
-// own hours through its handle (ADR 0099 decision 6), all in one
-// transaction.
+// RollupUsageDay writes day's rows of token usage and card time from its
+// hours, replacing any written before, and records it as rolled. Each
+// tenant's day is rolled up from its own hours through its handle (ADR 0099
+// decision 6), all in one transaction. A day with a metering period that is
+// still open is not rolled up: ErrMeteringDayOpen.
 func (s *Store) RollupUsageDay(ctx context.Context, day rollup.Day, loc *time.Location) error {
 	from, to := day.HoursOf(loc)
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		rolled, err := meteringDay(tx, day, from, to)
+		if err != nil {
+			return err
+		}
 		tenants, err := usageDayTenants(tx, int32(day), from, to)
 		if err != nil {
 			return err
@@ -311,44 +315,91 @@ func (s *Store) RollupUsageDay(ctx context.Context, day rollup.Day, loc *time.Lo
 			if err := s.InTenant(tenant).rollupUsageDay(tx, int32(day), from, to); err != nil {
 				return fmt.Errorf("roll up usage %d of tenant %d: %w", day, tenant, err)
 			}
+			if err := s.InTenant(tenant).rollupCardTimeDay(tx, int32(day), from, to); err != nil {
+				return fmt.Errorf("roll up card time %d of tenant %d: %w", day, tenant, err)
+			}
 		}
-		return tx.Clauses(clause.OnConflict{DoNothing: true}).Create(&UsageRolledDay{Day: int32(day)}).Error
+		return tx.Clauses(clause.OnConflict{UpdateAll: true}).Create(&rolled).Error
 	})
 }
 
-// usageDayTenants are the tenants with hour rows from fromMS up to toMS or
-// rows on day, read across tenants by the roll-up, which then rolls each
+// usageDayTenants are the tenants with hour rows of token usage or card time
+// from fromMS up to toMS or rows on day, read across tenants by the roll-up, which then rolls each
 // one's day up through its handle: a tenant whose hours are gone has its
 // day rows replaced by none, as before tenants.
 func usageDayTenants(tx *gorm.DB, day int32, fromMS, toMS int64) ([]TenantID, error) {
-	var hours, days []TenantID
-	if err := acrossTenants(tx).db.Model(&UsageHourly{}).Where("hour_ms >= ? AND hour_ms < ?", fromMS, toMS).
-		Distinct().Pluck("tenant_id", &hours).Error; err != nil {
-		return nil, err
+	var out []TenantID
+	for _, r := range []usageRange{usageHours(fromMS, toMS), usageDays(day, day+1)} {
+		for _, rows := range []func(*gorm.DB) *gorm.DB{r.rows, r.cardRows} {
+			var ids []TenantID
+			if err := rows(acrossTenants(tx).db).Distinct().Pluck("tenant_id", &ids).Error; err != nil {
+				return nil, err
+			}
+			out = append(out, ids...)
+		}
 	}
-	if err := acrossTenants(tx).db.Model(&UsageDaily{}).Where("day = ?", day).
-		Distinct().Pluck("tenant_id", &days).Error; err != nil {
-		return nil, err
-	}
-	out := append(hours, days...)
 	slices.Sort(out)
 	return slices.Compact(out), nil
 }
 
-// UsageDayRolled reports whether day's usage is rolled up.
-func (s *Store) UsageDayRolled(ctx context.Context, day rollup.Day) (bool, error) {
-	var n int64
-	err := s.reader().WithContext(ctx).Model(&UsageRolledDay{}).Where("day = ?", int32(day)).Count(&n).Error
-	return n > 0, err
+// ErrMeteringDayOpen is a day with an hour whose metering period is still
+// open: a writer may still add to it, and its roll-up would miss that.
+var ErrMeteringDayOpen = errors.New("a metering period of the day is still open")
+
+// meteringDay is day's row of usage_rolled_days: with the samples of its
+// periods when it is a metering day, one that began with metering or after it.
+func meteringDay(tx *gorm.DB, day rollup.Day, fromMS, toMS int64) (UsageRolledDay, error) {
+	out := UsageRolledDay{Day: int32(day)}
+	anchor, err := meteringAnchor(tx)
+	if err != nil || anchor == 0 || toMS <= anchor {
+		return out, err
+	}
+	closed, err := closedThrough(tx)
+	if err != nil {
+		return out, err
+	}
+	if closed < toMS-time.Hour.Milliseconds() {
+		return out, fmt.Errorf("%w: day %d", ErrMeteringDayOpen, day)
+	}
+	if fromMS < anchor {
+		return out, nil
+	}
+	var sums struct{ Card, Partial int64 }
+	if err := tx.Model(&MeteringPeriod{}).Where("hour_ms >= ? AND hour_ms < ?", fromMS, toMS).
+		Select("COALESCE(SUM(card_samples), 0) AS card, COALESCE(SUM(partial_samples), 0) AS partial").Scan(&sums).Error; err != nil {
+		return out, err
+	}
+	out.CardSamples, out.PartialSamples = &sums.Card, &sums.Partial
+	return out, nil
+}
+
+// UsageDayRolled reports whether day's usage is rolled up. A metering day
+// without its samples is not: a release before the roll-up of card time
+// rolled it up, and its card time is still to come from its hours.
+func (s *Store) UsageDayRolled(ctx context.Context, day rollup.Day, loc *time.Location) (bool, error) {
+	db := s.reader().WithContext(ctx)
+	var rows []UsageRolledDay
+	if err := db.Where("day = ?", int32(day)).Find(&rows).Error; err != nil || len(rows) == 0 {
+		return false, err
+	}
+	if rows[0].CardSamples != nil {
+		return true, nil
+	}
+	anchor, err := meteringAnchor(db)
+	from, _ := day.HoursOf(loc)
+	return anchor == 0 || from < anchor, err
 }
 
 // usageRetainBatch bounds one delete, so retention never holds the writer
 // long.
 const usageRetainBatch = 5000
 
-// RetainUsage deletes hour rows older than hourCutoffMS and day rows before
-// dayCutoff, in batches, and returns how many went. Retention is the
-// installation's, so it deletes every tenant's rows (ADR 0099 decision 6).
+// RetainUsage deletes hour rows of token usage and card time older than
+// hourCutoffMS and day rows before dayCutoff, in batches, and returns how many
+// went. Retention is the installation's, so it deletes every tenant's rows
+// (ADR 0099 decision 6). Of the metering periods only closed ones go, and the
+// first and the last closed stay: where metering began, and how far it is
+// closed (ADR 0103, 8.3).
 func (s *Store) RetainUsage(ctx context.Context, hourCutoffMS int64, dayCutoff rollup.Day) (int64, error) {
 	var total int64
 	for _, step := range []struct {
@@ -357,6 +408,8 @@ func (s *Store) RetainUsage(ctx context.Context, hourCutoffMS int64, dayCutoff r
 	}{
 		{"usage_hourly", "hour_ms", hourCutoffMS},
 		{"usage_daily", "day", int64(dayCutoff)},
+		{"card_time_hourly", "hour_ms", hourCutoffMS},
+		{"card_time_daily", "day", int64(dayCutoff)},
 		{"usage_rolled_days", "day", int64(dayCutoff)},
 	} {
 		for {
@@ -374,7 +427,13 @@ func (s *Store) RetainUsage(ctx context.Context, hourCutoffMS int64, dayCutoff r
 			}
 		}
 	}
-	return total, nil
+	res := s.db.WithContext(ctx).Exec(`DELETE FROM metering_periods WHERE closed_at_ms IS NOT NULL AND hour_ms < ?
+		AND hour_ms > (SELECT MIN(hour_ms) FROM metering_periods)
+		AND hour_ms < (SELECT MAX(hour_ms) FROM metering_periods WHERE closed_at_ms IS NOT NULL)`, hourCutoffMS)
+	if res.Error != nil {
+		return total, fmt.Errorf("retain metering_periods: %w", res.Error)
+	}
+	return total + res.RowsAffected, nil
 }
 
 // UsageRowCounts is how many hour and day rows the usage of every tenant
@@ -420,8 +479,9 @@ func (s *Store) DeletedDeployments(ids []uint) (map[uint]DeletedDeployment, erro
 }
 
 // GPUTimeSnapshot is what the card-time sampler reads once a minute: the
-// cards every awake instance holds and every card of an online node, each
-// in lean columns (one indexed read per table, no instance specs).
+// cards every awake instance and every compute container holds and every card
+// of an online node, each in lean columns (one indexed read per table, no
+// instance specs).
 type GPUTimeSnapshot struct {
 	Holdings []GPUHolding
 	Cards    []GPU
@@ -433,7 +493,9 @@ type GPUTimeSnapshot struct {
 	NodeHosts map[uint]Node
 }
 
-// GPUHolding is an instance holding cards: its deployment, node and the
+// GPUHolding is an instance or a compute container holding cards. A compute
+// container's DeploymentID is 0, its cards are whole, and its owner is its
+// user. An instance's names its deployment, with its node and the
 // cards' identities (Instance.GPUIdents), with the deployment's dGPU memory
 // limit (0 for whole cards) and owner: its tenant and owner account, which
 // the metered card time is recorded under (ADR 0103 decision 1). TenantID
@@ -486,8 +548,19 @@ func (s *Store) GPUTimeSnapshot(ctx context.Context) (GPUTimeSnapshot, error) {
 		out.Holdings = append(out.Holdings, GPUHolding{DeploymentID: in.DeploymentID, NodeID: in.NodeID, Idents: idents})
 		depIDs[in.DeploymentID] = true
 	}
+	if err := addDeploymentOwners(db, out.Holdings, depIDs); err != nil {
+		return out, err
+	}
+	containers, err := computeContainerHoldings(db)
+	out.Holdings = append(out.Holdings, containers...)
+	return out, err
+}
+
+// addDeploymentOwners gives the instances' holdings their deployments' memory
+// limit and owner.
+func addDeploymentOwners(db *gorm.DB, holdings []GPUHolding, depIDs map[uint]bool) error {
 	if len(depIDs) == 0 {
-		return out, nil
+		return nil
 	}
 	ids := make([]uint, 0, len(depIDs))
 	for id := range depIDs {
@@ -497,16 +570,16 @@ func (s *Store) GPUTimeSnapshot(ctx context.Context) (GPUTimeSnapshot, error) {
 	// Columns are named by field: GORM spells VRAMLimitBytes' column its own
 	// way, and a hand-written name is how a query drifts from the entity.
 	if err := acrossTenants(db).db.Select("ID", "VRAMLimitBytes", "TenantID", "OwnerAccountID").Where("id IN ?", ids).Find(&deps).Error; err != nil {
-		return out, err
+		return err
 	}
 	byID := make(map[uint]Deployment, len(deps))
 	for _, d := range deps {
 		byID[d.ID] = d
 	}
-	for i := range out.Holdings {
-		d := byID[out.Holdings[i].DeploymentID]
-		out.Holdings[i].VRAMLimitBytes = max(d.VRAMLimitBytes, 0)
-		out.Holdings[i].TenantID, out.Holdings[i].OwnerAccountID = d.TenantID, d.OwnerAccountID
+	for i := range holdings {
+		d := byID[holdings[i].DeploymentID]
+		holdings[i].VRAMLimitBytes = max(d.VRAMLimitBytes, 0)
+		holdings[i].TenantID, holdings[i].OwnerAccountID = d.TenantID, d.OwnerAccountID
 	}
-	return out, nil
+	return nil
 }

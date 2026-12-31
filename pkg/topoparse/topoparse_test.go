@@ -57,6 +57,7 @@ func TestClassOf(t *testing.T) {
 		{"NV1", LinkNVLink, 1},
 		{"NV", LinkNVLink, 0},
 		{"ICN2", LinkNVLink, 2},
+		{"IX4", LinkNVLink, 4}, {"IX#", LinkUnknown, 0}, {"INTE", LinkPIX, 0},
 		{"XL", LinkNVLink, 0},
 		{"HSW", LinkNVLink, 0},
 		{"XL4", LinkNVLink, 4},

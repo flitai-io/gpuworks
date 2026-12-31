@@ -262,17 +262,42 @@ func resolveDirUnderRoot(root, dir string) (string, error) {
 }
 
 // cliCommand builds the command for a vendor CLI, on the host when CLIs run
-// there. nvidia-smi is special: see nvidiaSMICommand.
+// there. nvidia-smi is special: see nvidia_host.go.
 func cliCommand(ctx context.Context, name string, args ...string) *exec.Cmd {
+	return cliCommandEnv(ctx, nil, name, args...)
+}
+
+func hostCLIPath(name string) string {
+	if path, err := lookCLI(name); err == nil {
+		return path
+	}
+	return name
+}
+
+// cliCommandEnv builds a vendor CLI command with extra environment applied
+// only to the final target. When entering the host, nsenter must load its own
+// libraries before env sets the host tool's overrides.
+func cliCommandEnv(ctx context.Context, env []string, name string, args ...string) *exec.Cmd {
 	if !cliOnHost.Load() {
-		return exec.CommandContext(ctx, name, args...)
+		return execCommandWithEnv(ctx, name, env, args...)
 	}
 	if name == "nvidia-smi" {
-		return nvidiaSMICommand(ctx, args...)
+		return nvidiaSMICommand(ctx, env, args...)
 	}
-	path := name
-	if found, err := lookCLI(name); err == nil {
-		path = found
+	argv := []string{"-t", "1", "-m", "--"}
+	if len(env) != 0 {
+		argv = append(argv, hostCLIPath("env"))
+		argv = append(argv, env...)
 	}
-	return exec.CommandContext(ctx, "nsenter", append([]string{"-t", "1", "-m", "--", path}, args...)...)
+	argv = append(argv, hostCLIPath(name))
+	argv = append(argv, args...)
+	return exec.CommandContext(ctx, "nsenter", argv...)
+}
+
+func execCommandWithEnv(ctx context.Context, name string, env []string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, name, args...)
+	if len(env) != 0 {
+		cmd.Env = append(cmd.Environ(), env...)
+	}
+	return cmd
 }

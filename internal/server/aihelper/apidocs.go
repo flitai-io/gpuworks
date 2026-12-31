@@ -1,6 +1,7 @@
 package aihelper
 
 import (
+	"net/http"
 	"regexp"
 	"strings"
 )
@@ -27,7 +28,11 @@ func RouteDoc(pattern string) string {
 }
 
 // WriteRouteDoc is what docs/reference/api.md says a non-GET route does, or
-// "" (writeRouteDocs in apidocs_writes_gen.go, keyed "METHOD normalized path").
+// "" (postRouteDocs in apidocs_posts_gen.go for POST, writeRouteDocs in
+// apidocs_writes_gen.go for the others, keyed "METHOD normalized path").
 func WriteRouteDoc(method, pattern string) string {
+	if method == http.MethodPost {
+		return postRouteDocs[method+" "+normalizeRoute(pattern)]
+	}
 	return writeRouteDocs[method+" "+normalizeRoute(pattern)]
 }

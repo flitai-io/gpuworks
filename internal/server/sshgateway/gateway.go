@@ -80,9 +80,17 @@ var (
 	// ErrDenied: no such container, or none of the key's accounts may reach
 	// it. The two are not told apart.
 	ErrDenied = errors.New("no such container for this key")
+	// ErrKeyNotGiven: an account of the key may reach the container, which was
+	// not given this key.
+	ErrKeyNotGiven = errors.New("this key was not added to the container")
 	// ErrNotRunning: the container is not running.
 	ErrNotRunning = errors.New("the container is not running")
 )
+
+// refused tells a refusal from a question that could not be answered.
+func refused(err error) bool {
+	return errors.Is(err, ErrDenied) || errors.Is(err, ErrKeyNotGiven) || errors.Is(err, ErrNotRunning)
+}
 
 // Access answers who may connect. Every answer is read anew: a disabled
 // account or a removed key is refused from the next question on.
@@ -91,7 +99,8 @@ type Access interface {
 	// this SHA-256 fingerprint.
 	KeyKnown(ctx context.Context, fingerprint string) (bool, error)
 	// Authorize lets the key reach the container, on behalf of one of the
-	// accounts that registered it, or refuses (ErrDenied, ErrNotRunning).
+	// accounts that registered it, or refuses
+	// (ErrDenied, ErrKeyNotGiven, ErrNotRunning).
 	Authorize(ctx context.Context, fingerprint, container string) (Grant, error)
 	// Open connects to the container's SSH port.
 	Open(ctx context.Context, container string) (net.Conn, error)
@@ -333,7 +342,7 @@ func (c *connection) watch(ctx context.Context, closeConn func()) {
 		}
 		c.mu.Unlock()
 		for _, f := range open {
-			if _, err := c.g.cfg.Access.Authorize(ctx, c.fingerprint, f.container); errors.Is(err, ErrDenied) || errors.Is(err, ErrNotRunning) {
+			if _, err := c.g.cfg.Access.Authorize(ctx, c.fingerprint, f.container); refused(err) {
 				f.revoke()
 			}
 		}
@@ -348,7 +357,9 @@ type directTCPIP struct {
 	OriginPort uint32
 }
 
-// ContainerPort is the only port the gateway forwards to: the container's sshd.
+// ContainerPort is the only port a client may ask for: the one every SSH client
+// asks for by itself. It stands for the container's SSH server, wherever that
+// listens.
 const ContainerPort = 22
 
 func (c *connection) forward(ctx context.Context, nch ssh.NewChannel) {
@@ -367,7 +378,7 @@ func (c *connection) forward(ctx context.Context, nch ssh.NewChannel) {
 	defer cancel()
 	grant, err := c.g.cfg.Access.Authorize(openCtx, c.fingerprint, target.Host)
 	switch {
-	case errors.Is(err, ErrDenied), errors.Is(err, ErrNotRunning):
+	case refused(err):
 		_ = nch.Reject(ssh.Prohibited, err.Error())
 		return
 	case err != nil:

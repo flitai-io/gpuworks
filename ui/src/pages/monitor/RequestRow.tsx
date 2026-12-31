@@ -2,21 +2,21 @@ import { Tooltip } from "../../components/ui/tooltip";
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import type { MonitorRequest } from "../../monitorRequestsApi";
-import { colors } from "../../theme/tokens";
+import { colors, mix } from "../../theme/tokens";
 import { formatMS, formatTokens, requestPhases, type SegmentKind } from "./requestShape";
 
 // Phase colours distinguish stages; successful generation uses the success token. The unsplit wait is a neutral hatch - it means
 // "queue and prefill, not told apart".
 export const SEGMENT_STYLE: Record<SegmentKind, string> = {
-  gateway: colors.border,
+  gateway: colors.ink,
   pd_prefill: colors.chartPrimary,
   preprocess: colors.chartViolet,
   queue: colors.muted,
   prefill: colors.chartSecondary,
-  waiting: `repeating-linear-gradient(135deg, ${colors.weak} 0 3px, ${colors.controlBorder} 3px 6px)`,
+  waiting: `repeating-linear-gradient(135deg, ${colors.weak} 0 3px, ${colors.track} 3px 6px)`,
   thinking: colors.chartTeal,
   answering: colors.success,
-  tail: colors.borderSoft,
+  tail: mix(colors.neutral, 75, colors.ink),
 };
 
 export const LEGEND_ORDER: SegmentKind[] = ["pd_prefill", "queue", "waiting", "prefill", "thinking", "answering", "tail", "preprocess", "gateway"];

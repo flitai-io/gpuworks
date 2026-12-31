@@ -40,3 +40,22 @@ func (t *TenantStore) addCardTimeHours(tx *gorm.DB, rows []CardTimeHourly) error
 	}
 	return t.mark(tx).Clauses(cardTimeHourUpsert).CreateInBatches(&rows, cardTimeWriteBatch).Error
 }
+
+// rollupCardTimeDay writes the tenant's card time of day from its hours from
+// fromMS up to toMS in tx, replacing what was written before.
+func (t *TenantStore) rollupCardTimeDay(tx *gorm.DB, day int32, fromMS, toMS int64) error {
+	in := func(r usageRange) *gorm.DB { return r.cardRows(t.mark(tx)).Where("tenant_id = ?", t.id) }
+	if err := in(usageDays(day, day+1)).Delete(&CardTimeDaily{}).Error; err != nil {
+		return err
+	}
+	var rows []CardTimeDaily
+	if err := in(usageHours(fromMS, toMS)).
+		Select("owner_account_id, deployment_id, gpu_model, " + cardTimeSums).
+		Group("owner_account_id, deployment_id, gpu_model").Scan(&rows).Error; err != nil || len(rows) == 0 {
+		return err
+	}
+	for i := range rows {
+		rows[i].Day, rows[i].TenantID = day, t.id
+	}
+	return t.mark(tx).CreateInBatches(&rows, cardTimeWriteBatch).Error
+}
