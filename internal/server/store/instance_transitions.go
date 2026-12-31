@@ -77,21 +77,58 @@ func transitionInstancesWithDrain(tx *gorm.DB, depID uint, uuids []string, from 
 	return rows, nil
 }
 
-// RetireDrainedInstance moves a draining instance to removing and records its
-// drain outcome event (INSTANCE_DRAIN_COMPLETED or INSTANCE_DRAIN_TIMED_OUT)
-// on the instance's timeline (ADR 0159).
-func (s *Store) RetireDrainedInstance(uuid, message, eventCode string, eventParams map[string]any) error {
-	inst, err := s.InstanceByUUID(uuid)
+// RetireDrainedInstance atomically moves a draining instance to removing and
+// records both its state change and drain outcome event
+// (INSTANCE_DRAIN_COMPLETED or INSTANCE_DRAIN_TIMED_OUT) in the same
+// transaction (ADR 0159). Returns retired=false without writing when the
+// instance is no longer in InstDraining (for example already stopped or
+// retired by another leader).
+func (s *Store) RetireDrainedInstance(uuid, message, eventCode string, eventParams map[string]any) (bool, error) {
+	var (
+		inst    Instance
+		retired bool
+	)
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		if err := acrossTenants(tx).db.Where("uuid = ?", uuid).First(&inst).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				return ErrNotFound
+			}
+			return err
+		}
+		if inst.State != proto.InstDraining {
+			return nil
+		}
+		res := acrossTenants(tx).db.Model(&Instance{}).
+			Where("id = ? AND state = ?", inst.ID, proto.InstDraining).
+			Updates(map[string]any{"state": proto.InstRemoving, "message": message, "runtime_failure": ""})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return nil
+		}
+		retired = true
+		ev := instanceEventOf(tx, &inst)
+		if err := addEventTo(tx, inst.TenantID, &ev, "state", instanceEventStateChanged, map[string]any{"state": proto.InstRemoving, "detail": message}); err != nil {
+			return err
+		}
+		if eventCode != "" {
+			drainEv := instanceEventOf(tx, &inst)
+			if err := addEventTo(tx, inst.TenantID, &drainEv, "state", eventCode, eventParams); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
 	if err != nil {
-		return err
+		return false, err
 	}
-	if err := s.setInstanceState(uuid, proto.InstRemoving, message, nil); err != nil {
-		return err
+	if !retired {
+		return false, nil
 	}
-	if eventCode != "" {
-		s.AddInstanceEventCode(inst, "state", eventCode, eventParams)
-	}
-	return nil
+	s.Bus.Advance("instance")
+	s.publishOwned(inst.TenantID, "instance", uuid, proto.InstRemoving)
+	return true, nil
 }
 
 // announceTransition records and publishes a committed transition.

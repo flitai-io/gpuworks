@@ -43,17 +43,39 @@ func (s *Store) ScalePDDeployment(a Audit, patch PDScalePatch) error {
 			}
 		}
 		obj, objErr := deploymentAuditObjectTx(tx, patch.DeploymentID)
-		tenant, err := setDeploymentPlacement(tx, patch.DeploymentID, patch.From, patch.Placement, patch.NodeIDs, patch.NodeID)
+		q := acrossTenants(tx).db.Model(&Deployment{}).Where("id = ? AND placement = ?", patch.DeploymentID, patch.From)
+		if len(patch.Reservations) > 0 {
+			q = q.Where("desired_state = ?", string(DeployActive))
+		} else {
+			q = q.Where("desired_state <> ?", string(DeployDeleting))
+		}
+		tenant, res := updateReturningTenant[Deployment](q, map[string]any{
+			"placement": patch.Placement,
+			"node_ids":  patch.NodeIDs,
+			"node_id":   patch.NodeID,
+		})
+		if res.Error != nil {
+			return res.Error
+		}
+		if res.RowsAffected == 0 {
+			return placementUnwritten(tx, patch.DeploymentID)
+		}
+		var startedPtr, deadlinePtr *time.Time
+		now := time.Now().UTC()
+		if !patch.DrainStarted.IsZero() {
+			t := patch.DrainStarted.UTC()
+			startedPtr = &t
+			now = t
+		}
+		if !patch.DrainDeadline.IsZero() {
+			t := patch.DrainDeadline.UTC()
+			deadlinePtr = &t
+		}
+		drained, err := transitionInstancesWithDrain(tx, patch.DeploymentID, patch.DrainUUIDs, ReplicaFillingStates(), proto.InstDraining, pdScaleRemovedMessage, startedPtr, deadlinePtr)
 		if err != nil {
 			return err
 		}
-		started := patch.DrainStarted.UTC()
-		deadline := patch.DrainDeadline.UTC()
-		drained, err := transitionInstancesWithDrain(tx, patch.DeploymentID, patch.DrainUUIDs, ReplicaFillingStates(), proto.InstDraining, pdScaleRemovedMessage, &started, &deadline)
-		if err != nil {
-			return err
-		}
-		if err := writePDGPUReservationsTx(tx, tenant, started, patch.Reservations); err != nil {
+		if err := writePDGPUReservationsTx(tx, tenant, now, patch.Reservations); err != nil {
 			return err
 		}
 		if err := writePreparedEvents(tx, tenant, patch.DeploymentID, prepared); err != nil {

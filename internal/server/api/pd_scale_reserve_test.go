@@ -52,7 +52,7 @@ func TestPDScaleFullCardSwapAndColocationReservation(t *testing.T) {
 	model := seedAuditModel(t, rig.st, "org/pd-coloc")
 	placementJSON := `{"pd":{"mode":"vllm-nixl-ucx","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"n1"},{"node_uuid":"n1"},{"node_uuid":"n2"},{"node_uuid":"n2"}]},"decode":{"tp":2,"units":[{"node_uuid":"n3"}]}}}}`
 	nodeIDsJSON, _ := json.Marshal([]uint{nodes["n1"].ID, nodes["n2"].ID, nodes["n3"].ID})
-	dep := seedAuditDeployment(t, rig.st, store.DefaultTenantID, 0, nodes["n3"], model, func(d *store.Deployment) {
+	dep := seedAuditDeployment(t, rig.st, store.DefaultTenantID, 1, nodes["n3"], model, func(d *store.Deployment) {
 		d.Engine = "vllm"
 		d.NodeIDs = string(nodeIDsJSON)
 		d.Placement = placementJSON
@@ -122,7 +122,7 @@ func TestPDScaleFullCardSwapRejectsExternallyLeasedNode(t *testing.T) {
 	n1 := seedTwoGPUNode(t, rig.st, "leased-1", 10)
 	model := seedAuditModel(t, rig.st, "org/pd-leased")
 	placementJSON := `{"pd":{"mode":"vllm-nixl-ucx","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"leased-1"}]},"decode":{"tp":1,"units":[{"node_uuid":"leased-1"}]}}}}`
-	dep := seedAuditDeployment(t, rig.st, store.DefaultTenantID, 0, n1, model, func(d *store.Deployment) {
+	dep := seedAuditDeployment(t, rig.st, store.DefaultTenantID, 1, n1, model, func(d *store.Deployment) {
 		d.Engine = "vllm"
 		d.NodeIDs = fmt.Sprintf("[%d]", n1.ID)
 		d.Placement = placementJSON
@@ -170,5 +170,49 @@ func TestPDScaleFullCardSwapRejectsExternallyLeasedNode(t *testing.T) {
 	pInst, _ := rig.st.InstanceByUUID("lp-1")
 	if pInst.State != proto.InstRunning {
 		t.Fatalf("lp-1 state = %s, want running (nothing shrunk on 409)", pInst.State)
+	}
+}
+
+// Regression test: an unfilled kept unit on the same 2-GPU node as a shrinking
+// victim must not have its Claimed GPU canceled by the victim's still-awake DB
+// row, which would double-free the victim GPU and over-commit the node.
+func TestPDScaleSwapDoesNotDoubleFreeVictimWithUnfilledKeptUnit(t *testing.T) {
+	rig := newTokenRig(t, func(d *Deps) { d.Online = func(string) bool { return true } })
+	n1 := seedTwoGPUNode(t, rig.st, "df-n1", 20)
+	model := seedAuditModel(t, rig.st, "org/pd-df")
+	// 2-GPU node n1: 1 running prefill (GPU 0) + 1 unfilled decode (no instance yet).
+	// Scaling P: 1->0, D: 1->3 requires 3 GPUs on a 2-GPU node -> MUST return 409, not over-commit!
+	// Scaling P: 1->0, D: 1->2 fits on 2 GPUs and MUST reserve GPU 0 for decode.
+	placementJSON := `{"pd":{"mode":"vllm-nixl-ucx","roles":{"prefill":{"tp":1,"units":[{"node_uuid":"df-n1"}]},"decode":{"tp":1,"units":[{"node_uuid":"df-n1"}]}}}}`
+	dep := seedAuditDeployment(t, rig.st, store.DefaultTenantID, 1, n1, model, func(d *store.Deployment) {
+		d.Engine = "vllm"
+		d.NodeIDs = fmt.Sprintf("[%d]", n1.ID)
+		d.Placement = placementJSON
+		d.UnitsAuto = true
+	})
+	if _, err := rig.st.CreateInstance(&store.Instance{
+		TenantID: store.DefaultTenantID, UUID: "df-p0", DeploymentID: dep.ID,
+		NodeID: n1.ID, State: proto.InstRunning, Role: pdmode.RolePrefill, GPUIndexes: "[0]",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	rec := rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/pd/scale", dep.ID),
+		`{"roles":{"prefill":{"from":1,"to":0},"decode":{"from":1,"to":3}}}`)
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("over-commit swap P:1->0 D:1->3 status = %d body=%s, want 409", rec.Code, rec.Body.String())
+	}
+
+	rec = rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/pd/scale", dep.ID),
+		`{"roles":{"prefill":{"from":1,"to":0},"decode":{"from":1,"to":2}}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("exact-fit swap P:1->0 D:1->2 status = %d body=%s, want 200", rec.Code, rec.Body.String())
+	}
+	resRows, err := rig.st.PDGPUReservationsForDeployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(resRows) != 1 || resRows[0].NodeID != n1.ID || resRows[0].GPUIndex != 0 || resRows[0].Role != pdmode.RoleDecode {
+		t.Fatalf("reservations = %+v, want 1 decode reservation on df-n1 GPU 0", resRows)
 	}
 }

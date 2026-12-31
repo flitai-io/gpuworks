@@ -62,7 +62,7 @@ func seedPDScaleRig(t *testing.T, modeName string, unitsAuto bool, prefillNodes,
 		},
 	})
 	nodeIDsJSON, _ := json.Marshal(nodeIDs)
-	dep := seedAuditDeployment(t, rig.st, store.DefaultTenantID, 0, primary, model, func(d *store.Deployment) {
+	dep := seedAuditDeployment(t, rig.st, store.DefaultTenantID, 1, primary, model, func(d *store.Deployment) {
 		d.Engine = mode.Engine
 		d.NodeIDs = string(nodeIDsJSON)
 		d.Placement = string(placementJSON)
@@ -170,6 +170,24 @@ func TestPDScaleOptimisticIdempotentAndDrainDeadline(t *testing.T) {
 	if rec.Code != http.StatusOK {
 		t.Fatalf("idempotent retry status = %d body=%s, want 200", rec.Code, rec.Body.String())
 	}
+
+	// Retry at to=1 naming a still-active instance in remove -> 409 PD_SCALE_REMOVE_INVALID (with uuid).
+	rec = rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/pd/scale", dep.ID),
+		`{"roles":{"prefill":{"from":2,"to":1}},"remove":["p-busy"]}`)
+	assertResponseCode(t, rec, http.StatusConflict, messages.ErrorPDScaleRemoveInvalid)
+
+	// Non-shrinking from==to with remove -> 400 PD_SCALE_REMOVE_INVALID.
+	rec = rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/pd/scale", dep.ID),
+		`{"roles":{"prefill":{"from":1,"to":1}},"remove":["p-busy"]}`)
+	assertResponseCode(t, rec, http.StatusBadRequest, messages.ErrorPDScaleRemoveInvalid)
+
+	// Omitted "to" or "from" must return 400 FIELD_INVALID rather than silently decoding 0.
+	rec = rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/pd/scale", dep.ID),
+		`{"roles":{"prefill":{"from":1}}}`)
+	assertResponseCode(t, rec, http.StatusBadRequest, messages.ErrorFieldInvalid)
+	rec = rig.do(rig.session, http.MethodPut, fmt.Sprintf("/api/v1/deployments/%d/pd/scale", dep.ID),
+		`{"roles":{"prefill":{"to":1}}}`)
+	assertResponseCode(t, rec, http.StatusBadRequest, messages.ErrorFieldInvalid)
 }
 
 func TestPDScaleBoundsAndManualGrowthRefused(t *testing.T) {

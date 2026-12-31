@@ -108,10 +108,15 @@ func (p *PDScaleChange) Apply(ctx context.Context, a store.Audit, req PDScaleReq
 		if !p.mode.HasRole(role) {
 			return nil, invalid(productError(messages.ErrorPDRoleUnknown, fmt.Sprintf("unknown PD role %q", role), map[string]any{"role": role}))
 		}
-		if spec.From < 0 || spec.To < 0 {
-			minUnits := p.minRoleUnits(role)
+		minUnits := p.minRoleUnits(role)
+		if spec.From < 0 {
+			return nil, invalid(productError(messages.ErrorFieldInvalid,
+				fmt.Sprintf("roles.%s.from must be non-negative", role),
+				map[string]any{"field": "roles." + role + ".from", "detail": "non-negative"}))
+		}
+		if spec.To < minUnits || spec.To > pdmode.MaxUnitsPerRole {
 			return nil, invalid(productError(messages.ErrorPDScaleBounds,
-				fmt.Sprintf("role %s count must be between %d and %d", role, minUnits, pdmode.MaxUnitsPerRole),
+				fmt.Sprintf("role %s target %d must be between %d and %d", role, spec.To, minUnits, pdmode.MaxUnitsPerRole),
 				map[string]any{"role": role, "min": minUnits, "max": pdmode.MaxUnitsPerRole, "to": spec.To}))
 		}
 		roleNames = append(roleNames, role)
@@ -129,15 +134,23 @@ func (p *PDScaleChange) Apply(ctx context.Context, a store.Audit, req PDScaleReq
 
 	// Idempotent retry check: every stated role already equals `to`.
 	allAtTo := true
+	allUnchangedReq := true
 	for _, role := range roleNames {
+		if req.Roles[role].From != req.Roles[role].To {
+			allUnchangedReq = false
+		}
 		if len(p.current.Units(role)) != req.Roles[role].To {
 			allAtTo = false
-			break
 		}
 	}
 	if allAtTo {
 		if activeRemove := firstActiveMatchedUUID(req.Remove, match); activeRemove != "" {
-			return nil, conflict(productError(messages.ErrorPDScaleCountMismatch,
+			if allUnchangedReq {
+				return nil, invalid(productError(messages.ErrorPDScaleRemoveInvalid,
+					fmt.Sprintf("instance %s cannot be removed when no role is scaling down", activeRemove),
+					map[string]any{"uuid": activeRemove}))
+			}
+			return nil, conflict(productError(messages.ErrorPDScaleRemoveInvalid,
 				fmt.Sprintf("instance %s is still active though role counts already match target", activeRemove),
 				map[string]any{"uuid": activeRemove}))
 		}
@@ -155,16 +168,10 @@ func (p *PDScaleChange) Apply(ctx context.Context, a store.Audit, req PDScaleReq
 		}
 	}
 
-	// Bounds and auto-placement/single-node growth eligibility checks.
+	// Auto-placement/single-node growth eligibility checks.
 	anyGrow := false
 	for _, role := range roleNames {
 		spec := req.Roles[role]
-		minUnits := p.minRoleUnits(role)
-		if spec.To < minUnits || spec.To > pdmode.MaxUnitsPerRole {
-			return nil, invalid(productError(messages.ErrorPDScaleBounds,
-				fmt.Sprintf("role %s target %d must be between %d and %d", role, spec.To, minUnits, pdmode.MaxUnitsPerRole),
-				map[string]any{"role": role, "min": minUnits, "max": pdmode.MaxUnitsPerRole, "to": spec.To}))
-		}
 		if spec.To > spec.From {
 			anyGrow = true
 			if !p.dep.UnitsAuto || roleHasMultiNodeUnit(p.current.Units(role)) {
@@ -217,7 +224,7 @@ func (p *PDScaleChange) Apply(ctx context.Context, a store.Audit, req PDScaleReq
 	var reservations []store.PDGPUReservation
 
 	if anyGrow {
-		if err := p.d.Scaling.AutoPDRoles(p.dep, p.current, nextRoles); err != nil {
+		if err := p.d.Scaling.AutoPDRolesExcluding(p.dep, p.current, nextRoles, drainUUIDs); err != nil {
 			kind, _ := planning.ScaleErrorKindOf(err)
 			if kind == planning.ScaleConflict && anyShrink {
 				res, resErr := p.d.Scaling.PlanPDScaleWithReservations(
@@ -305,7 +312,7 @@ func (p *PDScaleChange) Apply(ctx context.Context, a store.Audit, req PDScaleReq
 			return nil, notFound(err)
 		}
 		if errors.Is(err, store.ErrTenantDisabled) {
-			return nil, pdUnwritten(err)
+			return nil, conflict(messages.TenantDisabled())
 		}
 		return nil, internal(err)
 	}

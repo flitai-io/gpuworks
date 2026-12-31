@@ -168,8 +168,7 @@ func (d *drainClocks) advanceInstances(dep uint, draining []store.Instance, now 
 		if _, already := ready[uuid]; already {
 			continue
 		}
-		var since time.Time
-		deadline := time.Time{}
+		var since, deadline time.Time
 		keepClock := false
 		if override, hasClock := clocks[uuid]; hasClock {
 			since = override
@@ -274,10 +273,16 @@ func (c *Controller) retireDrained(dep *store.Deployment, insts []store.Instance
 				params["in_flight"] = o.inFlight
 			}
 		}
-		if err := c.store.RetireDrainedInstance(o.inst.UUID, msg, code, params); err != nil {
+		retired, err := c.store.RetireDrainedInstance(o.inst.UUID, msg, code, params)
+		if err != nil {
 			return err
 		}
-		uuids = append(uuids, o.inst.UUID)
+		if retired {
+			uuids = append(uuids, o.inst.UUID)
+		}
+	}
+	if len(uuids) == 0 {
+		return nil
 	}
 	c.q.addAfter(depKey(dep.ID), c.retryBackoff)
 	return c.pushRemoveOnline(insts, uuids)

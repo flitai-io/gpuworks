@@ -27,9 +27,16 @@ func PDScaleGrows(current *PDPlacement, specs map[string]PDRoleScaleSpec) bool {
 	if current == nil {
 		return false
 	}
+	seen := make(map[string]bool, len(current.Roles)+len(specs))
+	for role := range current.Roles {
+		seen[role] = true
+	}
+	for role := range specs {
+		seen[role] = true
+	}
 	beforeUnits, afterUnits := 0, 0
 	beforeGPUs, afterGPUs := 0, 0
-	for role := range current.Roles {
+	for role := range seen {
 		cur := len(current.Units(role))
 		next := cur
 		if spec, ok := specs[role]; ok {

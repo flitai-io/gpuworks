@@ -29,7 +29,7 @@ func TestReconcilePDReservationsArmAndConfigurableRetryExhausted(t *testing.T) {
 	}
 	dep, err := st.InTenant(store.DefaultTenantID).CreateDeploymentWithRequirements(
 		store.SystemAudit(store.AuditSourceSeed, "tests.prepare"),
-		&store.Deployment{TenantID: store.DefaultTenantID, Name: "c-pd-res", ServedName: "c-pd-res", ModelID: model.ID, Engine: "vllm", NodeID: node.ID, State: store.DeployActive, Placement: `{"pd":{"mode":"vllm-nixl-ucx"}}`},
+		&store.Deployment{TenantID: store.DefaultTenantID, OwnerAccountID: 1, Name: "c-pd-res", ServedName: "c-pd-res", ModelID: model.ID, Engine: "vllm", NodeID: node.ID, State: store.DeployActive, Placement: `{"pd":{"mode":"vllm-nixl-ucx"}}`},
 		nil,
 	)
 	if err != nil {

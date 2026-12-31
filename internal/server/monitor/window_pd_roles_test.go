@@ -1,6 +1,7 @@
 package monitor
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -86,5 +87,26 @@ func TestComputePDRoleWindowsSlicingAndSignals(t *testing.T) {
 	empty := ComputePDRoleWindows(series, []InstanceRef{{UUID: "d1", Role: roleDecode}}, now, 60*time.Second)
 	if empty[0].ReportingInstances != 0 || !empty[0].AsOf.IsZero() || empty[0].HasRunning || empty[0].HasWaiting || empty[0].HasKVUsage || empty[0].HasTTFTP95 {
 		t.Fatalf("empty prefill role = %+v, want all unset", empty[0])
+	}
+
+	// NaN and Inf points from Prometheus histogram quantiles must be ignored,
+	// never leaking into JSON-incompatible floats or int64 overflows.
+	nanSeries := WindowSeries{
+		Running: []tsdb.Series{
+			{Labels: map[string]string{"instance": "p1"}, Points: []tsdb.Point{{TimeMS: recentTS, Value: math.NaN()}, {TimeMS: recentTS, Value: 3}}},
+		},
+		KVUsage: []tsdb.Series{
+			{Labels: map[string]string{"instance": "p1"}, Points: []tsdb.Point{{TimeMS: recentTS, Value: math.NaN()}}},
+		},
+		TTFT: []tsdb.Series{
+			{Labels: map[string]string{"instance": "p1", "quantile": "0.95"}, Points: []tsdb.Point{{TimeMS: recentTS, Value: math.NaN()}, {TimeMS: recentTS, Value: math.Inf(1)}}},
+		},
+	}
+	rNaN := ComputePDRoleWindows(nanSeries, []InstanceRef{{UUID: "p1", Role: rolePrefill}}, now, 60*time.Second)
+	if !rNaN[0].HasRunning || rNaN[0].Running != 3 {
+		t.Fatalf("NaN-filtered running = (%v, %v), want (true, 3)", rNaN[0].HasRunning, rNaN[0].Running)
+	}
+	if rNaN[0].HasKVUsage || rNaN[0].HasTTFTP95 {
+		t.Fatalf("all-NaN/Inf series should remain unset, got %+v", rNaN[0])
 	}
 }

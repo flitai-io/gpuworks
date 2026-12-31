@@ -118,6 +118,9 @@ func (c *Controller) reconcilePDReservations(dep *store.Deployment, deployment *
 		needsArm := false
 		anyStillClaimed := false
 		for _, r := range group {
+			if !r.ExpiresAt.After(now) {
+				continue
+			}
 			if r.FreedAt == nil {
 				needsArm = true
 			}
@@ -135,7 +138,6 @@ func (c *Controller) reconcilePDReservations(dep *store.Deployment, deployment *
 				if earliest.IsZero() || armedExpiry.Before(earliest) {
 					earliest = armedExpiry
 				}
-				continue
 			}
 		}
 		for _, r := range group {

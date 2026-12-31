@@ -30,11 +30,11 @@ func TestPDGPUReservationsLedgerAndLifecycle(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, Name: "pd-res", ServedName: "pd-res", ModelID: model.ID, Engine: "vllm", NodeID: node.ID, State: DeployActive, Placement: `{"pd":{"mode":"vllm-nixl-ucx"}}`})
+	dep, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, Name: "pd-res", ServedName: "pd-res", ModelID: model.ID, Engine: "vllm", NodeID: node.ID, State: DeployActive, Placement: `{"pd":{"mode":"vllm-nixl-ucx"}}`})
 	if err != nil {
 		t.Fatal(err)
 	}
-	rival, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, Name: "rival", ServedName: "rival", ModelID: model.ID, Engine: "vllm", NodeID: node.ID, State: DeployActive})
+	rival, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, Name: "rival", ServedName: "rival", ModelID: model.ID, Engine: "vllm", NodeID: node.ID, State: DeployActive})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -114,5 +114,95 @@ func TestPDGPUReservationsLedgerAndLifecycle(t *testing.T) {
 	}
 	if len(rem) != 0 {
 		t.Fatalf("reservations after stop = %+v, want empty", rem)
+	}
+
+	// ScalePDDeployment with reservations must refuse a stopped deployment so
+	// cards are never locked on a stopped deployment.
+	curDep, err := st.InTenant(DefaultTenantID).Deployment(dep.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := st.ScalePDDeployment(testAudit(), PDScalePatch{
+		DeploymentID: dep.ID,
+		From:         curDep.Placement,
+		Placement:    curDep.Placement,
+		NodeIDs:      "[1]",
+		NodeID:       node.ID,
+		Reservations: []PDGPUReservation{
+			{DeploymentID: dep.ID, Role: "decode", NodeID: node.ID, GPUIndex: 1, ExpiresAt: exp},
+		},
+	}); !errors.Is(err, ErrStateChanged) {
+		t.Fatalf("ScalePDDeployment on stopped deployment err = %v, want ErrStateChanged", err)
+	}
+	if rem, _ := st.PDGPUReservationsForDeployment(dep.ID); len(rem) != 0 {
+		t.Fatalf("stopped deployment unexpectedly stored reservations: %+v", rem)
+	}
+}
+
+func TestRetireDrainedInstanceRequiresDrainingState(t *testing.T) {
+	st, err := Open(memdb.DSN(t, ""), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+
+	node, err := st.RegisterNode("ret-n1", "ret-n1", "tok-ret-n1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	model, err := st.UpsertModel(&Model{Source: "huggingface", SourceID: "org/ret", Revision: "main", Name: "org/ret"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := st.CreateDeployment(&Deployment{TenantID: DefaultTenantID, OwnerAccountID: 1, Name: "ret-dep", ServedName: "ret-dep", ModelID: model.ID, Engine: "vllm", NodeID: node.ID, State: DeployActive})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&Instance{
+		UUID: "draining-1", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstDraining, GPUIndexes: "[0]",
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.CreateInstance(&Instance{
+		UUID: "stopped-1", DeploymentID: dep.ID, NodeID: node.ID, State: proto.InstStopped, GPUIndexes: "[1]",
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Stopped instance must not regress to removing.
+	retired, err := st.RetireDrainedInstance("stopped-1", "drained", EventInstanceDrainCompleted, map[string]any{"duration_ms": 5000})
+	if err != nil || retired {
+		t.Fatalf("stopped-1 RetireDrainedInstance = (%v, %v), want (false, nil)", retired, err)
+	}
+	stoppedInst, _ := st.InstanceByUUID("stopped-1")
+	if stoppedInst.State != proto.InstStopped {
+		t.Fatalf("stopped-1 state = %s, want stopped", stoppedInst.State)
+	}
+
+	// Draining instance transitions once; second call is a no-op.
+	retired, err = st.RetireDrainedInstance("draining-1", "drained", EventInstanceDrainCompleted, map[string]any{"duration_ms": 5000})
+	if err != nil || !retired {
+		t.Fatalf("first RetireDrainedInstance = (%v, %v), want (true, nil)", retired, err)
+	}
+	retired2, err := st.RetireDrainedInstance("draining-1", "drained", EventInstanceDrainCompleted, map[string]any{"duration_ms": 5000})
+	if err != nil || retired2 {
+		t.Fatalf("second RetireDrainedInstance = (%v, %v), want (false, nil)", retired2, err)
+	}
+	inst, _ := st.InstanceByUUID("draining-1")
+	if inst.State != proto.InstRemoving {
+		t.Fatalf("draining-1 state = %s, want removing", inst.State)
+	}
+	events, err := st.InstanceEvents(inst.ID, 20)
+	if err != nil {
+		t.Fatal(err)
+	}
+	drainEvents := 0
+	for _, e := range events {
+		if e.Code == EventInstanceDrainCompleted {
+			drainEvents++
+		}
+	}
+	if drainEvents != 1 {
+		t.Fatalf("INSTANCE_DRAIN_COMPLETED count = %d, want 1", drainEvents)
 	}
 }

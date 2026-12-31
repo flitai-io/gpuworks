@@ -9,7 +9,6 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
-	"gpuworks.ai/gpuworks/internal/server/nodelabel"
 	"gpuworks.ai/gpuworks/internal/server/pdmode"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
@@ -65,23 +64,66 @@ func (s Scaling) PlanPDScaleWithReservations(
 		return PDScaleReserveResult{}, err
 	}
 
+	// Load base fleet facts and this deployment's instances once (never inside
+	// the victim-choice loop) so a swap search does not repeat fleet-wide DB
+	// scans per choice.
+	baseFacts, err := LoadUnitSuggestFacts(s.Store, s.Resolve, dep, reqs, nil, s.Online, s.UCXNetlinkHang, 1, 1)
+	if err != nil {
+		return PDScaleReserveResult{}, err
+	}
+	baseFacts.PeerMemory = mode.PeerMemory
+	baseFacts.RuntimeFeature = mode.RuntimeFeature
+	baseFacts.UCXNetlinkAffects = mode.UCXNetlinkAffects()
+
+	depInsts, err := s.Store.InstancesForDeployment(dep.ID)
+	if err != nil {
+		return PDScaleReserveResult{}, err
+	}
+
+	nodeByID := make(map[uint]*store.Node, len(baseFacts.Nodes))
+	nodeByUUID := make(map[string]*store.Node, len(baseFacts.Nodes))
+	for i := range baseFacts.Nodes {
+		n := &baseFacts.Nodes[i]
+		nodeByID[n.ID] = n
+		nodeByUUID[n.UUID] = n
+	}
+
 	// Build node UUID lookup and check exclusivity + external leases for every
 	// candidate slot in shrinking roles.
 	nodeInstsCache := map[uint][]store.Instance{}
 	nodeClaimsCache := map[uint]map[int]string{}
-	nodeUUIDCache := map[uint]string{}
 	leasedCache := map[string]bool{}
 	var leasedNodeName string
+	var pinnedLeasedNode string
 
 	nodeUUIDOf := func(nodeID uint) string {
-		if u, ok := nodeUUIDCache[nodeID]; ok {
-			return u
+		if n := nodeByID[nodeID]; n != nil {
+			return n.UUID
 		}
 		if n, err := s.Store.NodeByID(nodeID); err == nil && n != nil {
-			nodeUUIDCache[nodeID] = n.UUID
+			nodeByID[nodeID] = n
 			return n.UUID
 		}
 		return ""
+	}
+	healthyOwnedGPUs := func(nodeID uint, gpus []int) []int {
+		n := nodeByID[nodeID]
+		if n == nil {
+			return nil
+		}
+		healthy := map[int]bool{}
+		for _, g := range n.OwnedGPUs() {
+			if n.CardTakesWork(g) {
+				healthy[g.Index] = true
+			}
+		}
+		var out []int
+		for _, idx := range gpus {
+			if healthy[idx] {
+				out = append(out, idx)
+			}
+		}
+		return out
 	}
 	isExternallyLeased := func(nodeUUID string) (bool, error) {
 		if externalCardLease == nil || nodeUUID == "" {
@@ -100,63 +142,65 @@ func (s Scaling) PlanPDScaleWithReservations(
 		}
 		return v, nil
 	}
-	exclusiveGPUs := func(inst *store.Instance) ([]int, bool, error) {
+	exclusiveGPUs := func(inst *store.Instance) ([]int, bool, bool, error) {
 		if inst == nil {
-			return nil, false, nil
+			return nil, false, false, nil
 		}
-		gpus := parseInts(inst.GPUIndexes)
+		gpus := healthyOwnedGPUs(inst.NodeID, parseInts(inst.GPUIndexes))
 		if len(gpus) == 0 {
-			return nil, false, nil
+			return nil, false, false, nil
 		}
 		nu := nodeUUIDOf(inst.NodeID)
 		leased, err := isExternallyLeased(nu)
 		if err != nil {
-			return nil, false, err
+			return nil, false, false, err
 		}
 		if leased {
-			return nil, false, nil
+			return nil, false, true, nil
 		}
-		// Check no other card-claiming instance or compute container shares these GPUs.
-		if nr, ok := s.Store.(interface {
+		// Fail closed: exclusivity requires inspecting node instances and
+		// compute-container card claims so shared cards are never reserved.
+		nr, hasInsts := s.Store.(interface {
 			InstancesForNode(nodeID uint) ([]store.Instance, error)
-		}); ok {
-			insts, cached := nodeInstsCache[inst.NodeID]
-			if !cached {
-				insts, err = nr.InstancesForNode(inst.NodeID)
-				if err != nil {
-					return nil, false, err
-				}
-				nodeInstsCache[inst.NodeID] = insts
-			}
-			for i := range insts {
-				other := &insts[i]
-				if other.UUID == inst.UUID || !proto.InstanceClaimsCards(other.State, other.Phase) {
-					continue
-				}
-				otherGPUs := parseInts(other.GPUIndexes)
-				for _, g := range gpus {
-					if slices.Contains(otherGPUs, g) {
-						return nil, false, nil
-					}
-				}
-			}
+		})
+		cr, hasClaims := s.Store.(CardClaimReader)
+		if !hasInsts || !hasClaims {
+			return nil, false, false, nil
 		}
-		if cr, ok := s.Store.(CardClaimReader); ok {
-			claims, cached := nodeClaimsCache[inst.NodeID]
-			if !cached {
-				claims, err = cr.CardClaimsForNode(inst.NodeID)
-				if err != nil {
-					return nil, false, err
-				}
-				nodeClaimsCache[inst.NodeID] = claims
+		insts, cached := nodeInstsCache[inst.NodeID]
+		if !cached {
+			insts, err = nr.InstancesForNode(inst.NodeID)
+			if err != nil {
+				return nil, false, false, err
 			}
+			nodeInstsCache[inst.NodeID] = insts
+		}
+		for i := range insts {
+			other := &insts[i]
+			if other.UUID == inst.UUID || !proto.InstanceClaimsCards(other.State, other.Phase) {
+				continue
+			}
+			otherGPUs := parseInts(other.GPUIndexes)
 			for _, g := range gpus {
-				if _, held := claims[g]; held {
-					return nil, false, nil
+				if slices.Contains(otherGPUs, g) {
+					return nil, false, false, nil
 				}
 			}
 		}
-		return gpus, true, nil
+		claims, cached := nodeClaimsCache[inst.NodeID]
+		if !cached {
+			claims, err = cr.CardClaimsForNode(inst.NodeID)
+			if err != nil {
+				return nil, false, false, err
+			}
+			nodeClaimsCache[inst.NodeID] = claims
+		}
+		for _, g := range gpus {
+			if _, held := claims[g]; held {
+				return nil, false, false, nil
+			}
+		}
+		return gpus, true, false, nil
 	}
 
 	// Collect ranked candidates per shrinking role.
@@ -171,13 +215,20 @@ func (s Scaling) PlanPDScaleWithReservations(
 		shrinkRoles = append(shrinkRoles, role)
 		ranked := RankPDScaleVictims(role, match, inFlight)
 		rankedByRole[role] = ranked
+		pinnedSet := map[int]bool{}
+		for _, idx := range pinnedRemoves[role] {
+			pinnedSet[idx] = true
+		}
 		for pos, c := range ranked {
 			if c.Slot.Inst == nil || c.Slot.Unit.MultiNode() {
 				continue
 			}
-			gpus, ok, err := exclusiveGPUs(c.Slot.Inst)
+			gpus, ok, leased, err := exclusiveGPUs(c.Slot.Inst)
 			if err != nil {
 				return PDScaleReserveResult{}, err
+			}
+			if leased && pinnedSet[c.UnitIndex] && pinnedLeasedNode == "" {
+				pinnedLeasedNode = nodeUUIDOf(c.Slot.Inst.NodeID)
 			}
 			if ok {
 				eligibleByKey[fmt.Sprintf("%s/%d", role, c.UnitIndex)] = victimCardSet{
@@ -211,7 +262,6 @@ func (s Scaling) PlanPDScaleWithReservations(
 	// Generate candidate victim index selections per shrinking role:
 	// first the default priority selection, then co-located eligible subsets
 	// (ordered by lowest rank-position disruption score).
-	type roleChoice map[string][]int // role -> chosen unit indices to remove
 	choices := generateVictimChoices(shrinkRoles, specs, pinnedRemoves, rankedByRole, eligibleByKey, 64)
 
 	strategy := dep.PlacementStrategy
@@ -221,17 +271,17 @@ func (s Scaling) PlanPDScaleWithReservations(
 
 	var lastCounts UnitSuggestCounts
 	for _, choice := range choices {
-		res, counts, ok, err := s.tryReserveChoice(dep, current, mode, reqs, specs, needs, choice, match, eligibleByKey, strategy, expiresAt)
-		if err != nil {
-			return PDScaleReserveResult{}, err
-		}
+		res, counts, ok := tryReserveChoice(dep, current, mode, baseFacts, depInsts, nodeByID, nodeByUUID, specs, needs, choice, match, eligibleByKey, strategy, expiresAt)
 		lastCounts = counts
 		if ok {
 			return res, nil
 		}
 	}
 
-	if leasedNodeName != "" && len(eligibleByKey) == 0 {
+	if pinnedLeasedNode != "" {
+		leasedNodeName = pinnedLeasedNode
+	}
+	if leasedNodeName != "" && (len(eligibleByKey) == 0 || pinnedLeasedNode != "") {
 		return PDScaleReserveResult{}, scaleErr(ScaleConflict,
 			messages.NewProductError(messages.ErrorPDScaleReserveExternalLease,
 				fmt.Sprintf("cannot reserve GPUs on externally leased node %s for a full-card PD swap", leasedNodeName),
@@ -240,11 +290,14 @@ func (s Scaling) PlanPDScaleWithReservations(
 	return PDScaleReserveResult{}, scaleErr(ScaleConflict, UnitPlacementNone(lastCounts))
 }
 
-func (s Scaling) tryReserveChoice(
+func tryReserveChoice(
 	dep *store.Deployment,
 	current *PDPlacement,
 	mode pdmode.Mode,
-	reqs nodelabel.Requirements,
+	baseFacts UnitSuggestFacts,
+	depInsts []store.Instance,
+	nodeByID map[uint]*store.Node,
+	nodeByUUID map[string]*store.Node,
 	specs map[string]PDRoleScaleSpec,
 	needs []PDRoleNeed,
 	choice map[string][]int,
@@ -252,10 +305,11 @@ func (s Scaling) tryReserveChoice(
 	eligibleByKey map[string]victimCardSet,
 	strategy store.PlacementStrategy,
 	expiresAt time.Time,
-) (PDScaleReserveResult, UnitSuggestCounts, bool, error) {
+) (PDScaleReserveResult, UnitSuggestCounts, bool) {
 	fixed := map[string][]PDUnit{}
 	var drainUUIDs []string
-	// freedByNode maps nodeID -> ordered list of eligible GPU indexes freed by this choice.
+	drainSet := map[string]bool{}
+	// freedByNode maps nodeID -> ordered list of healthy eligible GPU indexes freed by this choice.
 	freedByNode := map[uint][]int{}
 
 	slotsByRoleIdx := map[string]UnitSlot{}
@@ -271,6 +325,7 @@ func (s Scaling) tryReserveChoice(
 			key := fmt.Sprintf("%s/%d", role, idx)
 			if slot, ok := slotsByRoleIdx[key]; ok && slot.Inst != nil {
 				drainUUIDs = append(drainUUIDs, slot.Inst.UUID)
+				drainSet[slot.Inst.UUID] = true
 			}
 			if vcs, ok := eligibleByKey[key]; ok {
 				freedByNode[vcs.nodeID] = append(freedByNode[vcs.nodeID], vcs.gpus...)
@@ -285,23 +340,19 @@ func (s Scaling) tryReserveChoice(
 		fixed[role] = kept
 	}
 	if len(freedByNode) == 0 {
-		return PDScaleReserveResult{}, UnitSuggestCounts{}, false, nil
+		return PDScaleReserveResult{}, UnitSuggestCounts{}, false
 	}
 
-	facts, err := LoadUnitSuggestFacts(s.Store, s.Resolve, dep, reqs, ListedPDRanks(current, fixed), s.Online, s.UCXNetlinkHang, 1, 1)
-	if err != nil {
-		return PDScaleReserveResult{}, UnitSuggestCounts{}, false, err
-	}
-	facts.PeerMemory = mode.PeerMemory
-	facts.RuntimeFeature = mode.RuntimeFeature
-	facts.UCXNetlinkAffects = mode.UCXNetlinkAffects()
+	leaders, claimed := computeClaimedAndLeaders(nodeByID, depInsts, ListedPDRanks(current, fixed), drainSet)
+
+	facts := baseFacts
+	facts.Claimed = claimed
+	facts.Leaders = leaders
 
 	// Snapshot originally-free healthy GPU count per node before releasing victim cards.
-	nodeByUUID := make(map[string]*store.Node, len(facts.Nodes))
 	origFreeCount := make(map[uint]int, len(facts.Nodes))
 	for i := range facts.Nodes {
 		n := &facts.Nodes[i]
-		nodeByUUID[n.UUID] = n
 		origFree := FreeHealthyGPUs(n, facts.Held[n.ID]) - facts.Claimed[n.UUID]
 		if origFree < 0 {
 			origFree = 0
@@ -309,7 +360,7 @@ func (s Scaling) tryReserveChoice(
 		origFreeCount[n.ID] = origFree
 	}
 
-	// Temporarily release the chosen victims' eligible cards from facts.Held.
+	// Temporarily release the chosen victims' healthy eligible cards from facts.Held.
 	heldCopy := make(map[uint]map[int]bool, len(facts.Held))
 	for nid, m := range facts.Held {
 		heldCopy[nid] = maps.Clone(m)
@@ -325,7 +376,7 @@ func (s Scaling) tryReserveChoice(
 
 	chosen, counts, ok := ChoosePDUnits(facts, needs, fixed, strategy, func(map[string][]PDUnit) string { return "" })
 	if !ok {
-		return PDScaleReserveResult{}, counts, false, nil
+		return PDScaleReserveResult{}, counts, false
 	}
 
 	// Build reservations for newly added units that rely on freed victim GPUs.
@@ -345,7 +396,7 @@ func (s Scaling) tryReserveChoice(
 		for _, u := range newUnits {
 			node := nodeByUUID[u.NodeUUID]
 			if node == nil {
-				return PDScaleReserveResult{}, counts, false, nil
+				return PDScaleReserveResult{}, counts, false
 			}
 			want := need.GPUs
 			if free := availOrigFree[node.ID]; free > 0 {
@@ -356,7 +407,7 @@ func (s Scaling) tryReserveChoice(
 			if want > 0 {
 				pool := availFreed[node.ID]
 				if len(pool) < want {
-					return PDScaleReserveResult{}, counts, false, nil
+					return PDScaleReserveResult{}, counts, false
 				}
 				for _, gIdx := range pool[:want] {
 					reservations = append(reservations, store.PDGPUReservation{
@@ -382,7 +433,7 @@ func (s Scaling) tryReserveChoice(
 		Roles:        nextRoles,
 		DrainUUIDs:   drainUUIDs,
 		Reservations: reservations,
-	}, counts, true, nil
+	}, counts, true
 }
 
 // generateVictimChoices produces candidate victim index selections: always
@@ -473,7 +524,12 @@ func generateVictimChoices(
 			}
 			alts = append(alts, scored{idxs: idxs, score: score})
 		}
-		slices.SortFunc(alts, func(a, b scored) int { return a.score - b.score })
+		slices.SortFunc(alts, func(a, b scored) int {
+			if a.score != b.score {
+				return a.score - b.score
+			}
+			return slices.Compare(a.idxs, b.idxs)
+		})
 		seenKey := map[string]bool{sortedIntsKey(def[role]): true}
 		for _, alt := range alts {
 			if len(out) >= limit {
@@ -488,6 +544,35 @@ func generateVictimChoices(
 		}
 	}
 	return out
+}
+
+func computeClaimedAndLeaders(nodeByID map[uint]*store.Node, insts []store.Instance, listed []ListedRank, excludeUUIDs map[string]bool) (leaders map[string]bool, claimed map[string]int) {
+	holding := map[string]int{}
+	for _, inst := range insts {
+		if excludeUUIDs[inst.UUID] {
+			continue
+		}
+		if inst.State != proto.InstStopped && inst.State != proto.InstFailed && inst.SleepLevel == 0 {
+			if n := nodeByID[inst.NodeID]; n != nil {
+				holding[n.UUID]++
+			}
+		}
+	}
+	leaders, claimed = map[string]bool{}, map[string]int{}
+	for _, rank := range listed {
+		if rank.NodeUUID == "" {
+			continue
+		}
+		if rank.Leader {
+			leaders[rank.NodeUUID] = true
+		}
+		if holding[rank.NodeUUID] > 0 {
+			holding[rank.NodeUUID]--
+			continue
+		}
+		claimed[rank.NodeUUID] += rank.GPUs
+	}
+	return leaders, claimed
 }
 
 func sortedIntsKey(vals []int) string {

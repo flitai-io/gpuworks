@@ -622,6 +622,13 @@
       "local": "the local host",
       "unmeasured": "an unmeasured transport"
     },
+    "reservationReleaseReason": {
+      "expired": "expired",
+      "unit_removed": "unit removed",
+      "retry_exhausted": "retry budget exhausted",
+      "deployment_stopped": "deployment stopped",
+      "deployment_deleted": "deployment deleted"
+    },
     "progressAria": "Stage in progress",
     "bytesUnknown": "The runtime did not report total bytes; progress follows stage logs.",
     "stageRunning": "In progress · ",

@@ -112,12 +112,12 @@ func (s *Store) ArmPDGPUReservationsFreed(depID uint, role string, nodeID uint, 
 
 // ReleasePDGPUReservations deletes reservations for depID (optionally filtered
 // by role and/or nodeID) and records EventPDGPUReservationReleased on the
-// deployment timeline when at least one row was released.
+// deployment timeline in the same transaction when at least one row was
+// released.
 func (s *Store) ReleasePDGPUReservations(depID uint, role string, nodeID uint, reason string) (int64, error) {
 	var (
-		deleted int64
-		tenant  TenantID
-		byRole  = map[string]int{}
+		deleted  int64
+		prepared []preparedEvent
 	)
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		q := acrossTenants(tx).db.Where("deployment_id = ?", depID)
@@ -135,6 +135,7 @@ func (s *Store) ReleasePDGPUReservations(depID uint, role string, nodeID uint, r
 			return nil
 		}
 		ids := make([]uint, len(rows))
+		byRole := map[string]int{}
 		for i, r := range rows {
 			ids[i] = r.ID
 			byRole[r.Role]++
@@ -144,38 +145,48 @@ func (s *Store) ReleasePDGPUReservations(depID uint, role string, nodeID uint, r
 			return res.Error
 		}
 		deleted = res.RowsAffected
-		if t, err := deploymentTenant(tx, depID); err == nil {
-			tenant = t
+		if deleted > 0 {
+			if tenant, err := deploymentTenant(tx, depID); err == nil && tenant > 0 {
+				var recs []EventRecord
+				for r, n := range byRole {
+					recs = append(recs, EventRecord{
+						Kind: EventKindLifecycle,
+						Code: EventPDGPUReservationReleased,
+						Params: map[string]any{
+							"role":   r,
+							"count":  n,
+							"reason": reason,
+						},
+					})
+				}
+				prepared = s.prepareDeploymentEvents(recs)
+				if err := writePreparedEvents(tx, tenant, depID, prepared); err != nil {
+					return err
+				}
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	if deleted > 0 && tenant > 0 {
-		for r, n := range byRole {
-			s.AddDeploymentEventCode(tenant, depID, EventKindLifecycle, EventPDGPUReservationReleased, map[string]any{
-				"role":   r,
-				"count":  n,
-				"reason": reason,
-			})
-		}
-	}
+	s.observePreparedEvents(prepared)
 	return deleted, nil
 }
 
 // SweepExpiredPDGPUReservations deletes all reservations whose expires_at <= now
 // and emits EventPDGPUReservationReleased{reason: "expired"} for each affected
-// deployment and role.
+// deployment and role in the same transaction.
 func (s *Store) SweepExpiredPDGPUReservations(now time.Time) (int64, error) {
 	now = now.UTC()
 	type depRole struct {
 		depID uint
 		role  string
 	}
-	counts := map[depRole]int{}
-	tenants := map[uint]TenantID{}
-	var deleted int64
+	var (
+		deleted     int64
+		allPrepared []preparedEvent
+	)
 	err := s.db.Transaction(func(tx *gorm.DB) error {
 		var rows []PDGPUReservation
 		if err := acrossTenants(tx).db.Where("expires_at <= ?", now).Find(&rows).Error; err != nil {
@@ -184,6 +195,8 @@ func (s *Store) SweepExpiredPDGPUReservations(now time.Time) (int64, error) {
 		if len(rows) == 0 {
 			return nil
 		}
+		counts := map[depRole]int{}
+		tenants := map[uint]TenantID{}
 		ids := make([]uint, len(rows))
 		for i, r := range rows {
 			ids[i] = r.ID
@@ -199,20 +212,31 @@ func (s *Store) SweepExpiredPDGPUReservations(now time.Time) (int64, error) {
 			return res.Error
 		}
 		deleted = res.RowsAffected
+		if deleted > 0 {
+			for dr, n := range counts {
+				if t := tenants[dr.depID]; t > 0 {
+					prep := s.prepareDeploymentEvents([]EventRecord{{
+						Kind: EventKindLifecycle,
+						Code: EventPDGPUReservationReleased,
+						Params: map[string]any{
+							"role":   dr.role,
+							"count":  n,
+							"reason": "expired",
+						},
+					}})
+					if err := writePreparedEvents(tx, t, dr.depID, prep); err != nil {
+						return err
+					}
+					allPrepared = append(allPrepared, prep...)
+				}
+			}
+		}
 		return nil
 	})
 	if err != nil {
 		return 0, err
 	}
-	for dr, n := range counts {
-		if t := tenants[dr.depID]; t > 0 {
-			s.AddDeploymentEventCode(t, dr.depID, EventKindLifecycle, EventPDGPUReservationReleased, map[string]any{
-				"role":   dr.role,
-				"count":  n,
-				"reason": "expired",
-			})
-		}
-	}
+	s.observePreparedEvents(allPrepared)
 	return deleted, nil
 }
 

@@ -72,4 +72,14 @@ func TestPDScaleGrows(t *testing.T) {
 	if !PDScaleGrows(pd, map[string]PDRoleScaleSpec{pdmode.RoleDecode: {From: 1, To: 2}}) {
 		t.Fatal("scale-up not counted as growth")
 	}
+	// Role absent as a key in current.Roles scaling 0->1 must count as growth.
+	sparse := &PDPlacement{
+		Mode: "vllm-nixl-ucx",
+		Roles: map[string]PDRole{
+			pdmode.RoleDecode: {TP: 1, Units: []PDUnit{{NodeUUID: "n3"}}},
+		},
+	}
+	if !PDScaleGrows(sparse, map[string]PDRoleScaleSpec{pdmode.RolePrefill: {From: 0, To: 1}}) {
+		t.Fatal("scaling absent role 0->1 not counted as growth")
+	}
 }

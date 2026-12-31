@@ -71,9 +71,14 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
   const fromBytes = numberParam(event, "from_bytes");
   const toBytes = numberParam(event, "to_bytes");
   const transport = paramText(event, "transport");
+  const rawReason = paramText(event, "reason");
   // A rebuild or give-up entry's reason: its failed attempt's coded reason
   // when the entry carries one, else the English message it recorded.
-  const reason = attemptFailureText(tCommon, event.params?.failure, paramText(event, "reason"));
+  const reason =
+    code === "PD_GPU_RESERVATION_RELEASED" && rawReason
+      ? t(`instance.reservationReleaseReason.${rawReason}`, { defaultValue: rawReason })
+      : attemptFailureText(tCommon, event.params?.failure, rawReason);
+  const rawRole = paramText(event, "role");
   const text = t(`instance.event.${code}`, {
     required_gib: paramText(event, "required_gib"),
     available_gib: paramText(event, "available_gib"),
@@ -89,7 +94,7 @@ function lifecycleEventText(t: TFunction<"deployments">, tCommon: TFunction<"com
     pending: numberParam(event, "pending") ?? "",
     replicas: numberParam(event, "replicas") ?? "",
     replica: replicaLabel(t, event),
-    role: paramText(event, "role"),
+    role: rawRole ? t(`detail.pd.role.${rawRole}`, { defaultValue: rawRole }) : "",
     instance: paramText(event, "instance").slice(0, 8),
     attempts: numberParam(event, "attempts") ?? "",
     attempt: numberParam(event, "attempt") ?? "",

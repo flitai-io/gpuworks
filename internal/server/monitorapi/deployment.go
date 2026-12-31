@@ -157,7 +157,7 @@ func pdDTO(pd monitor.PDWindow) *dto.MonitorPD {
 }
 
 func round3(v float64) float64 {
-	return float64(int64(v*1000+0.5)) / 1000
+	return math.Round(v*1000) / 1000
 }
 
 // maxLogInstances bounds MonitorDeployment.LogInstances - the same ceiling

@@ -622,6 +622,13 @@
       "local": "本机",
       "unmeasured": "未计量的传输"
     },
+    "reservationReleaseReason": {
+      "expired": "已过期",
+      "unit_removed": "副本已移除",
+      "retry_exhausted": "重试次数耗尽",
+      "deployment_stopped": "部署已停止",
+      "deployment_deleted": "部署已删除"
+    },
     "progressAria": "阶段进行中",
     "bytesUnknown": "运行时未提供字节总量，按阶段日志推进",
     "stageRunning": "进行中 · ",

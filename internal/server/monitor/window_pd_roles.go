@@ -140,7 +140,7 @@ func sliceSeriesAfter(series []tsdb.Series, cutoffMS int64) []tsdb.Series {
 	for _, s := range series {
 		var pts []tsdb.Point
 		for _, p := range s.Points {
-			if p.TimeMS >= cutoffMS {
+			if p.TimeMS >= cutoffMS && !math.IsNaN(p.Value) && !math.IsInf(p.Value, 0) {
 				pts = append(pts, p)
 			}
 		}

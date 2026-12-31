@@ -46,6 +46,7 @@ var childEntities = map[string]any{
 	"ComputeContainerPort":      ComputeContainerPort{},
 	"ComputeContainerBoundCard": ComputeContainerBoundCard{},
 	"CardClaim":                 CardClaim{},
+	"PDGPUReservation":          PDGPUReservation{},
 	"UserComputeContainerQuota": UserComputeContainerQuota{},
 	// Their parents.
 	"ComputeContainer":  ComputeContainer{},
