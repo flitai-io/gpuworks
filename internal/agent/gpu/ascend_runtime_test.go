@@ -125,10 +125,51 @@ func TestAscendRuncOwnerReadsFileAndSymlink(t *testing.T) {
 	}
 }
 
+func TestAscendRuncOwnerChecksSymlinkEntry(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root-owned symlink entry cannot exercise the non-root branch")
+	}
+	const target = "/bin/sh"
+	targetInfo, err := os.Stat(target)
+	if err != nil {
+		t.Skipf("root-owned executable target unavailable: %v", err)
+	}
+	targetUID, err := statOwnerUID(targetInfo)
+	if err != nil || targetUID != 0 {
+		t.Skipf("requires a root-owned executable target, got uid %d (error %v)", targetUID, err)
+	}
+
+	dir := t.TempDir()
+	link := filepath.Join(dir, "runc-link")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+
+	// Exercise lstatTool with the host lookup enabled, as on a Kubernetes
+	// DaemonSet agent. hostRoot "/" lets statTool follow the link to the
+	// root-owned target while lstatTool still sees the non-root link entry.
+	oldRoot := hostRoot
+	oldOnHost := cliOnHost.Swap(true)
+	hostRoot = "/"
+	t.Cleanup(func() {
+		hostRoot = oldRoot
+		cliOnHost.Store(oldOnHost)
+	})
+
+	got, err := ascendRuncOwner(link)
+	if err != nil || got != uint32(os.Getuid()) || got == 0 {
+		t.Fatalf("ascendRuncOwner(%q) = (%d, %v), want non-root link owner %d", link, got, err, os.Getuid())
+	}
+}
+
 func TestDetectDockerAscendRuntimeRuncOwner(t *testing.T) {
 	oldOwner := ascendRuncOwner
 	t.Cleanup(func() { ascendRuncOwner = oldOwner })
 
+	explicitRuncPath := filepath.Join(t.TempDir(), "custom-runc")
+	if err := os.WriteFile(explicitRuncPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, tc := range []struct {
 		name     string
 		explicit bool
@@ -143,22 +184,26 @@ func TestDetectDockerAscendRuntimeRuncOwner(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			runcPath := filepath.Join(dir, "runc")
-			if err := os.WriteFile(runcPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
+			runtimesJSON := `{"runc":{},"ascend":{}}`
+			if tc.explicit {
+				runcPath = explicitRuncPath
+				runtimesJSON = fmt.Sprintf(`{"runc":{"path":%q},"ascend":{}}`, runcPath)
+			} else if err := os.WriteFile(runcPath, []byte("#!/bin/sh\nexit 0\n"), 0o755); err != nil {
 				t.Fatal(err)
 			}
-			configured := "runc"
-			if tc.explicit {
-				configured = runcPath
-			}
-			writeFakeDockerRuntimesCLI(t, dir, fmt.Sprintf(`{"runc":{"path":%q},"ascend":{}}`, configured))
+			writeFakeDockerRuntimesCLI(t, dir, runtimesJSON)
 			t.Setenv("PATH", dir)
+			var gotPath string
+			var called bool
 			ascendRuncOwner = func(path string) (uint32, error) {
-				if path != runcPath {
-					return 0, fmt.Errorf("unexpected runc path %q", path)
-				}
+				called = true
+				gotPath = path
 				return tc.uid, nil
 			}
 			ok, err := detectDockerAscendRuntime(context.Background())
+			if !called || gotPath != runcPath {
+				t.Fatalf("ascendRuncOwner called = %v, path = %q, want %q", called, gotPath, runcPath)
+			}
 			if err != nil || ok != tc.want {
 				t.Fatalf("detectDockerAscendRuntime = (%v, %v), want (%v, nil)", ok, err, tc.want)
 			}
