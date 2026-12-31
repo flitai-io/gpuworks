@@ -1,19 +1,10 @@
-import CameraVideoIcon from "@hugeicons/core-free-icons/CameraVideoIcon";
-import Eraser01Icon from "@hugeicons/core-free-icons/Eraser01Icon";
-import Mic01Icon from "@hugeicons/core-free-icons/Mic01Icon";
-import PauseIcon from "@hugeicons/core-free-icons/PauseIcon";
-import SentIcon from "@hugeicons/core-free-icons/SentIcon";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useSearchParams } from "react-router-dom";
 import EmptyState from "../../components/EmptyState";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
-import { createHugeIcon } from "../../lib/huge-icon";
-import { AutoTextarea } from "../../ui-kit/AutoTextarea";
-import { ConsoleIcon } from "../../ui-kit/consoleIcons";
 import { message } from "../../ui-kit/feedback";
-import { Notice } from "../../ui-kit/Notice";
 import { OptionSelect } from "../../ui-kit/OptionSelect";
 import { Segmented } from "../../ui-kit/Segmented";
 import { modelsForOperation, operationOf } from "./operations";
@@ -24,77 +15,27 @@ import {
   RealtimeAudioPlayer,
   RealtimeMicCapture,
 } from "./realtimeAudio";
+import RealtimeProtocolPanel, {
+  appendEventLog,
+  isAudioDeltaEvent,
+  isTextDeltaEvent,
+} from "./RealtimeProtocolPanel";
+import RealtimeVoicePanel, {
+  type ConnectionState,
+  type InteractionMode,
+  type TranscriptEntry,
+  type TurnMetrics,
+} from "./RealtimeVoicePanel";
 import RequestDrawer from "./RequestDrawer";
 import SleepNotice from "./SleepNotice";
 import type { PlaygroundCatalog, PlaygroundModel } from "./types";
 import UnsupportedModel from "./UnsupportedModel";
 
-const MicIcon = createHugeIcon(Mic01Icon);
-const PauseButtonIcon = createHugeIcon(PauseIcon);
-const CameraIcon = createHugeIcon(CameraVideoIcon);
-const SendIcon = createHugeIcon(SentIcon);
-const ClearIcon = createHugeIcon(Eraser01Icon);
-
-type ConnectionState = "disconnected" | "connecting" | "connected";
 type RealtimeView = "voice" | "protocol";
-type InteractionMode = "duplex" | "turn";
-
-interface TranscriptEntry {
-  id: number;
-  kind: "assistant" | "user" | "system";
-  text: string;
-}
-
-interface TurnMetrics {
-  firstTextMS?: number;
-  firstAudioMS?: number;
-  audioSec: number;
-}
 
 function modelSupportsCamera(selected?: PlaygroundModel): boolean {
   const mods = [...(selected?.input_modalities || []), ...(selected?.modalities || [])];
   return mods.some((item) => item === "video" || item === "image");
-}
-
-function isAudioDeltaEvent(type: string): boolean {
-  return type === "response.audio.delta" || type === "response.output_audio.delta";
-}
-
-function isTextDeltaEvent(type: string): boolean {
-  return type === "response.text.delta"
-    || type === "response.audio_transcript.delta"
-    || type === "response.output_audio_transcript.delta";
-}
-
-const MAX_EVENT_LOG_LINES = 200;
-
-function formatEventLogLine(raw: string): string {
-  if (raw.length <= 240) return raw;
-  try {
-    const parsed = JSON.parse(raw) as Record<string, unknown>;
-    const type = typeof parsed.type === "string" ? parsed.type : "";
-    let changed = false;
-    if (isAudioDeltaEvent(type) && typeof parsed.delta === "string" && parsed.delta.length > 200) {
-      parsed.delta = `[audio ${parsed.delta.length} base64 chars]`;
-      changed = true;
-    }
-    if (typeof parsed.audio === "string" && parsed.audio.length > 200) {
-      parsed.audio = `[audio ${parsed.audio.length} base64 chars]`;
-      changed = true;
-    }
-    if (typeof parsed.image === "string" && parsed.image.length > 200) {
-      parsed.image = `[image ${parsed.image.length} base64 chars]`;
-      changed = true;
-    }
-    return changed ? JSON.stringify(parsed) : raw;
-  } catch {
-    return raw;
-  }
-}
-
-function appendEventLog(current: string[], entry: string): string[] {
-  const next = [...current, formatEventLogLine(entry)];
-  return next.length > MAX_EVENT_LOG_LINES ? next.slice(next.length - MAX_EVENT_LOG_LINES) : next;
 }
 
 export default function RealtimePage({ catalog }: { catalog: PlaygroundCatalog }) {
@@ -556,172 +497,41 @@ export default function RealtimePage({ catalog }: { catalog: PlaygroundCatalog }
       <SleepNotice model={selectedModel} />
 
       {view === "voice" ? (
-        <div className="playground-operation-grid">
-          <section>
-            <div className="flex flex-wrap items-center justify-between gap-2">
-              <span className="text-body font-medium text-fg-default">{t("realtime.interactionMode")}</span>
-              <Segmented
-                label={t("realtime.interactionMode")}
-                value={mode}
-                onChange={(value) => setMode(value as InteractionMode)}
-                options={[
-                  { value: "duplex", label: t("realtime.duplexMode") },
-                  { value: "turn", label: t("realtime.turnMode") },
-                ]}
-              />
-            </div>
-
-            {micUnavailable && <Notice tone="warning" title={t(micUnavailable)} />}
-
-            <div className={`playground-realtime-stage${micActive ? " is-live" : ""}`}>
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button
-                  type="button"
-                  variant={micActive ? "destructive" : "primary"}
-                  leadingIcon={micActive ? PauseButtonIcon : MicIcon}
-                  loading={requestingMic}
-                  disabled={!!micUnavailable && !micActive}
-                  onClick={toggleMic}
-                >
-                  {micActive ? t("realtime.stopMic") : t("realtime.startMic")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  leadingIcon={ConsoleIcon.upload}
-                  loading={uploadingWav}
-                  onClick={() => wavInputRef.current?.click()}
-                >
-                  {t("realtime.uploadWav")}
-                </Button>
-                <input
-                  ref={wavInputRef}
-                  type="file"
-                  accept=".wav,audio/wav"
-                  aria-label={t("realtime.uploadWav")}
-                  className="playground-hidden-input"
-                  onChange={(change) => { void handleWavFile(change.target.files?.[0]); }}
-                />
-                {supportsCamera && (
-                  <Button
-                    type="button"
-                    variant={cameraActive ? "destructive" : "secondary"}
-                    leadingIcon={CameraIcon}
-                    disabled={!!micUnavailable && !cameraActive}
-                    onClick={() => { void toggleCamera(); }}
-                  >
-                    {cameraActive ? t("realtime.stopCamera") : t("realtime.startCamera")}
-                  </Button>
-                )}
-              </div>
-
-              <div className="flex flex-wrap items-center justify-center gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  leadingIcon={SendIcon}
-                  disabled={state !== "connected"}
-                  onClick={commitTurn}
-                >
-                  {t("realtime.sendReply")}
-                </Button>
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={state !== "connected" && !aiSpeaking}
-                  onClick={() => interruptPlayback(true)}
-                >
-                  {t("realtime.interrupt")}
-                </Button>
-              </div>
-
-              <div className="playground-realtime-meter-row">
-                <span className="text-xs text-fg-muted">
-                  {aiSpeaking ? t("realtime.speaking") : micActive ? t("realtime.listening") : t("realtime.idle")}
-                </span>
-                <div className="playground-realtime-meter" role="meter" aria-label={t("realtime.micLevel")} aria-valuemin={0} aria-valuemax={100} aria-valuenow={micLevel}>
-                  <div className="playground-realtime-meter-fill" style={{ width: `${micLevel}%` }} />
-                </div>
-              </div>
-
-              <div className="playground-realtime-metrics">
-                <span>{t("realtime.firstText", { ms: metrics.firstTextMS ?? "--" })}</span>
-                <span>{t("realtime.firstAudio", { ms: metrics.firstAudioMS ?? "--" })}</span>
-                <span>{t("realtime.audioDuration", { seconds: metrics.audioSec.toFixed(2) })}</span>
-              </div>
-
-              {supportsCamera && (
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  muted
-                  playsInline
-                  className={`playground-realtime-camera${cameraActive ? " is-active" : ""}`}
-                />
-              )}
-            </div>
-
-            <div className="playground-field">
-              <div className="flex items-center justify-between gap-2">
-                <label className="text-body font-medium text-fg-default" htmlFor="realtime-instructions">
-                  {t("realtime.instructions")}
-                </label>
-                {state === "connected" && (
-                  <Button type="button" variant="secondary" size="sm" onClick={sendSessionUpdate}>
-                    {t("realtime.applyInstructions")}
-                  </Button>
-                )}
-              </div>
-              <AutoTextarea
-                id="realtime-instructions"
-                aria-label={t("realtime.instructions")}
-                placeholder={t("realtime.instructionsPlaceholder")}
-                value={instructions}
-                onChange={(change) => setInstructions(change.target.value)}
-                minRows={2}
-              />
-            </div>
-          </section>
-
-          <section>
-            <div className="flex items-center justify-between gap-2">
-              <h5 className="m-0 text-body font-medium text-fg-default">{t("realtime.transcript")}</h5>
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                leadingIcon={ClearIcon}
-                disabled={!transcript.length}
-                onClick={() => setTranscript([])}
-              >
-                {t("realtime.clear")}
-              </Button>
-            </div>
-            <div className="playground-realtime-transcript">
-              {transcript.length === 0 ? (
-                <p className="m-0 text-sm text-fg-muted">{t("realtime.transcriptEmpty")}</p>
-              ) : (
-                transcript.map((item) => (
-                  <div key={item.id} className={`playground-realtime-entry is-${item.kind}`}>
-                    <span className="playground-realtime-role">{t(`realtime.role.${item.kind}`)}</span>
-                    <div className="playground-realtime-text">{item.text}</div>
-                  </div>
-                ))
-              )}
-              <div ref={transcriptEndRef} />
-            </div>
-          </section>
-        </div>
+        <RealtimeVoicePanel
+          mode={mode}
+          onModeChange={setMode}
+          state={state}
+          micUnavailable={micUnavailable}
+          micActive={micActive}
+          requestingMic={requestingMic}
+          onToggleMic={toggleMic}
+          uploadingWav={uploadingWav}
+          wavInputRef={wavInputRef}
+          onWavFile={(file) => { void handleWavFile(file); }}
+          supportsCamera={supportsCamera}
+          cameraActive={cameraActive}
+          onToggleCamera={() => { void toggleCamera(); }}
+          videoRef={videoRef}
+          aiSpeaking={aiSpeaking}
+          micLevel={micLevel}
+          metrics={metrics}
+          onCommitTurn={commitTurn}
+          onInterrupt={() => interruptPlayback(true)}
+          instructions={instructions}
+          onInstructionsChange={setInstructions}
+          onApplyInstructions={sendSessionUpdate}
+          transcript={transcript}
+          onClearTranscript={() => setTranscript([])}
+          transcriptEndRef={transcriptEndRef}
+        />
       ) : (
-        <div className="playground-realtime-page">
-          <div className="flex w-full flex-col gap-4">
-            <h5 className="m-0 text-body font-medium text-fg-default">{t("realtime.outgoingEvent")}</h5>
-            <AutoTextarea aria-label={t("realtime.outgoingEvent")} value={event} onChange={(change) => setEvent(change.target.value)} minRows={4} />
-            <Button type="button" variant="secondary" className="self-start" disabled={state !== "connected"} onClick={sendRawEvent}>{t("realtime.send")}</Button>
-            <h5 className="m-0 text-body font-medium text-fg-default">{t("realtime.eventLog")}</h5>
-            <pre className="playground-realtime-log">{events.join("\n") || t("realtime.empty")}</pre>
-          </div>
-        </div>
+        <RealtimeProtocolPanel
+          state={state}
+          event={event}
+          onEventChange={setEvent}
+          onSend={sendRawEvent}
+          events={events}
+        />
       )}
     </div>
   );
