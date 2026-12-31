@@ -131,6 +131,10 @@ These cases are not borrowed, and the node's cards appear as externally occupied
 Node registration accepts official HAMi JSON and legacy colon-delimited seven/nine-field records. Unreadable or incomplete annotations, duplicate identities and healthy cards without capacity retain an unknown-ownership reason rather than appearing free. Format compatibility does not make MIG, MPS or remote registrations borrowable whole cards; existing scheduling and allocation checks still protect real external Pod holders.
 
 - HAMi's scheduler is named `hami-scheduler` by default. If the cluster renamed it, set an environment variable on the agent DaemonSet: `kubectl -n gpuworks-system set env ds/gpuworks-agent GPUWORKS_KUBE_HAMI_SCHEDULER=<scheduler name>`. With a wrong name no scheduler handles the placeholder Pod and the borrow times out; the error mentions this variable.
+- Ascend 910C requires HAMi 2.9.0 or later. HAMi 2.8.x ignores `resourceCoreName` for the 910C, so a placeholder Pod can report `CardInsufficientMemory` even on an idle node.
+- On HAMi 2.9.0, managing NVIDIA and Ascend devices in the same HAMi release can crash `hami-scheduler`. Use separate releases. If the scheduler name changes, set `GPUWORKS_KUBE_HAMI_SCHEDULER` as shown above.
+- A standalone `ascend-device-plugin` requires the `hami-device-node-config` ConfigMap even if the upstream documentation lists it as optional.
+- Before enabling HAMi on NVIDIA nodes, remove any manual `hostPath` mounts for `libnvidia-ml.so.1`. If they conflict with HAMi injection, containers fail to start with `device or resource busy`.
 - HAMi on NVIDIA has been verified on hardware with HAMi 2.11; Hygon, Ascend, Kunlunxin vXPU, and AMD follow the formats in the source of HAMi and of each vendor's plugin, and have only been verified against test fixtures, not on hardware.
 - Installing HAMi on Alibaba Cloud ACK takes two more steps: (1) the kube-scheduler the chart generates uses the default leader lease `kube-system/kube-scheduler`, which ACK's managed scheduler holds, so HAMi's scheduler never becomes leader and its extender keeps reporting `Scheduler extender has not become leader yet`; with a single replica set `scheduler.leaderElect=false`; (2) the Kubernetes 1.36 kube-scheduler lists and watches `resourceclaims`, `resourceslices`, and `deviceclasses` in `resource.k8s.io`, and the chart's ClusterRole lacks these read-only permissions, so they must be added.
 
@@ -262,7 +266,7 @@ Deleting the DaemonSet deletes the instance Pods and placeholder Pods with it, a
 
 <!-- translation-source-sha256: 9d63d6c2bef00f832f2a0963b6b368ef62876041afe8d5241733e6f72c3cc083 ## Accelerator Vendor: Detected Automatically -->
 
-<!-- translation-source-sha256: 61642db85b7cfa05adfba7e6c24029a7b6bdb0d666615f7f8d1cfca6c8e52f78 ## When the Cluster Uses HAMi, ACK GPU Sharing, or Other Splits -->
+<!-- translation-source-sha256: 467b462be92fe70d639dee3dea55d651bbd19de027ea4ad1fab9c8237e18d040 ## When the Cluster Uses HAMi, ACK GPU Sharing, or Other Splits -->
 
 <!-- translation-source-sha256: b182b781944c29ac0d3c0b855472132332e9ff950a0344ce923594b125b57711 ## Connect -->
 

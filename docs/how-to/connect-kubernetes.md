@@ -196,6 +196,10 @@ HAMi 不写登记注解的组合（昆仑芯整卡 `kunlunxin.com/xpu`、HAMi 2.
 
 - HAMi 调度器的名字默认是 `hami-scheduler`。集群里改过名时，给 agent 的 DaemonSet 设环境变量：
   `kubectl -n gpuworks-system set env ds/gpuworks-agent GPUWORKS_KUBE_HAMI_SCHEDULER=<调度器名>`。名字不对时占位 Pod 不会被任何调度器处理，借卡超时，错误里会提示这个变量。
+- 昇腾 910C 需要 HAMi 2.9.0 或更高版本。HAMi 2.8.x 不处理 910C 的 `resourceCoreName`，即使节点空闲，占位 Pod 也可能误报 `CardInsufficientMemory`。
+- 在 HAMi 2.9.0 上，用同一个 release 管理 NVIDIA 和昇腾设备可能导致 `hami-scheduler` 崩溃。请拆成两个 release。若调度器改名，按上面的说明设置 `GPUWORKS_KUBE_HAMI_SCHEDULER`。
+- 单独安装 `ascend-device-plugin` 时，必须创建 `hami-device-node-config` ConfigMap，即使上游文档将它列为可选。
+- 在 NVIDIA 节点上启用 HAMi 前，移除手动挂载 `libnvidia-ml.so.1` 的 `hostPath` 配置。它与 HAMi 的注入冲突时，容器会启动失败，报 `device or resource busy`。
 - NVIDIA 的 HAMi 在 HAMi 2.11 真机上验证过；海光、昇腾、昆仑芯 vXPU 与 AMD 按 HAMi 与各厂商插件源码里的格式实现，目前只用测试夹具验证过，没有在真机上验证。
 - 在阿里云 ACK 上安装 HAMi 要多处理两件事：（1）chart 生成的 kube-scheduler 用默认的 leader 租约 `kube-system/kube-scheduler`，它被 ACK 托管的调度器占着，
   HAMi 的调度器永远当不上 leader，扩展一直报 `Scheduler extender has not become leader yet`，单副本时设 `scheduler.leaderElect=false`；

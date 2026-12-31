@@ -1341,6 +1341,10 @@ While the container is running, the agent also requests the engine's health endp
 
 SGLang's default `/health` submits a request that generates a single token to the scheduler, and it does not return while the scheduler is busy with a long prefill. The platform sets `SGLANG_ENABLE_HEALTH_ENDPOINT_GENERATION=0` for every SGLang instance so that `/health` bypasses the scheduler; during startup it still returns 200 only after the engine's own warmup generation completes, so readiness is unaffected. A hung scheduler is ended by SGLang's `--watchdog-timeout`, which terminates the process; that is then handled as the container exit in the previous section. A deployment's environment variables can override or remove this setting.
 
+On Blackwell (`sm_120`) GPUs with older images or custom kernels, `/health` can return HTTP 200 while inference requests fail with HTTP 500.
+When enabled, the GPUWorks deployment health check requests one token of output and can catch this failure. The live probe in [Save as template](save-deployment-as-template.md) can catch it too.
+Verify with a real request to `/v1/chat/completions` or upgrade to a Blackwell-compatible runner image.
+
 ### Retry After Fixing the Cause
 
 The platform recreates instances through the controller. Containers use `--restart no` and do not rely on Docker restart policies.
@@ -1525,6 +1529,9 @@ For the rules and the undo, see [Reschedule Replicas on Node Loss](node-failover
    Tensor parallelism across architectures is known to hang during engine initialization: on vLLM 0.34 the sm_86 rank prints `SymmMemCommunicator: Device capability 8.6 not supported`,
    the sm_90 rank keeps waiting for it, and the leader stays at `waiting for engine health … result=connection_refused` until the start timeout fails it.
    Use nodes of one architecture, or split the model by pipeline parallelism only.
+8. An inter-node RoCE link on Ascend 910C is physically down (`hccn_tool -i <id> -link -g` shows `DOWN`).
+   Use tensor parallelism (TP) over HCCS within each node and pipeline parallelism (PP) over standard Ethernet between nodes.
+   Set `HCCL_SOCKET_IFNAME` and `HCCL_IF_IP` explicitly to the interface name and its IP address. In Kubernetes, the interface inside the container is usually `eth0`.
 
 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup
 
@@ -1533,13 +1540,15 @@ the leader's log prints `shm_broadcast.py … No available shared memory broadca
 
 **What it means**: A follower's "Container up" says only that its container is running, not that the group is ready; the group is ready when rank 0's health check passes.
 The `shm_broadcast` line is a vLLM INFO log: rank 0 wants to broadcast the next step while some rank is still compiling or capturing CUDA graphs and has not read the previous block.
-It is not a shortage of shared memory; a larger `/dev/shm` or `--ipc=host` does not change it.
+If the ranks are still making progress, this message alone does not indicate a shortage of shared memory. Increasing `/dev/shm` or using `--ipc=host` will not speed up compilation or capture.
+On PCIe GPUs without NVLink (such as the RTX PRO 6000, RTX 5090, or RTX 5060 Ti) or with a high TP degree,
+`shm_broadcast.py` (with a fixed `max_chunks=10`) can also stall or deadlock during CUDA graph capture.
 
 **Confirm and resolve**
 
 - Open each rank's log and find the slowest one: it is usually still in `torch.compile` or `Capturing CUDA graphs`. Across nodes, every CUDA graph size communicates between nodes, which is much slower than on one node.
 - Compare with a single-node start of the same model on that node. If it is slow there too, the node itself is the problem (a GPU in a bad state, an unresponsive driver); fix the node first.
-- To shorten startup, turn on `enforce_eager` to skip CUDA graph capture.
+- To shorten startup, turn on `enforce_eager` (`--enforce-eager` on the command line) to skip CUDA graph capture. If capture hangs, use this setting and increase `/dev/shm` well above the container default of 64 MiB.
 - While it keeps progressing within the start timeout, keep waiting. When the timeout ends the generation, its failure carries the other ranks' last output; act on the error shown there.
 
 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests
@@ -1813,7 +1822,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: 9fc0546899e8801217945461926cdfddbf92aeaebba15b22768f0392951830e5 ### Container Exits After Reaching Running -->
 
-<!-- translation-source-sha256: 9b440725e326934e1723979abbdb7feca7f9a96cf5fac88ee19b1482db1500e2 ### Engine Stops Responding After Reaching Running -->
+<!-- translation-source-sha256: 4726e3ee13c9245a1b619005cddaa3adfc47f953cb3c68d0a2d4007508f9e3ee ### Engine Stops Responding After Reaching Running -->
 
 <!-- translation-source-sha256: f686d1c10d0fb4cf01ae6257d53663d9b04b0be264330ef65b999e9cc91556fb ### Retry After Fixing the Cause -->
 
@@ -1827,9 +1836,9 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: add49c67dae68931ae57bba9b5c1b16e6d910d82dcbbdc4895b3eecf865f3738 ### Replicas Were Not Moved to Another Node After a Node Went Offline -->
 
-<!-- translation-source-sha256: ae673af7f342e0f6b108468791ff3f969cd1be88b80e873d0ee414501a74e428 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
+<!-- translation-source-sha256: ee4ad75a3766acc3040c55c1732c51fdc82d22cfdd17dd609aff48cff37aa3f8 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
 
-<!-- translation-source-sha256: 81701fc8d27605089f58b9aaad7a4f413fdd4918b551235f82604ad3f9fe0dc1 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
+<!-- translation-source-sha256: 2c5ee3ae9cc5124a2ba0200442a6393cc27adb14b4252ec4e513c7eebe56d3bf ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
 
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
 
