@@ -1531,7 +1531,7 @@ For the rules and the undo, see [Reschedule Replicas on Node Loss](node-failover
 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup
 
 **Symptoms**: The follower shows "Container up", while the leader stays at `waiting for engine health … result=connection_refused` for a long time;
-the leader's log prints `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds` every 60 seconds.
+the leader's log prints `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds` every 60 seconds. If the instance exits or times out before initialization finishes with no other concrete error in the log, the platform classifies the failure as `SHM_BROADCAST_STALL`.
 
 **What it means**: A follower's "Container up" says only that its container is running, not that the group is ready; the group is ready when rank 0's health check passes.
 The `shm_broadcast` line is a vLLM INFO log: rank 0 wants to broadcast the next step while some rank is still compiling or capturing CUDA graphs and has not read the previous block.
@@ -1831,7 +1831,7 @@ When filing an issue or asking for help, attach a [diagnostics archive](#无法�
 
 <!-- translation-source-sha256: ae673af7f342e0f6b108468791ff3f969cd1be88b80e873d0ee414501a74e428 ## Multi-Node, NCCL, or RDMA Network Connectivity Failure -->
 
-<!-- translation-source-sha256: 81701fc8d27605089f58b9aaad7a4f413fdd4918b551235f82604ad3f9fe0dc1 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
+<!-- translation-source-sha256: e780e1f5d5637f9c0748625d7ad3f123ac3d4b4c5448750d68fc321d1bf2cea3 ### Multi-Node Leader Keeps Waiting for Its Health Check During Startup -->
 
 <!-- translation-source-sha256: 3b9bd45c354e3073dc0f5409212c860a80f62f127a30e9819da2c6a8338d6430 ## Reverse Proxy Batches Streaming Output or Truncates Long Requests -->
 

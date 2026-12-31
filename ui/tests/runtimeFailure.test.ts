@@ -196,6 +196,38 @@ for (const language of ["en", "zh"]) {
     assert.doesNotMatch(text, /\{\{|HYGON_DRIVER_LIB_MISSING|hygon driver lib missing/);
   });
 
+  test(`dGPU illegal device ID and shm_broadcast stall render localized titles in ${language}`, async () => {
+    const t = await translator(language);
+    const hamiLine = "[HAMI-core ERROR (pid:128 thread=140234 multiprocess_memory_limit.c:831)]: Illegal device id: -1";
+    const hamiText = runtimeFailureText(t, {
+      code: "CONTAINER_EXITED",
+      params: {
+        exit_code: 139,
+        evidence: [hamiLine],
+        causes: [{ code: "DGPU_ILLEGAL_DEVICE_ID", params: { evidence: [hamiLine] }, message: "dgpu illegal device id" }],
+      },
+      message: `container exited (code 139): ${hamiLine}`,
+    });
+    assert.match(hamiText, language === "en"
+      ? /Output shows: dGPU interposer rejected CUDA device ID\./
+      : /输出显示：dGPU 拦截层拒绝了 CUDA 设备 ID。/);
+    assert.doesNotMatch(hamiText, /\{\{|DGPU_ILLEGAL_DEVICE_ID/);
+
+    const shmLine = "INFO 12-30 12:05:11 [shm_broadcast.py:542] No available shared memory broadcast block found in 60 seconds.";
+    const shmText = runtimeFailureText(t, {
+      code: "ENGINE_HEALTH_TIMEOUT",
+      params: {
+        evidence: [shmLine],
+        causes: [{ code: "SHM_BROADCAST_STALL", params: { evidence: [shmLine] }, message: "shm broadcast stall" }],
+      },
+      message: "health check timed out",
+    });
+    assert.match(shmText, language === "en"
+      ? /Output shows: vLLM shared memory broadcast stalled during startup\./
+      : /输出显示：vLLM 启动时共享内存广播卡住。/);
+    assert.doesNotMatch(shmText, /\{\{|SHM_BROADCAST_STALL/);
+  });
+
   test(`a refused argument names the template's image when the server sent it, in ${language}`, async () => {
     const t = await translator(language);
     const failure = (params: Record<string, unknown>) => runtimeFailureText(t, {

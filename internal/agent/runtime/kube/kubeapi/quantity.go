@@ -5,7 +5,16 @@ import (
 	"fmt"
 	"math"
 	"math/big"
+	"strconv"
 	"strings"
+)
+
+const (
+	// maxQuantityLen and maxQuantityExponent bound input size before
+	// big.Rat.SetString so malformed/adversarial inputs like "1e999999999"
+	// cannot allocate huge intermediate big.Int values.
+	maxQuantityLen      = 128
+	maxQuantityExponent = 1000
 )
 
 // ParseQuantityInt64 parses a Kubernetes resource.Quantity string (plain
@@ -18,6 +27,9 @@ func ParseQuantityInt64(raw string) (int64, error) {
 	s := strings.TrimSpace(raw)
 	if s == "" {
 		return 0, errors.New("empty quantity")
+	}
+	if len(s) > maxQuantityLen {
+		return 0, fmt.Errorf("invalid quantity %q: too long", raw)
 	}
 
 	// Split optional trailing suffix (letters only, except scientific e/E
@@ -125,6 +137,10 @@ func validQuantityNumber(s string) bool {
 			if exp[i] < '0' || exp[i] > '9' {
 				return false
 			}
+		}
+		expVal, err := strconv.Atoi(exp)
+		if err != nil || expVal > maxQuantityExponent {
+			return false
 		}
 	}
 	if mantissa == "" {

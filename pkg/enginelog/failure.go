@@ -109,7 +109,7 @@ func (c Cause) Fallback() string {
 	case CodeDGPUIllegalDeviceID:
 		return "dGPU interposer (HAMi-core libvgpu.so) rejected a CUDA device ID (often NCCL cuMemCreate); set NCCL_CUMEM_ENABLE=0 and NCCL_CUMEM_HOST_ENABLE=0 or run on whole GPUs"
 	case CodeSHMBroadcastStall:
-		return "vLLM shared memory broadcast stalled during startup or CUDA graph capture; increase /dev/shm or pass --enforce-eager"
+		return "vLLM shared memory broadcast stalled while waiting for another rank during startup or CUDA graph capture; inspect all ranks' logs, pass --enforce-eager, or raise start_timeout_sec"
 	case CodeDGPUMemoryLimit:
 		text := "dGPU memory limit reached"
 		if c.Device >= 0 {
@@ -151,6 +151,9 @@ type signature struct {
 	// matching line shows the engine got past the transient condition (for
 	// example, a slow-startup INFO notice followed by startup completion).
 	clearedBy *regexp.Regexp
+	// onlyIfNoOtherCause suppresses an INFO stall symptom when a concrete
+	// failure signature has already matched the same log.
+	onlyIfNoOtherCause bool
 	// params returns false when a line matches the pattern but its values
 	// do not support the diagnosis.
 	params func(match []string, c *Cause) bool
@@ -278,18 +281,6 @@ var signatures = []signature{
 		hypothesis: "Shared memory (/dev/shm) is too small for the engine's inter-process or NCCL traffic. Check the container's shm size; fixes are a larger --shm-size / ipc=host, or disabling NCCL shared-memory transport.",
 	},
 	{
-		// vLLM's shm_broadcast prints this INFO line whenever a rank waits
-		// 60s for a shared-memory broadcast slot. During slow compilation it
-		// can recover and complete startup, so clearedBy suppresses it once
-		// engine initialization or server startup finishes. When the instance
-		// exits or times out stuck on this line (common on non-NVLink PCIe
-		// large-TP CUDA graph capture), it points directly to the stall.
-		code:       CodeSHMBroadcastStall,
-		match:      re(`No available shared memory broadcast block found in 60 seconds`),
-		clearedBy:  re(`init engine \(.*\) took|Starting vLLM server on|Application startup complete\.|Uvicorn running on`),
-		hypothesis: "vLLM's shared-memory broadcast queue stalled during startup or CUDA graph capture (common on non-NVLink PCIe GPUs with high tensor parallelism). Check whether all ranks are progressing, increase /dev/shm well above 64 MiB, or pass --enforce-eager to skip CUDA graph capture.",
-	},
-	{
 		code:       CodeNCCLFailure,
 		match:      re(`NCCL error|ncclInternalError|ncclSystemError|ncclUnhandledCudaError|ncclRemoteError|ncclInvalidUsage|Watchdog caught collective operation timeout|ProcessGroupNCCL.*(timeout|timed out|error)|NCCL WARN|HCCL function error|hccl api failed|Communication_Error`),
 		hypothesis: "Collective communication (NCCL, or HCCL on Ascend) between accelerators or nodes failed. Check the topology and P2P support, the network interface it picked (NCCL_SOCKET_IFNAME / HCCL_SOCKET_IFNAME, IB/RoCE devices), firewalls between nodes, and whether every rank started. A shared-memory error underneath points at /dev/shm instead.",
@@ -347,6 +338,18 @@ var signatures = []signature{
 		match:      re(`Repository Not Found|GatedRepoError|gated repo|401 Client Error|403 Client Error|LocalEntryNotFoundError|couldn't connect to 'https://huggingface\.co'|huggingface\.co.*(timed out|Max retries|Connection)`),
 		hypothesis: "Downloading from the model hub failed: a wrong repository id, a gated model without an accepted license/token, or no network route to the hub. Check the repository id, token and the node's network/proxy.",
 	},
+	{
+		// vLLM's shm_broadcast prints this INFO line whenever rank 0 waits 60s
+		// for a peer rank to consume the previous broadcast slot (it is not a
+		// /dev/shm size shortage). Keep it last with onlyIfNoOtherCause so a
+		// concrete error (such as NCCL_FAILURE or CUDA_OOM) is reported as the
+		// root cause, and clear it once engine init or server startup finishes.
+		code:               CodeSHMBroadcastStall,
+		match:              re(`No available shared memory broadcast block found in 60 seconds`),
+		clearedBy:          re(`init engine \(.*\) took|Starting vLLM server on|Application startup complete\.|Uvicorn running on`),
+		onlyIfNoOtherCause: true,
+		hypothesis:         "vLLM's shared-memory broadcast queue stalled while waiting for another rank to finish compiling or capturing CUDA graphs (this is not a /dev/shm shortage). Inspect all ranks' logs to find the slowest or failed rank, pass --enforce-eager to skip CUDA graph capture, or raise start_timeout_sec if ranks are still progressing.",
+	},
 }
 
 // noOutputHypothesis is CodeNoOutput's: it has no line to match.
@@ -385,6 +388,9 @@ func Hypothesis(code string) string {
 func Match(lines []string) []Cause {
 	var out []Cause
 	for _, s := range signatures {
+		if s.onlyIfNoOtherCause && len(out) > 0 {
+			continue
+		}
 		var ev []Evidence
 		c := Cause{Code: s.code}
 		for i, line := range lines {

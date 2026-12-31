@@ -33,6 +33,7 @@ func TestParseQuantityInt64(t *testing.T) {
 		{in: "500m", want: 1},
 		{in: "1500m", want: 2},
 		{in: "-500m", want: -1},
+		{in: "-1500m", want: -2},
 		{in: "1000000u", want: 1},
 		{in: "1000000000n", want: 1},
 		// Binary IEC suffixes
@@ -43,6 +44,10 @@ func TestParseQuantityInt64(t *testing.T) {
 		{in: "1Ti", want: 1 << 40},
 		{in: "1Pi", want: 1 << 50},
 		{in: "1Ei", want: 1 << 60},
+		{in: "7Ei", want: 7 << 60},
+		{in: "-8Ei", want: math.MinInt64},
+		{in: "9223372036854775807", want: math.MaxInt64},
+		{in: "-9223372036854775808", want: math.MinInt64},
 		// Scientific notation
 		{in: "4e3", want: 4000},
 		{in: "4E3", want: 4000},
@@ -62,7 +67,10 @@ func TestParseQuantityInt64(t *testing.T) {
 		{in: ".", wantErr: true},
 		{in: "+", wantErr: true},
 		{in: "10E", wantErr: true}, // overflows int64
+		{in: "8Ei", wantErr: true}, // overflows int64
 		{in: "10Ei", wantErr: true},
+		{in: "1e999999999", wantErr: true},  // unbounded positive exponent
+		{in: "1e-999999999", wantErr: true}, // unbounded negative exponent
 		{in: "99999999999999999999999999", wantErr: true},
 	}
 

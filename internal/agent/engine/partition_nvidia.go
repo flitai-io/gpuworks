@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/accelerator"
 	"gpuworks.ai/gpuworks/internal/agent/dgpucache"
@@ -99,7 +100,7 @@ func (nvidiaPartitionInjector) apply(e *Engine, _ context.Context, ws *agentrunt
 		ws.Env[k] = v
 	}
 	for k, v := range libvgpuDefaultEnv {
-		if _, set := ws.Env[k]; !set {
+		if existing, set := ws.Env[k]; !set || strings.TrimSpace(existing) == "" {
 			ws.Env[k] = v
 		}
 	}

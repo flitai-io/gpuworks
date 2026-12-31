@@ -154,4 +154,16 @@ func TestClassifySHMBroadcastStallSeparatesDeadlockFromHealthyStart(t *testing.T
 	if got := enginelog.Classify(healthy); len(got) != 0 {
 		t.Fatalf("healthy slow start false-positived: causes = %+v, want none", got)
 	}
+
+	// If a slow startup emits the shm_broadcast INFO notice and then fails on
+	// a concrete error before initialization completes, report the real cause
+	// rather than flagging SHM_BROADCAST_STALL.
+	mixedNCCL := deadlock + "\nRuntimeError: NCCL error in: /pytorch/torch/csrc/distributed/c10d/ProcessGroupNCCL.cpp, unhandled system error\n"
+	if got := enginelog.Classify(mixedNCCL); len(got) != 1 || got[0].Code != enginelog.CodeNCCLFailure {
+		t.Fatalf("mixed shm_broadcast + NCCL causes = %+v, want only %s", got, enginelog.CodeNCCLFailure)
+	}
+	mixedOOM := deadlock + "\ntorch.OutOfMemoryError: CUDA out of memory.\n"
+	if got := enginelog.Classify(mixedOOM); len(got) != 1 || got[0].Code != enginelog.CodeCUDAOOM {
+		t.Fatalf("mixed shm_broadcast + CUDA OOM causes = %+v, want only %s", got, enginelog.CodeCUDAOOM)
+	}
 }

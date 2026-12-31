@@ -65,7 +65,7 @@
     },
     "SHM_BROADCAST_STALL": {
       "title": "vLLM shared memory broadcast stalled during startup",
-      "fix": "Increase /dev/shm well above 64 MiB or pass --enforce-eager to skip CUDA graph capture (especially on non-NVLink PCIe GPUs with high TP)."
+      "fix": "Check all ranks' logs to find the stalled or failing rank, pass --enforce-eager to skip CUDA graph capture, or raise start_timeout_sec if ranks are still progressing."
     },
     "NCCL_FAILURE": {
       "title": "Collective communication failed (NCCL/HCCL)",

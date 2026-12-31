@@ -65,7 +65,7 @@
     },
     "SHM_BROADCAST_STALL": {
       "title": "vLLM 启动时共享内存广播卡住",
-      "fix": "调大 /dev/shm（远大于 64 MiB），或加 --enforce-eager 跳过 CUDA graph 捕获。"
+      "fix": "查看各 rank 日志定位卡住或报错的进程，可加 --enforce-eager 跳过 CUDA graph 捕获，或按需调大启动超时。"
     },
     "NCCL_FAILURE": {
       "title": "集合通信失败（NCCL/HCCL）",

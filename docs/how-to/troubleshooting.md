@@ -1533,7 +1533,7 @@ server 停机错过的计划只补 12 小时内最新的一次。计划的 `next
 ### 多机启动时 leader 一直等待健康检查
 
 **现象**：follower 已显示「容器已启动」，leader 停在 `waiting for engine health … result=connection_refused` 很久；
-leader 日志每 60 秒打印一行 `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds`。
+leader 日志每 60 秒打印一行 `shm_broadcast.py … No available shared memory broadcast block found in 60 seconds`；若实例在初始化完成前退出或启动超时且日志中没有其他具体报错，平台会将其归类为 `SHM_BROADCAST_STALL`。
 
 **说明**：follower 的「容器已启动」只表示它的容器在运行，不表示整组就绪；整组就绪看 rank 0 的健康检查。
 `shm_broadcast` 这一行是 vLLM 的 INFO 日志：rank 0 要广播下一步，而某个 rank 还在编译或捕获 CUDA graph，没读走上一块。
