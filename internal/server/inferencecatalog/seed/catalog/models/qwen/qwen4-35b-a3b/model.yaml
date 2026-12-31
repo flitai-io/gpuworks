@@ -1700,17 +1700,20 @@ specs:
         onecat_spec_decode_draft_accepted_total: spec_accepted_tokens_total
 # The 24 GB card has the same name and CC. Keep implicit selection unchanged
 # and check capacity at placement: a 48 GB RTX 4090 reports 49,140 MiB.
-# The n-gram table stays in host RAM. Use a 43 GiB admission floor within
-# the default 44,226 MiB budget. The engine measured 35.43 GiB for weights
-# and 6.28 GiB for KV. Device usage including driver overhead reached 44,309 MiB.
+# The n-gram table stays in host RAM. Round the fixed footprint up to 38 GiB:
+# 35.68 GiB for weights and non-torch allocations, 0.67 GiB peak activations,
+# 0.26 GiB CUDA graphs and 0.62 GiB between reported and CUDA capacity.
+# Keep the KV pool out of this figure. Only the non-D card was verified.
 - name: fp8-vllm-nvidia-rtx4090-48g
   display_name_zh_cn: RTX 4090 48 GB · FP8 · 单卡 · 256K 纯文本
   display_name_en: RTX 4090 48 GB · FP8 · 1 GPU · 256K text only
   scenario: balanced
   engine: vllm
-  image: vllm/vllm-openai:v0.36.0
+  image: gpuworks/gpuworks-runner:cuda13.2-vllm0.36.0-r1@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.2-vllm0.36.0-r1
+  - docker.io/gpuworks/gpuworks-runner:cuda13.2-vllm0.36.0-r1@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
+  - quay.io/gpuworks/gpuworks-runner:cuda13.2-vllm0.36.0-r1@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.2-vllm0.36.0-r1@sha256:690e6f539ad5745f0637f6eb0aff180733778e80c3a15fbed66952b131456aa2
   weights:
     quantization: fp8
     sources:
@@ -1724,7 +1727,7 @@ specs:
   gpus:
     vendor: nvidia
     cc: '8.9'
-    name: '(^|[^A-Za-z0-9])RTX[ _-]?4090([^A-Za-z0-9]|$)'
+    name: '(^|[^A-Za-z0-9])RTX[ _-]?4090(?:[ _-]+48[ _-]?G(?:i?B)?)?\]?$'
   args:
   - --trust-remote-code
   - --enable-prefix-caching
@@ -1757,7 +1760,7 @@ specs:
               return reject("this profile requires a single RTX 4090")
           if gpu.min_memory_gib < 47:
               return reject("needs the 48 GB edition of the RTX 4090")
-          return accept(gpu_memory_mib_per_device=44032, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
+          return accept(gpu_memory_mib_per_device=38912, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
   api:
     health_endpoint: /health
     operations:

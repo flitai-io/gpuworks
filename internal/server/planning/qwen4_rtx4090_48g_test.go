@@ -2,6 +2,7 @@ package planning
 
 import (
 	"slices"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -21,6 +22,11 @@ func TestQwen4RTX4090SingleCardFP8(t *testing.T) {
 	if spec.Weights.Quantization != "fp8" || spec.Engine != "vllm" {
 		t.Fatalf("unexpected recipe: %s %s", spec.Weights.Quantization, spec.Engine)
 	}
+	if !strings.HasPrefix(spec.Image, "gpuworks/gpuworks-runner:cuda13.2-vllm0.36.0-r1@sha256:") ||
+		!slices.Contains(spec.ImageSources, "quay.io/"+spec.Image) ||
+		!slices.Contains(spec.ImageSources, "swr.cn-southwest-2.myhuaweicloud.com/"+spec.Image) {
+		t.Fatalf("expected the pinned vLLM runner and both mirrors, got %s %v", spec.Image, spec.ImageSources)
+	}
 	// Each rank sees only its own cards, even when the request spans two nodes.
 	split, err := placement.Resolve(t.Context(), spec.Placement.Resolver, placement.GPU{
 		Vendor: "nvidia", Count: 1, NNodes: 2, MinMemoryGiB: 49140.0 / 1024,
@@ -38,23 +44,38 @@ func TestQwen4RTX4090SingleCardFP8(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if mat.Quick.GPUMemUtil != 0.90 {
+		t.Fatalf("default GPU memory utilization = %v", mat.Quick.GPUMemUtil)
+	}
 	weights := &store.Model{Name: "Qwen4-35B-A3B-FP8", Arch: "qwen4_moe", WeightBytes: spec.WeightBytes}
 	for _, tc := range []struct {
 		name    string
 		card    string
 		mib     int64
 		indexes []int
+		util    float64
 		fits    bool
 	}{
-		// Inventory on the test node reports 49,140 MiB, just under 48 GiB.
-		{"reported capacity", "GeForce RTX 4090", 49140, []int{1}, true},
-		{"standard card", "GeForce RTX 4090", 24564, []int{1}, false},
-		{"two cards", "GeForce RTX 4090", 49140, []int{1, 2}, false},
-		{"another Ada card", "L40S", 49140, []int{1}, false},
+		// A nil selection asks the scheduler to choose from two free cards.
+		{"automatic", "GeForce RTX 4090", 49140, nil, 0, true},
+		{"reported capacity", "GeForce RTX 4090", 49140, []int{1}, 0, true},
+		{"tested lower budget", "GeForce RTX 4090", 49140, []int{1}, 0.85, true},
+		{"lower utilization", "GeForce RTX 4090", 49140, []int{1}, 0.89, true},
+		{"minimum capacity", "RTX 4090 48 GB", 47 << 10, []int{1}, 0, true},
+		{"below capacity gate", "GeForce RTX 4090", (47 << 10) - 1, []int{1}, 0, false},
+		{"standard card", "GeForce RTX 4090", 24564, []int{1}, 0, false},
+		{"two cards", "GeForce RTX 4090", 49140, []int{1, 2}, 0, false},
+		{"another Ada card", "L40S", 49140, []int{1}, 0, false},
+		{"4090D", "GeForce RTX 4090D", 49140, []int{1}, 0, false},
+		{"4090 D", "GeForce RTX 4090 D", 49140, []int{1}, 0, false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			node := &store.Node{UUID: "ada", OS: "linux", Arch: "amd64", GPUVendor: "nvidia", RuntimeDriver: "udocker", DiskTotalKB: 2 << 30}
-			for _, idx := range tc.indexes {
+			available := tc.indexes
+			if available == nil {
+				available = []int{1, 2}
+			}
+			for _, idx := range available {
 				node.GPUs = append(node.GPUs, store.GPU{Index: idx, Vendor: "nvidia", Name: tc.card, ComputeCapability: "8.9", MemoryTotal: tc.mib << 20})
 			}
 			req := LaunchRequest{
@@ -63,6 +84,9 @@ func TestQwen4RTX4090SingleCardFP8(t *testing.T) {
 				Topology:   DistTopology{NNodes: 1, Role: "leader"},
 				ModelMount: deploy.DefaultModelMount, ServedName: "qwen4", APIPort: 31000,
 				Source: LaunchSourceFromRequest(spec.Image, deploy.ContainerOverrides{}, deploy.ResourceLayer{}),
+			}
+			if tc.util != 0 {
+				req.Quick.GPUMemUtil = tc.util
 			}
 			plan, refusal, err := PlanTemplateLaunch(t.Context(), st, storeNetworks(st), node, req, selection)
 			if err != nil {
@@ -77,8 +101,15 @@ func TestQwen4RTX4090SingleCardFP8(t *testing.T) {
 			if refusal != nil || plan.Output.Result.Plan == nil {
 				t.Fatalf("expected a valid single-card plan, got %+v", refusal)
 			}
-			if !slices.Equal(plan.Output.Result.Plan.GPUIndexes, tc.indexes) {
-				t.Fatalf("scheduled GPUs = %v", plan.Output.Result.Plan.GPUIndexes)
+			chosen := plan.Output.Result.Plan.GPUIndexes
+			if len(chosen) != 1 || !slices.Contains(available, chosen[0]) {
+				t.Fatalf("scheduled GPUs = %v", chosen)
+			}
+			b := plan.Output.Breakdown
+			wantBudget := int64(float64(tc.mib<<20) * req.Quick.GPUMemUtil)
+			const startup = 38 << 30 // fixed per-card footprint, including runtime overhead
+			if !b.Fits || b.PerGPUBytes != startup || b.KVPoolBytes != wantBudget-startup {
+				t.Errorf("budget %d, got fits=%v startup=%d KV=%d", wantBudget, b.Fits, b.PerGPUBytes, b.KVPoolBytes)
 			}
 			args := plan.Resolved.Argv
 			for flag, want := range map[string]string{
