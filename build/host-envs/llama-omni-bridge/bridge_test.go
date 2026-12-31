@@ -82,6 +82,37 @@ func TestWAVDecodeAndNormalizeChatMessages(t *testing.T) {
 	if err != nil || len(f32) != 1600 {
 		t.Fatalf("decoded len=%d err=%v want 1600", len(f32), err)
 	}
+
+	// Reject pathological sample rates that would cause OOM memory amplification
+	badRateWAV := makeTestWAV(t, 1, make([]int16, 100))
+	if _, err := wavToFloat32Mono16k(badRateWAV); err == nil {
+		t.Fatalf("expected error for sampleRate=1 WAV, got nil")
+	}
+
+	// Scrub NaN/Inf in IEEE float32 WAV
+	var f32Buf bytes.Buffer
+	f32Buf.WriteString("RIFF")
+	_ = binary.Write(&f32Buf, binary.LittleEndian, uint32(36+12))
+	f32Buf.WriteString("WAVEfmt ")
+	_ = binary.Write(&f32Buf, binary.LittleEndian, uint32(16))
+	_ = binary.Write(&f32Buf, binary.LittleEndian, uint16(3)) // IEEE float
+	_ = binary.Write(&f32Buf, binary.LittleEndian, uint16(1))
+	_ = binary.Write(&f32Buf, binary.LittleEndian, uint32(16000))
+	_ = binary.Write(&f32Buf, binary.LittleEndian, uint32(16000*4))
+	_ = binary.Write(&f32Buf, binary.LittleEndian, uint16(4))
+	_ = binary.Write(&f32Buf, binary.LittleEndian, uint16(32))
+	f32Buf.WriteString("data")
+	_ = binary.Write(&f32Buf, binary.LittleEndian, uint32(12))
+	for _, v := range []float32{float32(math.NaN()), float32(math.Inf(1)), 0.5} {
+		_ = binary.Write(&f32Buf, binary.LittleEndian, math.Float32bits(v))
+	}
+	f32Out, err := wavToFloat32Mono16k(f32Buf.Bytes())
+	if err != nil || len(f32Out) != 3 {
+		t.Fatalf("float32 WAV decode err=%v len=%d", err, len(f32Out))
+	}
+	if f32Out[0] != 0 || f32Out[1] != 0 || math.Abs(float64(f32Out[2]-0.5)) > 1e-5 {
+		t.Fatalf("expected NaN/Inf scrubbed to 0, got %v", f32Out)
+	}
 }
 
 func TestPrepareModelLayoutNestedAndFlat(t *testing.T) {
@@ -189,7 +220,7 @@ func TestBridgeHealthModelsChatAndRealtime(t *testing.T) {
 	}
 	resp.Body.Close()
 
-	if err := bridge.waitAndPrewarm(context.Background(), true, "metal"); err != nil {
+	if _, err := bridge.waitAndPrewarm(context.Background(), true, "metal"); err != nil {
 		t.Fatalf("waitAndPrewarm: %v", err)
 	}
 	bridge.ready.Store(true)
@@ -259,10 +290,11 @@ func TestBridgeHealthModelsChatAndRealtime(t *testing.T) {
 	if err := wsjson.Read(ctx, c, &ev); err != nil || ev["type"] != "session.updated" {
 		t.Fatalf("expected session.updated, got %v err=%v", ev, err)
 	}
-	// Send 1 second of 24 kHz PCM16 audio + commit
+	// Send 1 second of 24 kHz PCM16 audio + commit + response.create (as Playground does)
 	pcm := make([]byte, 24000*2)
 	_ = wsjson.Write(ctx, c, map[string]any{"type": "input_audio_buffer.append", "audio": base64.StdEncoding.EncodeToString(pcm)})
 	_ = wsjson.Write(ctx, c, map[string]any{"type": "input_audio_buffer.commit"})
+	_ = wsjson.Write(ctx, c, map[string]any{"type": "response.create"})
 
 	seen := map[string]bool{}
 	for !seen["response.done"] {
@@ -272,9 +304,52 @@ func TestBridgeHealthModelsChatAndRealtime(t *testing.T) {
 		et, _ := ev["type"].(string)
 		seen[et] = true
 	}
-	for _, want := range []string{"input_audio_buffer.committed", "input_audio_buffer.speech_started", "response.audio_transcript.delta", "response.audio.delta", "response.audio.done", "response.done"} {
+	for _, want := range []string{"input_audio_buffer.committed", "response.created", "response.audio_transcript.delta", "response.audio.delta", "response.audio.done", "response.done"} {
 		if !seen[want] {
 			t.Fatalf("missing realtime event %q (seen=%v)", want, seen)
+		}
+	}
+
+	// Verify canceled HTTP chat request does not hang while realtime holds sessionSem
+	reqCtx, reqCancel := context.WithTimeout(context.Background(), 120*time.Millisecond)
+	defer reqCancel()
+	httpReq, _ := http.NewRequestWithContext(reqCtx, http.MethodPost, srv.URL+"/v1/chat/completions", strings.NewReader(chatReq))
+	httpReq.Header.Set("Content-Type", "application/json")
+	if resp2, err2 := http.DefaultClient.Do(httpReq); err2 == nil {
+		resp2.Body.Close()
+		if resp2.StatusCode == http.StatusOK {
+			t.Fatalf("expected chat while realtime active to abort/timeout, got 200")
+		}
+	}
+
+	// Mid-session session.update (changing instructions + modalities) + response.cancel under -race
+	_ = wsjson.Write(ctx, c, map[string]any{
+		"type": "session.update",
+		"session": map[string]any{
+			"instructions": "Be concise",
+			"modalities":   []string{"text"},
+		},
+	})
+	for {
+		if err := wsjson.Read(ctx, c, &ev); err != nil {
+			t.Fatalf("read session.updated: %v", err)
+		}
+		if ev["type"] == "session.updated" {
+			sess := ev["session"].(map[string]any)
+			mods := sess["modalities"].([]any)
+			if len(mods) != 1 || mods[0] != "text" {
+				t.Fatalf("expected text-only modalities after update, got %v", mods)
+			}
+			break
+		}
+	}
+	_ = wsjson.Write(ctx, c, map[string]any{"type": "response.cancel"})
+	for {
+		if err := wsjson.Read(ctx, c, &ev); err != nil {
+			t.Fatalf("read response.cancelled: %v", err)
+		}
+		if ev["type"] == "response.cancelled" {
+			break
 		}
 	}
 }
@@ -314,5 +389,13 @@ func TestToolCallsParsingAndHistoryNormalization(t *testing.T) {
 	injected := injectToolSystemPrompt(msgs, []json.RawMessage{json.RawMessage(`{"type":"function","function":{"name":"click"}}`)})
 	if injected[0]["role"] != "system" || !strings.Contains(injected[0]["content"].(string), "<tools>") {
 		t.Fatalf("system tools prompt not injected: %v", injected[0])
+	}
+
+	// Streaming tool_calls JSON must preserve required "index": 0
+	idx0 := 0
+	calls[0].Index = &idx0
+	rawCallJSON, err := json.Marshal(calls[0])
+	if err != nil || !strings.Contains(string(rawCallJSON), `"index":0`) {
+		t.Fatalf("streaming tool_call missing required index:0: %s err=%v", string(rawCallJSON), err)
 	}
 }

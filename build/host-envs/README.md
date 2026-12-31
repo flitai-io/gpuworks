@@ -41,7 +41,7 @@ in every registry the catalog lists (Docker Hub, quay.io, SWR, registry.zstack.a
 | `/gpuworks-env.json` | what was built: engine, version, upstream commit (when built from one), Python, minimum macOS |
 
 The image config sets `PATH=/bin:/python/bin:/usr/bin:/bin` and `PYTHONNOUSERSITE=1` (`PATH=/bin:/usr/bin:/bin`
-for llama.cpp), and the labels `ai.gpuworks.host-env.engine` / `ai.gpuworks.host-env.version`.
+for llama.cpp and llama-omni), and the labels `ai.gpuworks.host-env.engine` / `ai.gpuworks.host-env.version`.
 
 The adapters' tests run with `make test-unit` (`python3 -m unittest` in `adapters/`).
 

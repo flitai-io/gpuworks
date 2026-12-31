@@ -8,9 +8,13 @@ import (
 )
 
 const (
-	omniInputRate  = 16000
-	omniOutputRate = 24000
-	omniUnitSamples = omniInputRate // 1.0 second per full-duplex TDM unit
+	omniInputRate       = 16000
+	omniOutputRate      = 24000
+	omniUnitSamples     = omniInputRate // 1.0 second per full-duplex TDM unit
+	minWAVSampleRate    = 4000
+	maxWAVSampleRate    = 384000
+	maxWAVChannels      = 16
+	maxWAVOutputSamples = omniInputRate * 600 // 10 minutes max per audio clip
 )
 
 // pcm16ToFloat32 decodes little-endian signed 16-bit PCM into [-1, 1] float32 samples.
@@ -34,7 +38,7 @@ func float32ToPCM16(samples []float32) []byte {
 	}
 	out := make([]byte, len(samples)*2)
 	for i, s := range samples {
-		if math.IsNaN(float64(s)) {
+		if math.IsNaN(float64(s)) || math.IsInf(float64(s), 0) {
 			s = 0
 		}
 		if s > 1.0 {
@@ -74,13 +78,17 @@ func resampleLinear(in []float32, srcRate, dstRate int) []float32 {
 		}
 		return out
 	}
-	scale := float64(len(in)-1) / float64(max(nOut-1, 1))
+	ratio := float64(srcRate) / float64(dstRate)
+	last := len(in) - 1
 	for i := range nOut {
-		pos := float64(i) * scale
+		pos := float64(i) * ratio
 		lo := int(pos)
-		hi := min(lo+1, len(in)-1)
+		if lo >= last {
+			out[i] = in[last]
+			continue
+		}
 		frac := float32(pos - float64(lo))
-		out[i] = in[lo]*(1-frac) + in[hi]*frac
+		out[i] = in[lo]*(1-frac) + in[lo+1]*frac
 	}
 	return out
 }
@@ -149,15 +157,30 @@ func wavToFloat32Mono16k(wav []byte) ([]float32, error) {
 			off++
 		}
 	}
-	if channels == 0 || sampleRate == 0 || len(dataChunk) == 0 {
-		return nil, fmt.Errorf("incomplete WAV header or empty data")
+	if channels == 0 || channels > maxWAVChannels || sampleRate < minWAVSampleRate || sampleRate > maxWAVSampleRate || len(dataChunk) == 0 {
+		return nil, fmt.Errorf("invalid WAV parameters: channels=%d sample_rate=%d data_bytes=%d", channels, sampleRate, len(dataChunk))
 	}
 	ch := int(channels)
-	var mono []float32
+	var bytesPerSample int
 	switch {
 	case audioFormat == 1 && bitsPerSample == 16:
-		frames := len(dataChunk) / (2 * ch)
-		mono = make([]float32, frames)
+		bytesPerSample = 2
+	case audioFormat == 3 && bitsPerSample == 32:
+		bytesPerSample = 4
+	default:
+		return nil, fmt.Errorf("unsupported WAV format=%d bits=%d", audioFormat, bitsPerSample)
+	}
+	frames := len(dataChunk) / (bytesPerSample * ch)
+	if frames <= 0 {
+		return nil, fmt.Errorf("empty WAV audio data")
+	}
+	estOut := float64(frames) * float64(omniInputRate) / float64(sampleRate)
+	if estOut > maxWAVOutputSamples {
+		return nil, fmt.Errorf("WAV audio exceeds maximum duration (%d samples at %d Hz)", maxWAVOutputSamples, omniInputRate)
+	}
+
+	mono := make([]float32, frames)
+	if audioFormat == 1 {
 		for i := range frames {
 			var acc float32
 			for c := range ch {
@@ -166,19 +189,23 @@ func wavToFloat32Mono16k(wav []byte) ([]float32, error) {
 			}
 			mono[i] = acc / float32(ch)
 		}
-	case audioFormat == 3 && bitsPerSample == 32:
-		frames := len(dataChunk) / (4 * ch)
-		mono = make([]float32, frames)
+	} else {
 		for i := range frames {
 			var acc float32
 			for c := range ch {
 				p := (i*ch + c) * 4
-				acc += math.Float32frombits(binary.LittleEndian.Uint32(dataChunk[p : p+4]))
+				v := math.Float32frombits(binary.LittleEndian.Uint32(dataChunk[p : p+4]))
+				if math.IsNaN(float64(v)) || math.IsInf(float64(v), 0) {
+					v = 0
+				} else if v > 1.0 {
+					v = 1.0
+				} else if v < -1.0 {
+					v = -1.0
+				}
+				acc += v
 			}
 			mono[i] = acc / float32(ch)
 		}
-	default:
-		return nil, fmt.Errorf("unsupported WAV format=%d bits=%d", audioFormat, bitsPerSample)
 	}
 	return resampleLinear(mono, int(sampleRate), omniInputRate), nil
 }

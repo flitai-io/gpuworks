@@ -32,7 +32,48 @@ type omniBridge struct {
 	servedModel string
 	backendAddr string
 	ready       atomic.Bool
-	sessionSem  sync.Mutex
+
+	semOnce    sync.Once
+	sessionSem chan struct{}
+}
+
+func newOmniBridge(servedModel, backendAddr string) *omniBridge {
+	return &omniBridge{
+		servedModel: servedModel,
+		backendAddr: backendAddr,
+		sessionSem:  make(chan struct{}, 1),
+	}
+}
+
+func (b *omniBridge) sem() chan struct{} {
+	b.semOnce.Do(func() {
+		if b.sessionSem == nil {
+			b.sessionSem = make(chan struct{}, 1)
+		}
+	})
+	return b.sessionSem
+}
+
+func (b *omniBridge) acquireSession(ctx context.Context) bool {
+	select {
+	case b.sem() <- struct{}{}:
+		return true
+	case <-ctx.Done():
+		return false
+	}
+}
+
+func (b *omniBridge) tryAcquireSession() bool {
+	select {
+	case b.sem() <- struct{}{}:
+		return true
+	default:
+		return false
+	}
+}
+
+func (b *omniBridge) releaseSession() {
+	<-b.sem()
 }
 
 func (b *omniBridge) isReady() bool        { return b.ready.Load() }
@@ -72,6 +113,10 @@ func (b *omniBridge) handleModels(w http.ResponseWriter, _ *http.Request) {
 }
 
 func main() {
+	os.Exit(run())
+}
+
+func run() int {
 	var (
 		host         = flag.String("host", "127.0.0.1", "HTTP/WS listen host")
 		port         = flag.Int("port", 8000, "HTTP/WS listen port")
@@ -90,12 +135,14 @@ func main() {
 	extraArgs := flag.Args()
 
 	if *modelPath == "" {
-		log.Fatal("--model is required")
+		log.Print("--model is required")
+		return 1
 	}
 
 	effectiveModel, cleanupDir, err := prepareModelLayout(*modelPath, *visionDir, *audioDir, *ttsDir, *token2wavDir)
 	if err != nil {
-		log.Fatalf("prepare model layout: %v", err)
+		log.Printf("prepare model layout: %v", err)
+		return 1
 	}
 	if cleanupDir != "" {
 		defer os.RemoveAll(cleanupDir)
@@ -105,7 +152,8 @@ func main() {
 	if bin == "" {
 		exe, err := os.Executable()
 		if err != nil {
-			log.Fatalf("resolve executable: %v", err)
+			log.Printf("resolve executable: %v", err)
+			return 1
 		}
 		bin = filepath.Join(filepath.Dir(exe), "llama-omni-server")
 	}
@@ -114,11 +162,20 @@ func main() {
 	if bPort == 0 {
 		p, err := pickFreePort()
 		if err != nil {
-			log.Fatalf("pick backend port: %v", err)
+			log.Printf("pick backend port: %v", err)
+			return 1
 		}
 		bPort = p
 	}
 	backendAddr := fmt.Sprintf("127.0.0.1:%d", bPort)
+
+	bridge := newOmniBridge(*servedModel, backendAddr)
+	listenAddr := fmt.Sprintf("%s:%d", *host, *port)
+	ln, err := net.Listen("tcp", listenAddr)
+	if err != nil {
+		log.Printf("http listen %s: %v", listenAddr, err)
+		return 1
+	}
 
 	cmdArgs := append([]string{
 		"-m", effectiveModel,
@@ -129,70 +186,113 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
 
-	cmd := exec.CommandContext(ctx, bin, cmdArgs...)
+	// Use plain exec.Command (not CommandContext) so SIGTERM drains HTTP first
+	// and gives llama-omni-server a clean SIGTERM grace window before SIGKILL.
+	cmd := exec.Command(bin, cmdArgs...)
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Start(); err != nil {
-		log.Fatalf("start llama-omni-server: %v", err)
+		_ = ln.Close()
+		log.Printf("start llama-omni-server: %v", err)
+		return 1
 	}
-	cmdDone := make(chan error, 1)
-	go func() { cmdDone <- cmd.Wait() }()
 
-	bridge := &omniBridge{
-		servedModel: *servedModel,
-		backendAddr: backendAddr,
-	}
+	var cmdWaitErr error
+	cmdDone := make(chan struct{})
+	go func() {
+		cmdWaitErr = cmd.Wait()
+		close(cmdDone)
+	}()
 
 	srv := &http.Server{
-		Addr:              fmt.Sprintf("%s:%d", *host, *port),
+		Addr:              listenAddr,
 		Handler:           bridge.routes(),
 		ReadHeaderTimeout: 30 * time.Second,
 	}
+	srvErrCh := make(chan error, 1)
 	go func() {
-		log.Printf("gpuworks-llama-omni listening on %s (backend=%s, model=%s)", srv.Addr, backendAddr, *servedModel)
-		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			log.Fatalf("http listen: %v", err)
+		log.Printf("gpuworks-llama-omni listening on %s (backend=%s, model=%s)", listenAddr, backendAddr, *servedModel)
+		if err := srv.Serve(ln); err != nil && !errors.Is(err, http.ErrServerClosed) {
+			srvErrCh <- err
 		}
 	}()
 
-	// Wait for backend HTTP liveness and optionally preload weights via omni_init.
+	var (
+		outDirMu sync.Mutex
+		outDir   string
+	)
+	prewarmErrCh := make(chan error, 1)
 	go func() {
-		if err := bridge.waitAndPrewarm(ctx, *prewarm, *visionBE); err != nil {
-			log.Printf("backend prewarm failed: %v", err)
-			stop()
+		dir, err := bridge.waitAndPrewarm(ctx, *prewarm, *visionBE)
+		if dir != "" {
+			outDirMu.Lock()
+			outDir = dir
+			outDirMu.Unlock()
+		}
+		if err != nil {
+			prewarmErrCh <- err
 			return
 		}
 		bridge.ready.Store(true)
 		log.Printf("gpuworks-llama-omni ready (all omni weights loaded)")
 	}()
 
+	exitCode := 0
 	select {
 	case <-ctx.Done():
-	case err := <-cmdDone:
-		log.Printf("llama-omni-server exited: %v", err)
+	case err := <-srvErrCh:
+		log.Printf("http serve error: %v", err)
+		exitCode = 1
+	case err := <-prewarmErrCh:
+		if ctx.Err() == nil {
+			log.Printf("backend prewarm failed: %v", err)
+			exitCode = 1
+		}
+	case <-cmdDone:
+		log.Printf("llama-omni-server exited: %v", cmdWaitErr)
+		exitCode = 1
 	}
+	stop()
 
 	shutCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	_ = srv.Shutdown(shutCtx)
 	cancel()
-	if cmd.Process != nil {
-		_ = cmd.Process.Signal(syscall.SIGTERM)
-		select {
-		case <-cmdDone:
-		case <-time.After(5 * time.Second):
-			_ = cmd.Process.Kill()
+
+	select {
+	case <-cmdDone:
+	default:
+		if cmd.Process != nil {
+			_ = cmd.Process.Signal(syscall.SIGTERM)
+			select {
+			case <-cmdDone:
+			case <-time.After(5 * time.Second):
+				_ = cmd.Process.Kill()
+				<-cmdDone
+			}
 		}
 	}
+
+	outDirMu.Lock()
+	dirToClean := outDir
+	outDirMu.Unlock()
+	if dirToClean != "" {
+		_ = os.RemoveAll(dirToClean)
+	}
+	return exitCode
 }
 
-func (b *omniBridge) waitAndPrewarm(ctx context.Context, prewarm bool, visionBE string) error {
+func (b *omniBridge) waitAndPrewarm(ctx context.Context, prewarm bool, visionBE string) (string, error) {
 	client := &http.Client{Timeout: 5 * time.Second}
 	deadline := time.Now().Add(5 * time.Minute)
 	for {
 		if ctx.Err() != nil {
-			return ctx.Err()
+			return "", ctx.Err()
 		}
-		resp, err := client.Get(b.backendHTTP("/health"))
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, b.backendHTTP("/health"), nil)
+		if err != nil {
+			return "", err
+		}
+		resp, err := client.Do(req)
 		if err == nil {
 			_, _ = io.Copy(io.Discard, resp.Body)
 			resp.Body.Close()
@@ -201,20 +301,20 @@ func (b *omniBridge) waitAndPrewarm(ctx context.Context, prewarm bool, visionBE 
 			}
 		}
 		if time.Now().After(deadline) {
-			return fmt.Errorf("timed out waiting for llama-omni-server /health")
+			return "", fmt.Errorf("timed out waiting for llama-omni-server /health")
 		}
 		select {
 		case <-ctx.Done():
-			return ctx.Err()
+			return "", ctx.Err()
 		case <-time.After(500 * time.Millisecond):
 		}
 	}
 	if !prewarm {
-		return nil
+		return "", nil
 	}
 	outDir, err := os.MkdirTemp("", "gpuworks-omni-out-*")
 	if err != nil {
-		return err
+		return "", err
 	}
 	payload, _ := json.Marshal(map[string]any{
 		"media_type":               2,
@@ -228,19 +328,19 @@ func (b *omniBridge) waitAndPrewarm(ctx context.Context, prewarm bool, visionBE 
 	initClient := &http.Client{Timeout: 10 * time.Minute}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, b.backendHTTP("/v1/stream/omni_init"), bytes.NewReader(payload))
 	if err != nil {
-		return err
+		return outDir, err
 	}
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := initClient.Do(req)
 	if err != nil {
-		return fmt.Errorf("POST /v1/stream/omni_init: %w", err)
+		return outDir, fmt.Errorf("POST /v1/stream/omni_init: %w", err)
 	}
 	body, _ := io.ReadAll(resp.Body)
 	resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return fmt.Errorf("omni_init HTTP %d: %s", resp.StatusCode, string(body))
+		return outDir, fmt.Errorf("omni_init HTTP %d: %s", resp.StatusCode, string(body))
 	}
-	return nil
+	return outDir, nil
 }
 
 // prepareModelLayout ensures vision/, audio/, tts/, token2wav-gguf/ sit beside

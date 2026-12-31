@@ -14,6 +14,11 @@ import (
 	"github.com/coder/websocket/wsjson"
 )
 
+const (
+	maxChatBodyBytes    = 64 << 20
+	chatBackendReadIdle = 2 * time.Minute
+)
+
 type chatCompletionReq struct {
 	Model               string            `json:"model"`
 	Messages            []json.RawMessage `json:"messages"`
@@ -25,7 +30,7 @@ type chatCompletionReq struct {
 }
 
 type openAIToolCall struct {
-	Index    int                `json:"index,omitempty"`
+	Index    *int               `json:"index,omitempty"`
 	ID       string             `json:"id"`
 	Type     string             `json:"type"`
 	Function openAIFunctionCall `json:"function"`
@@ -34,6 +39,12 @@ type openAIToolCall struct {
 type openAIFunctionCall struct {
 	Name      string `json:"name"`
 	Arguments string `json:"arguments"`
+}
+
+func readBackendEvent(ctx context.Context, bc *websocket.Conn, idle time.Duration, out *map[string]any) error {
+	rctx, cancel := context.WithTimeout(ctx, idle)
+	defer cancel()
+	return wsjson.Read(rctx, bc, out)
 }
 
 func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Request) {
@@ -45,6 +56,7 @@ func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": map[string]any{"message": "backend still loading"}})
 		return
 	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxChatBodyBytes)
 	var req chatCompletionReq
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": map[string]any{"message": "invalid JSON: " + err.Error()}})
@@ -72,11 +84,15 @@ func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 		converted = injectToolSystemPrompt(converted, req.Tools)
 	}
 
-	// Serialize against active omni sessions since llama-omni-server holds one octx.
-	b.sessionSem.Lock()
-	defer b.sessionSem.Unlock()
-
 	ctx := r.Context()
+	// Serialize against active omni sessions since llama-omni-server holds one octx,
+	// while still honoring HTTP client cancellation.
+	if !b.acquireSession(ctx) {
+		writeJSON(w, http.StatusRequestTimeout, map[string]any{"error": map[string]any{"message": "request canceled while waiting for omni session"}})
+		return
+	}
+	defer b.releaseSession()
+
 	dialCtx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	bc, _, err := websocket.Dial(dialCtx, b.backendWSURL(), nil)
 	cancel()
@@ -103,7 +119,7 @@ func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	var created map[string]any
-	if err := wsjson.Read(ctx, bc, &created); err != nil || created["type"] != "session.created" {
+	if err := readBackendEvent(ctx, bc, 30*time.Second, &created); err != nil || created["type"] != "session.created" {
 		writeJSON(w, http.StatusBadGateway, map[string]any{"error": map[string]any{"message": "backend session.init failed"}})
 		return
 	}
@@ -137,7 +153,7 @@ func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 		sentRole := false
 		for {
 			var ev map[string]any
-			if err := wsjson.Read(ctx, bc, &ev); err != nil {
+			if err := readBackendEvent(ctx, bc, chatBackendReadIdle, &ev); err != nil {
 				return
 			}
 			switch ev["type"] {
@@ -165,6 +181,17 @@ func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 					flusher.Flush()
 				}
 			case "response.done":
+				if !sentRole {
+					if txt, _ := ev["text"].(string); txt != "" {
+						writeSSE(w, map[string]any{
+							"id":      chatID,
+							"object":  "chat.completion.chunk",
+							"created": now,
+							"model":   modelName,
+							"choices": []map[string]any{{"index": 0, "delta": map[string]any{"role": "assistant", "content": txt}, "finish_reason": nil}},
+						})
+					}
+				}
 				writeSSE(w, map[string]any{
 					"id":      chatID,
 					"object":  "chat.completion.chunk",
@@ -178,10 +205,7 @@ func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 				}
 				return
 			case "session.closed":
-				_, _ = fmt.Fprint(w, "data: [DONE]\n\n")
-				if flusher != nil {
-					flusher.Flush()
-				}
+				// Backend closed before response.done; abort stream without a fake [DONE].
 				return
 			}
 		}
@@ -191,7 +215,7 @@ func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 	var metrics map[string]any
 	for {
 		var ev map[string]any
-		if err := wsjson.Read(ctx, bc, &ev); err != nil {
+		if err := readBackendEvent(ctx, bc, chatBackendReadIdle, &ev); err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{"error": map[string]any{"message": err.Error()}})
 			return
 		}
@@ -232,7 +256,13 @@ func (b *omniBridge) handleChatCompletions(w http.ResponseWriter, r *http.Reques
 					delta["content"] = text
 				}
 				if len(toolCalls) > 0 {
-					delta["tool_calls"] = toolCalls
+					indexed := make([]openAIToolCall, len(toolCalls))
+					for i, tc := range toolCalls {
+						idx := i
+						tc.Index = &idx
+						indexed[i] = tc
+					}
+					delta["tool_calls"] = indexed
 				}
 				writeSSE(w, map[string]any{
 					"id":      chatID,
@@ -308,11 +338,15 @@ func injectToolSystemPrompt(msgs []map[string]any, tools []json.RawMessage) []ma
 	sb.WriteString("<tool_call>\n{\"name\": <function-name>, \"arguments\": <args-json-object>}\n</tool_call>")
 	toolBlock := sb.String()
 
-	if len(msgs) > 0 && msgs[0]["role"] == "system" {
-		if existing, ok := msgs[0]["content"].(string); ok {
-			msgs[0]["content"] = strings.TrimSpace(existing) + "\n\n" + toolBlock
-			return msgs
+	if len(msgs) > 0 && (msgs[0]["role"] == "system" || msgs[0]["role"] == "developer") {
+		existing := strings.TrimSpace(extractTextContent(msgs[0]["content"]))
+		msgs[0]["role"] = "system"
+		if existing != "" {
+			msgs[0]["content"] = existing + "\n\n" + toolBlock
+		} else {
+			msgs[0]["content"] = toolBlock
 		}
+		return msgs
 	}
 	out := make([]map[string]any, 0, len(msgs)+1)
 	out = append(out, map[string]any{"role": "system", "content": toolBlock})
@@ -339,9 +373,8 @@ func parseToolCalls(raw string) (string, []openAIToolCall) {
 			continue
 		}
 		calls = append(calls, openAIToolCall{
-			Index: len(calls),
-			ID:    newID("call"),
-			Type:  "function",
+			ID:   newID("call"),
+			Type: "function",
 			Function: openAIFunctionCall{
 				Name:      name,
 				Arguments: argsJSON,
@@ -431,9 +464,12 @@ func normalizeChatMessages(rawMsgs []json.RawMessage) ([]map[string]any, error) 
 						continue
 					}
 					name, _ := fn["name"].(string)
-					argsStr, _ := fn["arguments"].(string)
-					if strings.TrimSpace(argsStr) == "" {
+					argsStr := strings.TrimSpace(fmt.Sprintf("%v", fn["arguments"]))
+					if fn["arguments"] == nil || argsStr == "" {
 						argsStr = "{}"
+					} else if !json.Valid([]byte(argsStr)) {
+						quoted, _ := json.Marshal(argsStr)
+						argsStr = string(quoted)
 					}
 					fmt.Fprintf(&sb, "<tool_call>\n{\"name\": %q, \"arguments\": %s}\n</tool_call>\n", name, argsStr)
 				}

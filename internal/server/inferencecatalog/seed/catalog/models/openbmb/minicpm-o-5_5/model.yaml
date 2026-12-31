@@ -574,11 +574,11 @@ specs:
   display_name_en: Apple silicon (16G+ · M1+) · Q3 LES · Chat & Realtime
   scenario: balanced
   engine: callable
-  image: gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
+  image: gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
-  - quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
-  - gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
+  - quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
+  - gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
   weights:
     quantization: Q3_GUD_LES
     sources:
@@ -744,11 +744,11 @@ specs:
   display_name_en: Apple silicon (32G+ · M1+) · Q3 · Fastest Realtime & Chat
   scenario: latency
   engine: callable
-  image: gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
+  image: gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
-  - quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
-  - gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
+  - quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
+  - gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
   weights:
     quantization: Q3_GUD
     sources:
@@ -909,11 +909,11 @@ specs:
   display_name_en: Apple silicon (36G+ · M1+) · Q4_K_M · Fast Realtime & Chat
   scenario: latency
   engine: callable
-  image: gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
+  image: gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
-  - quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
-  - gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
+  - quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
+  - gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
   weights:
     quantization: Q4_K_M
     sources:
@@ -1070,11 +1070,11 @@ specs:
   display_name_en: Apple silicon (64G+ · M1+) · Q8_0 · HQ Realtime & Chat
   scenario: balanced
   engine: callable
-  image: gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
+  image: gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
   image_sources:
-  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
-  - quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
-  - gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r2
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
+  - quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
+  - gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3
   weights:
     quantization: Q8_0
     sources:
