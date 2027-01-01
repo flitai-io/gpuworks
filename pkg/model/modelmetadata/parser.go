@@ -16,7 +16,7 @@ func NewParser(rules ...Rule) *Parser { return &Parser{rules: slices.Clone(rules
 var defaultParser = NewParser(
 	ruleFunc(parseRepository), ruleFunc(parseTransformers),
 	ruleFunc(parseSentenceTransformers), ruleFunc(parseDiffusers),
-	ruleFunc(parseModelScope), ruleFunc(parseWan), ruleFunc(parseMistral),
+	ruleFunc(parseModelScope), ruleFunc(parseWan), ruleFunc(parseSkyCUA), ruleFunc(parseMistral),
 	ruleFunc(parseGGUF), ruleFunc(parseStrata), ruleFunc(parseBasalt), ruleFunc(parseQwen4Fast), ruleFunc(parseFlareCore),
 	ruleFunc(parseDSW), ruleFunc(parseHalogen), ruleFunc(parseAdapter), ruleFunc(parseExports),
 )
