@@ -2586,6 +2586,10 @@ The latest internal test reports failed node pairs in `latest_test.failed_count`
 | PUT | `/api/v1/access-address` | Re-runs the 7-step check; returns 409 with itemized results without saving on failure. On pass, saves `access_address` and rewrites Kubernetes/Slurm entry URLs atomically in one transaction (never downgrading `https` entries to `http`) and starts agent convergence | JWT(admin) |
 | DELETE | `/api/v1/access-address` | Clear the platform access address setting (204); agents and entries keep their current addresses | JWT(admin) |
 | POST | `/api/v1/access-address/retry` | Batch-retry reverted nodes: accepts `{node_uuids}` or `{filter:"reverted",expected_total}` and returns per-node outcomes | JWT(admin) |
+| GET | `/api/v1/cluster/standby` | Read the control-plane standby-fencing status (`fenced`, `reason`, `updated_at`, `updated_by`); `fenced=true` while a Blue/Green shadow cluster is in standby fencing | JWT(admin) |
+| POST | `/api/v1/cluster/standby/activate` | Lift control-plane standby fencing live (zero restart): opens `/api/v1/readyz`, `/api/v1/agent/connect`, `/v1/*` inference, and background control loops, and resets the agent reconnect observation window; idempotent no-op without DB write when already active | JWT(admin) |
+| GET | `/api/v1/maintenance/write-freeze` | Read the control-plane maintenance write-freeze status (`frozen`, `reason`, `updated_at`, `updated_by`) | JWT(admin) |
+| PUT | `/api/v1/maintenance/write-freeze` | Enable or clear control-plane maintenance write-freeze (requires boolean `frozen`, optional `reason`): rejects all control-plane writes while keeping `/v1/*` inference, connected agents, and `/api/v1/readyz` live; idempotent no-op without DB write when unchanged | JWT(admin) |
 
 Sync-group create and rename require an exact case-sensitive unique name after trimming, up to 64 UTF-8 bytes. Duplicate names return 400 `PULL_SETTING_INVALID` with `params.field=name` and `params.reason=name_duplicate`. Validation errors carry a stable `reason` and arguments such as `max`; English `detail` remains for older clients and diagnostics. Clients localize by reason.
 
