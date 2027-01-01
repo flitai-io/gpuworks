@@ -8,6 +8,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/imagecatalog/manifest"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
@@ -347,4 +348,29 @@ func encodeSources(t *testing.T, sources []string) string {
 		t.Fatal(err)
 	}
 	return string(b)
+}
+
+func TestPPUSleepRunnerKeepsPinnedTemplates(t *testing.T) {
+	st, err := store.Open(memdb.DSN(t, "imagecatalog_ppu_sleep"), bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = st.Close() })
+	repo := st.ImageCatalogRepo()
+	if _, err := SyncSeed(repo); err != nil {
+		t.Fatal(err)
+	}
+	target := deploy.ImageTarget{Engine: "vllm", Vendor: "ppu", Framework: "hggc", PlatformArch: "amd64"}
+	const runner = "gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r2"
+	if got := Resolve(repo, target); got.Blocking || got.Image != runner {
+		t.Fatalf("PPU default must include the sleep allocator: %+v", got)
+	}
+	const pinned = "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1"
+	if _, err := st.ImageByRef(pinned); err != nil {
+		t.Fatalf("missing runner pinned by Muse Glimmer templates: %v", err)
+	}
+	target.Override = pinned
+	if got := Resolve(repo, target); got.Blocking || got.Image != pinned {
+		t.Fatalf("explicit PPU template changed: %+v", got)
+	}
 }

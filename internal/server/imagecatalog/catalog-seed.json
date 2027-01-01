@@ -1,7 +1,7 @@
 {
   "schema_version": 10,
-  "catalog_version": "2026-12-29.5e7bec13",
-  "sha256": "8d5616fed5cde736600378a0ed86ceb701d1c4824b8986b8fe1c79a62f4fa11f",
+  "catalog_version": "2027-01-01.a1e21274",
+  "sha256": "eb05c98a1df469b3be13f46d82ecc123bb4cf91e608c42a790929428c055fb8f",
   "series": [
     {
       "name": "Basalt · CUDA",
@@ -1122,6 +1122,20 @@
           "vllm_omni": true
         },
         {
+          "name": "hggc13.0-vllm0.34.0-r2",
+          "image_ref": "gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r2",
+          "engine_version": "0.34.0",
+          "framework_version": "13.0",
+          "arch": "amd64",
+          "registry_sources": [
+            "quay.io/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r2",
+            "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r2"
+          ],
+          "download_size_bytes": 12542714660,
+          "registry_digest": "sha256:75c80ecc486f43b03a7fce04fb0a22576c07036e1e3cc06be0db636d09c7e382",
+          "notes": "2026-12-28 真武 ZW810E，内核 4.19.90-89.20.v2401.ky10.x86_64， hggc13.0-vllm0.34.0-r2 补齐 cuMem 分配器。Qwen3-0.6B 普通启动、 一级和二级休眠唤醒后对话均通过，容器未重启。"
+        },
+        {
           "name": "hggc13.0-vllm0.34.0-r1",
           "image_ref": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1",
           "engine_version": "0.34.0",
@@ -1131,7 +1145,8 @@
             "quay.io/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1"
           ],
           "download_size_bytes": 12542705623,
-          "registry_digest": "sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f"
+          "registry_digest": "sha256:7101f82edb338dbb5657d8368b3e9e6b2fc517c2bd5ec278c62531c97bb94c5f",
+          "auto_select": "manual"
         }
       ]
     },

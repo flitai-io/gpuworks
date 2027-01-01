@@ -1,0 +1,538 @@
+--- a/vllm/model_executor/models/config.py
++++ b/vllm/model_executor/models/config.py
+@@ -93,6 +93,14 @@
+             logger.info("Using bfloat16 kv-cache for DeepSeekV3.2")
+ 
+         _set_deepseek_indexer_logits_dtype(vllm_config)
++
++
++class MiniCPMO5_5Config(VerifyAndUpdateConfig):
++    @staticmethod
++    def verify_and_update_model_config(model_config: "ModelConfig") -> None:
++        # Keep media placeholders between the surrounding text parts.
++        if model_config.multimodal_config is not None:
++            model_config.multimodal_config.interleave_mm_strings = True
+ 
+ 
+ class MiniMaxM3SparseConfig(VerifyAndUpdateConfig):
+@@ -1576,6 +1584,7 @@
+     "LlamaBidirectionalModel": LlamaBidirectionalConfig,
+     "LlamaNemotronVLForSequenceClassification": LlamaNemotronVLConfig,
+     "LlamaNemotronVLModel": LlamaNemotronVLConfig,
++    "MiniCPMO5_5": MiniCPMO5_5Config,
+     "MiniMaxM3SparseForCausalLM": MiniMaxM3SparseConfig,
+     "Mamba2ForCausalLM": MambaModelConfig,
+     "MambaForCausalLM": MambaModelConfig,
+--- a/vllm/model_executor/models/minicpmo.py
++++ b/vllm/model_executor/models/minicpmo.py
+@@ -326,10 +326,14 @@
+     def get_supported_mm_limits(self) -> Mapping[str, int | None]:
+         return {**super().get_supported_mm_limits(), "audio": None}
+ 
++    def get_audio_chunk_input(self, mm_kwargs: Mapping[str, object]) -> bool:
++        # Non-streaming chat uses one pair of markers per clip from 4.5 on.
++        return bool(mm_kwargs.get("chunk_input", self.get_model_version() < (4, 5)))
++
+     def get_audio_placeholder(
+         self,
+         audio_lens: int,
+-        chunk_input: bool = True,
++        chunk_input: bool,
+         chunk_length: int = 1,
+     ) -> str:
+         hf_processor = self.get_hf_processor()
+@@ -424,18 +428,6 @@
+ 
+ 
+ class MiniCPMOMultiModalProcessor(MiniCPMVMultiModalProcessor[MiniCPMOProcessingInfo]):
+-    def get_audio_prompt_texts(
+-        self,
+-        audio_lens: int,
+-        chunk_input: bool = True,
+-        chunk_length: int = 1,
+-    ) -> str:
+-        return self.info.get_audio_placeholder(
+-            audio_lens,
+-            chunk_input=chunk_input,
+-            chunk_length=chunk_length,
+-        )
+-
+     def process_audios(
+         self,
+         mm_data: Mapping[str, object],
+@@ -455,7 +447,10 @@
+             audio_inputs = self._call_hf_processor_on_prompts(
+                 prompts=[self.info.audio_pattern] * len(parsed_audios),
+                 mm_data={"audios": [[audio] for audio in parsed_audios]},
+-                mm_kwargs={**mm_kwargs, "chunk_input": True},
++                mm_kwargs={
++                    **mm_kwargs,
++                    "chunk_input": self.info.get_audio_chunk_input(mm_kwargs),
++                },
+                 out_keys={"audio_features", "audio_feature_lens"},
+             )
+ 
+@@ -531,10 +526,11 @@
+             else:
+                 audio_len = audios.get_audio_length(item_idx)
+ 
++            chunk_input = self.info.get_audio_chunk_input(hf_processor_mm_kwargs)
+             return PromptUpdateDetails.select_token_ids(
+                 cached_encode(
+                     tokenizer,
+-                    self.get_audio_prompt_texts(audio_len),
++                    self.info.get_audio_placeholder(audio_len, chunk_input=chunk_input),
+                     add_special_tokens=False,
+                 ),
+                 unk_token_ids,
+@@ -695,42 +691,13 @@
+     _MiniCPMOBaseModelBase = object
+ 
+ 
+-class MiniCPMOBaseModel(_MiniCPMOBaseModelBase):
+-    """Base mixin class for MiniCPM-O models with audio support."""
+-
+-    # Unlike the vision-only MiniCPM-V models, audio weights are loaded here.
+-    hf_to_vllm_mapper = WeightsMapper(orig_to_new_prefix={"tts": None})
+-
+-    packed_modules_mapping = {
+-        "qkv_proj": [
+-            "q_proj",
+-            "k_proj",
+-            "v_proj",
+-        ],
+-        "gate_up_proj": [
+-            "gate_proj",
+-            "up_proj",
+-        ],
+-    }
+-
+-    @classmethod
+-    def get_placeholder_str(cls, modality: str, i: int) -> str | None:
+-        if modality.startswith("image"):
+-            return "(<image>./</image>)"
+-        if modality.startswith("video"):
+-            return "(<video>./</video>)"
+-        if modality.startswith("audio"):
+-            return "(<audio>./</audio>)"
+-
+-        raise ValueError("Only image, video or audio modality is supported")
+-
+-    def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
+-        super().__init__(vllm_config=vllm_config, prefix=prefix)
+-
+-        with self._mark_tower_model(vllm_config, "audio"):
+-            self.apm = self.init_audio_module(
+-                vllm_config=vllm_config, prefix=maybe_prefix(prefix, "apm")
+-            )
++class MiniCPMOAudioMixin:
++    """Audio tower shared by the legacy and Qwen3.5 vision backbones."""
++
++    if TYPE_CHECKING:
++        config: Any
++        embed_dim: int
++        apm: MiniCPMWhisperEncoder
+ 
+     def init_audio_module(self, *, vllm_config: VllmConfig, prefix: str = ""):
+         # Do not use parameters temporarily
+@@ -745,12 +712,6 @@
+         )
+         self.audio_encoder_layer = -1
+         return model
+-
+-    def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
+-        loader = AutoWeightsLoader(self)
+-        loaded = loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
+-        self._ensure_resampler_device()
+-        return loaded
+ 
+     def subsequent_chunk_mask(
+         self,
+@@ -910,6 +871,60 @@
+             audio_feature_lens=audio_feature_lens,
+         )
+ 
++    def _process_audio_input(
++        self,
++        audio_input: MiniCPMOAudioInputs,
++    ) -> torch.Tensor | list[torch.Tensor]:
++        if audio_input["type"] == "audio_embeds":
++            return audio_input["audio_embeds"]
++
++        assert isinstance(audio_input, MiniCPMOAudioFeatureInputs)
++        return self.get_audio_hidden_states(audio_input)
++
++
++class MiniCPMOBaseModel(MiniCPMOAudioMixin, _MiniCPMOBaseModelBase):
++    """Base mixin class for MiniCPM-O models with audio support."""
++
++    # Unlike the vision-only MiniCPM-V models, audio weights are loaded here.
++    hf_to_vllm_mapper = WeightsMapper(orig_to_new_prefix={"tts": None})
++
++    packed_modules_mapping = {
++        "qkv_proj": [
++            "q_proj",
++            "k_proj",
++            "v_proj",
++        ],
++        "gate_up_proj": [
++            "gate_proj",
++            "up_proj",
++        ],
++    }
++
++    @classmethod
++    def get_placeholder_str(cls, modality: str, i: int) -> str | None:
++        if modality.startswith("image"):
++            return "(<image>./</image>)"
++        if modality.startswith("video"):
++            return "(<video>./</video>)"
++        if modality.startswith("audio"):
++            return "(<audio>./</audio>)"
++
++        raise ValueError("Only image, video or audio modality is supported")
++
++    def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
++        super().__init__(vllm_config=vllm_config, prefix=prefix)
++
++        with self._mark_tower_model(vllm_config, "audio"):
++            self.apm = self.init_audio_module(
++                vllm_config=vllm_config, prefix=maybe_prefix(prefix, "apm")
++            )
++
++    def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
++        loader = AutoWeightsLoader(self)
++        loaded = loader.load_weights(weights, mapper=self.hf_to_vllm_mapper)
++        self._ensure_resampler_device()
++        return loaded
++
+     def _parse_and_validate_multimodal_inputs(
+         self, **kwargs: object
+     ) -> MiniCPMOMultiModalInputs:
+@@ -927,16 +942,6 @@
+                 modalities["audios"] = self._parse_and_validate_audio_input(**kwargs)
+ 
+         return modalities
+-
+-    def _process_audio_input(
+-        self,
+-        audio_input: MiniCPMOAudioInputs,
+-    ) -> torch.Tensor | list[torch.Tensor]:
+-        if audio_input["type"] == "audio_embeds":
+-            return audio_input["audio_embeds"]
+-
+-        assert isinstance(audio_input, MiniCPMOAudioFeatureInputs)
+-        return self.get_audio_hidden_states(audio_input)
+ 
+     def _process_multimodal_inputs(self, modalities: Mapping[str, object]):
+         base_modalities: MiniCPMVMultiModalInputs = {}
+--- /dev/null
++++ b/vllm/model_executor/models/minicpmo5_5.py
+@@ -0,0 +1,171 @@
++# SPDX-License-Identifier: Apache-2.0
++# SPDX-FileCopyrightText: Copyright contributors to the vLLM project
++"""MiniCPM-o 5.5 multimodal understanding with a Qwen3.5 MoE backbone."""
++
++from collections.abc import Iterable, Mapping
++from functools import cached_property
++
++import torch
++from transformers import MiniCPMV4_6ImageProcessor
++
++from vllm.config import VllmConfig
++from vllm.multimodal import MULTIMODAL_REGISTRY
++from vllm.multimodal.inputs import MultiModalFieldConfig
++
++from .interfaces import MultiModalEmbeddings
++from .minicpmo import (
++    MiniCPMOAudioMixin,
++    MiniCPMODummyInputsBuilder,
++    MiniCPMOMultiModalProcessor,
++    MiniCPMOProcessingInfo,
++    _minicpmo_field_config,
++)
++from .minicpmv import _image_kwargs_from_video
++from .minicpmv4_7 import (
++    MiniCPMV4_7ForConditionalGeneration,
++    MiniCPMV4_7MultiModalProcessor,
++    MiniCPMV4_7ProcessingInfo,
++)
++from .module_mapping import MultiModelKeys
++from .qwen3_5 import Qwen3_5_MoeMixtureOfExperts
++from .utils import WeightsMapper, maybe_prefix
++
++
++class MiniCPMO5_5ImageProcessor(MiniCPMV4_6ImageProcessor):
++    def find_best_resize(self, image_size, scale_resolution, patch_size, **kwargs):
++        # MiniCPM-o 5.5 aligns both dimensions to four patches. The requested
++        # downsampling changes the token count, not the input pixel grid.
++        if "downsample_mode" in kwargs:
++            kwargs["downsample_mode"] = "16x"
++        return super().find_best_resize(
++            image_size, scale_resolution, patch_size, **kwargs
++        )
++
++
++class MiniCPMO5_5ProcessingInfo(MiniCPMOProcessingInfo, MiniCPMV4_7ProcessingInfo):
++    def _get_checkpoint_image_processor(self, **kwargs: object):
++        return self.get_image_processor(**kwargs)
++
++    def get_supported_mm_processor_kwargs(self) -> dict[str, set[str]]:
++        # Video frames go through the same image processor as still images.
++        vision = set(self.get_image_processor().valid_kwargs.__annotations__)
++        return {
++            "images_kwargs": vision,
++            "videos_kwargs": vision,
++            "text_kwargs": set(),
++            "audio_kwargs": {"chunk_input"},
++        }
++
++    def get_mm_max_tokens_per_item(
++        self, seq_len: int, mm_counts: Mapping[str, int]
++    ) -> Mapping[str, int]:
++        return {
++            **super().get_mm_max_tokens_per_item(seq_len, mm_counts),
++            "audio": self.get_max_audio_tokens_per_chunk()
++            * self.get_max_audio_chunks_with_most_features(),
++        }
++
++    @cached_property
++    def _image_processor(self) -> MiniCPMV4_6ImageProcessor:
++        # The vision path expects fused NaViT patches and target_sizes, while
++        # the checkpoint's omni processor returns a nested per-image list.
++        config = self.get_hf_config()
++        return MiniCPMO5_5ImageProcessor(
++            patch_size=config.vision_config.patch_size,
++            scale_resolution=config.slice_config.scale_resolution,
++            max_slice_nums=self.get_image_max_slice_num(),
++            downsample_mode=config.downsample_mode,
++        )
++
++    def get_image_processor(self, **kwargs: object):
++        return self._image_processor
++
++
++class MiniCPMO5_5MultiModalProcessor(
++    MiniCPMOMultiModalProcessor, MiniCPMV4_7MultiModalProcessor[MiniCPMOProcessingInfo]
++):
++    def _get_mm_fields_config(
++        self, hf_inputs, hf_processor_mm_kwargs: Mapping[str, object]
++    ) -> Mapping[str, MultiModalFieldConfig]:
++        fields = _minicpmo_field_config(hf_inputs)
++        fields.update(
++            MiniCPMV4_7MultiModalProcessor[
++                MiniCPMOProcessingInfo
++            ]._get_mm_fields_config(self, hf_inputs, hf_processor_mm_kwargs)
++        )
++        return fields
++
++
++@MULTIMODAL_REGISTRY.register_processor(
++    MiniCPMO5_5MultiModalProcessor,
++    info=MiniCPMO5_5ProcessingInfo,
++    dummy_inputs=MiniCPMODummyInputsBuilder,
++)
++class MiniCPMO5_5(
++    MiniCPMOAudioMixin,
++    MiniCPMV4_7ForConditionalGeneration,
++    Qwen3_5_MoeMixtureOfExperts,
++):
++    # The omni processor uses norm_mean/norm_std, which the device path ignores.
++    supports_mm_device_do_normalize = False
++    packed_modules_mapping = MiniCPMV4_7ForConditionalGeneration.packed_modules_mapping
++    hf_to_vllm_mapper = WeightsMapper(
++        orig_to_new_prefix={
++            "llm.": "language_model.",
++            "vpm.vit_merger.": "vit_merger.",
++            "resampler.": "merger.",
++            "tts.": None,
++        }
++    )
++
++    def __init__(self, *, vllm_config: VllmConfig, prefix: str = ""):
++        self.embed_dim = vllm_config.model_config.hf_text_config.hidden_size
++        super().__init__(vllm_config=vllm_config, prefix=prefix)
++        with self._mark_tower_model(vllm_config, "audio"):
++            self.apm = self.init_audio_module(
++                vllm_config=vllm_config, prefix=maybe_prefix(prefix, "apm")
++            )
++        self.set_moe_parameters()
++
++    @classmethod
++    def get_placeholder_str(cls, modality: str, i: int) -> str | None:
++        if modality.startswith("audio"):
++            return MiniCPMO5_5ProcessingInfo.audio_pattern
++        return MiniCPMV4_7ForConditionalGeneration.get_placeholder_str(modality, i)
++
++    def embed_multimodal(self, **kwargs: object) -> MultiModalEmbeddings:
++        embeddings: list[torch.Tensor] = []
++        for key, value in kwargs.items():
++            if value is None:
++                continue
++            if key in ("audio_features", "audio_embeds"):
++                audio = self._parse_and_validate_audio_input(**kwargs)
++                assert audio is not None
++                embeddings.extend(self._process_audio_input(audio))
++            elif key in ("pixel_values", "image_embeds"):
++                image = self._parse_and_validate_vision_input(**kwargs)
++                assert image is not None
++                embeddings.extend(
++                    self._process_vision_input(image, kwargs.get("use_vit_merger"))
++                )
++            elif key in ("video_pixel_values", "video_embeds"):
++                video = self._parse_and_validate_vision_input(
++                    **_image_kwargs_from_video(kwargs)
++                )
++                assert video is not None
++                embeddings.extend(
++                    self._process_vision_input(
++                        video, kwargs.get("video_use_vit_merger")
++                    )
++                )
++        return embeddings
++
++    def load_weights(self, weights: Iterable[tuple[str, torch.Tensor]]) -> set[str]:
++        return MiniCPMV4_7ForConditionalGeneration.load_weights(self, weights)
++
++    def get_mm_mapping(self) -> MultiModelKeys:
++        return MultiModelKeys.from_string_field(
++            language_model="language_model",
++            connector=["vit_merger", "merger", "audio_projection_layer"],
++            tower_model=["vpm", "apm"],
++        )
+--- a/vllm/model_executor/models/minicpmv4_6.py
++++ b/vllm/model_executor/models/minicpmv4_6.py
+@@ -55,6 +55,7 @@
+     _require_is_multimodal,
+ )
+ from .minicpmv import (
++    _I,
+     MiniCPMVDummyInputsBuilder,
+     MiniCPMVImageEmbeddingInputs,
+     MiniCPMVImageEmbeddingItems,
+@@ -65,7 +66,7 @@
+     _image_kwargs_from_video,
+ )
+ from .module_mapping import MultiModelKeys
+-from .qwen3_5 import Qwen3_5ForCausalLM
++from .qwen3_5 import Qwen3_5ForCausalLM, Qwen3_5MoeForCausalLM
+ from .utils import (
+     AutoWeightsLoader,
+     WeightsMapper,
+@@ -211,7 +212,7 @@
+     return None
+ 
+ 
+-class MiniCPMV4_6MultiModalProcessor(MiniCPMVMultiModalProcessor):
++class MiniCPMV4_6MultiModalProcessor(MiniCPMVMultiModalProcessor[_I]):
+     def _resolve_downsample_mode(
+         self,
+         mm_kwargs: Mapping[str, object],
+@@ -1261,9 +1262,13 @@
+         # picks up the expected text config when introspecting the hf config.
+         with self._mark_language_model(vllm_config):
+             saved_model_type = config.model_type
+-            config.model_type = "qwen3_5_text"
++            is_moe = (
++                vllm_config.model_config.hf_text_config.model_type == "qwen3_5_moe_text"
++            )
++            text_model = Qwen3_5MoeForCausalLM if is_moe else Qwen3_5ForCausalLM
++            config.model_type = "qwen3_5_moe_text" if is_moe else "qwen3_5_text"
+             try:
+-                self.language_model = Qwen3_5ForCausalLM(
++                self.language_model = text_model(
+                     vllm_config=vllm_config,
+                     prefix=maybe_prefix(prefix, "language_model"),
+                 )
+--- a/vllm/model_executor/models/minicpmv4_7.py
++++ b/vllm/model_executor/models/minicpmv4_7.py
+@@ -17,7 +17,7 @@
+ from vllm.multimodal.inputs import MultiModalFeatureSpec, MultiModalFieldConfig
+ from vllm.utils.torch_utils import token_ids_to_tensor
+ 
+-from .minicpmv import MiniCPMVDummyInputsBuilder
++from .minicpmv import _I, MiniCPMVDummyInputsBuilder
+ from .minicpmv4_6 import (
+     MiniCPMV4_6ForConditionalGeneration,
+     MiniCPMV4_6MultiModalProcessor,
+@@ -61,7 +61,7 @@
+         return super().get_image_max_slice_num()
+ 
+ 
+-class MiniCPMV4_7MultiModalProcessor(MiniCPMV4_6MultiModalProcessor):
++class MiniCPMV4_7MultiModalProcessor(MiniCPMV4_6MultiModalProcessor[_I]):
+     def _get_mm_fields_config(
+         self,
+         hf_inputs,
+@@ -196,7 +196,7 @@
+         if (
+             not getattr(self, "_uses_canvas_mrope", False)
+             or self._canvas_special_ids is None
+-            or not mm_features
++            or not any(f.modality in ("image", "video") for f in mm_features)
+         ):
+             return _sequential_positions(seq_len), 0
+ 
+@@ -565,17 +565,10 @@
+     gap_ok_ids = structural_ids | ({newline_id} if newline_id is not None else set())
+ 
+     def _group_end_pos(g, s_end):
+-        """First position after a group's trailing structural tokens.
+-
+-        Matches the transformers reference, which closes a span over every
+-        marker in ``markers`` -- newlines included. The chat template joins
+-        content parts with ``\\n``, so an image followed by text always ends with
+-        one; leaving it out moves that newline out of the canvas and pushes
+-        every later position one step forward.
+-        """
++        """Stop before any trailing newline so it gets a text position."""
+         le = g["slices"][-1][1] if g["slices"] else g["thumbnail"][1]
+         ge = le
+-        while ge < s_end and ids_flat[ge].item() in gap_ok_ids:
++        while ge < s_end and ids_flat[ge].item() in structural_ids:
+             ge += 1
+         return min(ge, s_end)
+ 
+--- a/vllm/model_executor/models/registry.py
++++ b/vllm/model_executor/models/registry.py
+@@ -539,6 +539,7 @@
+         "MiniMaxM3SparseForConditionalGeneration",
+     ),
+     "MiniCPMO": ("minicpmo", "MiniCPMO"),
++    "MiniCPMO5_5": ("minicpmo5_5", "MiniCPMO5_5"),
+     "MiniCPMOcrForConditionalGeneration": (
+         "minicpm_ocr",
+         "MiniCPMOcrForConditionalGeneration",
+--- a/vllm/transformers_utils/model_arch_config_convertor.py
++++ b/vllm/transformers_utils/model_arch_config_convertor.py
+@@ -701,6 +701,22 @@
+         return getattr(self.hf_text_config, "num_nextn_predict_layers", 0)
+ 
+ 
++class MiniCPMOModelArchConfigConvertor(ModelArchConfigConvertorBase):
++    def __init__(
++        self,
++        hf_config: PreTrainedConfig,
++        hf_text_config: PreTrainedConfig,
++        revision: str | None = None,
++    ):
++        super().__init__(hf_config, hf_text_config, revision)
++        # MiniCPM-o 5.5 shares its HF architecture with earlier dense models.
++        if (
++            self.get_architectures() == ["MiniCPMO"]
++            and getattr(hf_config, "text_model_type", None) == "qwen3_5_moe_text"
++        ):
++            hf_config.architectures = ["MiniCPMO5_5"]
++
++
+ class ErnieMTPModelArchConfigConvertor(ModelArchConfigConvertorBase):
+     def get_num_hidden_layers(self) -> int:
+         return getattr(self.hf_text_config, "num_nextn_predict_layers", 0)
+@@ -860,6 +876,7 @@
+     "mimo_v2_flash": MimoV2ModelArchConfigConvertor,
+     "mimo_v2_mtp": MimoV2MTPModelArchConfigConvertor,
+     "mimo_v2_omni_mtp": MimoV2MTPModelArchConfigConvertor,
++    "minicpmo": MiniCPMOModelArchConfigConvertor,
+     "moss_audio": MossAudioModelArchConfigConvertor,
+     "nemotron-nas": NemotronNasModelArchConfigConvertor,
+     "bailing_hybrid_v3_mtp": BailingHybridV3MTPModelArchConfigConvertor,
