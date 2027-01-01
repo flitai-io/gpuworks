@@ -16,4 +16,18 @@ export TRANSFORMERS_OFFLINE="${TRANSFORMERS_OFFLINE:-1}"
 export VLLM_NO_USAGE_STATS="${VLLM_NO_USAGE_STATS:-1}"
 export DO_NOT_TRACK="${DO_NOT_TRACK:-1}"
 
+# On T-Head PPU (HGGC) images, initialize PPU SDK / PCCL env if present.
+if [ -n "${PPU_SDK:-}" ] && [ -f "${PPU_SDK}/envsetup.sh" ]; then
+    set +u
+    # shellcheck disable=SC1091
+    source "${PPU_SDK}/envsetup.sh"
+    if [ -n "${PCCL_PATH:-}" ] && [ -f "${PCCL_PATH}/envsetup.sh" ]; then
+        # shellcheck disable=SC1091
+        source "${PCCL_PATH}/envsetup.sh"
+    fi
+    set -u
+    export UMD_PLATFORM_TYPE="${UMD_PLATFORM_TYPE:-1}"
+    export HGGC_DRIVER_CANDIDATE="${HGGC_DRIVER_CANDIDATE:-UMD}"
+fi
+
 exec skycua-serve "$@"

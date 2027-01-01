@@ -18,35 +18,76 @@ import (
 const skycua27BModelID = "accio-lab/skycua-27b"
 
 func TestSkyCUA27BContracts(t *testing.T) {
-	const wantImage = "gpuworks/gpuworks-runner:cuda13.0-skycua0.1.0-r1@sha256:1e37b740224cbae179c78a8722fd0fbc279e620dd460b07f36216467ffb40960"
-	wantSources := []string{
+	const wantCUDAImage = "gpuworks/gpuworks-runner:cuda13.0-skycua0.1.0-r1@sha256:1e37b740224cbae179c78a8722fd0fbc279e620dd460b07f36216467ffb40960"
+	wantCUDASources := []string{
 		"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-skycua0.1.0-r1@sha256:1e37b740224cbae179c78a8722fd0fbc279e620dd460b07f36216467ffb40960",
 		"quay.io/gpuworks/gpuworks-runner:cuda13.0-skycua0.1.0-r1@sha256:1e37b740224cbae179c78a8722fd0fbc279e620dd460b07f36216467ffb40960",
 	}
+	const wantPPUImage = "gpuworks/gpuworks-runner:hggc13.0-skycua0.1.0-r1@sha256:8e171f6580498dea92bcbb2ad28b4503bc29e20af144ac02dac9060bcb77e248"
+	wantPPUSources := []string{
+		"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-skycua0.1.0-r1@sha256:8e171f6580498dea92bcbb2ad28b4503bc29e20af144ac02dac9060bcb77e248",
+	}
 
 	for _, tc := range []struct {
-		specName string
-		wantSlow bool
+		specName       string
+		wantVendor     string
+		wantCC         string
+		wantImage      string
+		wantSources    []string
+		wantEntrypoint []string
+		wantSlow       bool
 	}{
-		{specName: "bf16-skycua-nvidia", wantSlow: false},
-		{specName: "bf16-skycua-split-nvidia", wantSlow: true},
+		{
+			specName:       "bf16-skycua-nvidia",
+			wantVendor:     "nvidia",
+			wantCC:         ">=8.0",
+			wantImage:      wantCUDAImage,
+			wantSources:    wantCUDASources,
+			wantEntrypoint: []string{"tini", "--", "/opt/skycua/serve.sh"},
+			wantSlow:       false,
+		},
+		{
+			specName:       "bf16-skycua-split-nvidia",
+			wantVendor:     "nvidia",
+			wantCC:         ">=8.0",
+			wantImage:      wantCUDAImage,
+			wantSources:    wantCUDASources,
+			wantEntrypoint: []string{"tini", "--", "/opt/skycua/serve.sh"},
+			wantSlow:       true,
+		},
+		{
+			specName:       "bf16-skycua-ppu",
+			wantVendor:     "ppu",
+			wantImage:      wantPPUImage,
+			wantSources:    wantPPUSources,
+			wantEntrypoint: []string{"/opt/skycua/serve.sh"},
+			wantSlow:       false,
+		},
+		{
+			specName:       "bf16-skycua-split-ppu",
+			wantVendor:     "ppu",
+			wantImage:      wantPPUImage,
+			wantSources:    wantPPUSources,
+			wantEntrypoint: []string{"/opt/skycua/serve.sh"},
+			wantSlow:       true,
+		},
 	} {
 		t.Run(tc.specName, func(t *testing.T) {
 			_, spec := catalogSpec(t, skycua27BModelID, tc.specName)
 			if spec.Engine != engines.Callable {
 				t.Fatalf("engine = %q, want callable", spec.Engine)
 			}
-			if spec.GPUs.Vendor != "nvidia" || spec.GPUs.CC != ">=8.0" {
-				t.Fatalf("gpus = %+v, want nvidia cc>=8.0", spec.GPUs)
+			if spec.GPUs.Vendor != tc.wantVendor || spec.GPUs.CC != tc.wantCC {
+				t.Fatalf("gpus = %+v, want vendor=%q cc=%q", spec.GPUs, tc.wantVendor, tc.wantCC)
 			}
-			if spec.Image != wantImage {
-				t.Fatalf("image = %q, want %q", spec.Image, wantImage)
+			if spec.Image != tc.wantImage {
+				t.Fatalf("image = %q, want %q", spec.Image, tc.wantImage)
 			}
-			if !slices.Equal(spec.ImageSources, wantSources) {
-				t.Fatalf("image_sources = %v, want %v", spec.ImageSources, wantSources)
+			if !slices.Equal(spec.ImageSources, tc.wantSources) {
+				t.Fatalf("image_sources = %v, want %v", spec.ImageSources, tc.wantSources)
 			}
-			if !slices.Equal(spec.Entrypoint, []string{"tini", "--", "/opt/skycua/serve.sh"}) {
-				t.Fatalf("entrypoint = %v", spec.Entrypoint)
+			if !slices.Equal(spec.Entrypoint, tc.wantEntrypoint) {
+				t.Fatalf("entrypoint = %v, want %v", spec.Entrypoint, tc.wantEntrypoint)
 			}
 			if spec.API == nil || spec.API.HealthEndpoint != "/readyz" {
 				t.Fatalf("api.health_endpoint = %+v, want /readyz", spec.API)
@@ -85,23 +126,36 @@ func TestSkyCUA27BPlacementMatrix(t *testing.T) {
 	}
 
 	type check struct {
-		name  string
-		cards int
-		gib   int64
-		fits  bool
+		name    string
+		vendor  string
+		gpuName string
+		cards   int
+		gib     int64
+		fits    bool
 	}
 	cases := map[string][]check{
 		"bf16-skycua-nvidia": {
-			{name: "1x48GiB L40S rejected", cards: 1, gib: 48, fits: false},
-			{name: "1x80GiB H100 accepted", cards: 1, gib: 80, fits: true},
-			{name: "1x141GiB H20-3e accepted", cards: 1, gib: 141, fits: true},
-			{name: "2x80GiB rejected for unified", cards: 2, gib: 80, fits: false},
+			{name: "1x48GiB L40S rejected", vendor: "nvidia", gpuName: "NVIDIA H20-3e", cards: 1, gib: 48, fits: false},
+			{name: "1x80GiB H100 accepted", vendor: "nvidia", gpuName: "NVIDIA H20-3e", cards: 1, gib: 80, fits: true},
+			{name: "1x141GiB H20-3e accepted", vendor: "nvidia", gpuName: "NVIDIA H20-3e", cards: 1, gib: 141, fits: true},
+			{name: "2x80GiB rejected for unified", vendor: "nvidia", gpuName: "NVIDIA H20-3e", cards: 2, gib: 80, fits: false},
 		},
 		"bf16-skycua-split-nvidia": {
-			{name: "1x141GiB rejected for split", cards: 1, gib: 141, fits: false},
-			{name: "2x48GiB rejected for split", cards: 2, gib: 48, fits: false},
-			{name: "2x80GiB accepted for split", cards: 2, gib: 80, fits: true},
-			{name: "2x141GiB H20-3e accepted for split", cards: 2, gib: 141, fits: true},
+			{name: "1x141GiB rejected for split", vendor: "nvidia", gpuName: "NVIDIA H20-3e", cards: 1, gib: 141, fits: false},
+			{name: "2x48GiB rejected for split", vendor: "nvidia", gpuName: "NVIDIA H20-3e", cards: 2, gib: 48, fits: false},
+			{name: "2x80GiB accepted for split", vendor: "nvidia", gpuName: "NVIDIA H20-3e", cards: 2, gib: 80, fits: true},
+			{name: "2x141GiB H20-3e accepted for split", vendor: "nvidia", gpuName: "NVIDIA H20-3e", cards: 2, gib: 141, fits: true},
+		},
+		"bf16-skycua-ppu": {
+			{name: "1x48GiB PPU rejected", vendor: "ppu", gpuName: "PPU-ZW810E", cards: 1, gib: 48, fits: false},
+			{name: "1x96GiB ZW810E accepted", vendor: "ppu", gpuName: "PPU-ZW810E", cards: 1, gib: 96, fits: true},
+			{name: "1x141GiB M890P accepted", vendor: "ppu", gpuName: "PPU-M890P", cards: 1, gib: 141, fits: true},
+			{name: "2x96GiB rejected for unified", vendor: "ppu", gpuName: "PPU-ZW810E", cards: 2, gib: 96, fits: false},
+		},
+		"bf16-skycua-split-ppu": {
+			{name: "1x96GiB rejected for split", vendor: "ppu", gpuName: "PPU-ZW810E", cards: 1, gib: 96, fits: false},
+			{name: "2x48GiB rejected for split", vendor: "ppu", gpuName: "PPU-ZW810E", cards: 2, gib: 48, fits: false},
+			{name: "2x96GiB ZW810E accepted for split", vendor: "ppu", gpuName: "PPU-ZW810E", cards: 2, gib: 96, fits: true},
 		},
 	}
 
@@ -117,11 +171,11 @@ func TestSkyCUA27BPlacementMatrix(t *testing.T) {
 				cards := make([]deploy.CardFacts, tc.cards)
 				idxs := make([]int, tc.cards)
 				for i := 0; i < tc.cards; i++ {
-					gpus[i] = store.GPU{Index: i, Name: "NVIDIA H20-3e", Vendor: "nvidia", MemoryTotal: tc.gib << 30}
+					gpus[i] = store.GPU{Index: i, Name: tc.gpuName, Vendor: tc.vendor, MemoryTotal: tc.gib << 30}
 					cards[i] = deploy.CardFacts{Name: gpus[i].Name, MemoryTotalBytes: gpus[i].MemoryTotal}
 					idxs[i] = i
 				}
-				node := &store.Node{UUID: "gpu-node", GPUVendor: "nvidia", GPUs: gpus, PathUsage: string(paths)}
+				node := &store.Node{UUID: "gpu-node", GPUVendor: tc.vendor, GPUs: gpus, PathUsage: string(paths)}
 				materialized, err := deploy.Materialize(deploy.MaterializeInput{
 					Engine: spec.Engine, TemplateArgs: spec.Args, Cards: cards,
 				})
