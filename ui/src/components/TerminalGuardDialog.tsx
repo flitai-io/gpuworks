@@ -61,7 +61,7 @@ export default function TerminalGuardDialog({ challenge, error, submitting, onVe
         </DialogHeader>
         <form onSubmit={submit} className="flex flex-col gap-4">
           <p className="text-sm text-fg-muted">{t("terminalView.guard.description")}</p>
-          <div className="rounded-md border border-border-subtle bg-surface-subtle p-3 font-mono text-xs break-all text-fg">
+          <div className="rounded-md border border-border-subtle bg-surface-base p-3 font-mono text-xs break-all text-fg-default">
             {challenge.preview}
           </div>
           {challenge.reasons.length > 0 && (
