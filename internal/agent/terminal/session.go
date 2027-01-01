@@ -203,6 +203,14 @@ func (s *Session) Resize(rows, cols uint16) error {
 	return s.pty.resize(rows, cols)
 }
 
+// EchoEnabled reports whether local terminal echo is currently on.
+func (s *Session) EchoEnabled() (bool, error) {
+	if s == nil || s.pty == nil || s.pty.master == nil {
+		return true, nil
+	}
+	return s.pty.echoEnabled()
+}
+
 // ExitCode blocks until the leader has been reaped and returns its exit status.
 func (s *Session) ExitCode() int32 {
 	<-s.waited

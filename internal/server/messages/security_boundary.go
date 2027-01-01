@@ -54,4 +54,23 @@ const (
 	// ErrorStepUpModeInvalid refuses an unknown step_up_mode value in
 	// PATCH /api/v1/security/settings. Params: mode.
 	ErrorStepUpModeInvalid = "STEP_UP_MODE_INVALID"
+	// ErrorWebTermGuardModeInvalid refuses an unknown webterm_guard_mode value.
+	// Params: mode.
+	ErrorWebTermGuardModeInvalid = "WEBTERM_GUARD_MODE_INVALID"
+	// ErrorWebTermGuardAuthModeInvalid refuses an unknown webterm_guard_auth_mode
+	// value. Params: mode.
+	ErrorWebTermGuardAuthModeInvalid = "WEBTERM_GUARD_AUTH_MODE_INVALID"
+	// ErrorWebTermGuardCooldown refuses opening a terminal while exponential
+	// backoff is active after a high-risk guard termination. Params: retry_after.
+	ErrorWebTermGuardCooldown = "WEBTERM_GUARD_COOLDOWN"
+	// ErrorWebTermGuardFanout refuses opening a host terminal when too many
+	// distinct nodes were opened in a short window. Params: retry_after.
+	ErrorWebTermGuardFanout = "WEBTERM_GUARD_FANOUT"
+	// ErrorTerminalTerminatedByGuard ends a live terminal session when an
+	// unmistakable intrusion command or repeated verification failure occurs.
+	// Params: retry_after.
+	ErrorTerminalTerminatedByGuard = "TERMINAL_TERMINATED_BY_GUARD"
+	// ErrorWebTermGuardPasteTooLarge rejects an oversized paste frame that
+	// exceeds the guard paste limit. Params: max_kb.
+	ErrorWebTermGuardPasteTooLarge = "WEBTERM_GUARD_PASTE_TOO_LARGE"
 )

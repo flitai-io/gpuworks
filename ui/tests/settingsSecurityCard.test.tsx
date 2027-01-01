@@ -97,8 +97,15 @@ test("each switch states its risk on the page and keeps the limits behind its he
   const user = renderCard();
   await waitFor(() => assert.ok(!disabled(toggle())));
   const marks = screen.getAllByRole("button", { name: locale.common.helpTip.label });
-  assert.equal(marks.length, 4);
-  for (const [i, help] of [s.previewNetworkHelp, s.inferenceOpenAccessHelp, s.containerHostAccessHelp, s.stepUpHelp].entries()) {
+  assert.equal(marks.length, 6);
+  for (const [i, help] of [
+    s.previewNetworkHelp,
+    s.inferenceOpenAccessHelp,
+    s.containerHostAccessHelp,
+    s.stepUpHelp,
+    s.webTermGuardModeHelp,
+    s.webTermGuardAuthHelp,
+  ].entries()) {
     assert.equal(Boolean(screen.queryByText(help)), false);
     await user.hover(marks[i]);
     await waitFor(() => assert.ok(screen.getAllByRole("tooltip").some((tip) => tip.textContent === help)));

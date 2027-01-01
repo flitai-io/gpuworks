@@ -26,6 +26,8 @@ export default function SecurityCard() {
   const [openAccess, setOpenAccess] = useState<boolean>();
   const [hostAccess, setHostAccess] = useState<boolean>();
   const [stepUpMode, setStepUpMode] = useState<SecuritySettings["step_up_mode"]>();
+  const [guardMode, setGuardMode] = useState<SecuritySettings["webterm_guard_mode"]>();
+  const [guardAuthMode, setGuardAuthMode] = useState<SecuritySettings["webterm_guard_auth_mode"]>();
   // The policy as last read from (or written to) the server. Comparing against
   // it keeps a save to the switches the administrator actually moved, so the
   // partial PATCH never carries a stale value for the other one.
@@ -40,6 +42,8 @@ export default function SecurityCard() {
       setOpenAccess(settings.inference_open_access);
       setHostAccess(settings.container_host_access);
       setStepUpMode(settings.step_up_mode ?? "off");
+      setGuardMode(settings.webterm_guard_mode ?? "enforce");
+      setGuardAuthMode(settings.webterm_guard_auth_mode ?? "auto");
       setStored(settings);
       setLoadError("");
     })
@@ -70,6 +74,12 @@ export default function SecurityCard() {
     if (stepUpMode !== undefined && stepUpMode !== (stored.step_up_mode ?? "off")) {
       pending.step_up_mode = stepUpMode;
     }
+    if (guardMode !== undefined && guardMode !== (stored.webterm_guard_mode ?? "enforce")) {
+      pending.webterm_guard_mode = guardMode;
+    }
+    if (guardAuthMode !== undefined && guardAuthMode !== (stored.webterm_guard_auth_mode ?? "auto")) {
+      pending.webterm_guard_auth_mode = guardAuthMode;
+    }
   }
   const dirty = Object.keys(pending).length > 0;
 
@@ -82,6 +92,8 @@ export default function SecurityCard() {
       setOpenAccess(saved.inference_open_access);
       setHostAccess(saved.container_host_access);
       setStepUpMode(saved.step_up_mode ?? "off");
+      setGuardMode(saved.webterm_guard_mode ?? "enforce");
+      setGuardAuthMode(saved.webterm_guard_auth_mode ?? "auto");
       setStored(saved);
       message.success(t("security.saved"));
     } catch (error) {
@@ -100,6 +112,17 @@ export default function SecurityCard() {
   ];
   const stepUpOptions = [
     { value: "off", label: t("security.stepUpOff") },
+    { value: "password", label: t("security.stepUpPassword") },
+    { value: "totp", label: t("security.stepUpTOTP") },
+    { value: "password_and_totp", label: t("security.stepUpPasswordAndTOTP") },
+  ];
+  const guardModeOptions = [
+    { value: "enforce", label: t("security.guardModeEnforce") },
+    { value: "observe", label: t("security.guardModeObserve") },
+    { value: "off", label: t("security.guardModeOff") },
+  ];
+  const guardAuthOptions = [
+    { value: "auto", label: t("security.guardAuthAuto") },
     { value: "password", label: t("security.stepUpPassword") },
     { value: "totp", label: t("security.stepUpTOTP") },
     { value: "password_and_totp", label: t("security.stepUpPasswordAndTOTP") },
@@ -141,6 +164,34 @@ export default function SecurityCard() {
                 />
               </div>
               <FieldDescription>{t("security.stepUpHint")} <HelpTip content={t("security.stepUpHelp")} /></FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="security-webterm-guard-mode">{t("security.webTermGuardMode")}</FieldLabel>
+              <div className="w-fit min-w-[240px]">
+                <OptionSelect
+                  id="security-webterm-guard-mode"
+                  aria-label={t("security.webTermGuardMode")}
+                  value={guardMode ?? "enforce"}
+                  options={guardModeOptions}
+                  disabled={!isAdmin || !loaded}
+                  onChange={(value) => setGuardMode(value as SecuritySettings["webterm_guard_mode"])}
+                />
+              </div>
+              <FieldDescription>{t("security.webTermGuardModeHint")} <HelpTip content={t("security.webTermGuardModeHelp")} /></FieldDescription>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="security-webterm-guard-auth">{t("security.webTermGuardAuth")}</FieldLabel>
+              <div className="w-fit min-w-[240px]">
+                <OptionSelect
+                  id="security-webterm-guard-auth"
+                  aria-label={t("security.webTermGuardAuth")}
+                  value={guardAuthMode ?? "auto"}
+                  options={guardAuthOptions}
+                  disabled={!isAdmin || !loaded || guardMode !== "enforce"}
+                  onChange={(value) => setGuardAuthMode(value as SecuritySettings["webterm_guard_auth_mode"])}
+                />
+              </div>
+              <FieldDescription>{t("security.webTermGuardAuthHint")} <HelpTip content={t("security.webTermGuardAuthHelp")} /></FieldDescription>
             </Field>
           </div>
         </div>

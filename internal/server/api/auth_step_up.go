@@ -86,6 +86,15 @@ func (s *stepUpTracker) satisfies(sessionID string, needPassword, needTOTP bool,
 	return true
 }
 
+func (s *stepUpTracker) clear(sessionID string) {
+	if sessionID == "" {
+		return
+	}
+	s.mu.Lock()
+	delete(s.records, sessionID)
+	s.mu.Unlock()
+}
+
 func (a *apiHandlers) stepUpNow() time.Time {
 	if a.clock != nil {
 		return a.clock().UTC()

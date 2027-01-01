@@ -16,6 +16,21 @@ const (
 	StepUpModePasswordAndTOTP = "password_and_totp"
 )
 
+// Web terminal runtime command guard modes.
+const (
+	WebTermGuardModeEnforce = "enforce"
+	WebTermGuardModeObserve = "observe"
+	WebTermGuardModeOff     = "off"
+)
+
+// Web terminal command guard challenge authentication modes.
+const (
+	WebTermGuardAuthModeAuto            = "auto"
+	WebTermGuardAuthModePassword        = "password"
+	WebTermGuardAuthModeTOTP            = "totp"
+	WebTermGuardAuthModePasswordAndTOTP = "password_and_totp"
+)
+
 // SecurityPolicy holds the platform-wide security switches an administrator
 // sets. Every field defaults to the restrictive choice, so a missing row is
 // the safe policy.
@@ -40,6 +55,84 @@ type SecurityPolicy struct {
 	// high-risk operations (off | password | totp | password_and_totp).
 	// Empty defaults to off so existing deployments experience no friction.
 	StepUpMode string `json:"step_up_mode,omitempty"`
+	// WebTermGuardMode controls live command risk detection in web terminals
+	// (enforce | observe | off). Empty defaults to enforce.
+	WebTermGuardMode string `json:"webterm_guard_mode,omitempty"`
+	// WebTermGuardAuthMode chooses which factors verify a held high-risk
+	// terminal command (auto | password | totp | password_and_totp). Empty
+	// defaults to auto (follows step_up_mode if enabled, otherwise TOTP when
+	// enrolled or local password).
+	WebTermGuardAuthMode string `json:"webterm_guard_auth_mode,omitempty"`
+}
+
+// EffectiveWebTermGuardMode returns the normalized command guard mode,
+// defaulting to enforce.
+func (p SecurityPolicy) EffectiveWebTermGuardMode() string {
+	switch p.WebTermGuardMode {
+	case WebTermGuardModeEnforce, WebTermGuardModeObserve, WebTermGuardModeOff:
+		return p.WebTermGuardMode
+	default:
+		return WebTermGuardModeEnforce
+	}
+}
+
+// ValidWebTermGuardMode reports whether mode is an accepted guard mode.
+func ValidWebTermGuardMode(mode string) bool {
+	switch mode {
+	case WebTermGuardModeEnforce, WebTermGuardModeObserve, WebTermGuardModeOff:
+		return true
+	default:
+		return false
+	}
+}
+
+// WebTermGuardModeLoosened reports whether changing from cur to next weakens
+// web terminal command protection.
+func WebTermGuardModeLoosened(cur, next string) bool {
+	rank := func(m string) int {
+		switch m {
+		case WebTermGuardModeEnforce:
+			return 2
+		case WebTermGuardModeObserve:
+			return 1
+		default:
+			return 0
+		}
+	}
+	return rank(next) < rank(cur)
+}
+
+// EffectiveWebTermGuardAuthMode returns the normalized challenge auth mode,
+// defaulting to auto.
+func (p SecurityPolicy) EffectiveWebTermGuardAuthMode() string {
+	switch p.WebTermGuardAuthMode {
+	case WebTermGuardAuthModeAuto, WebTermGuardAuthModePassword, WebTermGuardAuthModeTOTP, WebTermGuardAuthModePasswordAndTOTP:
+		return p.WebTermGuardAuthMode
+	default:
+		return WebTermGuardAuthModeAuto
+	}
+}
+
+// ValidWebTermGuardAuthMode reports whether mode is accepted for guard auth.
+func ValidWebTermGuardAuthMode(mode string) bool {
+	switch mode {
+	case WebTermGuardAuthModeAuto, WebTermGuardAuthModePassword, WebTermGuardAuthModeTOTP, WebTermGuardAuthModePasswordAndTOTP:
+		return true
+	default:
+		return false
+	}
+}
+
+// WebTermGuardAuthModeLoosened reports whether changing from cur to next drops
+// an explicit authentication requirement.
+func WebTermGuardAuthModeLoosened(cur, next string) bool {
+	if cur == WebTermGuardAuthModeAuto {
+		return false
+	}
+	if next == WebTermGuardAuthModeAuto {
+		return true
+	}
+	return StepUpModeLoosened(cur, next)
 }
 
 // EffectiveStepUpMode returns the normalized step-up policy, defaulting to off.
