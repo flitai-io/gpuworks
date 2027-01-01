@@ -117,4 +117,4 @@ For security model tradeoffs (reliance on reverse proxy TLS, token visibility in
 
 <!-- translation-source-sha256: fd0c5424e439da2be0e3d92acedded1073cc6c0326c12004f973de495eab8d24 ## Directory Permissions for udocker/runveil -->
 
-<!-- translation-source-sha256: 4662a993ab498a979d3928cab61d9a9d8e103402b2b2ead8ecf571ca99556fc5 ## Network Connections and Terminal Access -->
+<!-- translation-source-sha256: acc5259740e83d2a98e038c56c01ca14b1ec201a8eb5a13a6642a6427a4475d6 ## Network Connections and Terminal Access -->
