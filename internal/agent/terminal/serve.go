@@ -75,14 +75,21 @@ func Serve(rw io.ReadWriter, spec Spec) error {
 	}
 
 	// Output pump. Ends when the pty reports EOF, which happens once the shell
-	// has exited and the last slave fd is gone.
+	// has exited and the last slave fd is gone. Also reports changes in local
+	// echo mode (e.g. password prompts) so server-side input guard never inspects
+	// passwords.
 	outDone := make(chan struct{})
 	go func() {
 		defer close(outDone)
 		buf := make([]byte, 32*1024)
+		lastEcho := true
 		for {
 			n, readErr := sess.Read(buf)
 			if n > 0 {
+				if echo, err := sess.EchoEnabled(); err == nil && echo != lastEcho {
+					lastEcho = echo
+					_ = sw.frame(proto.TermEcho, proto.EncodeEcho(echo))
+				}
 				if err := sw.data(buf[:n]); err != nil {
 					return // peer is gone; the deferred Close tears down the pty
 				}

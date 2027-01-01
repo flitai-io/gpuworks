@@ -32,6 +32,8 @@ func (p *pty) resize(rows, cols uint16) error { return errUnsupported }
 
 func (p *pty) winsize() (rows, cols uint16, err error) { return 0, 0, errUnsupported }
 
+func (p *pty) echoEnabled() (bool, error) { return true, nil }
+
 func (p *pty) closeSlave() {}
 
 func (p *pty) close() {}

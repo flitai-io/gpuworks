@@ -21,30 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/webterm"
 )
 
-// Browser-facing control messages. Terminal bytes travel as binary WebSocket
-// messages; anything structured travels as JSON text. Splitting them this way
-// means the frontend never parses a byte header, and the translation to and from
-// the agent's frame format stays here.
-type termClientMsg struct {
-	Type string `json:"type"` // resize | ping
-	Rows uint16 `json:"rows"`
-	Cols uint16 `json:"cols"`
-}
-
-type termServerMsg struct {
-	Type    string `json:"type"` // info | exit | error | pong
-	User    string `json:"user,omitempty"`
-	UID     *int   `json:"uid,omitempty"`
-	Shell   string `json:"shell,omitempty"`
-	Cwd     string `json:"cwd,omitempty"`
-	Host    string `json:"host,omitempty"`
-	Code    *int32 `json:"code,omitempty"`
-	Reason  string `json:"reason,omitempty"`
-	Message string `json:"message,omitempty"`
-	// Cause, on an exit the shell did not report, says why the session
-	// ended, as a code the console localizes.
-	Cause *dto.ProductMessage `json:"cause,omitempty"`
-}
+// Browser-facing control messages are declared in terminal_bridge.go.
 
 // terminalAgentDisconnected is the cause of a session whose stream from the
 // node's agent ended without the shell's exit: the path between this member
@@ -191,12 +168,18 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 			writeWebTermDisabledOnNode(w, proto.TermTargetHost, node.UUID)
 			return
 		}
+		if !a.checkWebTermGuardAdmission(w, r, id.claims, node.UUID, target) {
+			return
+		}
 		if !a.requireStepUp(w, r, "host_terminal") {
 			return
 		}
 	case proto.TermTargetContainer:
 		if ref == "" {
 			writeErr(w, http.StatusBadRequest, errTerminalTargetRef)
+			return
+		}
+		if !a.checkWebTermGuardAdmission(w, r, id.claims, node.UUID, target) {
 			return
 		}
 		// Refuse here rather than letting the agent reject it, so this does not
@@ -306,6 +289,12 @@ func (a *apiHandlers) serveTerminal(w http.ResponseWriter, r *http.Request, req 
 		return
 	}
 
+	if claims, ok := a.claimsFromRequest(r); ok {
+		if guard := a.webTermGuard(); guard != nil {
+			guard.Tracker().RecordOpen(claims.UserID, req.NodeUUID, req.Target == proto.TermTargetHost)
+		}
+		access.guard = a.newTerminalGuardBridge(r, claims, req, sess)
+	}
 	reason := bridgeTerminal(r.Context(), c, stream, sess, access)
 	_ = stream.Close()
 	// Close the browser WebSocket before finalizing the audit record: a slow or
@@ -460,6 +449,7 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 		"container_capability":  containerCapability,
 	}
 	a.applyTerminalStepUpPreflight(r, out)
+	a.applyWebTermGuardPreflight(r, uuid, out)
 	writeJSON(w, http.StatusOK, out)
 }
 

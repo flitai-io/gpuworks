@@ -34,6 +34,9 @@ const (
 	// ReasonAdminDisconnected: an administrator explicitly terminated the
 	// active session.
 	ReasonAdminDisconnected = "admin_disconnected"
+	// ReasonGuardTerminated: the live command risk guard terminated the session
+	// after an unmistakable intrusion command or repeated failed challenges.
+	ReasonGuardTerminated = "guard_terminated"
 )
 
 // Admission failures. Callers map these to status codes; the package does not
@@ -126,6 +129,9 @@ type Manager struct {
 	now      func() time.Time // injectable for tests
 	idleOver time.Duration    // see WithIdleTimeout
 
+	guardOnce sync.Once
+	guard     *Guard
+
 	mu                  sync.Mutex
 	perNode             map[string]int
 	perComputeContainer map[string]int
@@ -149,6 +155,25 @@ func WithIdleTimeout(d time.Duration) Option {
 // WithClock replaces the time source used to stamp activity.
 func WithClock(now func() time.Time) Option {
 	return func(m *Manager) { m.now = now }
+}
+
+// WithGuard injects a custom command risk guard (mainly for tests).
+func WithGuard(g *Guard) Option {
+	return func(m *Manager) { m.guard = g }
+}
+
+// Guard returns the manager's live command risk guard, initializing the
+// embedded quantized model on first use.
+func (m *Manager) Guard() *Guard {
+	if m == nil {
+		return nil
+	}
+	m.guardOnce.Do(func() {
+		if m.guard == nil {
+			m.guard = NewGuard(m.now)
+		}
+	})
+	return m.guard
 }
 
 // New returns a Manager backed by s.

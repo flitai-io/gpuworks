@@ -28,6 +28,8 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 		InferenceOpenAccess      *bool   `json:"inference_open_access"`
 		ContainerHostAccess      *bool   `json:"container_host_access"`
 		StepUpMode               *string `json:"step_up_mode"`
+		WebTermGuardMode         *string `json:"webterm_guard_mode"`
+		WebTermGuardAuthMode     *string `json:"webterm_guard_auth_mode"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -36,6 +38,18 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 		writeProductError(w, http.StatusBadRequest, messages.ErrorStepUpModeInvalid,
 			"step_up_mode must be off, password, totp, or password_and_totp",
 			map[string]any{"mode": *req.StepUpMode})
+		return
+	}
+	if req.WebTermGuardMode != nil && !store.ValidWebTermGuardMode(*req.WebTermGuardMode) {
+		writeProductError(w, http.StatusBadRequest, messages.ErrorWebTermGuardModeInvalid,
+			"webterm_guard_mode must be enforce, observe, or off",
+			map[string]any{"mode": *req.WebTermGuardMode})
+		return
+	}
+	if req.WebTermGuardAuthMode != nil && !store.ValidWebTermGuardAuthMode(*req.WebTermGuardAuthMode) {
+		writeProductError(w, http.StatusBadRequest, messages.ErrorWebTermGuardAuthModeInvalid,
+			"webterm_guard_auth_mode must be auto, password, totp, or password_and_totp",
+			map[string]any{"mode": *req.WebTermGuardAuthMode})
 		return
 	}
 	if req.ContainerHostAccess != nil && *req.ContainerHostAccess && !a.serverSettings().AllowContainerHostAccess() {
@@ -89,15 +103,59 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
+	if req.WebTermGuardAuthMode != nil && *req.WebTermGuardAuthMode != store.WebTermGuardAuthModeAuto {
+		needPassword, needTOTP := store.StepUpModeRequires(*req.WebTermGuardAuthMode)
+		if needPassword || needTOTP {
+			claims, ok := a.claimsFromRequest(r)
+			if !ok || claims.UserID == 0 {
+				writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "an administrator account is required to configure web terminal guard authentication", nil)
+				return
+			}
+			if needPassword {
+				hasPassword, err := a.userHasLocalPassword(r, claims)
+				if err != nil {
+					writeErr(w, http.StatusInternalServerError, err)
+					return
+				}
+				if !hasPassword {
+					writeProductError(w, http.StatusForbidden, messages.ErrorStepUpPasswordNotSet,
+						"this account has no local password; set a local password or choose auto/TOTP mode instead",
+						map[string]any{"action": "security_settings"})
+					return
+				}
+			}
+			if needTOTP {
+				enrolled, err := a.userHasTOTP(r, claims)
+				if err != nil {
+					writeErr(w, http.StatusInternalServerError, err)
+					return
+				}
+				if !enrolled {
+					writeProductError(w, http.StatusForbidden, messages.ErrorStepUpMFANotEnrolled,
+						"enroll two-factor authentication (TOTP) under Account → Two-factor authentication before requiring TOTP for web terminal guard",
+						map[string]any{"action": "security_settings"})
+					return
+				}
+			}
+		}
+	}
 	loosening := (req.PlaygroundPreviewNetwork != nil && *req.PlaygroundPreviewNetwork && !policy.PlaygroundPreviewNetwork) ||
 		(req.InferenceOpenAccess != nil && *req.InferenceOpenAccess && !policy.InferenceOpenAccess) ||
 		(req.ContainerHostAccess != nil && *req.ContainerHostAccess && !policy.ContainerHostAccess) ||
-		(req.StepUpMode != nil && store.StepUpModeLoosened(policy.EffectiveStepUpMode(), *req.StepUpMode))
+		(req.StepUpMode != nil && store.StepUpModeLoosened(policy.EffectiveStepUpMode(), *req.StepUpMode)) ||
+		(req.WebTermGuardMode != nil && store.WebTermGuardModeLoosened(policy.EffectiveWebTermGuardMode(), *req.WebTermGuardMode)) ||
+		(req.WebTermGuardAuthMode != nil && store.WebTermGuardAuthModeLoosened(policy.EffectiveWebTermGuardAuthMode(), *req.WebTermGuardAuthMode))
 	if loosening && !a.requireStepUp(w, r, "security_settings") {
 		return
 	}
 	if req.StepUpMode != nil {
 		policy.StepUpMode = *req.StepUpMode
+	}
+	if req.WebTermGuardMode != nil {
+		policy.WebTermGuardMode = *req.WebTermGuardMode
+	}
+	if req.WebTermGuardAuthMode != nil {
+		policy.WebTermGuardAuthMode = *req.WebTermGuardAuthMode
 	}
 	if req.PlaygroundPreviewNetwork != nil {
 		policy.PlaygroundPreviewNetwork = *req.PlaygroundPreviewNetwork
@@ -128,6 +186,8 @@ func (a *apiHandlers) writeSecuritySettings(w http.ResponseWriter, policy store.
 		WebTermMaxMode:           srv.WebTermMaxMode(),
 		ConsoleUpgrade:           srv.ConsoleUpgrade(),
 		StepUpMode:               policy.EffectiveStepUpMode(),
+		WebTermGuardMode:         policy.EffectiveWebTermGuardMode(),
+		WebTermGuardAuthMode:     policy.EffectiveWebTermGuardAuthMode(),
 	})
 }
 

@@ -16,6 +16,40 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/webterm"
 )
 
+// Browser-facing control messages. Terminal bytes travel as binary WebSocket
+// messages; anything structured travels as JSON text. Splitting them this way
+// means the frontend never parses a byte header, and the translation to and from
+// the agent's frame format stays here.
+type termClientMsg struct {
+	Type        string `json:"type"` // resize | ping | guard_verify | guard_cancel
+	Rows        uint16 `json:"rows"`
+	Cols        uint16 `json:"cols"`
+	ChallengeID string `json:"challenge_id,omitempty"`
+	Password    string `json:"password,omitempty"`
+	TOTPCode    string `json:"totp_code,omitempty"`
+}
+
+type termServerMsg struct {
+	Type          string              `json:"type"` // info | exit | error | pong | guard_challenge | guard_resolved | guard_notice
+	User          string              `json:"user,omitempty"`
+	UID           *int                `json:"uid,omitempty"`
+	Shell         string              `json:"shell,omitempty"`
+	Cwd           string              `json:"cwd,omitempty"`
+	Host          string              `json:"host,omitempty"`
+	Code          *int32              `json:"code,omitempty"`
+	Reason        string              `json:"reason,omitempty"`
+	Message       string              `json:"message,omitempty"`
+	Cause         *dto.ProductMessage `json:"cause,omitempty"`
+	ChallengeID   string              `json:"challenge_id,omitempty"`
+	Preview       string              `json:"preview,omitempty"`
+	Reasons       []string            `json:"reasons,omitempty"`
+	Score         int                 `json:"score,omitempty"`
+	Methods       []string            `json:"methods,omitempty"`
+	MissingFactor string              `json:"missing_factor,omitempty"`
+	Status        string              `json:"status,omitempty"`
+	Error         *dto.ProductMessage `json:"error,omitempty"`
+}
+
 // termWriter keeps the bridge's own writes in order. coder/websocket already
 // takes a lock per message (one message is never split by another), and that
 // lock gives up with its context; this one does not, so a write that must not
@@ -41,6 +75,7 @@ type terminalAccess struct {
 	policy  func() bool
 	every   time.Duration
 	changes <-chan bus.Event
+	guard   *terminalGuardBridge
 }
 
 // bridgeTerminal pumps bytes both ways until one side ends, and reports the
@@ -55,14 +90,13 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 	// Agent to browser.
 	agentDone := make(chan string, 1)
 	go func() {
-		agentDone <- pumpAgentToClient(ctx, tw, stream, sess)
+		agentDone <- pumpAgentToClient(ctx, tw, stream, sess, access.guard)
 	}()
 
 	// Browser to agent.
-	clientDone := make(chan struct{})
+	clientDone := make(chan string, 1)
 	go func() {
-		defer close(clientDone)
-		pumpClientToAgent(ctx, c, stream, sess)
+		clientDone <- pumpClientToAgent(ctx, c, tw, stream, sess, access.guard)
 	}()
 
 	// Keep database-backed revocation checks off both the I/O pumps and the
@@ -118,8 +152,8 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 			// cause when both are already complete; otherwise an ordinary tab close
 			// is mis-audited as a node/shell disconnect.
 			select {
-			case <-clientDone:
-				return webterm.ReasonClientClosed
+			case clientReason := <-clientDone:
+				return clientReason
 			default:
 			}
 			if reason == webterm.ReasonNodeGone {
@@ -129,10 +163,11 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 				writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: terminalAgentDisconnected()})
 			}
 			return reason
-		case <-clientDone:
-			// The tab closed or the socket broke. Closing the stream ends the agent's
-			// pty, which reaps the whole terminal session on the node.
-			return webterm.ReasonClientClosed
+		case clientReason := <-clientDone:
+			// The tab closed, the socket broke, or the live command guard ended
+			// the session. Closing the stream ends the agent's pty, which reaps
+			// the whole terminal session on the node.
+			return clientReason
 		case <-sess.Expired():
 			// An unattended root shell is the risk this timeout exists for.
 			writeTermServerMsg(ctx, c, termServerMsg{
@@ -146,7 +181,7 @@ func bridgeTerminal(ctx context.Context, c *websocket.Conn, stream net.Conn, ses
 }
 
 // pumpAgentToClient forwards pty output and control frames to the browser.
-func pumpAgentToClient(ctx context.Context, tw *termWriter, stream net.Conn, sess *webterm.Session) string {
+func pumpAgentToClient(ctx context.Context, tw *termWriter, stream net.Conn, sess *webterm.Session, guard *terminalGuardBridge) string {
 	fr := proto.NewTermFrameReader(stream)
 	for {
 		f, err := fr.Next()
@@ -160,9 +195,14 @@ func pumpAgentToClient(ctx context.Context, tw *termWriter, stream net.Conn, ses
 		}
 		switch f.Type {
 		case proto.TermData:
+			guard.observeOutput(f.Payload)
 			sess.AddOut(len(f.Payload))
 			if err := tw.write(ctx, websocket.MessageBinary, f.Payload); err != nil {
 				return webterm.ReasonClientClosed
+			}
+		case proto.TermEcho:
+			if echo, err := proto.DecodeEcho(f.Payload); err == nil {
+				guard.setEcho(echo)
 			}
 		case proto.TermInfo:
 			var info proto.TermSessionInfo
@@ -211,21 +251,49 @@ func pumpAgentToClient(ctx context.Context, tw *termWriter, stream net.Conn, ses
 	}
 }
 
-// pumpClientToAgent forwards keystrokes, resize requests and keepalive pings.
-func pumpClientToAgent(ctx context.Context, c *websocket.Conn, stream net.Conn, sess *webterm.Session) {
+// pumpClientToAgent forwards keystrokes, resize requests, keepalive pings,
+// and live command guard challenge responses.
+func pumpClientToAgent(ctx context.Context, c *websocket.Conn, tw *termWriter, stream net.Conn, sess *webterm.Session, guard *terminalGuardBridge) string {
 	for {
 		typ, data, err := c.Read(ctx)
 		if err != nil {
-			return
+			return webterm.ReasonClientClosed
 		}
 		switch typ {
 		case websocket.MessageBinary:
 			// Only operator input refreshes the idle deadline. Keying it on output
 			// would let `watch nvidia-smi` hold a root shell open forever.
 			sess.Touch()
-			sess.AddIn(len(data))
-			if err := proto.WriteTermData(stream, data); err != nil {
-				return
+			if guard == nil {
+				sess.AddIn(len(data))
+				if err := proto.WriteTermData(stream, data); err != nil {
+					return webterm.ReasonClientClosed
+				}
+				continue
+			}
+			act := guard.processInput(data)
+			if act.PasteRejected {
+				writeTermMsg(ctx, tw, termServerMsg{Type: "guard_notice", Cause: terminalPasteTooLarge()})
+				continue
+			}
+			if len(act.Forward) > 0 {
+				sess.AddIn(len(act.Forward))
+				if err := proto.WriteTermData(stream, act.Forward); err != nil {
+					return webterm.ReasonClientClosed
+				}
+			}
+			if act.Terminate {
+				cause := guard.terminateForGuard(true, act.Assessment)
+				writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: cause})
+				return webterm.ReasonGuardTerminated
+			}
+			if act.Pending != nil {
+				guard.auditGuardEvent(ctx, "challenge", act.Pending.Assessment)
+				writeTermMsg(ctx, tw, guard.challengeMessage(act.Pending))
+				continue
+			}
+			if act.Assessment != nil {
+				guard.auditGuardEvent(ctx, "observe", *act.Assessment)
 			}
 		case websocket.MessageText:
 			var msg termClientMsg
@@ -238,14 +306,50 @@ func pumpClientToAgent(ctx context.Context, c *websocket.Conn, stream net.Conn, 
 				// a bounded wait, without refreshing the idle deadline (only
 				// operator input counts) and without touching the agent stream.
 				if err := writeTermControl(ctx, c, termServerMsg{Type: "pong"}); err != nil {
-					return
+					return webterm.ReasonClientClosed
 				}
 			case "resize":
 				// A resize is the browser reporting geometry, not the operator working,
 				// so it does not refresh the idle deadline.
 				if err := proto.WriteTermFrame(stream, proto.TermResize, proto.EncodeResize(msg.Rows, msg.Cols)); err != nil {
-					return
+					return webterm.ReasonClientClosed
 				}
+			case "guard_verify":
+				if guard == nil {
+					continue
+				}
+				sess.Touch()
+				release, errMsg, shouldTerminate := guard.verifyChallenge(msg.ChallengeID, msg.Password, msg.TOTPCode)
+				if shouldTerminate {
+					cause := guard.terminateForGuard(false, nil)
+					writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: cause})
+					return webterm.ReasonGuardTerminated
+				}
+				if errMsg != nil {
+					writeTermMsg(ctx, tw, termServerMsg{Type: "guard_resolved", ChallengeID: msg.ChallengeID, Status: "rejected", Error: errMsg})
+					continue
+				}
+				if len(release) > 0 {
+					sess.AddIn(len(release))
+					if err := proto.WriteTermData(stream, release); err != nil {
+						return webterm.ReasonClientClosed
+					}
+				}
+				writeTermMsg(ctx, tw, termServerMsg{Type: "guard_resolved", ChallengeID: msg.ChallengeID, Status: "approved"})
+			case "guard_cancel":
+				if guard == nil {
+					continue
+				}
+				clearBytes, escalate := guard.cancelChallenge(msg.ChallengeID)
+				if escalate {
+					cause := guard.terminateForGuard(false, nil)
+					writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: cause})
+					return webterm.ReasonGuardTerminated
+				}
+				if len(clearBytes) > 0 {
+					_ = proto.WriteTermData(stream, clearBytes)
+				}
+				writeTermMsg(ctx, tw, termServerMsg{Type: "guard_resolved", ChallengeID: msg.ChallengeID, Status: "cancelled"})
 			}
 		}
 	}
