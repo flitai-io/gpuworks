@@ -270,6 +270,18 @@ items:
     catalog: false
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:83119e953fed05f1961eee0e13a247d3f3e877121b19faedc267ce3864dabb6a
     platforms: [linux/arm64]
+  # SkyCUA (Accio-org/SkyCUA, Apache-2.0): dual-speed real-time computer-use
+  # agent runtime with its pinned vllm-0.36.0rc1.dev802 wheel and
+  # flash-linear-attention 0.6.2 on nvidia/cuda:13.0.3-devel-ubuntu24.04
+  # (build/skycua-runner). Dedicated to SkyCUA bundles, so it stays out of the
+  # system catalog and is referenced directly by accio-lab/skycua-27b.
+  - id: cuda13.0-skycua0.1.0
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    catalog: false
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:1e37b740224cbae179c78a8722fd0fbc279e620dd460b07f36216467ffb40960
+    platforms: [linux/amd64]
   # qwen4_fast (chenwainuo/qwen4_fast, Apache-2.0): the official v0.4.0 linux
   # release binaries on the CUDA 12.8 runtime they are built against, with the
   # project's OpenAI-compatible server (build/qwen4fast-runner). Single-card
