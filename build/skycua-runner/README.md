@@ -45,4 +45,16 @@ docker buildx build --platform linux/amd64 \
 - Package installs are split across layers so every newly added layer stays
   under 1 GB compressed.
 - `serve.sh` redirects JIT compiler caches (Triton, TorchInductor, FlashInfer,
-  vLLM) to `/tmp/skycua-cache` by default and execs `skycua-serve "$@"`.
+  vLLM) to `/tmp/skycua-cache` by default, initializes PPU SDK env if present,
+  and execs `skycua-serve "$@"`.
+
+## T-Head PPU Image (`Dockerfile.ppu`)
+
+Builds `gpuworks/gpuworks-runner:hggc13.0-skycua0.1.0-rN` (`linux/amd64`,
+`catalog: false`) as a thin ~41 MiB pure-Python overlay on top of
+`swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r2`.
+`patch_skycua_ppu.py` adds SM-aware KV cache dtype selection (`bfloat16` on
+PPU-ZW810E SM 8.0, `fp8` on SM 8.9+), PPU-native CUDA `PLA FlashQLA` GDN
+prefill, fused BF16 `torch.addmm` LoRA (or startup weight merge on dedicated
+`vllm_split` fast-only workers), and vLLM CUDA `rms_norm` + Triton
+`RMSNormGated`.

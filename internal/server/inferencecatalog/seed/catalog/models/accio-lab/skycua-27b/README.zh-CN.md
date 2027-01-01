@@ -4,10 +4,12 @@
 
 ## 部署档位
 
-| 档位 | 模式 | 硬件要求 | 启动参数 | 实测峰值显存（H20-3e） |
+| 档位 | 模式 | 硬件要求 | 启动参数 | 实测峰值显存 |
 | :--- | :--- | :--- | :--- | :---: |
-| `bf16-skycua-nvidia` | 单卡统一双速（`vllm_unified`） | 1 × NVIDIA GPU，算力 ≥ 8.0，单卡显存 ≥ 80 GiB（A100-80G / H100 / H20 / H200 / RTX PRO 6000） | `--fast 0` | 57.7 GiB |
+| `bf16-skycua-nvidia` | 单卡统一双速（`vllm_unified`） | 1 × NVIDIA GPU，算力 ≥ 8.0，单卡显存 ≥ 80 GiB（A100-80G / H100 / H20 / H200 / RTX PRO 6000） | `--fast 0` | 57.7 GiB（H20-3e） |
 | `bf16-skycua-split-nvidia` | 双卡快慢分离（`vllm_split`） | 单机 2 × NVIDIA GPU，算力 ≥ 8.0，每卡显存 ≥ 80 GiB | `--fast 0 --slow 1` | GPU 0：56.9 GiB / GPU 1：90% KV 池 |
+| `bf16-skycua-ppu` | PPU 单卡统一双速（`vllm_unified` + PLA 加速） | 1 × 平头哥 PPU（ZW810E 96 GiB / ZW-M890P 141 GiB） | `--fast 0` | 59.7 GiB（ZW810E） |
+| `bf16-skycua-split-ppu` | PPU 双卡快慢分离（`vllm_split` + 权重 Merge LoRA） | 单机 2 × 平头哥 PPU（ZW810E / ZW-M890P） | `--fast 0 --slow 1 --max-num-seqs 16` | GPU 0：60.2 GiB / GPU 1：85.1 GiB |
 
 ## 通过 GPUWorks 网关调用
 
@@ -70,8 +72,19 @@ with HttpPolicy(endpoint, transport="multipart") as client:
 
 在 H20-3e 上快路径相比显式思考快 **8.5×**（`886 ms` vs `7,561 ms`）；双卡 `vllm_split` 模式下，快路径请求完全不会被并发慢思考阻塞，独立异步 vLLM 慢路径卡还将慢思考延迟缩短了 **2.2×**（`3.1–3.6 s` vs `7.9 s`）。在 BF16 算力更高的 H100 / H200 / RTX PRO 6000 上，快路径延迟会按算力比例进一步降低。
 
+在 **平头哥 PPU-ZW810E（96 GiB HBM，HGGC 13.0，PPU SDK 2.2.1）** 上使用 `hggc13.0-skycua0.1.0-r1`（内置平头哥原生 CUDA `PLA FlashQLA` 线性注意力、BF16 `addmm` / 权重合并 LoRA 与融合 CUDA `rms_norm`）实测：
+
+| 模式 | 测试场景 | 命中率 | 模型耗时 | 服务端总耗时 | 峰值显存 |
+| :--- | :--- | :---: | :---: | :---: | :---: |
+| 单卡 `bf16-skycua-ppu`（`skycua_fast`） | 1280×720 桌面界面（预热后） | 100% | 706 ms | 717 ms | 59.7 GiB |
+| 单卡 `bf16-skycua-ppu`（`skycua_fast`） | 1024×1024 8×8 Click Grid（10 轮） | 10 / 10 | 843 ms | 870 ms（P95 870 ms） | 59.7 GiB |
+| 单卡 `bf16-skycua-ppu`（`native_think`） | 共享骨干显式思维链推理（含前缀缓存） | 100% | 5,030 ms | 5,041 ms | 59.7 GiB |
+| 双卡 `bf16-skycua-split-ppu`（`skycua_fast`） | 1280×720 桌面界面（快卡 Merge LoRA） | 100% | **667 ms** | **678 ms** | GPU 0：60.2 GiB |
+| 双卡 `bf16-skycua-split-ppu`（`skycua_fast`） | 1024×1024 8×8 Click Grid（10 轮） | 10 / 10 | **801 ms** | **828 ms**（P95 831 ms） | GPU 0：60.2 GiB |
+| 双卡 `bf16-skycua-split-ppu`（并发压测） | 同时 2 路 `native_think` + 3 路 `skycua_fast` | 5 / 5 | 快路径：667–727 ms<br>慢路径：4,546–4,548 ms | 总墙钟：4,727 ms | GPU 0：60.2 GiB<br>GPU 1：85.1 GiB |
+
 ## 已知限制
 
 - **专用 CUA 接口协议**：服务端仅暴露 `/v1/cua/act` 等动作接口，不提供 OpenAI `/v1/chat/completions`，因此不支持通用对话客户端或控制台对话 Playground 直接对话。
-- **单卡 BF16 约束**：上游 `Qwen35Backend` 强制 `TP=1` 且不支持权重定量化，每个 worker 需要至少一张 80 GiB 及以上显存的 NVIDIA GPU。
-- **首次冷启动编译**：新容器首次启动时会由 FlashInfer / Triton 即时编译对应 SM 架构的 CUDA 内核（`gdn_delta_rule` 与 `sampling`），`/readyz` 就绪前可能需要数分钟。
+- **单卡 BF16 约束**：上游 `Qwen35Backend` 强制 `TP=1` 且不支持权重定量化，每个 worker 需要至少一张 80 GiB 及以上显存的 NVIDIA GPU 或 96 GiB 及以上显存的平头哥 PPU。
+- **首次冷启动编译**：新容器首次启动时会由 FlashInfer / Triton / PPU ALINPU 即时编译对应架构内核，`/readyz` 就绪前可能需要数分钟；模板已挂载持久化缓存目录，二次重启约 1.5–2 分钟即可就绪。

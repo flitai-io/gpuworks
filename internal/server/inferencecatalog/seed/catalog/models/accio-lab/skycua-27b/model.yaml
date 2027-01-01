@@ -119,3 +119,137 @@ specs:
     - name: healthz
       path: /healthz
       methods: [GET]
+- name: bf16-skycua-ppu
+  display_name_zh_cn: 平头哥 PPU 96GB+ 单卡 · BF16 统一双速（PLA 加速）
+  display_name_en: T-Head PPU 96GB+ Single Card · BF16 Unified Dual-Speed (PLA Accelerated)
+  scenario: latency
+  engine: callable
+  image: gpuworks/gpuworks-runner:hggc13.0-skycua0.1.0-r1@sha256:8e171f6580498dea92bcbb2ad28b4503bc29e20af144ac02dac9060bcb77e248
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-skycua0.1.0-r1@sha256:8e171f6580498dea92bcbb2ad28b4503bc29e20af144ac02dac9060bcb77e248
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Accio-Lab/SkyCUA-27B
+        revision: 776b59b67a309a631ce18260904ab1b257b3dd58
+  weight_bytes: 56989404492
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)(?:[^A-Za-z0-9]|$)|Beethoven)
+  start_timeout_sec: 1200
+  dirs:
+  - name: jit-cache
+    mount_path: /tmp/skycua-cache
+    limit_bytes: 10737418240
+  - name: ppu-rtccache
+    mount_path: /usr/local/PPU_SDK/rtccache
+    limit_bytes: 10737418240
+  env:
+    SKYCUA_CACHE_DIR: /tmp/skycua-cache
+    SKYCUA_PREFIX_CACHE: '1'
+    SKYCUA_PPU_PLA: '1'
+    SKYCUA_PPU_FAST_LORA: '1'
+    SKYCUA_PPU_FUSED_NORM: '1'
+  entrypoint:
+  - /opt/skycua/serve.sh
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --backend
+  - vllm
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  - --fast
+  - '0'
+  - --max-model-len
+  - '32768'
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.count != 1 or gpu.nnodes != 1:\n        return reject(\"unified dual-speed mode runs on one PPU card\")\n    if gpu.min_memory_gib < 80:\n        return reject(\"needs a PPU card with at least 96 GiB HBM for dense BF16 weights and KV cache\")\n    return accept(gpu_memory_mib_per_device=65536)\n"
+  api:
+    health_endpoint: /readyz
+    routes:
+    - name: cua_act
+      path: /v1/cua/act
+      methods: [POST]
+    - name: cua_info
+      path: /v1/cua/info
+      methods: [GET]
+    - name: readyz
+      path: /readyz
+      methods: [GET]
+    - name: healthz
+      path: /healthz
+      methods: [GET]
+- name: bf16-skycua-split-ppu
+  display_name_zh_cn: 平头哥 PPU 96GB+ 双卡 · BF16 快慢分离（权重合并加速）
+  display_name_en: T-Head PPU 96GB+ Dual Card · BF16 Split Fast/Slow (Merged LoRA)
+  scenario: throughput
+  engine: callable
+  image: gpuworks/gpuworks-runner:hggc13.0-skycua0.1.0-r1@sha256:8e171f6580498dea92bcbb2ad28b4503bc29e20af144ac02dac9060bcb77e248
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-skycua0.1.0-r1@sha256:8e171f6580498dea92bcbb2ad28b4503bc29e20af144ac02dac9060bcb77e248
+  weights:
+    quantization: bf16
+    sources:
+    - huggingface:
+        repo_id: Accio-Lab/SkyCUA-27B
+        revision: 776b59b67a309a631ce18260904ab1b257b3dd58
+  weight_bytes: 56989404492
+  gpus:
+    vendor: ppu
+    name: (?:PPU[ _-]?(?:ZW810E|M890)(?:[^A-Za-z0-9]|$)|Beethoven)
+  start_timeout_sec: 1200
+  dirs:
+  - name: jit-cache
+    mount_path: /tmp/skycua-cache
+    limit_bytes: 10737418240
+  - name: ppu-rtccache
+    mount_path: /usr/local/PPU_SDK/rtccache
+    limit_bytes: 10737418240
+  env:
+    SKYCUA_CACHE_DIR: /tmp/skycua-cache
+    SKYCUA_PREFIX_CACHE: '1'
+    SKYCUA_PPU_PLA: '1'
+    SKYCUA_PPU_FUSED_NORM: '1'
+    SKYCUA_MERGE_LORA: '1'
+  entrypoint:
+  - /opt/skycua/serve.sh
+  args:
+  - --model
+  - ${MODEL_PATH}
+  - --backend
+  - vllm
+  - --host
+  - ${API_HOST}
+  - --port
+  - ${API_PORT}
+  - --fast
+  - '0'
+  - --slow
+  - '1'
+  - --max-num-seqs
+  - '16'
+  - --max-model-len
+  - '32768'
+  placement:
+    language: starlark
+    resolver: "def resolve(gpu):\n    if gpu.count != 2 or gpu.nnodes != 1:\n        return reject(\"split fast/slow mode runs on two PPU cards on one node\")\n    if gpu.min_memory_gib < 80:\n        return reject(\"needs two PPU cards with at least 96 GiB HBM each\")\n    return accept(gpu_memory_mib_per_device=65536)\n"
+  api:
+    health_endpoint: /readyz
+    routes:
+    - name: cua_act
+      path: /v1/cua/act
+      methods: [POST]
+    - name: cua_info
+      path: /v1/cua/info
+      methods: [GET]
+    - name: readyz
+      path: /readyz
+      methods: [GET]
+    - name: healthz
+      path: /healthz
+      methods: [GET]
