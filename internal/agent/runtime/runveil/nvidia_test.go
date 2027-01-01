@@ -152,6 +152,38 @@ func TestSetupNVIDIAInjectsDriverBesidesGuestOpenCL(t *testing.T) {
 	}
 }
 
+func TestSetupNVIDIAInjectsDriverBesidesGuestNVML(t *testing.T) {
+	libs := fakeDriverHost(t)
+	dir := container(t, nil)
+	libDir := filepath.Join(dir, "ROOT", multiarchDir())
+	if err := os.MkdirAll(libDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	// A guest that ships only libnvidia-ml.so.1 (a stub, a partial
+	// driver package, or a CUDA compat library) does not have a usable
+	// NVIDIA stack: libcuda.so.1 is still missing, so the whole setup
+	// must not be skipped on that one file.
+	if err := os.WriteFile(filepath.Join(libDir, "libnvidia-ml.so.1"), []byte("stub"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	note, err := SetupNVIDIA(dir, []string{libs})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(note, "installed 5 nvidia driver files") {
+		t.Fatalf("note %q, want the driver injected despite the guest's libnvidia-ml.so.1", note)
+	}
+	if data, _ := os.ReadFile(filepath.Join(libDir, "libnvidia-ml.so.1")); string(data) != "stub" {
+		t.Fatalf("guest libnvidia-ml.so.1 was overwritten: %q", data)
+	}
+	if _, err := os.Lstat(filepath.Join(libDir, "libcuda.so.1")); err != nil {
+		t.Fatalf("libcuda.so.1 was not injected: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(dir, nvidiaMarker)); err != nil {
+		t.Fatalf("marker missing after injection: %v", err)
+	}
+}
+
 func TestSetupNVIDIAReportsCopyFailure(t *testing.T) {
 	libs := fakeDriverHost(t)
 	dir := container(t, nil)

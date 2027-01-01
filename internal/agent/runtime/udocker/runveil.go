@@ -86,6 +86,11 @@ func (d *Driver) runveilPrepare(ctx context.Context, spec runtime.WorkloadSpec, 
 			// udocker ignores a failed NVIDIA setup as well; the /opt/nvidia-shim
 			// fixup below still provides the libraries CUDA needs to start.
 			slog.Warn("runveil nvidia setup failed", "container", name, "err", err)
+		} else if strings.Contains(note, "guest already provides") {
+			// A guest that already ships a driver main library is a
+			// functional downgrade, not a routine skip: surface it at
+			// WARN so a node that never injects is visible in the log.
+			slog.Warn("runveil nvidia setup skipped", "container", name, "result", note)
 		} else {
 			slog.Info("runveil nvidia setup", "container", name, "result", note)
 		}
