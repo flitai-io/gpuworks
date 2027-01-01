@@ -19,7 +19,6 @@ type LocalRankLink struct {
 	RankFileID       uint `gorm:"primaryKey;autoIncrement:false"`
 	SourceFileID     uint `gorm:"not null;uniqueIndex:idx_local_rank_source,priority:1"`
 	RankModelID      uint `gorm:"not null;index;uniqueIndex:idx_local_rank_source,priority:2"`
-	RootModelID      uint `gorm:"not null;index"`
 	ObservedRevision string
 }
 
@@ -72,15 +71,26 @@ func (s *Store) VisibleModels(sourceIDs ...string) ([]Model, error) {
 	return listModels(visibleModels(s.reader()), sourceIDs)
 }
 
+// The source file owns the registration ID. The deployment snapshot keeps
+// its own creation-time ID, but live operations always follow the source.
+func localRankLinks(db *gorm.DB) *gorm.DB {
+	return db.Model(&LocalRankLink{}).
+		Joins("JOIN model_files AS source ON source.id = local_rank_links.source_file_id")
+}
+
+func localRankIDs(db *gorm.DB, rootID uint) *gorm.DB {
+	return localRankLinks(db).Select("rank_model_id").Where("source.model_id = ?", rootID)
+}
+
 // LocalRankRootID returns zero for an independent model.
 func (s *Store) LocalRankRootID(modelID uint) (uint, error) {
 	return localRankRootID(s.reader(), modelID)
 }
 
 func localRankRootID(db *gorm.DB, modelID uint) (uint, error) {
-	var link LocalRankLink
-	err := db.Select("root_model_id").Where("rank_model_id = ?", modelID).Limit(1).Find(&link).Error
-	return link.RootModelID, err
+	var source struct{ ModelID uint }
+	err := localRankLinks(db).Select("source.model_id").Where("rank_model_id = ?", modelID).Limit(1).Find(&source).Error
+	return source.ModelID, err
 }
 
 // An existing internal model cannot become the identity of a later user
@@ -101,14 +111,15 @@ func checkLocalRankRegistration(tx *gorm.DB, m *Model) error {
 
 // localRankOwners expands only registrations that own a requested shard.
 func localRankOwners(db *gorm.DB, ids []uint) (map[uint]uint, error) {
-	roots := db.Model(&LocalRankLink{}).Select("root_model_id").Where("rank_model_id IN ?", ids)
-	var links []LocalRankLink
-	if err := db.Distinct("rank_model_id", "root_model_id").Where("root_model_id IN (?)", roots).Find(&links).Error; err != nil {
+	roots := localRankLinks(db).Select("source.model_id").Where("rank_model_id IN ?", ids)
+	var links []struct{ RankModelID, ModelID uint }
+	if err := localRankLinks(db).Distinct("rank_model_id", "source.model_id").
+		Where("source.model_id IN (?)", roots).Scan(&links).Error; err != nil {
 		return nil, err
 	}
 	owners := make(map[uint]uint, len(links))
 	for _, link := range links {
-		owners[link.RankModelID] = link.RootModelID
+		owners[link.RankModelID] = link.ModelID
 	}
 	return owners, nil
 }
@@ -138,7 +149,8 @@ func localRankBindings(d Deployment) map[uint]uint {
 // that are not needed for a smaller deployment.
 func (s *Store) LocalRankModels(rootModelID uint) ([]Model, error) {
 	var models []Model
-	err := s.reader().Where("id IN (SELECT rank_model_id FROM local_rank_links WHERE root_model_id = ?)", rootModelID).Order("id").Find(&models).Error
+	db := s.reader()
+	err := db.Where("id IN (?)", localRankIDs(db, rootModelID)).Order("id").Find(&models).Error
 	return models, err
 }
 
@@ -165,7 +177,7 @@ func bindLocalRanksTx(tx *gorm.DB, plan *LocalRankPlan, primary *Model, inserted
 	// Gaining or losing a version marker also breaks continuity: the
 	// existing target copies cannot be proven to match the new evidence.
 	var conflicts int64
-	links := tx.Model(&LocalRankLink{}).Where("root_model_id = ?", root.ID)
+	links := localRankLinks(tx).Where("source.model_id = ?", root.ID)
 	if len(plan.ObservedRevision) == 40 && isCommitRevision(plan.ObservedRevision) {
 		plan.ObservedRevision = strings.ToLower(plan.ObservedRevision)
 		links = links.Where("LOWER(COALESCE(observed_revision, '')) <> ?", plan.ObservedRevision)
@@ -188,7 +200,7 @@ func bindLocalRanksTx(tx *gorm.DB, plan *LocalRankPlan, primary *Model, inserted
 			// A pre-existing identity can be reused only if this root already
 			// owns it. In particular, never adopt a user's own subfolder model.
 			var n int64
-			if err := modelIdentityQuery(tx.Model(&Model{}), m).Where("id = ? AND weight_bytes = ? AND id IN (SELECT rank_model_id FROM local_rank_links WHERE root_model_id = ?)", m.ID, m.WeightBytes, root.ID).Count(&n).Error; err != nil {
+			if err := modelIdentityQuery(tx.Model(&Model{}), m).Where("id = ? AND weight_bytes = ? AND id IN (?)", m.ID, m.WeightBytes, localRankIDs(tx, root.ID)).Count(&n).Error; err != nil {
 				return err
 			}
 			if n != 1 {
@@ -246,7 +258,7 @@ func linkLocalRankFile(tx *gorm.DB, file ModelFile, rank *Model, observedRevisio
 			return ErrStateChanged
 		}
 		var n int64
-		if err := tx.Model(&LocalRankLink{}).Where("rank_file_id = ? AND source_file_id = ? AND root_model_id = ? AND rank_model_id = ?", child.ID, file.ID, file.ModelID, rank.ID).Count(&n).Error; err != nil {
+		if err := tx.Model(&LocalRankLink{}).Where("rank_file_id = ? AND source_file_id = ? AND rank_model_id = ?", child.ID, file.ID, rank.ID).Count(&n).Error; err != nil {
 			return err
 		}
 		if n != 1 {
@@ -262,7 +274,7 @@ func linkLocalRankFile(tx *gorm.DB, file ModelFile, rank *Model, observedRevisio
 		return err
 	}
 	return tx.Create(&LocalRankLink{
-		RankFileID: child.ID, RootModelID: file.ModelID, RankModelID: rank.ID,
+		RankFileID: child.ID, RankModelID: rank.ID,
 		SourceFileID: file.ID, ObservedRevision: observedRevision,
 	}).Error
 }

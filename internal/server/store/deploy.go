@@ -96,7 +96,7 @@ func (s *Store) SetModelInferenceConfig(id uint, operations, inputModalities str
 // the same statement. Independently registered subfolders have no link.
 func setModelInferenceConfig(db *gorm.DB, id uint, operations, inputModalities string) *gorm.DB {
 	return visibleModels(db.Model(&Model{})).Where("id = ?", id).
-		Or("id IN (SELECT rank_model_id FROM local_rank_links WHERE root_model_id = ?)", id).
+		Or("id IN (?)", localRankIDs(db, id)).
 		Updates(map[string]any{"operations": operations, "input_modalities": inputModalities})
 }
 

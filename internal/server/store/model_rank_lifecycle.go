@@ -19,7 +19,7 @@ func (s *Store) discardLocalRanks(tx *gorm.DB, roots []uint) error {
 		return nil
 	}
 	var ids []uint
-	if err := tx.Model(&LocalRankLink{}).Where("root_model_id IN ?", roots).Distinct("rank_model_id").Pluck("rank_model_id", &ids).Error; err != nil {
+	if err := localRankLinks(tx).Where("source.model_id IN ?", roots).Distinct("rank_model_id").Pluck("rank_model_id", &ids).Error; err != nil {
 		return err
 	}
 	if len(ids) == 0 {
@@ -85,7 +85,7 @@ func (s *Store) rankRemovalRefusals(tx *gorm.DB, rankIDs []uint) (map[uint]error
 // linked source: replacing another copy of the model must not retire it.
 func (s *Store) detachLocalRankSources(tx *gorm.DB, files *gorm.DB) error {
 	var roots []uint
-	if err := tx.Model(&LocalRankLink{}).Where("source_file_id IN (?)", files).Distinct("root_model_id").Pluck("root_model_id", &roots).Error; err != nil {
+	if err := localRankLinks(tx).Where("source_file_id IN (?)", files).Distinct("source.model_id").Pluck("source.model_id", &roots).Error; err != nil {
 		return err
 	}
 	return s.discardLocalRanks(tx, roots)
@@ -102,14 +102,18 @@ func (s *Store) detachLocalRankSource(tx *gorm.DB, id uint) error {
 	if err != nil {
 		return err
 	}
-	if link.RootModelID == 0 {
+	if link.SourceFileID == 0 {
 		return nil
 	}
 	if link.RankFileID == id {
 		// A borrowed directory is never a writable destination.
 		return ErrStateChanged
 	}
-	return s.discardLocalRanks(tx, []uint{link.RootModelID})
+	var source ModelFile
+	if err := tx.Select("model_id").First(&source, link.SourceFileID).Error; err != nil {
+		return err
+	}
+	return s.discardLocalRanks(tx, []uint{source.ModelID})
 }
 
 func (s *Store) replaceLocalRankSource(tx *gorm.DB, file *ModelFile, path string, size int64) error {
@@ -131,7 +135,7 @@ func writableModelFiles(db *gorm.DB) *gorm.DB {
 // A changed size must not let re-registration skip invalidating old copies.
 func (s *Store) reportLocalRankSource(file *ModelFile, st proto.ModelFileStatus) (bool, error) {
 	link, err := rankFileLink(s.reader(), file.ID)
-	if err != nil || link.RootModelID == 0 {
+	if err != nil || link.SourceFileID == 0 {
 		return false, err
 	}
 	if st.Acquisition != file.Acquisition || (st.Path != "" && st.Path != file.Path) {

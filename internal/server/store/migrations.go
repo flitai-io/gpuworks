@@ -1500,6 +1500,11 @@ var migrations = []migration{
 	{Version: 356, Name: "instance_drain_deadlines", Apply: addInstanceDrainDeadlines},
 	{Version: 357, Name: "pd_gpu_reservations", Apply: addPDGPUReservations},
 	{Version: 358, Name: "local_rank_links", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&LocalRankLink{}) }},
+	// Databases that already ran 358 still require a redundant, non-null
+	// root_model_id. A fresh install creates the normalized table above.
+	{Version: 359, Name: "local_rank_link_source_ownership", Apply: func(db *gorm.DB) error {
+		return dropColumns(db, "local_rank_links", "root_model_id")
+	}},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

@@ -524,17 +524,22 @@ func (s *Store) TouchModelFile(id uint, at time.Time) error {
 func (s *Store) DeleteModelFileRow(id uint) error {
 	var deleted bool
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := s.detachLocalRankSource(tx, id); err != nil {
-			return err
-		}
-		res := tx.Where("state <> ?", proto.MFDeleting).Delete(&ModelFile{}, id)
-		deleted = res.RowsAffected > 0
-		return res.Error
+		var err error
+		deleted, err = s.deleteModelFileRowTx(tx, id)
+		return err
 	})
 	if err == nil && deleted {
 		s.publishModelFile(id, "deleted")
 	}
 	return err
+}
+
+func (s *Store) deleteModelFileRowTx(tx *gorm.DB, id uint) (bool, error) {
+	if err := s.detachLocalRankSource(tx, id); err != nil {
+		return false, err
+	}
+	res := tx.Where("state <> ?", proto.MFDeleting).Delete(&ModelFile{}, id)
+	return res.RowsAffected > 0, res.Error
 }
 
 // SetModelFileState sets a row's state and message, e.g. a shared row a

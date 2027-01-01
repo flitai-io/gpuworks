@@ -39,7 +39,8 @@ func pinModelRevisionTx(tx *gorm.DB, id uint, commit string) (bool, error) {
 	}
 	if model.Source == "local" {
 		var linked int64
-		if err := tx.Model(&LocalRankLink{}).Where("root_model_id = ? OR rank_model_id = ?", id, id).Count(&linked).Error; err != nil {
+		files := tx.Model(&ModelFile{}).Select("id").Where("model_id = ?", id)
+		if err := tx.Model(&LocalRankLink{}).Where("source_file_id IN (?) OR rank_model_id = ?", files, id).Count(&linked).Error; err != nil {
 			return false, err
 		}
 		if linked != 0 {

@@ -55,32 +55,38 @@ func (s *Store) evictModelFile(ref FileRef, removed *ModelFile) (ModelFileEvicti
 	var out ModelFileEviction
 	var deletedID uint
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		if err := checkModelFileEviction(tx, ref); err != nil {
-			return err
-		}
-		var mf ModelFile
-		err := refQuery(tx, ref).First(&mf).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil
-		}
-		if err != nil {
-			return err
-		}
-		if removed != nil && (mf.ID != removed.ID || mf.Path != removed.Path) {
-			return ErrStateChanged
-		}
-		out.LogicalBytes = mf.SizeBytes
-		out.PhysicalBytes = mf.Downloaded
-		if err := s.detachLocalRankSource(tx, mf.ID); err != nil {
-			return err
-		}
-		deletedID = mf.ID
-		return tx.Delete(&mf).Error
+		var err error
+		deletedID, err = s.evictModelFileTx(tx, ref, removed, &out)
+		return err
 	})
 	if err == nil && deletedID != 0 {
 		s.publishModelFile(deletedID, "deleted")
 	}
 	return out, err
+}
+
+// A zero ID means another request already removed the file.
+func (s *Store) evictModelFileTx(tx *gorm.DB, ref FileRef, removed *ModelFile, out *ModelFileEviction) (uint, error) {
+	if err := checkModelFileEviction(tx, ref); err != nil {
+		return 0, err
+	}
+	var mf ModelFile
+	err := refQuery(tx, ref).First(&mf).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, err
+	}
+	if removed != nil && (mf.ID != removed.ID || mf.Path != removed.Path) {
+		return 0, ErrStateChanged
+	}
+	out.LogicalBytes = mf.SizeBytes
+	out.PhysicalBytes = mf.Downloaded
+	if err := s.detachLocalRankSource(tx, mf.ID); err != nil {
+		return 0, err
+	}
+	return mf.ID, tx.Delete(&mf).Error
 }
 
 // checkModelFileEviction refuses removing a row a deployment uses.
