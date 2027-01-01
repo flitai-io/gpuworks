@@ -201,6 +201,12 @@ report lists these states. `settle.json` also has the number of waits and the
 slowest one that did come to rest. This does not fail the check; read the
 findings of such a state with it in mind.
 
+Two combinations of theme, language and width are walked at once, in one
+browser, each signed in on its own. The report keeps their order; their lines
+in the log mix. `UI_CHECK_CONCURRENCY` sets the number, and `1` walks one
+after the other, which helps to tell a fault of a page from one of a busy
+machine. Raise it only where `! unsettled` stays at zero.
+
 It also fails on a button no scrolling brings into the window, one cut off or
 covered, a centred dialog over 80% of the window or whose footer buttons are out
 of view (checked again in a 560px high window), and a console error or failed

@@ -19,7 +19,12 @@
 //   node tests/browser/ui-check.mjs --base http://127.0.0.1:5210 \
 //     --password-file /path/pw [--compare http://127.0.0.1:5216] \
 //     [--routes /nodes,/gpus | --affected routes.json] [--widths 1440,1024] \
-//     [--locales zh] [--themes light,dark] [--accepted ids.json] [--out ui-check-report]
+//     [--locales zh] [--themes light,dark] [--accepted ids.json] [--out ui-check-report] \
+//     [--concurrency 2]
+//
+// --concurrency walks that many combinations of theme, language and width at
+// once, each in browser contexts of its own. The report keeps their order; the
+// log lines of different combinations mix.
 //
 // The server must be a disposable one (`gpuworks experience`): the checker
 // opens create dialogs and closes them, but never submits. Exit 1 on a hard
@@ -36,6 +41,7 @@ import { checkRules } from "./rule-fixtures.mjs";
 import { compareStyles, explainedBoxes, groupChanges, groupsHtml, readStyles } from "./style-diff.mjs";
 import { login, states, observePageNetwork, inspectPopups, missedPopups, settleWithin, takeWaits } from "./page-states.mjs";
 import { describe, settleReport } from "./settle-report.mjs";
+import { inParallel } from "./in-parallel.mjs";
 
 const args = Object.fromEntries(process.argv.slice(2).reduce((pairs, arg, index, all) => {
   if (arg.startsWith("--")) pairs.push([arg.slice(2), all[index + 1]?.startsWith("--") || all[index + 1] == null ? "1" : all[index + 1]]);
@@ -48,6 +54,8 @@ const widths = (args.widths ?? "1440,1024").split(",").map(Number);
 const locales = (args.locales ?? "zh").split(",");
 const themes = (args.themes ?? "light,dark").split(",");
 if (themes.some((name) => !["light", "dark"].includes(name))) throw new Error("expected light or dark");
+const concurrency = Number(args.concurrency ?? 1);
+if (!Number.isInteger(concurrency) || concurrency < 1) throw new Error("expected --concurrency 1 or more");
 const user = args.user ?? "admin";
 const password = args["password-file"] ? readFileSync(args["password-file"], "utf8").trim() : process.env.GPUWORKS_UI_CHECK_PASSWORD;
 // Ids of component changes a person has confirmed (groups.json lists them).
@@ -202,10 +210,14 @@ async function run() {
   mkdirSync(join(out, "shots"), { recursive: true });
   const browser = await chromium.launch(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: process.env.CI ? undefined : "chrome" });
   console.log(`${await checkRules(browser)} rule samples behave`);
-  const results = [], checked = { controls: 0, pressed: 0, centred: 0, footers: 0, triggers: 0, popups: 0, rows: 0 };
   const settles = settleReport(settleWithin);
-  for (const theme of themes) for (const locale of locales) for (const width of widths) {
-    const place = { theme, locale, width };
+  const places = themes.flatMap((theme) => locales.flatMap((locale) => widths.map((width) => ({ theme, locale, width }))));
+  const walks = await inParallel(places, concurrency, async (place) => {
+    const { theme, locale, width } = place;
+    // This combination's own. The names of its pictures start with the
+    // combination, so they need to differ only from each other.
+    const results = [], checked = {};
+    const count = (found) => { for (const [name, n] of Object.entries(found)) checked[name] = (checked[name] ?? 0) + n; };
     const make = async (origin, baseline = false) => {
       const context = await browser.newContext({ colorScheme: theme, viewport: { width, height: width >= 1280 ? 900 : 768 }, locale: locale === "en" ? "en-US" : "zh-CN" });
       await context.addInitScript(setCheckPreferences, { locale, theme, baseline });
@@ -262,7 +274,7 @@ async function run() {
         // After the screenshot: these scroll, resize the window and move the focus.
         const reach = await head.page.evaluate(controlFindings, SELECTORS);
         check.findings.push(...reach.findings);
-        for (const name of Object.keys(reach.checked)) checked[name] += reach.checked[name];
+        count(reach.checked);
         if (reach.checked.centred || reach.checked.footers) {
           const size = head.page.viewportSize();
           await head.page.setViewportSize({ width: size.width, height: 560 });
@@ -284,7 +296,7 @@ async function run() {
         includeShell = false;
         settles.add("head", place, state.id, takeWaits(head.page));
         const popupMs = Math.round(performance.now() - started);
-        for (const name of Object.keys(popups.checked)) checked[name] += popups.checked[name];
+        count(popups.checked);
         check.findings.push(...popups.findings);
         const entry = { ...state, theme, locale, width, file, popupMs, checked: popups.checked, contrastChecked: contrast?.checked, imageBackgrounds: contrast?.images, findings: check.findings, sizes: check.sizes, errors: [...errors, ...head.errors.splice(0)] };
         for (const error of entry.errors) entry.findings.push({ rule: "console-error", element: "", detail: error });
@@ -329,7 +341,11 @@ async function run() {
       }
     }
     await head.context.close(); if (ref) await ref.context.close();
-  }
+    return { results, checked };
+  });
+  const results = walks.flatMap((walk) => walk.results);
+  const checked = { controls: 0, pressed: 0, centred: 0, footers: 0, triggers: 0, popups: 0, rows: 0 };
+  for (const walk of walks) for (const name of Object.keys(walk.checked)) checked[name] += walk.checked[name];
   // Visual difference against the base build, measured in the browser.
   if (compare) {
     const page = await browser.newPage();
