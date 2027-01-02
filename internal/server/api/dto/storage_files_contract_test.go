@@ -57,3 +57,20 @@ func TestStorageFileRequestsAndResultsWireContract(t *testing.T) {
 		t.Fatalf("empty upload = %s", encoded)
 	}
 }
+
+func TestStorageModelFileRegistrationAndActionIDs(t *testing.T) {
+	for _, root := range []uint{0, 37} {
+		raw, err := json.Marshal(StorageModelFile{ID: 8, ModelID: 23, LocalRootID: root})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var fields map[string]json.RawMessage
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		value, present := fields["local_root_id"]
+		if string(fields["id"]) != "8" || string(fields["model_id"]) != "23" || present != (root != 0) || (present && string(value) != "37") {
+			t.Fatalf("unexpected file identity: %s", raw)
+		}
+	}
+}

@@ -45,7 +45,7 @@ func (e *unfinishedDirError) Is(target error) bool { return target == ErrNotAFin
 // for this check is what holds for every layout: the directory is readable,
 // holds at least one non-empty file, and carries no unfinished transfer.
 func ValidateModelDir(dir string) (int64, error) {
-	contents, err := readModelDir(dir)
+	contents, err := readModelDir(dir, nil)
 	if err != nil {
 		return 0, err
 	}
@@ -69,7 +69,10 @@ type modelDirContents struct {
 
 // readModelDir walks dir once. An unfinished download stops the walk: the
 // directory is still being written, so its size means nothing yet.
-func readModelDir(dir string) (modelDirContents, error) {
+// When requested, count the independently readable child trees on the
+// same walk. Omit a tree containing links or special files: a peer archive
+// follows file links and could otherwise include bytes from another tree.
+func readModelDir(dir string, subdirs map[string]int64) (modelDirContents, error) {
 	// WalkDir lstats the root, so a root that is itself a symlink yields just
 	// the link entry and the directory looks empty. Resolve it first: model
 	// paths legitimately arrive as symlinks to a versioned download dir.
@@ -85,6 +88,13 @@ func readModelDir(dir string) (modelDirContents, error) {
 		if entry.IsDir() {
 			return nil
 		}
+		info, err := entry.Info()
+		if err != nil {
+			return err
+		}
+		if len(subdirs) > 0 {
+			countChildFile(subdirs, resolved, path, info)
+		}
 		name := entry.Name()
 		// A downloader's in-flight file (see internal/agent/download) means the
 		// directory is still being written, whatever else it holds - unless it
@@ -96,10 +106,6 @@ func readModelDir(dir string) (modelDirContents, error) {
 			rel, _ := filepath.Rel(resolved, path)
 			out.unfinished = filepath.ToSlash(rel)
 			return filepath.SkipAll
-		}
-		info, err := entry.Info()
-		if err != nil {
-			return err
 		}
 		// A snapshot directory links its files to shared blobs; what counts,
 		// in the size as in the payload, is the bytes behind the link.
@@ -121,4 +127,25 @@ func readModelDir(dir string) (modelDirContents, error) {
 		return modelDirContents{}, err
 	}
 	return out, nil
+}
+
+// A child tree is independently transferable only if all its payload is
+// regular files. Inspect the link itself before the whole-directory check
+// resolves snapshot links to count their bytes.
+func countChildFile(sizes map[string]int64, base, file string, info os.FileInfo) {
+	rel, err := filepath.Rel(base, file)
+	if err != nil {
+		clear(sizes)
+		return
+	}
+	name, _, _ := strings.Cut(rel, string(filepath.Separator))
+	size, ok := sizes[name]
+	if !ok {
+		return
+	}
+	if !info.Mode().IsRegular() {
+		delete(sizes, name)
+		return
+	}
+	sizes[name] = size + info.Size()
 }

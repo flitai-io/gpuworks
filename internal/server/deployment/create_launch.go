@@ -53,7 +53,7 @@ func (c *createState) materializeLaunch() error {
 		if recommend || templatePlacementResolver(c.selection.Placement) != "" {
 			model, preview, resolveErr := c.templateModelForPlanning()
 			if resolveErr != nil {
-				return invalid(resolveErr)
+				return invalidUnlessClassified(resolveErr)
 			}
 			draft.model, draft.selection = model, preview
 			if c.req.ServedName == "" {
@@ -113,7 +113,7 @@ func (c *createState) runPreflight() error {
 		return invalid(err)
 	}
 	if err := c.checkUnpinnedRankPlacement(imageFor); err != nil {
-		return invalid(err)
+		return invalidUnlessClassified(err)
 	}
 	return nil
 }
@@ -137,7 +137,10 @@ func (c *createState) resolveModel() error {
 	c.selection.previewWeights = true
 	c.model, err = c.s.resolveDeploymentModelFromTemplate(c.ctx, c.req.ModelID, &c.selection, c.req.TemplateID)
 	if err != nil {
-		return invalid(err)
+		return invalidUnlessClassified(err)
+	}
+	if err := c.inspectLocalRanks(); err != nil {
+		return err
 	}
 	c.launch, err = materializeDeployRequest(c.eng.Name(), c.req, c.selection, requestTargetCards(c.profileNode, c.req), c.s.requestEngineVersion(c.eng.Name(), c.req, c.selection, c.targetVendor, c.profileNode))
 	if err != nil {

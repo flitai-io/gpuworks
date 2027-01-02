@@ -263,6 +263,8 @@ func (t *TenantStore) createDeployment(a Audit, d *Deployment, reqs nodelabel.Re
 		d.PlacementStrategy = PlacementSpread
 	}
 	var cached *Deployment
+	release := func() {}
+	defer func() { release() }()
 	err = t.s.auditedTx(context.Background(), a, txOn(t.s.db), func(tx *gorm.DB, rec *auditTx) error {
 		// A disabled tenant makes no new deployment (ADR 0100 decision 5),
 		// read in the write's transaction.
@@ -302,6 +304,9 @@ func (t *TenantStore) createDeployment(a Audit, d *Deployment, reqs nodelabel.Re
 		var registered []AuditObject
 		if config != nil {
 			var err error
+			if release, err = t.s.holdLocalRankSources(config.spec.LocalRanks); err != nil {
+				return err
+			}
 			if registered, err = registerTemplateModelsTx(tx, d, &config.spec); err != nil {
 				return err
 			}
@@ -361,6 +366,7 @@ func (t *TenantStore) createDeployment(a Audit, d *Deployment, reqs nodelabel.Re
 // model row (ADR 0104 decision 2).
 func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeploymentSpec) ([]AuditObject, error) {
 	var registered []AuditObject
+	inserted := map[uint]bool{}
 	registerOne := func(m *Model) error {
 		if m == nil || m.ID != 0 {
 			return nil
@@ -370,8 +376,14 @@ func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeployme
 		if err != nil {
 			return err
 		}
+		if !created {
+			if err := spec.LocalRanks.checkReusedModel(tx, got, m); err != nil {
+				return err
+			}
+		}
 		*m = *got
 		if created {
+			inserted[got.ID] = true
 			registered = append(registered, RegisteredModelAuditObject(got))
 		}
 		return nil
@@ -403,10 +415,29 @@ func registerTemplateModelsTx(tx *gorm.DB, d *Deployment, spec *TemplateDeployme
 			return nil, err
 		}
 	}
+	if spec.LocalRanks != nil {
+		if spec.BindSnapshot == nil {
+			return nil, ErrStateChanged
+		}
+		for _, m := range spec.LocalRanks.Models {
+			if err := registerOne(m); err != nil {
+				return nil, err
+			}
+		}
+		if err := bindLocalRanksTx(tx, spec.LocalRanks, spec.PrimaryModel, inserted); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return nil, ErrStateChanged
+			}
+			return nil, err
+		}
+	}
 	if spec.BindSnapshot != nil {
 		snap, err := spec.BindSnapshot()
 		if err != nil {
 			return nil, err
+		}
+		if plan := spec.LocalRanks; plan != nil && !plan.matchesSnapshot(snap) {
+			return nil, ErrStateChanged
 		}
 		d.CatalogSelectionSnapshot = snap
 	}

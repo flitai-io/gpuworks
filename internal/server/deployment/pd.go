@@ -214,7 +214,7 @@ func (s *Service) evaluatePD(env evaluatePDEnv) {
 		for i, node := range prepared.nodes {
 			uuids[i] = node.UUID
 		}
-		resp.Acquisition.Nodes = s.evaluateNodeAcquisition(env.ctx, uuids, resp.Image, templateImageSources(env.selection, resp.Image), env.model, store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, prepared.nodes[0])}, nil)
+		resp.Acquisition.Nodes = s.evaluateNodeAcquisition(env.ctx, uuids, resp.Image, templateImageSources(env.selection, resp.Image), []weightTarget{{model: env.model}}, store.SourceRules{Pinned: store.StoragePins(req.NodeRequirements), SaveTo: s.previewSaveToStorageID(req.ModelSource, env.model, prepared.nodes[0])}, nil)
 	}
 	resp.Warnings = append(resp.Warnings, planning.PDFeatureWarnings(deploy.KVOffloadPDRoles(env.engine.Name(), env.launch.Quick), req.VRAMLimitGiB > 0)...)
 	if mode.Unverified {

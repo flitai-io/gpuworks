@@ -190,7 +190,7 @@ func storageRefusal(caller store.TenantID, err error) error {
 	switch {
 	case errors.Is(err, store.ErrNotFound):
 		return notFound(err)
-	case errors.Is(err, store.ErrCacheDeletionPending):
+	case errors.Is(err, store.ErrCacheDeletionPending), errors.Is(err, store.ErrStateChanged):
 		return conflict(err)
 	case errors.As(err, &inUse):
 		return conflict(wrapProductError(inUse.Code, inUse.Error(), inUse.Params(caller), inUse))

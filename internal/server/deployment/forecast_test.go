@@ -91,7 +91,7 @@ func (r *forecastRig) holdsModel(node *store.Node) {
 // forecast is the wire form of the forecast for one node.
 func (r *forecastRig) forecast(uuid string) dto.AcquisitionNode {
 	r.t.Helper()
-	facts := r.h.evaluateNodeAcquisition(context.Background(), []string{uuid}, forecastImage, nil, r.model, store.SourceRules{}, nil)
+	facts := r.h.evaluateNodeAcquisition(context.Background(), []string{uuid}, forecastImage, nil, []weightTarget{{model: r.model}}, store.SourceRules{}, nil)
 	if len(facts) != 1 {
 		r.t.Fatalf("forecast = %+v", facts)
 	}

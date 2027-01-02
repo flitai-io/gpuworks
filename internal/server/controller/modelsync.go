@@ -49,9 +49,6 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 	if dstMF.State == proto.MFCanceled {
 		return true, nil
 	}
-	if dstMF.TransferSourceNodeID != 0 && (dstMF.State == proto.MFFailed || dstMF.State == proto.MFDownloadRequired) {
-		return true, nil // Only an explicit retry may restart a failed selected-source task.
-	}
 	// A pending download represents an explicit public choice. Once that
 	// attempt has failed, however, a peer is a valid recovery path.
 	if dstMF.Acquisition == proto.ModelAcquireDownload && dstMF.State != proto.MFFailed {
@@ -61,26 +58,34 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 	if dstMF.Acquisition == proto.ModelAcquireCopy && dstMF.State != proto.MFFailed {
 		return false, nil
 	}
-	if dstMF.State == proto.MFDownloadRequired && dstMF.TransferSourceNodeID == 0 {
+	failedPeer := dstMF.State == proto.MFFailed && (dstMF.Acquisition == proto.ModelAcquirePeer || dstMF.TransferSourceNodeID != 0)
+	retry := failedPeer || dstMF.State == proto.MFDownloadRequired
+	key := store.ModelFileKey(dstMF.ID)
+	if (dstMF.State == proto.MFSyncing || retry) && c.syncs.current(key) != nil {
 		return true, nil
 	}
-	if dstMF.State == proto.MFFailed && dstMF.Acquisition == proto.ModelAcquirePeer && dstMF.TransferSourceNodeID == 0 {
-		return c.fallbackModelDownload(model, dstNode, dstMF)
+	policy, err := modelCopyPolicy(c.store, model, dstMF.Path)
+	if err != nil {
+		return true, err
 	}
-	key := store.ModelFileKey(dstMF.ID)
-	if dstMF.State == proto.MFSyncing {
-		c.syncs.mu.Lock()
-		_, active := c.syncs.byKey[key]
-		c.syncs.mu.Unlock()
-		if active {
+	if policy.peerOnly && dstMF.Acquisition == proto.ModelAcquireRegistered {
+		return true, nil // A missing source directory cannot become a cache.
+	}
+	sourceID := dstMF.TransferSourceNodeID
+	if retry {
+		if !policy.retries(dstMF) {
 			return true, nil
 		}
+		// The recorded node served the previous automatic copy. Re-select
+		// through the groups and pair cooldown. Keep the original snapshot
+		// intact until the store can conditionally claim a new attempt.
+		sourceID = 0
 	}
-	// Without an explicit source, a shared storage mounted on the target
-	// node is the cheapest source of all: a copy on the node itself.
-	if dstMF.TransferSourceNodeID == 0 {
+	// A mounted shared storage can serve a same-node copy, unless only a
+	// peer can have the files.
+	if sourceID == 0 && !policy.peerOnly {
 		if storageID, ok := c.mountedSharedSource(model.ID, dstNode, pinned); ok {
-			mf, err := c.store.PrepareModelCopy(refOf(dstMF), peerSyncTargetPath(dstMF.Path, relModelPath(model)))
+			mf, err := c.store.PrepareModelCopy(refOf(dstMF), policy.path)
 			if err == nil {
 				if err := c.store.SetModelCopySource(mf.ID, storageID, dstNode.ID); err == nil {
 					mf, _ = c.store.ModelFileByID(mf.ID)
@@ -90,20 +95,18 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 			}
 		}
 	}
-	sources, err := c.peerSources(model.ID, dstNode.ID, dstMF.TransferSourceNodeID)
+	sources, err := c.peerSources(model.ID, dstNode.ID, sourceID)
 	if err != nil {
 		return true, nil //nolint:nilerr // An unavailable peer lookup leaves this acquisition pending for subsequent reconciliation.
 	}
-	// Without an explicit source choice a holder of the target's sync groups
-	// may serve the copy, and a failed attempt falls back to a public
-	// download.
-	automatic := dstMF.TransferSourceNodeID == 0
+	// With no selected source, only a member of the target's sync groups
+	// can serve the copy. A takeover keeps the recorded source and rate.
+	automatic := sourceID == 0
 	if automatic {
-		sources = c.syncGroupSources(dstNode, sources)
+		sources = c.syncGroupSources(dstNode, sources, policy.peerOnly)
 	}
 	for _, src := range sources {
-		// A holder that shares no storage-sync network with the target cannot
-		// serve it; the public download below is the way instead.
+		// Skip a holder that shares no storage-sync network with the target.
 		path, err := c.storagePath(src.node, dstNode)
 		if err != nil {
 			continue
@@ -120,7 +123,7 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 			transferID = auth.NewUUID()
 		}
 		copyCtx, cancel := context.WithCancel(ctx)
-		run := &modelSyncRun{transferID: transferID, cancel: cancel, automatic: automatic}
+		run := &modelSyncRun{transferID: transferID, cancel: cancel, automatic: automatic || policy.peerOnly, policy: policy}
 		c.syncs.put(key, run)
 		var beginErr error
 		switch {
@@ -143,7 +146,7 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 				beginErr = errModelSyncOwnerChanged
 			}
 		default:
-			beginErr = c.store.BeginModelSync(refOf(dstMF), src.node.ID, transferID, src.sizeBytes, copyRateLimit(dstMF.RateLimit, src.rateLimitKiB))
+			beginErr = c.store.BeginModelSyncIfUnchanged(dstMF, src.node.ID, transferID, src.sizeBytes, copyRateLimit(dstMF.RateLimit, src.rateLimitKiB))
 		}
 		if beginErr != nil {
 			delete(c.syncs.byKey, key)
@@ -156,14 +159,20 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 		// (a resumed or restarted copy), which the receiver refuses: every
 		// branch asks for the relative path.
 		target := *dstMF
-		target.Path = peerSyncTargetPath(dstMF.Path, relModelPath(model))
+		target.Path = policy.path
 		c.log.Info("starting peer model sync", "model", model.ID, "src", src.node.UUID, "dst", dstNode.UUID, "transfer", transferID)
 		go c.runModelSync(copyCtx, key, run, src, dstNode, &target, path)
 		return true, nil
 	}
-	if dstMF.TransferSourceNodeID != 0 {
+	if sourceID != 0 {
 		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), dstMF.TransferID, "selected source node is offline, no longer has a complete model, or shares no storage-sync network with this node", messages.ErrorPeerSourceUnavailable)
 		return true, nil
+	}
+	if policy.peerOnly {
+		if retry {
+			return true, nil // Still absent. Do not trigger a new pass by rewriting the same verdict.
+		}
+		return true, c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), dstMF.TransferID, "no online peer holds this local model rank", messages.ErrorPeerNoSource)
 	}
 	return c.fallbackModelDownload(model, dstNode, dstMF)
 }
@@ -171,14 +180,14 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 // syncGroupSources keeps the holders the target may copy from automatically:
 // nodes it shares a sync group with, whose pair has not failed recently, in
 // the order given, each with the groups' rate cap.
-func (c *Controller) syncGroupSources(target *store.Node, sources []peerSource) []peerSource {
+func (c *Controller) syncGroupSources(target *store.Node, sources []peerSource, peerOnly bool) []peerSource {
 	if len(sources) == 0 {
 		return nil
 	}
 	now := c.now()
 	nodes := make([]store.Node, 0, len(sources))
 	for _, src := range sources {
-		if c.peerCool.cooling(src.node.ID, target.ID, now) {
+		if c.peerCool.coolingFor(src.node.ID, target.ID, now, peerOnly) {
 			continue
 		}
 		nodes = append(nodes, *src.node)
@@ -396,14 +405,18 @@ func (c *Controller) probeModelSync(ctx context.Context, st *store.Store, nets N
 	}
 	dst, err := st.ModelFileByModelNode(model.ID, target.ID)
 	if err != nil && errors.Is(err, store.ErrNotFound) {
-		dst = &store.ModelFile{Path: relModelPath(model)}
+		dst = &store.ModelFile{}
 	} else if err != nil {
 		return err
 	}
 	// The path the receiver is asked for is the one a real sync would use: a
 	// row left by an earlier registration can hold an absolute path, which the
 	// receiver refuses.
-	dst.Path = peerSyncTargetPath(dst.Path, relModelPath(model))
+	policy, err := modelCopyPolicy(st, model, dst.Path)
+	if err != nil {
+		return err
+	}
+	dst.Path = policy.path
 	path, err := c.storagePathOn(nets, source, target)
 	if err != nil {
 		return err
@@ -450,9 +463,9 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		message := boundedModelSyncError(err)
 		c.log.Warn("peer model sync failed", modelSyncDiagnosticAttrs(key, run, src, dstNode, path, err)...)
 		if run.automatic {
-			c.peerCool.cool(src.node.ID, dstNode.ID, c.now())
+			c.peerCool.coolFor(src.node.ID, dstNode.ID, c.now(), run.policy.retryDelay(messages.PeerTransferFailureCode(err)))
 		}
-		if run.automatic && c.automaticSyncFallback(dstNode, dstMF, run.transferID) {
+		if run.automatic && !run.policy.peerOnly && c.automaticSyncFallback(dstNode, dstMF, run.transferID) {
 			return
 		}
 		// The code is the copy's outcome when it carries one (a source whose
@@ -469,11 +482,13 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		// What the receiver does is unknown here: it may still be receiving
 		// from a sender whose coordinator is gone, or wait for one that will
 		// never come. Its bytes tell (expireModelSyncConfirmation).
-		run.adopted = true
 		c.log.Info("model sync already active on target", "model_file", key, "transfer", result.TransferID)
 	} else {
 		c.log.Info("peer model sync peer-confirmed", "model_file", key, "transfer", run.transferID, "bytes", result.Bytes, "sha256", result.SHA256, "transport", result.Transport)
 		_ = c.hub.SyncNode(dstNode.UUID)
+		// The sender finished. Only the run's identity is needed while the
+		// confirmation timer waits for the target. An adopted copy is still live.
+		run.cancel()
 	}
 	retainUntilTargetStatus = true
 	c.armModelSyncConfirmation(key, run, dstMF, src, dstNode, path, -1)

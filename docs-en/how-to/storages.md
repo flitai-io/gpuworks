@@ -114,8 +114,12 @@ flowchart TB
     S2 -->|Yes| UseNFS["Read directly from NFS"]
     S2 -->|No| S3{"Present on NFS with local cache?"}
     S3 -->|Yes| CacheCopy["Copy into node local cache, then load"]
-    S3 -->|No| Acquire["Acquire: sync within group -> fallback to pull settings"]
-    Acquire --> SaveTo["Save to chosen storage (fallback to default local storage)"]
+    S3 -->|No| Acquire["Try copying from a node in the sync group"]
+    Acquire -->|Success| SaveTo["Save to chosen storage (fallback to default local storage)"]
+    Acquire -->|No eligible peer or copy failed| Source{"Download source available?"}
+    Source -->|Yes| Download["Download using pull settings"]
+    Download --> SaveTo
+    Source -->|No| Check["Check source node, sync group, and transfer outcome"]
 ```
 
 > [!NOTE]
@@ -124,7 +128,9 @@ flowchart TB
 - If the node already has the files on its own disk, either in local storage or in an existing NFS local cache, it uses them.
 - Otherwise, if the files are on NFS mounted by the node, it reads them directly.
 - Otherwise, if the files are in NFS with local cache storage, it first copies them to this node's cache.
-- Only when none of these are available does it acquire files, first by copying within the sync group, then by downloading if that fails. It saves them to the storage selected during deployment if that storage applies to this node; otherwise, it uses the default storage, then another enabled local storage. When the deployment selected no **Save to** and a shared storage the node can read is being written with this model by a write this deployment started, the node waits for that copy and reads it instead of fetching another; a write someone else started is not waited for.
+- If none of these copies are available, the node tries to copy from another node in its sync group. A model with an available download source can also be downloaded using the pull settings. The node saves files to the storage selected during deployment if it applies to that node. Otherwise, it uses the default storage, then another enabled local storage. When the deployment selected no **Save to** and a shared storage the node can read is being written with this model by a write this deployment started, the node waits for that copy and reads it instead of fetching another; a write someone else started is not waited for.
+
+When deploying from a complete local DSW directory, each target node can obtain a missing shard only by copying it from a peer in the same sync group to node-local storage. The platform manages source selection, [retries, and cooldown](peer-sync-models.md#重试与恢复). These shards have no public download source.
 
 The platform does not automatically download into NFS. If you select an NFS storage under **Save to** during deployment but it does not contain the model (because a download failed or the model was deleted), the replica stops and explains why.
 It does not switch to downloading a separate copy on each node.
@@ -207,7 +213,7 @@ Retirement recovery may require a decision about a node cache first. After resol
 - HTTP 409 `CACHE_REMOVAL_NOT_STARTED` means eviction of this copy has not started. You may keep the copy and leave recovery pending. To continue, match the node, file ID and path in the model files list and explicitly confirm deletion of that copy.
 - HTTP 409 `RETIRED_CACHE_UNVERIFIED` identifies a cache on the fenced writer. On the original cache disk, verify that both `params.path` and the returned `params.staged_path` (if present) are absent, or establish that the media containing them has been destroyed. Retain evidence of this check. Leave the registration pending if the outcome is unknown. Once verified, append `cache_disposition=verified_absent`, `cache_file_id=<params.file_id>`, `cache_path=<params.path>`, `cache_removal_id=<params.cache_removal_id>` and `cache_evidence=<verification record ID>` to the retirement request. URL-encode the values and send `cache_removal_id=` for an empty cache operation ID. A suspended copy may retain resumable partial files in the target directory. Include them in the verification and echo the suspended copy record ID in `cache_removal_id`. The server stores the operator, disposition and evidence reference in `retired_cache_dispositions` in the same transaction that releases the cache registration. The share is verified separately. If that check fails, retry with just the original writer and shared removal ID.
 
-**Permanent retirement during removal of a single node copy**. If removal of a local copy or single NFS cache started before the node went offline, retrying the node copy DELETE returns `RETIRED_CACHE_UNVERIFIED` with the operation ID, original path and staged path. Fence the node at the infrastructure layer. Verify the original media for the original copy and staged data as described above, then call `DELETE /api/v1/models/{id}/nodes/{uuid}?storage_id={storage_id}&retired_node={uuid}` with the same `cache_*` parameters. This request acknowledges one copy and preserves the shared file and copies on other nodes.
+**Permanent retirement during removal of a single node copy**. If removal of a local copy or single NFS cache started before the node went offline, retrying the node copy DELETE returns `RETIRED_CACHE_UNVERIFIED` with the operation ID, original path and staged path. Fence the node at the infrastructure layer. Verify the original media for the original copy and staged data as described above, then call `DELETE /api/v1/models/{id}/nodes/{uuid}?storage_id={storage_id}&retired_node={uuid}` with all five `cache_*` parameters above. Retirement recovery checks `cache_file_id` and `cache_path`. It does not require the ordinary deletion parameters `file_id` and `expected_path`. Omit `verify_removal_id`. For a peer copy of a local DSW shard, use the storage file row's `model_id` as `{id}` and specify `storage_id` even if there is only one storage. This operation cannot remove the read-only subdirectory on the source node. The request acknowledges one copy and preserves the shared file and copies on other nodes.
 
 If the original directory was replaced before the removal request arrived, the agent reports that the path changed and preserves the data. Verify the paths and restore the confirmed directory before retrying the same operation.
 
@@ -286,7 +292,7 @@ Images are not stored in storage; they reside in each node's container runtime. 
 - **A record without its files**: when a model copy on a node's own disk (local storage, node cache) is deleted by hand or lost in a reinstall, the platform's record still says "cached".
   When a start fails with `MODEL_PATH_MISSING`, the platform takes back the record this instance read on that node, and the model is acquired again under the deployment's source rules before the next start;
   that one failure counts toward the retry limit as usual. When a node reconnects, the agent also checks the copies it received from other nodes and reports a directory that is gone; the platform takes that record back too.
-  A record of a manually registered path is not deleted; it becomes "absent". A shared storage's record is not taken back because one node cannot see it; the storage rescan decides that.
+  Manually registered paths and source directories with linked shards keep their records and become "absent". A shared storage's record is not taken back because one node cannot see it; the storage rescan decides that.
 - **The node model root directory** is now part of local storage. To switch disks, change the local storage path or add new local storage; it is no longer configured separately on the node.
 
 <!-- translation-source-sha256: 5d0caa01b97e60257c24755096757c7dc7c9ba64572f7a0945fa344e22cb4432 # Use Storage: Local Directories, NFS, and NFS With Local Cache -->
@@ -297,7 +303,7 @@ Images are not stored in storage; they reside in each node's container runtime. 
 
 <!-- translation-source-sha256: 977add398ca084daf986755f6abec141d30a0cdcbc33946240c560e6ef802189 ### Recognized Formats, Task Types, and Import Boundaries -->
 
-<!-- translation-source-sha256: 336ba1bbecbd672919c3f36d753dfffc35db6d78d0a9e496e5a249b30b368b17 ## Select Storage for a Deployment -->
+<!-- translation-source-sha256: fda15c495743395ea7e62bb7daeb96b1c27090cb6cdca08c6bc96c634c7455ed ## Select Storage for a Deployment -->
 
 <!-- translation-source-sha256: 12bb1058baa0d3c059106e6ff88c482bad9028731c48b69c84468659d3a0ee3a ## Cache Preparation Progress and Recovery -->
 
@@ -307,7 +313,7 @@ Images are not stored in storage; they reside in each node's container runtime. 
 
 <!-- translation-source-sha256: 623e8a75be70bed0d5395b9ea522d403d4af276f1b06268b4d79a49668ec57f6 ### Check Cleanup Results and Clear Caches -->
 
-<!-- translation-source-sha256: c466da6f297b1f3c8c601e5a2c3f7a07392c8dbf29ba23ac9a9ab4578f9d6157 ### Handle Blocked Cleanup and Pending Deletion Confirmation -->
+<!-- translation-source-sha256: 9021c09d56af2ca7f621329150e8228c358bb31281ee1258df65545f47db2ea5 ### Handle Blocked Cleanup and Pending Deletion Confirmation -->
 
 <!-- translation-source-sha256: aa036bbcf4a4d1dd93dc3ea4bd6ea917ced3d932796d67410f256a41af72b0d8 ## Switch Between NFS and NFS with Local Cache -->
 
@@ -317,6 +323,6 @@ Images are not stored in storage; they reside in each node's container runtime. 
 
 <!-- translation-source-sha256: 5cc3b267c055b2cd86821fe0651951bff9386c5f779252a9ab45e69d652cb282 ## Disable Storage -->
 
-<!-- translation-source-sha256: ee78fee4359e13da5d6b11a8caeaf02bfd99f4d8a9661235a3f8d9e0e595b619 ## Notes -->
+<!-- translation-source-sha256: 6b21879bedb90b499c3a49146c1074dd93cbf263675e3d4f238c7bd30a33a823 ## Notes -->
 
-<!-- translation-localized-code-block: 39d5e288875ea718d628fa4bd5b7d2fc5c40532b87271fe9e7cd4213578d9066 5ba8e384307c7239dded8e8592d50f8d75055c6d99298e8fb1533abc64d558b5 -->
+<!-- translation-localized-code-block: 27ccc628447b09ed22b165a5ad0cf8bfcbe6dc03f10a53f70be32ae3bfac9579 41202303a38197a97d79228d42d25bb24a1aaa52845ab86cc5a37b686245dbfa -->

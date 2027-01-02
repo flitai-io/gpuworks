@@ -29,6 +29,7 @@ func newSourceIDFixture(t *testing.T) *sourceIDFixture {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(func() { _ = st.Close() })
 	signer, _ := auth.NewTokenSigner(t.Name(), time.Hour)
 	token, _ := managementSessionTestToken(t, st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
 	return &sourceIDFixture{t: t, st: st, router: Router(Deps{Store: st, AuthSigner: signer}), token: token}

@@ -121,6 +121,12 @@ func (s *Service) evaluateWeightFacts(model *store.Model, selection templateSele
 	}
 	var err error
 	weightFacts.Present, weightFacts.Targets, err = s.storageFacts(model, profileNode)
+	// A provisional rank borrows the root's locations, not its total size.
+	if selection.localRanks.isPending(model) {
+		for i := range weightFacts.Present {
+			weightFacts.Present[i].SizeBytes = model.WeightBytes
+		}
+	}
 	return weightFacts, err
 }
 
@@ -219,16 +225,26 @@ func (r *evaluateState) resolveAcquisition() bool {
 		r.writeFieldErrors()
 		return false
 	}
+	if r.errs.add("model_id", r.s.checkLocalRankSaveTo(r.selection, r.req.ModelSource)) {
+		r.writeFieldErrors()
+		return false
+	}
+	rules := store.SourceRules{Pinned: store.StoragePins(r.req.NodeRequirements), SaveTo: r.s.previewSaveToStorageID(r.req.ModelSource, r.model, r.profileNode)}
+	weights, err := r.s.weightTargets(r.selection, r.model, r.rankNodes, r.rankNodes)
+	if r.errs.add("model_id", err) {
+		r.writeFieldErrors()
+		return false
+	}
 	if r.resp.Acquisition != nil {
 		if pinned := pinnedNodeUUIDs(r.req); len(pinned) > 0 {
 			known := map[string]*bool{}
 			if r.profileNode != nil {
 				known[r.profileNode.UUID] = r.resp.Acquisition.Image.Cached
 			}
-			r.resp.Acquisition.Nodes = r.s.evaluateNodeAcquisition(r.ctx, pinned, r.resp.Image, templateImageSources(r.selection, r.resp.Image), r.model, store.SourceRules{Pinned: store.StoragePins(r.req.NodeRequirements), SaveTo: r.s.previewSaveToStorageID(r.req.ModelSource, r.model, r.profileNode)}, known)
+			r.resp.Acquisition.Nodes = r.s.evaluateNodeAcquisition(r.ctx, pinned, r.resp.Image, templateImageSources(r.selection, r.resp.Image), weights, rules, known)
 		}
 	}
-	r.resp.Diagnostics, err = r.s.inspectWeights(r.ctx, r.selection, r.model, store.SourceRules{Pinned: store.StoragePins(r.req.NodeRequirements), SaveTo: r.s.previewSaveToStorageID(r.req.ModelSource, r.model, r.profileNode)}, r.rankNodes)
+	r.resp.Diagnostics, err = r.s.inspectWeights(r.ctx, weights, rules)
 	if r.errs.add("model_id", err) {
 		r.writeFieldErrors()
 		return false

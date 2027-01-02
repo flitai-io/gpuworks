@@ -67,6 +67,13 @@ func (s *Store) UpsertModelFile(mf *ModelFile) (*ModelFile, error) {
 			if err := sharedModelPathConflict(tx, ref, path); err != nil {
 				return err
 			}
+			size := mf.SizeBytes
+			if size == 0 {
+				size = existing.SizeBytes
+			}
+			if err := s.replaceLocalRankSource(tx, &existing, path, size); err != nil {
+				return err
+			}
 			mf.ID = existing.ID
 			res := tx.Model(&existing).Where("state <> ?", proto.MFDeleting).Updates(mf)
 			if res.Error != nil {
@@ -156,7 +163,7 @@ func (s *Store) ModelFilesForNode(nodeID uint) ([]ModelFile, error) {
 // ModelFilesInStorage lists a storage's rows.
 func (s *Store) ModelFilesInStorage(storageID uint) ([]ModelFile, error) {
 	var mfs []ModelFile
-	err := s.db.Where("storage_id = ?", storageID).Order("id asc").Find(&mfs).Error
+	err := s.db.Where("storage_id = ?", storageID).Where("NOT " + borrowedRankFile).Order("id asc").Find(&mfs).Error
 	return mfs, err
 }
 
@@ -259,6 +266,10 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 		return err
 	}
 	defer release()
+	return s.applyModelFileStatus(nodeID, current, st)
+}
+
+func (s *Store) applyModelFileStatus(nodeID uint, current *ModelFile, st proto.ModelFileStatus) error {
 	if current.NodeID != nodeID && !(current.NodeID == 0 && current.WriterNodeID == nodeID) {
 		return errors.New("model file is not on the reporting node")
 	}
@@ -271,16 +282,22 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 	if st.TransferID == "" && current.State == proto.MFSyncing {
 		return nil
 	}
-	if current.State == proto.MFAbsent && current.Acquisition == proto.ModelAcquireCopy {
-		return nil // withdrawn intent, including a legacy report without an ID
-	}
 	// An owned wait/cancel must not be undone by the retired receiver's stop
 	// report. A verified target completion remains authoritative.
 	if (current.TransferErrorCode == "PEER_RELAY_BUSY" || current.TransferErrorCode == "PEER_TRANSFER_CANCELED") && !proto.ModelFileStateReady(st.State) {
 		return nil
 	}
-	if modelSourceAccountStands(current, st) {
-		return nil
+	if current.Acquisition == proto.ModelAcquireRegistered ||
+		(current.NodeID != 0 && (current.Ready() || current.State == proto.MFAbsent) && proto.ModelFileStateReady(st.State)) {
+		if handled, err := s.reportLocalRankSource(current, st); err != nil || handled {
+			return err
+		}
+	}
+	if current.State == proto.MFAbsent && current.Acquisition == proto.ModelAcquireCopy {
+		return nil // withdrawn intent, including a legacy report without an ID
+	}
+	if keep, err := s.keepModelSyncVerdict(current, st); err != nil || keep {
+		return err
 	}
 	// A node that looked for a ready copy on its own disk and did not find
 	// it takes the row back; while the row is not ready, the same report is
@@ -356,7 +373,24 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 	if st.Acquisition != "" {
 		updates["acquisition"] = st.Acquisition
 	}
-	res := s.db.Model(&ModelFile{}).Where("id = ? AND state = ? AND COALESCE(transfer_id, '') = ? AND transfer_error_code = ?", current.ID, current.State, current.TransferID, current.TransferErrorCode).Updates(updates)
+	res := sameModelTransfer(s.db.Model(&ModelFile{}), current).Updates(updates)
+	if res.Error == nil && res.RowsAffected == 0 && current.State == proto.MFSyncing &&
+		current.Acquisition == proto.ModelAcquirePeer && (st.State == proto.MFFailed || st.State == proto.MFPresent) {
+		// If the source ended between this target's read and write, apply
+		// the same rules as a report that arrived after it. Only a change
+		// from syncing to download_required can take this path, once.
+		root, err := s.LocalRankRootID(current.ModelID)
+		if err != nil || root == 0 {
+			return err
+		}
+		fresh, err := s.ModelFileByID(current.ID)
+		if err != nil {
+			return err
+		}
+		if fresh.State == proto.MFDownloadRequired && fresh.TransferID == st.TransferID {
+			return s.applyModelFileStatus(nodeID, fresh, st)
+		}
+	}
 	if res.Error == nil && res.RowsAffected > 0 {
 		// A four-times-a-second download tick moves byte counters and nothing
 		// else. Marking it as progress is what stops every such tick from
@@ -372,12 +406,30 @@ func (s *Store) UpdateModelFileStatus(nodeID uint, st proto.ModelFileStatus) err
 	return res.Error
 }
 
+func sameModelTransfer(db *gorm.DB, mf *ModelFile) *gorm.DB {
+	return db.Where("id = ? AND state = ? AND COALESCE(transfer_id, '') = ? AND transfer_error_code = ?",
+		mf.ID, mf.State, mf.TransferID, mf.TransferErrorCode)
+}
+
 // BeginModelSync marks a row as receiving a peer transfer.
 func (s *Store) BeginModelSync(ref FileRef, sourceNodeID uint, transferID string, expectedBytes int64, rate ...int) error {
+	return s.beginModelSync(ref, nil, sourceNodeID, transferID, expectedBytes, rate...)
+}
+
+// BeginModelSyncIfUnchanged claims the exact file and attempt the caller
+// selected. ErrStateChanged means a newer verdict, another attempt or a
+// protected source won. Only a successful claim permits starting the RPC.
+func (s *Store) BeginModelSyncIfUnchanged(mf *ModelFile, sourceNodeID uint, transferID string, expectedBytes int64, rate ...int) error {
+	if mf == nil {
+		return ErrStateChanged
+	}
+	return s.beginModelSync(modelFileRef(mf), mf, sourceNodeID, transferID, expectedBytes, rate...)
+}
+
+func (s *Store) beginModelSync(ref FileRef, mf *ModelFile, sourceNodeID uint, transferID string, expectedBytes int64, rate ...int) error {
 	if transferID == "" {
 		return errors.New("model sync transfer id is required")
 	}
-	ref = s.resolveRef(ref)
 	updates := map[string]any{
 		"state": proto.MFSyncing, "acquisition": proto.ModelAcquirePeer,
 		"transfer_id": transferID, "transfer_source_node_id": sourceNodeID,
@@ -392,7 +444,30 @@ func (s *Store) BeginModelSync(ref FileRef, sourceNodeID uint, transferID string
 	if expectedBytes > 0 {
 		updates["size_bytes"] = expectedBytes
 	}
-	return s.updateRef(ref, updates, proto.MFSyncing)
+	if mf == nil {
+		current, err := s.ModelFileAt(ref)
+		if errors.Is(err, ErrNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		mf = current
+	}
+	if mf.State == proto.MFDeleting {
+		return ErrCacheDeletionPending
+	}
+	res := sameModelTransfer(writableModelFiles(s.db.Model(&ModelFile{})), mf).
+		Where("COALESCE(acquisition, '') = ? AND COALESCE(transfer_source_node_id, 0) = ?", mf.Acquisition, mf.TransferSourceNodeID).
+		Updates(updates)
+	if res.Error != nil {
+		return res.Error
+	}
+	if res.RowsAffected == 0 {
+		return ErrStateChanged
+	}
+	s.publishModelFile(mf.ID, proto.MFSyncing)
+	return nil
 }
 
 // transferReset is the set of columns every Prepare* below rewrites when it
@@ -411,27 +486,10 @@ func transferReset(path, state, acquisition string, extra map[string]any) map[st
 	return updates
 }
 
-func (s *Store) updateRef(ref FileRef, updates map[string]any, reason string) error {
-	var mf ModelFile
-	if err := refQuery(s.db, ref).First(&mf).Error; errors.Is(err, gorm.ErrRecordNotFound) {
-		return nil
-	} else if err != nil {
-		return err
-	}
-	if mf.State == proto.MFDeleting {
-		return ErrCacheDeletionPending
-	}
-	res := s.db.Model(&ModelFile{}).Where("id = ? AND state <> ?", mf.ID, proto.MFDeleting).Updates(updates)
-	if res.Error == nil && res.RowsAffected > 0 {
-		s.publishModelFile(mf.ID, reason)
-	}
-	return res.Error
-}
-
 // SetModelSyncSource records the user-selected peer for the next sync.
 func (s *Store) SetModelSyncSource(ref FileRef, sourceNodeID uint) error {
 	ref = s.resolveRef(ref)
-	return refQuery(s.db.Model(&ModelFile{}), ref).
+	return writableModelFiles(refQuery(s.db.Model(&ModelFile{}), ref)).
 		Updates(map[string]any{"transfer_source_node_id": sourceNodeID, "acquisition": proto.ModelAcquirePeer}).Error
 }
 
@@ -441,7 +499,8 @@ func (s *Store) SetModelSyncRate(ref FileRef, rateLimitKiB int) error {
 		return errors.New("model sync rate limit must be non-negative")
 	}
 	ref = s.resolveRef(ref)
-	return refQuery(s.db.Model(&ModelFile{}), ref).Updates(map[string]any{"rate_limit": rateLimitKiB, "acquisition": proto.ModelAcquirePeer}).Error
+	return writableModelFiles(refQuery(s.db.Model(&ModelFile{}), ref)).
+		Updates(map[string]any{"rate_limit": rateLimitKiB, "acquisition": proto.ModelAcquirePeer}).Error
 }
 
 // SetModelFileWriter picks the node that writes a shared row.
@@ -463,11 +522,24 @@ func (s *Store) TouchModelFile(id uint, at time.Time) error {
 
 // DeleteModelFileRow removes one row without touching disk.
 func (s *Store) DeleteModelFileRow(id uint) error {
-	res := s.db.Where("state <> ?", proto.MFDeleting).Delete(&ModelFile{}, id)
-	if res.Error == nil && res.RowsAffected > 0 {
+	var deleted bool
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		var err error
+		deleted, err = s.deleteModelFileRowTx(tx, id)
+		return err
+	})
+	if err == nil && deleted {
 		s.publishModelFile(id, "deleted")
 	}
-	return res.Error
+	return err
+}
+
+func (s *Store) deleteModelFileRowTx(tx *gorm.DB, id uint) (bool, error) {
+	if err := s.detachLocalRankSource(tx, id); err != nil {
+		return false, err
+	}
+	res := tx.Where("state <> ?", proto.MFDeleting).Delete(&ModelFile{}, id)
+	return res.RowsAffected > 0, res.Error
 }
 
 // SetModelFileState sets a row's state and message, e.g. a shared row a
@@ -483,7 +555,7 @@ func (s *Store) SetModelFileState(id uint, state, message string) error {
 // SetModelCopySource records where a copy reads from: a storage, and for a
 // local source storage the node holding the files.
 func (s *Store) SetModelCopySource(id, sourceStorageID, sourceNodeID uint) error {
-	return s.db.Model(&ModelFile{}).Where("id = ?", id).Updates(map[string]any{
+	return writableModelFiles(s.db.Model(&ModelFile{})).Where("id = ?", id).Updates(map[string]any{
 		"transfer_source_storage_id": sourceStorageID, "transfer_source_node_id": sourceNodeID,
 		"acquisition": proto.ModelAcquireCopy,
 	}).Error

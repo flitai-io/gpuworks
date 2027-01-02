@@ -2,13 +2,17 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -71,7 +75,6 @@ func TestWeightSourceProbeAnswersWhetherTheSourceServesTheRepository(t *testing.
 		if len(reads.calls) != 1 {
 			t.Errorf("%s: %d reads of the source, want one", name, len(reads.calls))
 		}
-		_ = f.st.Close()
 	}
 }
 
@@ -154,5 +157,77 @@ func TestWeightSourceProbeRefusals(t *testing.T) {
 	}
 	if len(reads.calls) != 0 {
 		t.Fatalf("%d reads of a source by refused requests", len(reads.calls))
+	}
+}
+
+// The two public hubs use different resolve paths (modelmeta/modelmeta_test.go).
+// Only rank zero's index carries facts, as in TestFetchSubfolderReadsItsOwnShardIndex.
+func TestWeightSourceProbeRankedRegistration(t *testing.T) {
+	const sources = `[{"provider":"huggingface","repo_id":"acme/quants","revision":"main","subfolder":"rank${NODE_RANK}"},{"provider":"modelscope","repo_id":"acme/quants","revision":"main","subfolder":"weights/rank${GPUWORKS_NODE_RANK}"}]`
+	for _, tc := range []struct {
+		provider, pattern, folder, revision, index string
+	}{
+		{"huggingface", "rank${NODE_RANK}", "rank0", "main", "/acme/quants/resolve/main/rank0/model.safetensors.index.json"},
+		{"modelscope", "weights/rank${GPUWORKS_NODE_RANK}", "weights/rank0", "master", "/models/acme/quants/resolve/master/weights/rank0/model.safetensors.index.json"},
+	} {
+		t.Run(tc.provider, func(t *testing.T) {
+			var requests, indexes atomic.Int32
+			hub := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				requests.Add(1)
+				if r.URL.Path != tc.index {
+					http.NotFound(w, r)
+					return
+				}
+				indexes.Add(1)
+				_, _ = w.Write([]byte(`{"metadata":{"total_size":4242}}`))
+			}))
+			t.Cleanup(hub.Close)
+			f := newSourceIDFixture(t)
+			rig := newTokenRigOn(t, f.st, func(d *Deps) { d.FetchModelMeta = fetchFrom(hub) })
+			template := weightModelsTemplate(t, f, sources)
+			choices := f.get(weightModelsPath(template), true)
+			var listed dto.TemplateWeightModels
+			if choices.Code != http.StatusOK || json.Unmarshal(choices.Body.Bytes(), &listed) != nil || len(listed.Models) != 0 || len(listed.Sources) != 2 {
+				t.Fatalf("choices: %d %s", choices.Code, choices.Body)
+			}
+			var chosen dto.TemplateWeightMatch
+			for _, source := range listed.Sources {
+				if source.Provider == tc.provider {
+					chosen = source
+				}
+			}
+			if chosen.Subfolder != tc.pattern || chosen.Revision != "main" || chosen.RepoID != "acme/quants" {
+				t.Fatalf("source declaration: %+v", chosen)
+			}
+			query := map[string]string{"provider": tc.provider, "repo_id": "acme/quants", "revision": "main", "subfolder": tc.folder}
+			probe := func() *httptest.ResponseRecorder {
+				return rig.do(rig.session, http.MethodGet, probePath(template, query), "")
+			}
+			if rec := probe(); rec.Code != http.StatusBadRequest || !strings.Contains(rec.Body.String(), "WEIGHT_SOURCE_NOT_DECLARED") || requests.Load() != 0 {
+				t.Fatalf("concrete path passed declaration check: %d %s, requests=%d", rec.Code, rec.Body, requests.Load())
+			}
+			query["subfolder"] = chosen.Subfolder
+			var answer dto.WeightSourceProbe
+			if rec := probe(); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &answer) != nil || !answer.Proceed || answer.Present || indexes.Load() != 1 {
+				t.Fatalf("probe = %d %s, index reads=%d", rec.Code, rec.Body, indexes.Load())
+			}
+			body := fmt.Sprintf(`{"source":%q,"source_id":%q,"revision":%q,"artifact_subfolder":%q}`, chosen.Provider, chosen.RepoID, chosen.Revision, chosen.Subfolder)
+			rec := rig.do(rig.session, http.MethodPost, "/api/v1/models/quick-register", body)
+			var model dto.Model
+			if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &model) != nil || model.ID == 0 ||
+				model.ArtifactSubfolder != tc.folder || model.Source != tc.provider || model.Revision != tc.revision {
+				t.Fatalf("registration = %d %s", rec.Code, rec.Body)
+			}
+			waitModelWeight(t, f.st, model.ID, 4242)
+			node, err := f.st.RegisterNode("weights-node", store.HashToken("weights-token"), "weights-node")
+			if err != nil {
+				t.Fatal(err)
+			}
+			f.file(store.ModelFile{ModelID: model.ID, NodeID: node.ID, Path: "/models/" + tc.folder, State: proto.MFPresent})
+			before := requests.Load()
+			if rec := probe(); rec.Code != http.StatusOK || strings.TrimSpace(rec.Body.String()) != `{"proceed":true,"present":true}` || requests.Load() != before {
+				t.Fatalf("probe of ready artifact = %d %s, extra requests=%d", rec.Code, rec.Body, requests.Load()-before)
+			}
+		})
 	}
 }

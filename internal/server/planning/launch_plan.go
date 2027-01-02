@@ -406,7 +406,8 @@ func previewRequestedFeatures(req LaunchRequest) (*proto.RequestedFeatures, erro
 	}
 	resolved, err := deploy.ResolveLaunch(deploy.ResolveLaunchInput{
 		Engine: engine, Params: params, Image: req.Source.Image, ContainerOverrides: req.Source.Overrides,
-		ComponentModelMount: componentModelMount(req), Entrypoint: req.Selection.Entrypoint,
+		ComponentModelMount: componentModelMount(req),
+		LocalRankDirectory:  req.Selection.LocalRankDirectory(req.Topology.NodeRank), Entrypoint: req.Selection.Entrypoint,
 		PreStartArgv: req.Selection.PreStartArgv, PreStartScript: req.Selection.PreStartScript,
 		RuntimeAssets: req.Selection.RuntimeAssets, ComponentMounts: req.ComponentMounts, ModelPaths: req.ModelPaths,
 		TemplateShmBytes: req.Selection.ShmBytes, TemplateMemlockUnlimited: req.Selection.MemlockUnlimited, TemplateDockerArgs: req.Selection.DockerArgs, TemplateDockerBridge: req.Selection.DockerBridge(),
@@ -438,7 +439,7 @@ func launchInput(st LaunchPlanReader, req LaunchRequest) (Input, error) {
 	}
 	parallel := req.Placement.Parallelism(req.Topology.NNodes)
 	parallel.DP = dp
-	weightModel, weightRanks := rankWeightModel(req.Selection, req.Model, req.Topology.NodeRank)
+	weightModel, weight := rankWeightModel(req.Selection, req.Model, req.Topology.NodeRank)
 	var kvDiskMinKernel string
 	if features != nil && features.KVDiskTier {
 		kvDiskMinKernel = req.ImageKV.DiskMinKernel
@@ -456,9 +457,9 @@ func launchInput(st LaunchPlanReader, req LaunchRequest) (Input, error) {
 	return Input{
 		KVDiskMinKernel: kvDiskMinKernel,
 		Model:           req.Model, Node: req.Node, Engine: req.Engine, Quick: req.Quick,
-		WeightModel: weightModel, WeightRanks: weightRanks,
+		WeightModel: weightModel, WeightRanks: len(req.Selection.RankWeights), weight: weight,
 		SpecWeightBytes:         req.Selection.WeightBytes,
-		RuntimeWeightBytes:      req.Selection.RuntimeWeightBytes,
+		RuntimeWeightBytes:      rankRuntimeWeightBytes(req.Selection),
 		ComponentWeightBytes:    componentWeightBytes,
 		ComponentArtifacts:      componentArtifacts,
 		KVBytesPerToken:         catalogKVBytesPerTokenForSelection(st, req.Selection.TemplateID, req.Selection.ModelID, req.Model, req.Engine),

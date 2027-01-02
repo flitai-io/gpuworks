@@ -41,45 +41,15 @@ func ModelSourceIDEditable(m *Model) bool {
 var modelTransferStates = []string{proto.MFPending, proto.MFDownloading, proto.MFSyncing, proto.MFDeleting}
 
 // SetModelSourceID renames a local or URL model's source id. Paths already
-// recorded on its files are kept; later copies derive theirs from the new id.
+// recorded on its files are kept. This also invalidates derived models
+// and their cache records. It never requests deletion of files on a node.
 // changed is false when the id was already the requested one.
 func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, changed bool, err error) {
-	sourceID = strings.Trim(strings.TrimSpace(sourceID), "/")
 	err = s.db.Transaction(func(tx *gorm.DB) error {
 		var current Model
-		if err := tx.First(&current, id).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrNotFound
-			}
-			return err
-		}
-		if !ModelSourceIDEditable(&current) {
-			return ErrModelSourceIDFixed
-		}
-		if current.SourceID == sourceID {
-			return nil
-		}
-		var taken Model
-		err := modelIdentityQuery(tx, &Model{Source: current.Source, SourceID: sourceID, Revision: current.Revision, ArtifactSubfolder: current.ArtifactSubfolder}).
-			Where("id <> ?", id).Select("id").First(&taken).Error
-		if err == nil {
-			return &ModelSourceIDTakenError{ModelID: taken.ID}
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		var active int64
-		if err := tx.Model(&ModelFile{}).Where("model_id = ? AND state IN ?", id, modelTransferStates).Count(&active).Error; err != nil {
-			return err
-		}
-		if active > 0 {
-			return ErrModelTransferActive
-		}
-		if err := tx.Model(&Model{}).Where("id = ?", id).Update("source_id", sourceID).Error; err != nil {
-			return err
-		}
-		changed = true
-		return nil
+		var updateErr error
+		changed, updateErr = s.setModelSourceIDTx(tx, id, sourceID, &current)
+		return updateErr
 	})
 	if err != nil {
 		return nil, false, err
@@ -89,6 +59,46 @@ func (s *Store) SetModelSourceID(id uint, sourceID string) (model *Model, change
 	}
 	model, err = s.GetModel(id)
 	return model, changed, err
+}
+
+// setModelSourceIDTx leaves the existing registration in current for a no-op.
+func (s *Store) setModelSourceIDTx(tx *gorm.DB, id uint, sourceID string, current *Model) (bool, error) {
+	sourceID = strings.Trim(strings.TrimSpace(sourceID), "/")
+	if err := visibleModels(tx).First(current, id).Error; err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return false, ErrNotFound
+		}
+		return false, err
+	}
+	if !ModelSourceIDEditable(current) {
+		return false, ErrModelSourceIDFixed
+	}
+	if current.SourceID == sourceID {
+		return false, nil
+	}
+	var taken Model
+	err := modelIdentityQuery(tx, &Model{Source: current.Source, SourceID: sourceID, Revision: current.Revision, ArtifactSubfolder: current.ArtifactSubfolder}).
+		Where("id <> ?", id).Select("id").First(&taken).Error
+	if err == nil {
+		return false, &ModelSourceIDTakenError{ModelID: taken.ID}
+	}
+	if !errors.Is(err, gorm.ErrRecordNotFound) {
+		return false, err
+	}
+	var active int64
+	if err := tx.Model(&ModelFile{}).Where("model_id = ? AND state IN ?", id, modelTransferStates).Count(&active).Error; err != nil {
+		return false, err
+	}
+	if active > 0 {
+		return false, ErrModelTransferActive
+	}
+	if err := s.discardLocalRanks(tx, []uint{id}); err != nil {
+		return false, err
+	}
+	if err := tx.Model(&Model{}).Where("id = ?", id).Update("source_id", sourceID).Error; err != nil {
+		return false, err
+	}
+	return true, nil
 }
 
 // ModelArtifactsBySourceIDs returns the identity of every model registered
@@ -114,7 +124,7 @@ func (s *Store) ModelArtifactsBySourceIDs(sourceIDs ...string) ([]Model, error) 
 // modelArtifactsBySourceIDsQuery reads through idx_model_source_id_lower; the
 // ids must already be case-folded.
 func modelArtifactsBySourceIDsQuery(db *gorm.DB, ids []string) *gorm.DB {
-	return db.Model(&Model{}).Select("id", "source", "source_id", "revision", "artifact_subfolder").
+	return visibleModels(db).Model(&Model{}).Select("id", "source", "source_id", "revision", "artifact_subfolder").
 		Where("lower(source_id) IN ?", ids).Order("id desc")
 }
 

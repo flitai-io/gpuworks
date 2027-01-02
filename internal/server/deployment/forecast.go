@@ -45,11 +45,11 @@ func pinnedNodeUUIDs(req *dto.DeployRequest) []string {
 //
 // known holds image presence the caller already asked a node about, so the
 // same evaluation does not ask the node twice.
-func (s *Service) evaluateNodeAcquisition(ctx context.Context, uuids []string, image string, templateSources []string, model *store.Model, rules store.SourceRules, known map[string]*bool) []dto.AcquisitionNode {
+func (s *Service) evaluateNodeAcquisition(ctx context.Context, uuids []string, image string, templateSources []string, weights []weightTarget, rules store.SourceRules, known map[string]*bool) []dto.AcquisitionNode {
 	out := make([]dto.AcquisitionNode, 0, len(uuids))
 	copies := s.d.Store.ImageCopies(image, templateSources)
 	resolve := s.networks().Resolve
-	for _, uuid := range uuids {
+	for rank, uuid := range uuids {
 		node, err := s.d.Store.NodeByUUID(uuid)
 		if err != nil {
 			continue
@@ -61,8 +61,13 @@ func (s *Service) evaluateNodeAcquisition(ctx context.Context, uuids []string, i
 			fact.ImageCached, fact.ImageCacheReason = s.imageCacheFact(ctx, image, node)
 		}
 		s.forecastImage(&fact, node, image, copies, resolve)
-		if model != nil {
-			s.forecastWeights(&fact, node, model, rules, resolve)
+		// Use the same binding as diagnostics, including on a stored edit.
+		// Missing nodes must not shift the ranks that follow.
+		for _, weight := range weights {
+			if weight.model != nil && (len(weights) == 1 || weight.rank == rank) {
+				s.forecastWeights(&fact, node, weight.model, rules, resolve)
+				break
+			}
 		}
 		out = append(out, fact)
 	}

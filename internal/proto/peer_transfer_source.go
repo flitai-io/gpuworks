@@ -1,5 +1,7 @@
 package proto
 
+import "slices"
+
 // Codes the source of a peer copy (a model or an image copied to another
 // node) gives a send it could not finish because of its own copy, as the code
 // of the refusal its send answers with. The server records them on the
@@ -33,5 +35,11 @@ func IsPeerSourceErrorCode(code string) bool {
 // copy's ending instead; a cause the target knows itself is not replaced. The
 // server gives a report without a code the fallback before it asks.
 func PeerTargetReportYieldsToSource(code string) bool {
-	return code == ErrorPeerReceiveInterrupted || code == ErrorPeerTransferFailed
+	return slices.Contains(peerTargetYieldingCodes, code)
 }
+
+var peerTargetYieldingCodes = []string{ErrorPeerReceiveInterrupted, ErrorPeerTransferFailed}
+
+// PeerTargetYieldingCodes returns the codes PeerTargetReportYieldsToSource
+// accepts, for a query that decides the same.
+func PeerTargetYieldingCodes() []string { return slices.Clone(peerTargetYieldingCodes) }

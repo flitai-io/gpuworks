@@ -3,7 +3,6 @@ package store
 import (
 	"context"
 	"errors"
-	"path/filepath"
 	"strings"
 
 	"gorm.io/gorm"
@@ -61,7 +60,7 @@ func (s *Store) StartLocalModelDownloadsAudited(ctx context.Context, by Audit, m
 			updates := transferReset(item.Path, proto.MFPending, proto.ModelAcquireDownload, map[string]any{
 				"revision": "", "transfer_id": auth.NewUUID(), "download_deployment_id": 0,
 			})
-			mf, err := prepareModelFileTx(tx, item.Ref, item.Path, updates)
+			mf, err := s.prepareModelFileTx(tx, item.Ref, item.Path, updates)
 			if err != nil {
 				return err
 			}
@@ -216,16 +215,11 @@ type ModelPathCompletion struct {
 func (s *Store) RegisterModelPathAudited(ctx context.Context, by Audit, m *Model, ref FileRef, reassignFrom uint, path string, sizeBytes int64, complete ModelPathCompletion) error {
 	ref = s.resolveRef(ref)
 	if reassignFrom != 0 {
-		if reassignFrom == ref.StorageID || !filepath.IsAbs(path) || ref.NodeID == 0 {
-			return ErrStateChanged
+		release, err := s.reserveModelReassignment(ref, reassignFrom, path)
+		if err != nil {
+			return err
 		}
-		for _, sid := range []uint{reassignFrom, ref.StorageID} {
-			release, err := s.modelFiles.acquire(FileRef{ModelID: ref.ModelID, StorageID: sid, NodeID: ref.NodeID}, false)
-			if err != nil {
-				return err
-			}
-			defer release()
-		}
+		defer release()
 	} else {
 		release, err := s.modelFiles.acquire(ref, false)
 		if err != nil {
@@ -234,10 +228,16 @@ func (s *Store) RegisterModelPathAudited(ctx context.Context, by Audit, m *Model
 		defer release()
 	}
 	return s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
+		if m.ID != ref.ModelID {
+			return ErrStateChanged
+		}
+		if err := checkLocalRankRegistration(tx, m); err != nil {
+			return err
+		}
 		var mfID uint
 		var mfState string
 		if reassignFrom != 0 {
-			id, err := reassignRegisteredModelFileTx(tx, ref, reassignFrom, path)
+			id, err := s.reassignRegisteredModelFileTx(tx, ref, reassignFrom, path)
 			if err != nil {
 				return err
 			}
@@ -246,7 +246,7 @@ func (s *Store) RegisterModelPathAudited(ctx context.Context, by Audit, m *Model
 			updates := transferReset(path, proto.MFRegistered, proto.ModelAcquireRegistered, map[string]any{
 				"size_bytes": sizeBytes, "downloaded": sizeBytes,
 			})
-			mf, err := prepareModelFileTx(tx, ref, path, updates)
+			mf, err := s.prepareModelFileTx(tx, ref, path, updates)
 			if err != nil {
 				return err
 			}
@@ -260,7 +260,7 @@ func (s *Store) RegisterModelPathAudited(ctx context.Context, by Audit, m *Model
 	})
 }
 
-func prepareModelFileTx(tx *gorm.DB, ref FileRef, path string, updates map[string]any) (*ModelFile, error) {
+func (s *Store) prepareModelFileTx(tx *gorm.DB, ref FileRef, path string, updates map[string]any) (*ModelFile, error) {
 	if updates["acquisition"] != proto.ModelAcquireRegistered {
 		var err error
 		path, err = localModelTransferPath(tx, ref, path)
@@ -280,6 +280,14 @@ func prepareModelFileTx(tx *gorm.DB, ref FileRef, path string, updates map[strin
 		return nil, modelFilePathWriteError(tx, ref, path, err)
 	}
 	if ref.NodeID != 0 && path != "" {
+		if size, ok := updates["size_bytes"].(int64); ok && updates["acquisition"] == proto.ModelAcquireRegistered {
+			err = s.replaceLocalRankSource(tx, mf, path, size)
+		} else {
+			err = s.detachLocalRankSource(tx, mf.ID)
+		}
+		if err != nil {
+			return nil, err
+		}
 		if err := checkNodeDirectoryOverlap(tx, ref, path, mf.ID); err != nil {
 			return nil, err
 		}
@@ -297,74 +305,10 @@ func prepareModelFileTx(tx *gorm.DB, ref FileRef, path string, updates map[strin
 	return mf, nil
 }
 
-func reassignRegisteredModelFileTx(tx *gorm.DB, dest FileRef, source uint, path string) (uint, error) {
-	if err := checkUnregisteredModelDirectory(tx, dest, path); err != nil {
-		return 0, err
-	}
-	origin := FileRef{ModelID: dest.ModelID, NodeID: dest.NodeID, StorageID: source}
-	var moved ModelFile
-	if err := refQuery(tx, origin).First(&moved).Error; err != nil {
-		return 0, err
-	}
-	if moved.Path != path || !proto.ModelFileStateReady(moved.State) || moved.Acquisition != proto.ModelAcquireRegistered {
-		return 0, ErrStateChanged
-	}
-	var state StorageNodeState
-	if err := tx.Where("storage_id = ? AND node_id = ?", source, dest.NodeID).First(&state).Error; err != nil {
-		return 0, err
-	}
-	if !filepath.IsAbs(state.Path) || StoragePathWithin(state.Path, path) {
-		return 0, ErrStateChanged
-	}
-	var count int64
-	if err := tx.Model(&Storage{}).Where("id IN ? AND type = ?", []uint{source, dest.StorageID}, proto.StorageLocal).Count(&count).Error; err != nil {
-		return 0, err
-	}
-	if count != 2 {
-		return 0, ErrStateChanged
-	}
-	if err := refQuery(tx, dest).First(&ModelFile{}).Error; !errors.Is(err, gorm.ErrRecordNotFound) {
-		if err != nil {
-			return 0, err
-		}
-		return 0, ErrStateChanged
-	}
-	if err := checkEvictionRows(tx, []ModelFile{moved}); err != nil {
-		return 0, err
-	}
-	if err := tx.Model(&moved).Update("storage_id", dest.StorageID).Error; err != nil {
-		return 0, err
-	}
-	return moved.ID, nil
-}
-
 func completeModelFromLocalCopyTx(tx *gorm.DB, modelID uint, complete ModelPathCompletion) error {
 	if commit := strings.TrimSpace(complete.PinRevision); commit != "" {
-		var model Model
-		if err := tx.First(&model, modelID).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrNotFound
-			}
+		if _, err := pinModelRevisionTx(tx, modelID, commit); err != nil {
 			return err
-		}
-		if !isCommitRevision(model.Revision) {
-			var copies int64
-			if err := tx.Model(&ModelFile{}).Where("model_id = ?", modelID).Count(&copies).Error; err != nil {
-				return err
-			}
-			if copies <= 1 {
-				candidate := model
-				candidate.Revision = commit
-				var clash int64
-				if err := modelIdentityQuery(tx.Model(&Model{}), &candidate).Where("id <> ?", modelID).Count(&clash).Error; err != nil {
-					return err
-				}
-				if clash == 0 {
-					if err := tx.Model(&Model{}).Where("id = ?", modelID).Update("revision", commit).Error; err != nil {
-						return err
-					}
-				}
-			}
 		}
 	}
 	if complete.FillFrom == nil {
@@ -408,27 +352,14 @@ func (s *Store) EvictConfirmedModelFileAudited(ctx context.Context, by Audit, m 
 	ref = s.resolveRef(ref)
 	var out ModelFileEviction
 	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
-		if err := checkModelFileEviction(tx, ref); err != nil {
-			return err
-		}
-		var mf ModelFile
-		err := refQuery(tx, ref).First(&mf).Error
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			rec.unchanged()
-			return nil
-		}
+		deletedID, err := s.evictModelFileTx(tx, ref, removed, &out)
 		if err != nil {
 			return err
 		}
-		if removed != nil && (mf.ID != removed.ID || mf.Path != removed.Path) {
-			return ErrStateChanged
+		if deletedID == 0 {
+			rec.unchanged()
+			return nil
 		}
-		out.LogicalBytes = mf.SizeBytes
-		out.PhysicalBytes = mf.Downloaded
-		if err := tx.Delete(&mf).Error; err != nil {
-			return err
-		}
-		deletedID := mf.ID
 		rec.afterCommit(func() { s.publishModelFile(deletedID, "deleted") })
 		return rec.ok(ModelAuditObject(m))
 	})
@@ -439,11 +370,11 @@ func (s *Store) EvictConfirmedModelFileAudited(ctx context.Context, by Audit, m 
 // its audit event in the same transaction.
 func (s *Store) DeleteModelFileRowAudited(ctx context.Context, by Audit, m *Model, id uint) error {
 	return s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
-		res := tx.Where("state <> ?", proto.MFDeleting).Delete(&ModelFile{}, id)
-		if res.Error != nil {
-			return res.Error
+		deleted, err := s.deleteModelFileRowTx(tx, id)
+		if err != nil {
+			return err
 		}
-		if res.RowsAffected == 0 {
+		if !deleted {
 			rec.unchanged()
 			return nil
 		}

@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
@@ -43,6 +44,28 @@ func checkRankZeroModel(template weightSource, requested *store.Model) error {
 			map[string]any{"model_id": requested.ID, "repo_id": template.RepoID, "subfolder": requested.ArtifactSubfolder, "want": want})
 	}
 	return nil
+}
+
+// checkRequestedModel refuses a model the request names that cannot serve the
+// template's weights.
+func (sel *templateSelection) checkRequestedModel(requested *store.Model) error {
+	sources := append(SpecWeightSources(sel.Spec), sel.Weight)
+	if templateWeightMatchesAnySource(sources, requested) {
+		return checkRankZeroModel(sel.Weight, requested)
+	}
+	// The right repository at a subfolder no rank reads is refused for its
+	// subfolder: the repository id is not what differs.
+	for _, source := range sources {
+		if strings.EqualFold(strings.TrimSpace(requested.SourceID), strings.TrimSpace(source.RepoID)) &&
+			!requestedRevisionConflicts(source, requested) {
+			if err := checkRankZeroModel(source, requested); err != nil {
+				return err
+			}
+		}
+	}
+	return productError(messages.ErrorTemplateModelMismatch,
+		fmt.Sprintf("model_id %d conflicts with template model %s@%s", requested.ID, sel.Weight.RepoID, sel.Weight.Revision),
+		map[string]any{"model_id": requested.ID, "repo_id": sel.Weight.RepoID, "revision": sel.Weight.Revision})
 }
 
 // readsByRank reports whether a rank reads anything of its own: the
@@ -138,13 +161,9 @@ func (s *Service) resolveComponentModel(selection *templateSelection, component 
 // inspectWeights is inspectDeploymentModel for every weight target: the
 // deployment's model on every rank node, or each rank's artifact on its own
 // rank's node. The checks are concatenated; the first refusal is returned.
-func (s *Service) inspectWeights(ctx context.Context, selection templateSelection, model *store.Model, rules store.SourceRules, rankNodes []*store.Node) (*dto.DiagnosticReport, error) {
-	if len(selection.RankWeights) == 0 {
-		return s.inspectDeploymentModel(ctx, model, rules, rankNodes, false)
-	}
-	targets, err := s.weightTargets(selection, model, rankNodes, rankNodes)
-	if err != nil {
-		return nil, err
+func (s *Service) inspectWeights(ctx context.Context, targets []weightTarget, rules store.SourceRules) (*dto.DiagnosticReport, error) {
+	if len(targets) == 1 {
+		return s.inspectDeploymentModel(ctx, targets[0].model, rules, targets[0].nodes, false)
 	}
 	var out *dto.DiagnosticReport
 	var firstErr error
@@ -168,6 +187,7 @@ func (s *Service) inspectWeights(ctx context.Context, selection templateSelectio
 // weightTarget is one model a create admits and may start downloading, and
 // the nodes that read it.
 type weightTarget struct {
+	rank  int
 	model *store.Model
 	nodes []*store.Node
 }
@@ -196,7 +216,7 @@ func (s *Service) weightTargets(selection templateSelection, model *store.Model,
 		if weight.Rank < len(rankNodes) && rankNodes[weight.Rank] != nil {
 			nodes = []*store.Node{rankNodes[weight.Rank]}
 		}
-		out = append(out, weightTarget{model: rankModel, nodes: nodes})
+		out = append(out, weightTarget{rank: weight.Rank, model: rankModel, nodes: nodes})
 	}
 	return out, nil
 }

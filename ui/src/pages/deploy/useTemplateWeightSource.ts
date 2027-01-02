@@ -298,6 +298,9 @@ export default function useTemplateWeightSource({
       // The user confirmed a registered model: it serves the template.
       const picked = matches.find((item) => item.id === useModel);
       if (!picked) return;
+      // A public provider retained from an earlier choice must not override
+      // the registered local directory the operator just confirmed.
+      if (picked.source === "local") form.setFieldValue(["model_source", "provider"], undefined);
       pickedRef.current = { key: confirmKey, model: picked };
       form.setFieldValue("model_id", picked.id);
       setLookup((prev) => ({

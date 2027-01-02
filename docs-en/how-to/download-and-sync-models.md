@@ -8,7 +8,7 @@ This guide explains how to register a model, download it to a selected storage, 
 
 - When downloading, registering a node path, or copying between nodes, the nodes involved are online. See [Connect Nodes](connect-nodes.md). Registering only a public model source does not require an existing target node.
 - Public downloads: the node can access the selected source (Hugging Face or ModelScope), or you have configured a proxy and site rules (mirror sites or internal proxies) for it under **Settings → Online pulls**. See [Configure Image and Model Pulls](configure-pull-settings.md).
-- Peer sync: at least one online node holds a complete copy, and both endpoints can connect directly (automatic copying also requires them to be in the same sync group). For all prerequisites, see [Sync Models and Images Between Nodes](peer-sync-models.md).
+- Peer sync requires an online node with a complete copy and a usable storage-sync network. Automatic copying also requires both nodes to be in the same sync group. For direct connection and relay requirements, see [Sync Models and Images Between Nodes](peer-sync-models.md).
 
 ## Register and Download a Model
 
@@ -78,6 +78,10 @@ A recognized repository is filled in as the template library spells it (such as 
 
 A model registered from an HTTP directory takes its source ID from the directory name by default; so does a local directory the template library does not recognize. Such a source ID does not match the repository ID an inference template declares (such as `Qwen/Qwen3-0.6B`), so the template does not recognize the model. Click edit next to **Source ID** in the model details and set it to the repository ID. The source ID of a Hugging Face / ModelScope model is the repository itself and cannot be changed; register it again if needed. Existing copies keep their paths, and copies made or downloaded later are placed in directories named after the new source ID. The change is refused while a copy, download, or removal of the model is in progress, or when another model already uses that source ID. The API is `PATCH /api/v1/models/{id}`.
 
+**Changing a local directory's source ID affects its cached shards.** Submitting the same ID preserves all registrations and bindings. A successful rename keeps the original registration and the directories on disk, but removes the old shard bindings and cache index entries. A later deployment allocates cache paths using new shard IDs and may need to transfer the files again.
+
+If the rename returns HTTP 409, check the error code. A deployment still referencing the shards returns `STATE_CHANGED`, an in-progress transfer returns `MODEL_TRANSFER_ACTIVE`, and a shard copy reserved for deletion or already being deleted returns `CACHE_DELETION_PENDING`.
+
 ## How Deployments Obtain Models and Images
 
 Confirm two settings when deploying:
@@ -89,7 +93,9 @@ Each node decides how to obtain the model when a replica starts:
 
 - If a complete copy exists locally or in shared storage accessible to the node, use it directly;
 - If an online node in the same [sync group](configure-pull-settings.md#同步组) holds a copy, copy it from that node;
-- Otherwise, download from the selected source. Download addresses are affected by [site rules and node proxies](configure-pull-settings.md); when rules forbid all candidates, the deployment's scheduling reason is `weights_fetch_forbidden`, and the download API returns 409 `WEIGHTS_FETCH_FORBIDDEN`.
+- If a download is needed and the model has a download source, use the selected source. [Site rules and node proxies](configure-pull-settings.md) affect download addresses. When rules forbid all candidates, the deployment's scheduling reason is `weights_fetch_forbidden`, and the download API returns 409 `WEIGHTS_FETCH_FORBIDDEN`.
+
+When deploying a registered, complete local DSW directory with a [template that splits weights by rank](../reference/inference-catalog-spec.md#按-rank-拆分的权重), each node uses only its own shard. The source node reads its subdirectory through a read-only mount. Other nodes copy the shard they need from a peer in the same sync group. A missing source or interrupted copy never triggers a public download. See [shard retries and cooldown](peer-sync-models.md#重试与恢复).
 
 Before automatic scheduling selects a node, the page shows “Images and models are fetched automatically according to pull settings after scheduling”. After automatic scheduling selects nodes, or when nodes are specified for manual placement or multi-node deployment, the page shows an estimate for each node: already present, which node to copy from, and the order in which to pull images or download models. This estimate reflects the current state; the node evaluates it again at startup.
 
@@ -104,21 +110,21 @@ Cached images no longer count toward the scheduler's runtime disk estimate.
 
 ## Peer Sync
 
-On the Models page, use **Copy to…** to select a complete source copy, target storage, and nodes, then start copying. In the image sync page, first run **Test direct connection**. Neither manual operation is restricted by sync groups, and each can have its own rate limit. For transfers between nodes, the source and target connect directly; the server does not relay files. For copies involving shared storage, the platform selects a node that can read the source and write to the target.
+On the Models page, use **Copy to…** to select a complete source copy, target storage, and nodes, then start copying. In the image sync page, first run **Test direct connection**. Neither manual operation is restricted by sync groups, and each can have its own rate limit. Transfers between nodes try a direct connection first and can use a management server relay when permitted and available. For copies involving shared storage, the platform selects a node that can read the source and write to the target.
 
 After a public download fails, you can still transfer a complete copy from an online node. For the respective operations, network requirements, and recovery steps, see [Sync Models and Images Between Nodes](peer-sync-models.md).
 
-Failed peer sync operations can be retried, and ongoing sync operations can be canceled. Do not register partial files as a complete copy. Deleting a node-local copy requires administrator privileges. The API is
+You can retry a failed manual sync or cancel one in progress. Do not register partial files as a complete copy. Deleting a node-local copy requires administrator privileges. The API is
 `DELETE /api/v1/models/{id}/nodes/{uuid}`; a model used by an active deployment returns 409.
 
-<!-- translation-source-sha256: dcf3a16568b37a24403054c86f589fccc4e333e5fbbaaf945e822f83e6c0eece # Download, Cache, and Sync Models Between Nodes -->
+<!-- translation-source-sha256: 8e96e2ea3da8b143c1e5cefecc5348691ed8ed85cea1348803b4e40da3aa9444 # Download, Cache, and Sync Models Between Nodes -->
 
 <!-- translation-source-sha256: 4f7ffc91f1b49828db6190aec6417c0966d82707aa86956062486bf15d6c92b6 ## Register and Download a Model -->
 
 <!-- translation-source-sha256: ed207e5b6a6e9ec040193f014322d1a1ed635bd6030a850ecf53bad4593db757 ## Register an Existing Directory on a Node -->
 
-<!-- translation-source-sha256: f907ef817c4fb326584a7856409be8bd45c64661e1251c865d511f6377094e59 ### How a Local Directory's Model ID Is Derived -->
+<!-- translation-source-sha256: e700b82d5f1a8b18715a67dcb10b7b202f06b424f2ab6df850ac77ec2e8887ef ### How a Local Directory's Model ID Is Derived -->
 
-<!-- translation-source-sha256: 28b1888ec62c94266959f5c23d9e648b5668be41b23905e7a30f134f55ad20af ## How Deployments Obtain Models and Images -->
+<!-- translation-source-sha256: d169b7eeb85938e4e2bfe8fd48cf6d5af99a6fde72c0a1f9a38bce4bdd3d3d9e ## How Deployments Obtain Models and Images -->
 
-<!-- translation-source-sha256: 660859b5dcc2384df47e115e52fb5c8d9dafd666fd7506738302da05c7603fe3 ## Peer Sync -->
+<!-- translation-source-sha256: ff9b8b6dc612c55f2f4bb72ddf99c93b62afe2b7a1a04dc8a0b3949390c2e12b ## Peer Sync -->

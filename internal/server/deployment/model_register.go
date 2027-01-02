@@ -76,7 +76,7 @@ func (r *ModelRegistrar) Repository(ctx context.Context, req RepositoryModel) (*
 		req.Source = "huggingface"
 	}
 	req.SourceID = strings.TrimSpace(req.SourceID)
-	req.Revision = sourceRevision(req.Source, strings.TrimSpace(req.Revision))
+	req.Revision = SourceRevision(req.Source, strings.TrimSpace(req.Revision))
 	if req.SourceID == "" {
 		return nil, invalid(productError(messages.ErrorModelSourceIDRequired, "source_id is required", nil))
 	}
@@ -215,7 +215,7 @@ func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool
 	// A rank-scoped source is registered as rank 0's artifact, which is the
 	// deployment's own model; the create registers the other ranks (ADR 0076).
 	req.ArtifactSubfolder = deploy.ExpandRankSubfolder(req.ArtifactSubfolder, 0)
-	req.Revision = sourceRevision(req.Source, req.Revision)
+	req.Revision = SourceRevision(req.Source, req.Revision)
 	if req.Name == "" {
 		req.Name = req.SourceID
 	}
@@ -265,16 +265,6 @@ func (r *ModelRegistrar) FillFacts(ctx context.Context, modelID uint) (step stri
 	return "", nil
 }
 
-// sourceRevision is the revision to ask source for. ModelScope uses master as
-// its default branch; accepting Hugging Face's main silently produces an
-// empty file listing and a zero-byte download.
-func sourceRevision(source, revision string) string {
-	if source == "modelscope" && strings.EqualFold(revision, "main") {
-		return "master"
-	}
-	return revision
-}
-
 // modelNameRefusal refuses a model name that cannot be stored; nil takes it.
 func modelNameRefusal(name string) error {
 	return invalid(TextFieldError("name", name, MaxNameRunes))
@@ -284,7 +274,11 @@ func modelNameRefusal(name string) error {
 // already holds, naming that model so the caller can open it. Registering a
 // directory of a node, which is still in api, refuses with it too.
 func ModelAlreadyRegistered(existing *store.Model) error {
-	return conflict(productError(messages.ErrorModelAlreadyRegistered,
+	return alreadyRegistered(existing, nil)
+}
+
+func alreadyRegistered(existing *store.Model, cause error) error {
+	return conflict(wrapProductError(messages.ErrorModelAlreadyRegistered,
 		"this model is already registered; open the existing model instead",
-		map[string]any{"id": existing.ID, "name": existing.Name}))
+		map[string]any{"id": existing.ID, "name": existing.Name}, cause))
 }

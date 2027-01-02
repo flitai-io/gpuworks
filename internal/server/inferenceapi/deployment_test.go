@@ -1,8 +1,9 @@
-package inferenceapi
+package inferenceapi_test
 
 import (
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -12,7 +13,7 @@ func TestModelContractUsesOnlyCurrentOperations(t *testing.T) {
 		operations string
 		want       []string
 	}{
-		{name: "valid", operations: `[{"type":" OPENAI.CHAT "}]`, want: []string{OperationChat}},
+		{name: "valid", operations: `[{"type":" OPENAI.CHAT "}]`, want: []string{inferenceapi.OperationChat}},
 		{name: "empty array", operations: `[]`},
 		{name: "missing"},
 		{name: "malformed", operations: `{not-json`},
@@ -20,7 +21,7 @@ func TestModelContractUsesOnlyCurrentOperations(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := ModelContract(&store.Model{Operations: tt.operations})
+			got := inferenceapi.ModelContract(&store.Model{Operations: tt.operations})
 			if len(got.Operations) != len(tt.want) {
 				t.Fatalf("operations=%+v want types=%v", got.Operations, tt.want)
 			}
@@ -34,7 +35,7 @@ func TestModelContractUsesOnlyCurrentOperations(t *testing.T) {
 }
 
 func TestModelContractNormalizesConfiguredDefaults(t *testing.T) {
-	got := ModelContract(&store.Model{Operations: `[{"type":"openai.rerank"}]`})
+	got := inferenceapi.ModelContract(&store.Model{Operations: `[{"type":"openai.rerank"}]`})
 	if len(got.Operations) != 1 || got.Operations[0].Endpoint != "/v1/rerank" || got.Operations[0].Mode != "sync" {
 		t.Fatalf("normalized contract=%+v", got)
 	}

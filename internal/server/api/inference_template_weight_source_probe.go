@@ -36,7 +36,7 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 		writeProductError(w, http.StatusBadRequest, messages.ErrorWeightSourceProbeQueryInvalid, "template_id, spec_source, spec_name, provider and repo_id are required", nil)
 		return
 	}
-	raw, err := a.inTenant(r).VisibleWeightSources(r.Context(), a.deploymentCaller(r).Account, uint(templateID), field("spec_source"), field("spec_name"))
+	selection, err := a.inTenant(r).VisibleWeightSources(r.Context(), a.deploymentCaller(r).Account, uint(templateID), field("spec_source"), field("spec_name"))
 	if errors.Is(err, store.ErrNotFound) {
 		writeErr(w, http.StatusNotFound, err)
 		return
@@ -45,7 +45,7 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
-	sources, err := inferencecatalog.DecodeWeightSources(raw)
+	sources, err := inferencecatalog.DecodeWeightSources(selection.Sources)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
@@ -70,11 +70,13 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 		return
 	}
 	provider := strings.ToLower(asked.Provider)
+	// The declaration identifies the selected source. Read the same concrete
+	// artifact that quick registration will create.
+	revision := deployment.SourceRevision(provider, asked.Revision)
+	folder := deploy.ExpandRankSubfolder(asked.Subfolder, 0)
 	ctx, cancel := context.WithTimeout(r.Context(), weightSourceProbeTimeout)
 	defer cancel()
-	// A rank-scoped source is read at rank 0's subfolder, the artifact a
-	// registration of it creates (ADR 0076).
-	meta, err := a.storeDeployments().FetchModelMeta(ctx, provider, asked.RepoID, asked.Revision, deploy.ExpandRankSubfolder(asked.Subfolder, 0), "")
+	meta, err := a.storeDeployments().FetchModelMeta(ctx, provider, asked.RepoID, revision, folder, "")
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return
@@ -83,7 +85,7 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 	if meta != nil {
 		out.Host = deployment.SourceHost(meta.Endpoint)
 	}
-	out.Reason = deployment.ModelSourceNotice(a.d.Store, meta, &store.Model{Source: provider, SourceID: asked.RepoID, Revision: asked.Revision})
+	out.Reason = deployment.ModelSourceNotice(a.d.Store, meta, &store.Model{Source: provider, SourceID: asked.RepoID, Revision: revision})
 	out.Proceed = out.Reason == nil
 	writeJSON(w, http.StatusOK, out)
 }
@@ -102,7 +104,7 @@ func (a *apiHandlers) weightSourceFilesInPlace(source inferencecatalog.WeightSou
 		if !deployment.TemplateWeightOffersModel(source, candidate) || !strings.EqualFold(strings.TrimSpace(candidate.Source), strings.TrimSpace(source.Provider)) {
 			continue
 		}
-		model, err := a.d.Store.GetModel(candidate.ID)
+		model, err := a.d.Store.GetVisibleModel(candidate.ID)
 		if errors.Is(err, store.ErrNotFound) {
 			return false, nil // deleted since the lookup
 		}

@@ -1500,6 +1500,7 @@ var migrations = []migration{
 	{Version: 356, Name: "instance_drain_deadlines", Apply: addInstanceDrainDeadlines},
 	{Version: 357, Name: "pd_gpu_reservations", Apply: addPDGPUReservations},
 	{Version: 358, Name: "mfa_recovery_codes_and_enrollment", Apply: addMFARecoveryCodesAndEnrollment},
+	{Version: 359, Name: "local_rank_links", Apply: func(db *gorm.DB) error { return db.AutoMigrate(&LocalRankLink{}) }},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

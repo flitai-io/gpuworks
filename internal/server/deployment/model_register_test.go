@@ -211,6 +211,10 @@ func TestQuickRegisterStoresWhatWasAsked(t *testing.T) {
 		find string
 		want store.Model
 	}{
+		"rank": {QuickModel{Source: "modelscope", SourceID: "org/model", Revision: "v2", ArtifactSubfolder: " rank${GPUWORKS_NODE_RANK} "}, "find modelscope:org/model@v2/rank0",
+			store.Model{Source: "modelscope", SourceID: "org/model", Revision: "v2", Name: "org/model", ArtifactSubfolder: "rank0"}},
+		"rank alias": {QuickModel{Source: "huggingface", SourceID: "org/model", Revision: "v2", ArtifactSubfolder: "slices/node-${NODE_RANK}"}, "find huggingface:org/model@v2/slices/node-0",
+			store.Model{Source: "huggingface", SourceID: "org/model", Revision: "v2", Name: "org/model", ArtifactSubfolder: "slices/node-0"}},
 		"trimmed": {QuickModel{Source: " HuggingFace ", SourceID: " org/model ", Revision: " main ", ArtifactSubfolder: " Q4 ", Name: " named ",
 			WeightBytes: &size, Quantization: " int8 ", Arch: " Qwen3 ", ContextLength: 4096}, "find huggingface:org/model@main/Q4",
 			store.Model{Source: "huggingface", SourceID: "org/model", Revision: "main", ArtifactSubfolder: "Q4", Name: "named",

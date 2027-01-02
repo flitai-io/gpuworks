@@ -33,9 +33,14 @@ func TestModelSyncRelayPermissionAndTransportEvidence(t *testing.T) {
 			hub := &modelSyncHub{copyResult: &proto.ModelSyncCopyResult{TransferID: transfer, Transport: transport}}
 			c := New(st, hub, slog.New(slog.NewJSONHandler(&logs, nil)))
 			key := store.ModelFileKey(mf.ID)
-			run := &modelSyncRun{transferID: transfer, cancel: func() {}}
+			copyCtx, cancel := context.WithCancel(t.Context())
+			defer cancel()
+			run := &modelSyncRun{transferID: transfer, cancel: cancel}
 			c.syncs.register(key, run)
-			c.runModelSync(context.Background(), key, run, peerSource{node: source, path: "/models/Qwen3", sizeBytes: 12}, target, mf, netplan.StoragePath{})
+			c.runModelSync(copyCtx, key, run, peerSource{node: source, path: "/models/Qwen3", sizeBytes: 12}, target, mf, netplan.StoragePath{})
+			if copyCtx.Err() == nil || c.syncs.current(key) != run {
+				t.Fatal("the completed sender must release its context and keep the target confirmation pending")
+			}
 			c.clearModelSync(key, run)
 			if len(hub.requests) != 1 || hub.requests[0].AllowRelay == disabled {
 				t.Fatalf("requests=%+v disabled=%v", hub.requests, disabled)

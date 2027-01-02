@@ -97,7 +97,7 @@ func (c *createState) resolveTemplate() error {
 		err = checkManualCommandRanks(c.req)
 	}
 	if err != nil {
-		return invalid(err)
+		return invalidUnlessClassified(err)
 	}
 	if c.selection.Spec != nil && c.selection.Spec.Source != "" && c.selection.Spec.Source != "upstream" {
 		if err := c.s.CheckUntrustedTemplateHostAccess(c.selection.Spec.Source, c.selection.dockerArgs(), c.selection.Env, nil); err != nil {

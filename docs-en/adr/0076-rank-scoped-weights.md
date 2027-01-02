@@ -37,6 +37,18 @@ Template weight sources already support `subfolder`, and the model artifact iden
 
 2027-01-02 addendum: when the deploy form registers a rank-scoped source it submits the subfolder as the template declares it, and the server expands it to rank 0's artifact (`ModelRegistrar.Quick`); the test of a source before registration reads rank 0's subfolder too. Earlier the unexpanded subfolder was registered and then refused by the template itself. A named model of the template's repository whose revision does not conflict and whose subfolder is wrong is refused with `RANK_WEIGHTS_MODEL_NOT_RANK_ZERO`, no longer `TEMPLATE_MODEL_MISMATCH`. Unexpanded rows left by earlier versions are never offered and can be deleted on the models page.
 
+## 2026-12-30 · Local directories containing a complete DSW group
+
+For a user who has registered the full local directory, the same repository ID may identify that one registration. Existing directories work without a new registration. This exception covers a complete, direct `rank0` … `rankN` DSW group. It retains revision checks when the revision is known.
+
+Evaluation is read-only. At creation the server inspects each source through the existing agent RPC and checks the expected ranks and sizes before committing the artifacts, their `LocalRankLink` rows and the deployment together. The links belong to the platform like the source files. The list and draft expose the original registration. The snapshot records the root ID and disk bytes on each internal rank binding. Old snapshots retain their previous encoding.
+
+The source is a borrowed directory. It must survive deletion of a deployment or cache. A peer receives only the contents of its own directory, including companions. Mounting that directory read-only at the rank path preserves the command's model root. Disk admission uses that rank's bytes. In the absence of an explicit runtime estimate, the largest measured rank supplies the conservative per-rank estimate. No staging tree, full copy or additional transfer protocol is needed.
+
+Shards of a registered local directory have no public download or individual manual retry. A session loss or interrupted receive during automatic copying allows these shards to retry on the same pair after one minute, matching the source reconnect window in ADR 0127. Other eligible sources remain available immediately. Direct connection failures keep the three-hour cooldown in ADR 0048. An unconfirmed target, temporarily unavailable target storage and a source read failure also retry after that cooldown. Cancellation, a full disk and failed validation stop automatic retries, and a full disk or failed validation reported by the target does not hold back a later copy of a shard between the pair.
+
+A directory can be replaced with new contents at the same path. When the inspection at create finds a commit, version marker or shard size that differs from what was bound, the earlier internal shards are retired and bound again, and other nodes copy them again. While a deployment still uses the earlier shards, the create is refused with `LOCAL_RANK_SOURCE_CHANGED`.
+
 <!-- translation-source-sha256: f447c915d4667ab5b0b3c9fba95b883182ea2e8271db74f184f85a815745effe # ADR 0076: Rank-scoped weights: the rank variable in a subfolder, resolved at create into one model artifact per rank -->
 
 <!-- translation-source-sha256: 33db0ca7b27da14b872ec59bb55dc04c648d655c8d4604acdb86fabe4abfcf88 ## Context -->
@@ -45,4 +57,6 @@ Template weight sources already support `subfolder`, and the model artifact iden
 
 <!-- translation-source-sha256: c6f695fe62fd325a8c3ed9f99873a72c733389f8741bfb535ce7d68b899fc49a ## Trade-offs -->
 
-<!-- translation-source-sha256: 32a46939b921b4af2a09654b449306027141f3c1c4f24314b3b7dc3c8f7df19e ## Consequences -->
+<!-- translation-source-sha256: 51b2a5d895c9416cd8e91f7889cc681552830bffc6ab8aaea293a4e28f20d19b ## Consequences -->
+
+<!-- translation-source-sha256: a13bf6359db012705224ddc7d2a4d9e8ed981e2b65adbee3b7675d2839a8f6f0 ## 2026-12-30 · Local directories containing a complete DSW group -->

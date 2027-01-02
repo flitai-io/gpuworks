@@ -304,7 +304,7 @@ export function RegisterModal({ open, onClose, onDone, manualSeed, localDirector
       </>}
       {source === "local" && problem && <Notice tone={problem.rejected ? "warning" : "danger"} title={t(problem.rejected ? "register.inspectionWarning" : "register.failedTitle")}><div style={{ whiteSpace: "pre-wrap" }}>{problem.text}</div></Notice>}
       {source === "local" && problem?.forceable && <div className="flex items-center gap-1"><label className="flex items-center gap-2"><Checkbox checked={force} onCheckedChange={setForce} />{t("register.forceDirectory")}</label><HelpTip content={t("register.forceHelp")} /></div>}
-      {source === "local" && preview && <Notice tone="success" title={t("register.localParsed")}><Facts framed={false} columns={2} items={[{ key: "path", label: t("register.path"), value: preview.path, wide: true }, ...parsedFacts(preview, [])]} /></Notice>}
+      {source === "local" && preview && <Notice tone="success" title={preview.rank_count ? t("register.localRanks", { count: preview.rank_count }) : t("register.localParsed")}><Facts framed={false} columns={2} items={[{ key: "path", label: t("register.path"), value: preview.path, wide: true }, ...parsedFacts(preview, [])]} /></Notice>}
       {source === "url" && urlPreview && <Notice tone="success" title={t("register.urlParsed")}><Facts framed={false} columns={2} items={[{ key: "url", label: t("register.directoryURLLabel"), value: urlPreview.source_url, wide: true },
         ...parsedFacts(urlPreview, [{ key: "files", label: t("register.fileCount"), value: urlPreview.files_count, wide: true }])]} /></Notice>}
       {previewSources.has(source ?? "") && parsed && <>

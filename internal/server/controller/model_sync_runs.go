@@ -10,10 +10,11 @@ import (
 type modelSyncRun struct {
 	transferID string
 	cancel     context.CancelFunc
-	// automatic marks a copy whose source the controller chose itself. Its
-	// failure is no one's recorded choice, so the model falls back to the
-	// public download rather than waiting on an operator's retry.
+	// automatic marks a copy whose source the controller chose itself.
 	automatic bool
+	// policy is the copy's. A receiver can end a peer-only copy before the
+	// source RPC returns, so either path must cool the pair.
+	policy copyPolicy
 	// canceled is set by an operator's cancel before it cancels the copy: the
 	// copy's own error is then that cancel, not a failure to fall back from,
 	// and cancelModelSync records the outcome.

@@ -66,6 +66,7 @@ func requirementRows(deploymentID uint, reqs nodelabel.Requirements) []Deploymen
 // create applies inside the deployment's own write transaction (ADR 0104
 // decision 2).
 type TemplateDeploymentSpec struct {
+	LocalRanks          *LocalRankPlan
 	PrimaryModel        *Model
 	ExtraModels         []*Model
 	BackfillMeta        string

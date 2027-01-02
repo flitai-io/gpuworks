@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -31,7 +32,7 @@ func (s *Store) RegisterModelAudited(ctx context.Context, by Audit, m *Model) (*
 		}
 		if result.RowsAffected == 0 {
 			var existing Model
-			if err := modelIdentityQuery(tx, m).First(&existing).Error; err != nil {
+			if err := findModelRegistration(tx, m, &existing); err != nil {
 				return err
 			}
 			return &ModelRegisteredError{Model: &existing}
@@ -65,7 +66,7 @@ func (s *Store) FindOrCreateModelAudited(ctx context.Context, by Audit, m *Model
 			out = *m
 			return rec.ok(ModelAuditObject(&out))
 		}
-		if err := modelIdentityQuery(tx, m).First(&out).Error; err != nil {
+		if err := findModelRegistration(tx, m, &out); err != nil {
 			return err
 		}
 		rec.unchanged()
@@ -87,7 +88,7 @@ func (s *Store) UpsertModelAudited(ctx context.Context, by Audit, m *Model) (*Mo
 	var out Model
 	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var existing Model
-		err := modelIdentityQuery(tx, m).First(&existing).Error
+		err := findModelRegistration(tx, m, &existing)
 		if err == nil {
 			updates := map[string]any{
 				"name": m.Name, "arch": m.Arch, "quant_label": m.QuantLabel,
@@ -115,7 +116,7 @@ func (s *Store) UpsertModelAudited(ctx context.Context, by Audit, m *Model) (*Mo
 			out = *m
 			return rec.ok(ModelAuditObject(&out))
 		}
-		if err := modelIdentityQuery(tx, m).First(&out).Error; err != nil {
+		if err := findModelRegistration(tx, m, &out); err != nil {
 			return err
 		}
 		rec.unchanged()
@@ -154,48 +155,23 @@ func (s *Store) SetModelSourceURLAudited(ctx context.Context, by Audit, id uint,
 // SetModelSourceIDAudited renames a local or URL model's source id and records
 // its audit event in the same transaction; a no-op marks unchanged.
 func (s *Store) SetModelSourceIDAudited(ctx context.Context, by Audit, id uint, sourceID string) (*Model, bool, error) {
-	sourceID = strings.Trim(strings.TrimSpace(sourceID), "/")
 	var out Model
 	var changed bool
 	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		var current Model
-		if err := tx.First(&current, id).Error; err != nil {
-			if errors.Is(err, gorm.ErrRecordNotFound) {
-				return ErrNotFound
-			}
+		var err error
+		changed, err = s.setModelSourceIDTx(tx, id, sourceID, &current)
+		if err != nil {
 			return err
 		}
-		if !ModelSourceIDEditable(&current) {
-			return ErrModelSourceIDFixed
-		}
-		if current.SourceID == sourceID {
+		if !changed {
 			out = current
 			rec.unchanged()
 			return nil
 		}
-		var taken Model
-		err := modelIdentityQuery(tx, &Model{Source: current.Source, SourceID: sourceID, Revision: current.Revision, ArtifactSubfolder: current.ArtifactSubfolder}).
-			Where("id <> ?", id).Select("id").First(&taken).Error
-		if err == nil {
-			return &ModelSourceIDTakenError{ModelID: taken.ID}
-		}
-		if !errors.Is(err, gorm.ErrRecordNotFound) {
-			return err
-		}
-		var active int64
-		if err := tx.Model(&ModelFile{}).Where("model_id = ? AND state IN ?", id, modelTransferStates).Count(&active).Error; err != nil {
-			return err
-		}
-		if active > 0 {
-			return ErrModelTransferActive
-		}
-		if err := tx.Model(&Model{}).Where("id = ?", id).Update("source_id", sourceID).Error; err != nil {
-			return err
-		}
 		if err := tx.First(&out, id).Error; err != nil {
 			return err
 		}
-		changed = true
 		rec.afterCommit(func() { s.Bus.PublishChange("model", uintKey(id), "source_id") })
 		return rec.ok(ModelAuditObject(&out))
 	})
@@ -210,7 +186,7 @@ func (s *Store) SetModelSourceIDAudited(ctx context.Context, by Audit, id uint, 
 func (s *Store) SetModelInferenceConfigAudited(ctx context.Context, by Audit, id uint, operations, inputModalities string) (*Model, error) {
 	var out Model
 	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
-		if err := tx.First(&out, id).Error; err != nil {
+		if err := visibleModels(tx).First(&out, id).Error; err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return ErrNotFound
 			}
@@ -220,9 +196,7 @@ func (s *Store) SetModelInferenceConfigAudited(ctx context.Context, by Audit, id
 			rec.unchanged()
 			return nil
 		}
-		if err := tx.Model(&Model{}).Where("id = ?", id).Updates(map[string]any{
-			"operations": operations, "input_modalities": inputModalities,
-		}).Error; err != nil {
+		if err := setModelInferenceConfig(tx, id, operations, inputModalities).Error; err != nil {
 			return err
 		}
 		if err := tx.First(&out, id).Error; err != nil {
@@ -324,15 +298,15 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	if len(ids) == 0 {
 		return out, gone, nil
 	}
-	var models []Model
-	if err := tx.Select("ID", "Name", "SourceID").Where("id IN ?", ids).Find(&models).Error; err != nil {
+	models, owners, err := visibleModelsWithRanks(tx, ids)
+	if err != nil {
 		return nil, nil, err
 	}
 	names := make(map[uint]string, len(models))
 	for _, m := range models {
 		names[m.ID] = cmp.Or(m.Name, m.SourceID, fmt.Sprintf("#%d", m.ID))
 	}
-	refs, err := modelReferences(tx, ids)
+	refs, err := modelReferences(tx, ids, owners)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -344,6 +318,20 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	for _, id := range pendingIDs {
 		pending[id] = true
 	}
+	// Resolve busy ranks in one query. A single transfer must not force a
+	// failed savepoint and a retry for every unrelated model in the batch.
+	busy, err := s.rankRemovalRefusals(tx, slices.Collect(maps.Keys(owners)))
+	if err != nil {
+		return nil, nil, err
+	}
+	transferring := map[uint]bool{}
+	for rank, reason := range busy {
+		if reason == ErrCacheDeletionPending {
+			pending[owners[rank]] = true
+		} else {
+			transferring[owners[rank]] = true
+		}
+	}
 	var eligible []int
 	for i, id := range ids {
 		out[i] = ModelDeletion{ID: id, Name: names[id]}
@@ -354,6 +342,8 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 			out[i].Err = modelInUse(refs[id], by)
 		case pending[id]:
 			out[i].Err = ErrCacheDeletionPending
+		case transferring[id]:
+			out[i].Err = errLocalRankTransferActive
 		default:
 			eligible = append(eligible, i)
 		}
@@ -362,7 +352,7 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	for n, i := range eligible {
 		together[n] = ids[i]
 	}
-	rows, err := deleteModelsSavepoint(tx, together, refs)
+	rows, err := s.deleteModelsSavepoint(tx, together, refs, len(owners) > 0)
 	if err == nil {
 		for _, i := range eligible {
 			out[i].Deployments = refs[ids[i]]
@@ -374,7 +364,7 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	}
 	for _, i := range eligible {
 		id := ids[i]
-		rows, err := deleteModelsSavepoint(tx, []uint{id}, refs)
+		rows, err := s.deleteModelsSavepoint(tx, []uint{id}, refs, len(owners) > 0)
 		switch {
 		case err == nil:
 			out[i].Deployments = refs[id]
@@ -404,95 +394,5 @@ func modelDeletionAuditCode(err error) string {
 // RegisterLocalModelAudited creates or updates a local model and its
 // registered file and records its audit event in the same transaction.
 func (s *Store) RegisterLocalModelAudited(ctx context.Context, by Audit, m *Model, ref FileRef, path string, sizeBytes int64, updateMetadata, createOnly bool) (*Model, *ModelFile, error) {
-	normalizeModelIdentity(m)
-	ref = s.resolveRef(ref)
-	storageID, nodeID := ref.StorageID, ref.NodeID
-	var out Model
-	var mf ModelFile
-	var release func()
-	defer func() {
-		if release != nil {
-			release()
-		}
-	}()
-	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
-		if createOnly {
-			if err := checkUnregisteredModelDirectory(tx, ref, path); err != nil {
-				return err
-			}
-		}
-		var existing Model
-		err := modelIdentityQuery(tx, m).First(&existing).Error
-		found := err == nil
-		switch {
-		case found:
-			out = existing
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			if err := tx.Create(m).Error; err != nil {
-				return err
-			}
-			out = *m
-		default:
-			return err
-		}
-		ref.ModelID = out.ID
-		release, err = s.modelFiles.acquire(ref, false)
-		if err != nil {
-			return err
-		}
-		fileErr := refQuery(tx, ref).First(&mf).Error
-		if fileErr != nil && !errors.Is(fileErr, gorm.ErrRecordNotFound) {
-			return fileErr
-		}
-		if mf.State == proto.MFDeleting {
-			return ErrCacheDeletionPending
-		}
-		if createOnly && found && existing.Arch != "" && m.Arch != "" && existing.Arch != m.Arch {
-			return &ModelSourceIDTakenError{ModelID: existing.ID}
-		}
-		if found && !createOnly && updateMetadata {
-			m.ID = existing.ID
-			if err := tx.Model(&existing).Updates(map[string]any{
-				"name": m.Name, "arch": m.Arch, "quant_label": m.QuantLabel,
-				"weight_bytes": m.WeightBytes, "dtype": m.Dtype, "meta": m.Meta, "image_id": m.ImageID,
-				"readme": m.README, "logo_path": m.LogoPath, "origin_created_at": m.OriginCreatedAt,
-				"origin_updated_at": m.OriginUpdatedAt, "context_length": m.ContextLength, "precision": m.Precision,
-			}).Error; err != nil {
-				return err
-			}
-			if err := tx.First(&out, out.ID).Error; err != nil {
-				return err
-			}
-		}
-		if errors.Is(fileErr, gorm.ErrRecordNotFound) {
-			mf = ModelFile{ModelID: out.ID, StorageID: storageID, NodeID: nodeID, Path: path, State: proto.MFRegistered, Acquisition: proto.ModelAcquireRegistered, SizeBytes: sizeBytes, Downloaded: sizeBytes}
-			if err := tx.Create(&mf).Error; err != nil {
-				return err
-			}
-		} else {
-			if createOnly {
-				return &ModelRegisteredError{Model: &out}
-			}
-			res := tx.Model(&mf).Where("state <> ?", proto.MFDeleting).Updates(map[string]any{"path": path, "state": proto.MFRegistered, "acquisition": proto.ModelAcquireRegistered, "size_bytes": sizeBytes, "downloaded": sizeBytes, "message": ""})
-			if res.Error != nil {
-				return res.Error
-			}
-			if res.RowsAffected == 0 {
-				return ErrCacheDeletionPending
-			}
-		}
-		if err := checkNodeDirectoryOverlap(tx, ref, path, mf.ID); err != nil {
-			return err
-		}
-		mid, mfID := out.ID, mf.ID
-		rec.afterCommit(func() {
-			s.Bus.PublishChange("model", uintKey(mid), "local_registered")
-			s.publishModelFile(mfID, proto.MFRegistered)
-		})
-		return rec.ok(ModelAuditObject(&out))
-	})
-	if err != nil {
-		return nil, nil, err
-	}
-	return &out, &mf, nil
+	return s.registerLocalModel(ctx, &by, m, ref, path, sizeBytes, updateMetadata, createOnly)
 }

@@ -351,6 +351,7 @@ export interface ModelStoragePresence {
  * per node holding the model.
  */
 export interface StorageModelFile {
+  local_root_id?: number;
   delete_root?: string;
   id: number;
   model_id: number;

@@ -73,6 +73,9 @@ func (c *createState) admitWeights() error {
 	if err != nil {
 		return internal(err)
 	}
+	if err := c.s.checkLocalRankSaveTo(c.selection, c.req.ModelSource); err != nil {
+		return conflict(err)
+	}
 	c.weightStorage, err = c.s.resolveSaveToStorage(c.req.ModelSource, c.model, c.weights[0].nodes)
 	if err != nil {
 		return conflict(err)

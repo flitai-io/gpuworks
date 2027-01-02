@@ -23,6 +23,84 @@ func TestRetiredNodeCacheRemovalWithoutSharedDeletion(t *testing.T) {
 	}
 }
 
+func TestRetiredNodeCacheRemovalOfLocalRankPeer(t *testing.T) {
+	rig := newTokenRig(t, func(d *Deps) {
+		d.Online = func(string) bool { return false }
+		d.CallNode = func(_ context.Context, node, method string, _ any) (json.RawMessage, error) {
+			t.Fatalf("unexpected RPC %s to %s", method, node)
+			return nil, nil
+		}
+	})
+	t.Cleanup(func() { _ = rig.st.Close() })
+	source := addAuditNodeForModels(t, rig.st, "rank-source")
+	target := addAuditNodeForModels(t, rig.st, "rank-target")
+	root, rank := registerLocalRank(t, rig.st, source)
+	lib, err := rig.st.StorageByID(rig.st.DefaultLocalStorageID())
+	if err != nil {
+		t.Fatal(err)
+	}
+	file, err := rig.st.UpsertModelFile(&store.ModelFile{ModelID: rank.ID, StorageID: lib.ID, NodeID: target.ID,
+		Path: filepath.Join(lib.Path, "rank0"), State: proto.MFPresent, Acquisition: proto.ModelAcquirePeer})
+	if err != nil {
+		t.Fatal(err)
+	}
+	nodePath := fmt.Sprintf("/api/v1/models/%d/nodes/%s", rank.ID, target.UUID)
+	path := nodePath + "?storage_id=" + itoa(lib.ID)
+	for query, want := range map[string]int{
+		"":                          404,
+		"&file_id=" + itoa(file.ID): 404,
+		"&expected_path=" + url.QueryEscape(file.Path):      404,
+		"&file_id=&expected_path=":                          409,
+		"&file_id=" + itoa(file.ID) + "&expected_path=/old": 409,
+	} {
+		if got := modelEvictionRequest(t, rig.h, rig.session, path+query); got.Code != want {
+			t.Errorf("ordinary removal %q = %d %s", query, got.Code, got.Body)
+		}
+	}
+	// Persist the same interrupted deletion intent as removeNodeStorageCopy.
+	release, err := rig.st.ReserveModelFileDeletion(store.FileRef{ModelID: rank.ID, StorageID: lib.ID, NodeID: target.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	pending, err := rig.st.BeginNodeFileRemoval(lib, file, testNodeRemovalMount, "eviction-id", file.Path)
+	release()
+	if err != nil {
+		t.Fatal(err)
+	}
+	q := url.Values{
+		"retired_node": {target.UUID}, "cache_disposition": {"verified_absent"},
+		"cache_file_id": {itoa(file.ID)}, "cache_path": {file.Path},
+		"cache_removal_id": {pending.TransferID}, "cache_evidence": {"media-42"},
+	}
+	if got := modelEvictionRequest(t, rig.h, rig.session, nodePath+"?"+q.Encode()); got.Code != 404 {
+		t.Fatalf("recovery without explicit storage: %d %s", got.Code, got.Body)
+	}
+	if got := modelEvictionRequest(t, rig.h, rig.session, path+"&verify_removal_id="+pending.TransferID+"&"+q.Encode()); got.Code != 409 {
+		t.Fatalf("recovery mixed with receipt verification: %d %s", got.Code, got.Body)
+	}
+	for _, key := range []string{"retired_node", "cache_removal_id", "cache_file_id", "cache_path", "cache_evidence", "cache_disposition"} {
+		value := q.Get(key)
+		q.Del(key)
+		if got := modelEvictionRequest(t, rig.h, rig.session, path+"&"+q.Encode()); got.Code != 409 {
+			t.Errorf("missing %s: %d %s", key, got.Code, got.Body)
+		}
+		q.Set(key, value)
+	}
+	if got := modelEvictionRequest(t, rig.h, rig.session, path+"&"+q.Encode()); got.Code != 200 {
+		t.Fatalf("attestation without ordinary deletion fields: %d %s", got.Code, got.Body)
+	}
+	if _, err := rig.st.ModelFileByID(file.ID); !errors.Is(err, store.ErrNotFound) {
+		t.Fatalf("retired copy: %v", err)
+	}
+	if id, err := rig.st.LocalRankRootID(rank.ID); err != nil || id != root.ID {
+		t.Fatalf("borrowed source lost: %d %v", id, err)
+	}
+	audit, err := rig.st.RetiredCacheDispositions("")
+	if err != nil || len(audit) != 1 || audit[0].FileID != file.ID || audit[0].CacheOperationID != pending.TransferID || audit[0].Evidence != "media-42" {
+		t.Fatalf("retired copy audit: %+v %v", audit, err)
+	}
+}
+
 func checkRetiredNodeFileRemoval(t *testing.T, storageType string) {
 	t.Helper()
 	st := modelEvictionStore(t, "retired-node-cache")

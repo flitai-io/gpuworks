@@ -133,7 +133,7 @@ func (a *aiService) InstanceFindings(instanceUUID string) ([]aihelper.Finding, e
 
 // ModelFit is the estimator's fit of a model on the online fleet.
 func (a *aiService) ModelFit(modelID uint) (aihelper.Fit, error) {
-	m, err := a.store.GetModel(modelID)
+	m, err := a.store.GetVisibleModel(modelID)
 	if err != nil {
 		return aihelper.Fit{}, err
 	}

@@ -12,7 +12,7 @@ This guide explains how to copy existing models or inference images and check th
 - Automatic copying occurs only between nodes in the same group. For grouping and rate limits, see [Configure Image Pulls](configure-pull-settings.md#同步组).
 - For model registration and other acquisition methods, see [Download, Cache, and Sync Models Between Nodes](download-and-sync-models.md).
 
-When a replica starts, a model or image that is missing locally but available on an online node in the same group can be **copied automatically**. If copying fails, the replica falls back to pulling or downloading. **Manual copying** below uses the source node you confirm. If that source becomes unavailable, it does not silently switch nodes or use the public internet.
+When a replica starts, a model or image that is missing locally but available on an online node in the same group can be **copied automatically**. If copying fails, the replica can pull or download the resource only when a suitable source is available. **Manual copying** below uses the source node you confirm. If that source becomes unavailable, it does not silently switch nodes or use the public internet.
 
 ## Sync a Model or Image
 
@@ -43,29 +43,29 @@ flowchart LR
     Pair["Select source & target nodes"] --> Net{"Shared dedicated\nstorage-sync network?"}
     Net -->|Yes| DirectOnly["Try direct transfer\nTLS 1.3 + one-time pin"]
     Net -->|No| Mgmt{"Both allow management\nnetwork for storage sync?"}
-    Mgmt -->|No| NoPath["Error: NO_STORAGE_PATH\n(auto-sync falls back to pull)"]
+    Mgmt -->|No| NoPath["No shared network\nAuto skips this source, manual returns NO_STORAGE_PATH"]
     Mgmt -->|Yes| DirectMgmt["Try direct over mgmt net\nTLS 1.3 + one-time pin"]
     DirectOnly -->|TCP unreachable| RelayCheck{"Mgmt sync allowed &\ndata lane ready?"}
     DirectMgmt -->|TCP unreachable| RelayCheck
     RelayCheck -->|Yes| Relay["Server-relayed encrypted stream\n(no disk spool / 64 MiB/s cap)"]
-    RelayCheck -->|No| Fail["Direct failed -> fallback to pull"]
+    RelayCheck -->|No| Fail["Copy failed. Check for an available download source"]
     DirectOnly -->|OK| Done["Target verifies manifest / imports image"]
     DirectMgmt -->|OK| Done
     Relay -->|OK| Done
 ```
 
 > [!NOTE]
-> **Relay budgets and failure cooldown**: Server relay never spools to disk, allows up to 1 active relay per node and 2 per server process, and shares a default 64 MiB/s aggregate budget. An auto-copy pair that ultimately fails enters a **3-hour** in-memory cooldown (cleared on restart); waiting for relay capacity never triggers cooldown.
+> **Relay budgets and failure cooldown**: Server relay never spools to disk, allows up to 1 active relay per node and 2 per server process, and shares a default 64 MiB/s aggregate budget. The default cooldown for a failed automatic copy is **3 hours**. Interrupted local shard transfers follow the retry rules below. A server restart clears the in-memory cooldown. Waiting for relay capacity never triggers it.
 
 - A shared storage-sync network takes priority. Otherwise, the management network is used if both nodes allow it to carry storage-sync traffic.
 - The target receives only on its address on that network. The source initiates the connection from its own address on the same network and verifies the one-time certificate fingerprint.
-- If the nodes have no usable shared network, `NO_STORAGE_PATH` is reported. Automatic copying skips that source and the replica pulls or downloads the resource itself. Manually selecting that source returns the error. For images, use **Test transfer connection** first; for models, rely on the copy task's connection result.
+- When the nodes have no usable shared network, automatic copying skips that source and checks other candidates. Selecting that source manually returns `NO_STORAGE_PATH`. For images, use **Test transfer connection** first; for models, rely on the copy task's connection result.
 - The selected network is tried directly first. Only when all candidate addresses fail to establish TCP connections may the management server relay the transfer. Both nodes must allow **storage sync on the management network**, support relay, and have an available independent data connection. TLS pinning, token, read/write, or verification failures do not trigger fallback, and transport never switches during a transfer.
 - For direct-only operation, disable the management network's **storage sync** permission on either node and configure a shared dedicated storage-sync network. This also denies relay over the management network, preserving network isolation.
 - With **agent-initiated connections**, the agent opens another outbound connection to the same server address. With **server-initiated connections**, the server dials the same fixed agent listening port again. Both directions and mixed pairs need no additional relay port mapping; server-initiated agents do not need outbound access to the server. Upgrade both agents and attach independent data lanes. Older or single-lane agents remain direct-only; the control connection never carries the archive.
 - Relay does not spool to disk. It permits one active relay per node and two per server process. The default **aggregate relay budget is 64 MiB/s**, shared by concurrent transfers; a lower operator or sync-group limit still applies. This bounds encrypted forwarding inside the server, not physical NIC wire speed.
 - For a deployment, an image reaches a node in this order: a direct copy, the replica's own pull through the source rules, then a relay through the management server. If the direct connection cannot be established, that copy fails and the replica pulls the image itself. Only when a pull has failed within the last 3 hours (the replica's pull at start, or the pre-pull ahead of a multi-node launch) and a holder and the target both let the management network carry storage sync is the image copied through the relay, and the replica waits for it. The relay is one path whichever holder feeds it: after a relayed copy fails, the relay is not used for that target for 3 hours from the failure, the replica pulls again and the deployment shows why the pull failed. A relayed copy that could not be started does not count. This is kept in server memory and cleared by a restart. A sync started manually on the Images page and its retries are not bound by this order and may be relayed as soon as the direct connection fails; an unfinished transfer resumed after a server restart may also be relayed.
-- During automatic copying, a node pair whose copy ultimately fails enters a 3-hour cooldown in server memory. No further copy attempts are made during that period. Restarting the server clears the cooldown. After an image copy fails because the source could not connect to the target over the management network, other holders reachable only over the management network are not tried during the cooldown either; nodes on a shared storage-sync network are unaffected, and a failure for any other reason cools only that pair.
+- For images and ordinary models, a failed automatic copy puts the node pair on a 3-hour cooldown. Restarting the server clears the cooldown. After an image copy fails because the source could not connect to the target over the management network, other holders reachable only over the management network are not tried during the cooldown either; nodes on a shared storage-sync network are unaffected, and a failure for any other reason cools only that pair.
 
 ## Relay Resource Budgets and Observations
 
@@ -85,6 +85,15 @@ Docker, nerdctl, and runveil nodes can act as either sources or targets for imag
 
 ## Retry and Recovery
 
+When deploying **DSW shards from a complete local directory**, the platform automatically copies any shard missing on the target node. Even if the template lists a public repository, each shard can only come from an online node in the same sync group with a complete copy of that shard and a usable storage-sync network path. The Models page shows the original registration and has no separate retry action for individual shards.
+
+- If no eligible source is available initially, the file enters `download_required` with `PEER_NO_SOURCE`. Check the source node, sync group, and network. The deployment selects a source again when one becomes available.
+- When a source session ends or the receiver is interrupted, the file may enter `download_required` or `failed`. The deployment can switch to another eligible node immediately. With a single source, the same pair can retry on the next check once **1 minute** has passed and the source is online. Recreating the deployment does not bypass this delay. A failed direct connection still has a **3-hour** cooldown. A later session interruption cannot shorten it.
+- If the target never confirms completion, its storage is temporarily unavailable, or the source cannot read its copy, another eligible source can take over immediately, and the same pair is tried again after **3 hours**.
+- Explicit cancellation, a full target disk, or a failed copy validation stops automatic retries. After resolving the cause, stop the deployment, delete that shard's copy on the target node from the Storage page, and start the deployment to copy it again. If the source node reported the failure first, the same pair may still wait up to 3 hours. If both endpoints report errors, check the transfer state and the reason returned by the node.
+
+**Other models and images**
+
 - If the source node is offline or its copy is incomplete, the task fails or remains at `download_required`, with `transfer_error_code` `PEER_SOURCE_UNAVAILABLE`. When the source agent's session with the server ends during the transfer (the agent stopped, hung or lost the network), `transfer_error_code` is `PEER_SOURCE_DISCONNECTED`. Every ending the server decides carries a code, and the page shows the reason by code (the [API reference](../reference/api.md) lists what each code means); a failure the target node reports carries a code too (`PEER_TARGET_DISK_FULL` when it has no room, `PEER_COPY_INVALID` when the copy fails its check, for example), with the node's own text shown as the details. When the source node cannot read its own copy once the send is under way, the code is `PEER_SOURCE_READ_FAILED`: check the copy on the source node, or choose another source. The outcome is the same whichever arrives first, this cause from the source or the target's report that the archive did not arrive whole: a model row stops at `download_required` and an image row is `failed`, with the source node's code and text. After a model copy is cancelled by the target's report, the server still waits 5 seconds for the source's answer and records it when it is the source's refusal for its own copy; it records it likewise when the copy hands the refusal back only after telling the target to stop its receiver (up to 10 seconds). A copy relayed through the server is not waited for after the cancel: if the source had not answered by then, only the target's report remains. When the target also reports a cause it knows itself (`PEER_TARGET_DISK_FULL`, for example), the code and text of the side handled first are kept. An automatically sourced model copy that ends through such a late record stops at `download_required` and does not fall back to the public download on its own; retry it or choose a download. Retry after restoring the original source. To change sources, select a complete copy again and start a new copy task. Retries reuse the source node and last rate limit in the failed record. The backend does not automatically retry ordinary failed tasks with manually selected sources; queueing for temporary relay capacity is the exception. When the source or target node's storage is being remounted and the node's wait for it runs out, a model copy stays syncing (`transfer_error_code` `STORAGE_REMOUNTING`) and tries once more from the same source; if the very next attempt is refused for a remount too, it stops at `download_required`: a refusal by the source records `PEER_SOURCE_UNAVAILABLE`, one by the target records `PEER_TARGET_STORAGE_UNAVAILABLE`.
 - You can cancel a model sync from the target node row. The cancellation request stops receiving. If the page reports that stopping is unconfirmed, handle that task first; do not register partial files as a complete copy. Canceling image sync stops receiving and runtime import on the target (`docker load` on Docker). This is not equivalent to resuming a model download.
 - A peer sync is coordinated by the server process that started it (in a control-plane cluster, the leader at that time), while the agents on the source and target nodes carry the transfer itself, so the transfer can continue after the coordinating process stops. While that process still coordinates it, a node reconnect keeps the original transfer. When the coordinating process has stopped (restarted, killed, its database helper exited, or its leadership term ended) and the transfer has no outcome, the server the target node is connected to takes it over: an image when its source or target reconnects or on a manual retry, after first asking the target node whether it has the image and marking it ready if so; a model when the new term starts or a node reconnects. If the original transfer's receiver is still running on the target node, the takeover keeps it and waits as long as it keeps receiving data; once it has received nothing for the confirmation wait without a verdict, it is stopped and the task fails. If the receiver is gone, the transfer starts again with the original source node and rate limit. If the source node does not reconnect within 1 minute, the task is marked failed (image) or `download_required` (model) with `transfer_error_code` `PEER_TRANSFER_INTERRUPTED`, and can be retried. A manual retry of such a task stuck in syncing also takes it over.
@@ -96,7 +105,7 @@ The image dialog identifies the path used by its connection probe; actual sync s
 
  After a model transfer completes, the file manifest is verified again. An image sync is complete only after the target runtime finishes importing it and confirms that the image exists.
 
-<!-- translation-source-sha256: 9b5d7d3bd17a668de045de2346d4454048bd2f89925f150c353237614a29fad4 # Sync Models and Images Between Nodes -->
+<!-- translation-source-sha256: 7f56fb2ead69e13e85d203608f13c8c4abf2a7fb21ce60c8544afc1d9cae1cd8 # Sync Models and Images Between Nodes -->
 
 <!-- translation-source-sha256: 82b477fd72a0736a0c4aa514b3834e0fe36b512929e1d8143aeb7b7a6157e15c ## Sync a Model or Image -->
 
@@ -104,12 +113,12 @@ The image dialog identifies the path used by its connection probe; actual sync s
 
 <!-- translation-source-sha256: 7f078c6c6591230a56eaff6d9b33d85c579c6e3d8a44f16bee134a1e6384fdbc ### Images -->
 
-<!-- translation-source-sha256: 4f43779e8b308889db3cff44325dfdce5990e3dc7436b27294de476d1c39dabd ## Which Network Is Used -->
+<!-- translation-source-sha256: cce8171bedaafecbe99c0dfaee94268f35c9a4beb3fb4859b0b09cf2b28ab9de ## Which Network Is Used -->
 
 <!-- translation-source-sha256: bb318d750bba6876a314ad087fc90b967100aacb1003a570a42a58b95eb8980d ## Relay Resource Budgets and Observations -->
 
 <!-- translation-source-sha256: 8bf7c0a05859949483b6bc26697d7ee10c4c3f1ec55b4d63f86d34a5f1371251 ## Sync Images Across Runtimes -->
 
-<!-- translation-source-sha256: 407be9c11c986add5b32ef0b21b1f09a4ee5cb39fe2f2bb3a18c3c8e42d10fee ## Retry and Recovery -->
+<!-- translation-source-sha256: 294c367c7e2c2a072d8bb3e071fee95eac23a60378e2848b6075f877a476170f ## Retry and Recovery -->
 
-<!-- translation-localized-code-block: 92493a951264318a5c912018ab4fec6ad07a87c17144b70e510764618dab34b2 9040cac71eb8baf1869c3731215723ef5538d4a8efe0efcd877d7f55f59fc1e3 -->
+<!-- translation-localized-code-block: 2d3b10f1d6ad98330dcbb7c9d4db90f47605329359265c52313cebe749439ce4 ee3c2c74b44f358d305a167e9089a60dd691869318462e4ec8dc8834ea2e3428 -->

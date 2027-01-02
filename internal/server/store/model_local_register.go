@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 
@@ -14,14 +15,14 @@ var ErrSharedStorageBoundary = errors.New("model directory overlaps a shared sto
 // RegisterLocalModel creates or updates a local model and its registered file
 // atomically. The filesystem path is never moved or copied.
 func (s *Store) RegisterLocalModel(m *Model, ref FileRef, path string, sizeBytes int64, createOnly bool) (*Model, *ModelFile, error) {
-	return s.registerLocalModel(m, ref, path, sizeBytes, true, createOnly)
+	return s.registerLocalModel(context.Background(), nil, m, ref, path, sizeBytes, true, createOnly)
 }
 
 func (s *Store) RegisterLocalModelKeepingMetadata(m *Model, ref FileRef, path string, sizeBytes int64, createOnly bool) (*Model, *ModelFile, error) {
-	return s.registerLocalModel(m, ref, path, sizeBytes, false, createOnly)
+	return s.registerLocalModel(context.Background(), nil, m, ref, path, sizeBytes, false, createOnly)
 }
 
-func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes int64, updateMetadata, createOnly bool) (*Model, *ModelFile, error) {
+func (s *Store) registerLocalModel(ctx context.Context, audit *Audit, m *Model, ref FileRef, path string, sizeBytes int64, updateMetadata, createOnly bool) (*Model, *ModelFile, error) {
 	normalizeModelIdentity(m)
 	ref = s.resolveRef(ref)
 	storageID, nodeID := ref.StorageID, ref.NodeID
@@ -33,7 +34,11 @@ func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes
 			release()
 		}
 	}()
-	err := s.db.Transaction(func(tx *gorm.DB) error {
+	var by Audit
+	if audit != nil {
+		by = *audit
+	}
+	err := s.auditedTx(ctx, by, txOn(s.db), func(tx *gorm.DB, rec *auditTx) error {
 		if createOnly {
 			// Recovery from the storage browser must not take over an existing
 			// copy, even if its owner was registered after the directory was listed.
@@ -42,7 +47,7 @@ func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes
 			}
 		}
 		var existing Model
-		err := modelIdentityQuery(tx, m).First(&existing).Error
+		err := findModelRegistration(tx, m, &existing)
 		found := err == nil
 		switch {
 		case found:
@@ -95,6 +100,9 @@ func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes
 			if createOnly {
 				return &ModelRegisteredError{Model: &out}
 			}
+			if err := s.replaceLocalRankSource(tx, &mf, path, sizeBytes); err != nil {
+				return err
+			}
 			res := tx.Model(&mf).Where("state <> ?", proto.MFDeleting).Updates(map[string]any{"path": path, "state": proto.MFRegistered, "acquisition": proto.ModelAcquireRegistered, "size_bytes": sizeBytes, "downloaded": sizeBytes, "message": ""})
 			if res.Error != nil {
 				return res.Error
@@ -103,13 +111,21 @@ func (s *Store) registerLocalModel(m *Model, ref FileRef, path string, sizeBytes
 				return ErrCacheDeletionPending
 			}
 		}
-		return checkNodeDirectoryOverlap(tx, ref, path, mf.ID)
+		if err := checkNodeDirectoryOverlap(tx, ref, path, mf.ID); err != nil {
+			return err
+		}
+		rec.afterCommit(func() {
+			s.Bus.PublishChange("model", uintKey(out.ID), "local_registered")
+			s.publishModelFile(mf.ID, proto.MFRegistered)
+		})
+		if audit == nil {
+			return nil
+		}
+		return rec.ok(ModelAuditObject(&out))
 	})
 	if err != nil {
 		return nil, nil, err
 	}
-	s.Bus.PublishChange("model", uintKey(out.ID), "local_registered")
-	s.publishModelFile(mf.ID, proto.MFRegistered)
 	return &out, &mf, nil
 }
 
@@ -168,8 +184,13 @@ func (s *Store) LocalModelDirectoryActions(storageID, nodeID uint, dirs []string
 	if len(paths) == 0 {
 		return actions, nil
 	}
-	var rows []ModelFile
-	if err := db.Select("id", "path").Where("storage_id = ? AND node_id = ? AND path IN ?", storageID, nodeID, paths).Order("id asc").Find(&rows).Error; err != nil {
+	var rows []struct {
+		ID      uint
+		Path    string
+		Derived bool
+	}
+	if err := db.Model(&ModelFile{}).Select("id, path, "+fileOfLocalRank+" AS derived").
+		Where("storage_id = ? AND node_id = ? AND path IN ?", storageID, nodeID, paths).Order("id asc").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {
@@ -181,6 +202,10 @@ func (s *Store) LocalModelDirectoryActions(storageID, nodeID uint, dirs []string
 			}
 		}
 		rel = filepath.ToSlash(rel)
+		if row.Derived {
+			delete(actions, rel)
+			continue
+		}
 		if action, exists := actions[rel]; exists && action.FileID == 0 {
 			actions[rel] = LocalModelDirectoryAction{FileID: row.ID}
 		}
@@ -198,7 +223,14 @@ type LocalModelDirectoryAction struct {
 // An unknown root cannot establish that two directories are disjoint.
 func checkNodeDirectoryOverlap(tx *gorm.DB, ref FileRef, path string, exceptID uint) error {
 	var copies []ModelFile
-	if err := tx.Select("id", "model_id", "storage_id", "path").Where("node_id = ? AND path <> '' AND id <> ?", ref.NodeID, exceptID).Find(&copies).Error; err != nil {
+	query := tx.Select("id", "model_id", "storage_id", "path").Where("node_id = ? AND path <> '' AND id <> ?", ref.NodeID, exceptID)
+	// The source owns its linked subdirectories. Do not exempt unrelated
+	// directories or a child attempting to replace its own source.
+	if exceptID != 0 {
+		borrowed := localRankLinks(tx).Select("rank_file_id").Where("source_file_id = ? AND source.model_id = ?", exceptID, ref.ModelID)
+		query = query.Where("id NOT IN (?)", borrowed)
+	}
+	if err := query.Find(&copies).Error; err != nil {
 		return err
 	}
 	rootIDs := []uint{ref.StorageID}

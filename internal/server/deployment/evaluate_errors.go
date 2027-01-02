@@ -200,7 +200,7 @@ func (s *Service) ValidateMountModels(req *dto.DeployRequest) error {
 	// check's.
 	rows, _ := readableExtraMounts(req)
 	for _, id := range (deploy.ContainerOverrides{ExtraMounts: rows}).ModelMountIDs() {
-		if _, err := s.d.Store.GetModel(id); errors.Is(err, store.ErrNotFound) {
+		if _, err := s.d.Store.GetVisibleModel(id); errors.Is(err, store.ErrNotFound) {
 			return productError(messages.ErrorMountModelNotFound, fmt.Sprintf("mounted model %d does not exist", id), map[string]any{"model_id": id})
 		} else if err != nil {
 			return err

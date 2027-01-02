@@ -51,11 +51,27 @@ func modelIdentityQuery(db *gorm.DB, m *Model) *gorm.DB {
 	return db.Where("lower(source) = ? AND lower(source_id) = ? AND revision = ? AND artifact_subfolder = ?", strings.ToLower(m.Source), strings.ToLower(m.SourceID), m.Revision, m.ArtifactSubfolder)
 }
 
+// Only deployment binding may reuse an internal artifact identity.
+// All registration and import paths check the winning row, including when
+// a concurrent insert wins after the initial lookup.
+func findModelRegistration(db *gorm.DB, identity, out *Model) error {
+	if err := modelIdentityQuery(db, identity).First(out).Error; err != nil {
+		return err
+	}
+	return checkLocalRankRegistration(db, out)
+}
+
 // insertModel creates m unless its identity is taken. It returns m when it
 // was created, or the model that holds the identity (left as it was) with
 // created false, including when another insert won a race for it.
 func (s *Store) insertModel(m *Model) (model *Model, created bool, err error) {
-	return insertModelTx(s.db, m)
+	model, created, err = insertModelTx(s.db, m)
+	if err == nil && !created {
+		if err = checkLocalRankRegistration(s.db, model); err != nil {
+			return nil, false, err
+		}
+	}
+	return model, created, err
 }
 
 func insertModelTx(db *gorm.DB, m *Model) (model *Model, created bool, err error) {

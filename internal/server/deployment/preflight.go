@@ -18,12 +18,19 @@ type DistributedPreflightRequest struct {
 	DP         int      `json:"dp,omitempty"`
 }
 
+func checkMaximumNodes(count int) error {
+	if count > 16 {
+		return productError(messages.ErrorPreflightMaximumNodes, "at most 16 nodes are supported", map[string]any{"maximum": 16})
+	}
+	return nil
+}
+
 func ValidatePreflightRequest(req *DistributedPreflightRequest) error {
 	if len(req.NodeUUIDs) < 2 {
 		return productError(messages.ErrorPreflightMinimumNodes, "at least two nodes are required", map[string]any{"minimum": 2})
 	}
-	if len(req.NodeUUIDs) > 16 {
-		return productError(messages.ErrorPreflightMaximumNodes, "at most 16 nodes are supported", map[string]any{"maximum": 16})
+	if err := checkMaximumNodes(len(req.NodeUUIDs)); err != nil {
+		return err
 	}
 	seen := make(map[string]struct{}, len(req.NodeUUIDs))
 	for _, uuid := range req.NodeUUIDs {

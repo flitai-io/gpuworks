@@ -60,7 +60,7 @@ func instanceLaunchCommand(in store.Instance) ([]string, string) {
 }
 
 func (a *aiService) ModelMeta(modelID uint) (any, error) {
-	m, err := a.store.GetModel(modelID)
+	m, err := a.store.GetVisibleModel(modelID)
 	if err != nil {
 		return nil, err
 	}

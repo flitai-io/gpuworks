@@ -31,6 +31,8 @@ const (
 const (
 	CheckUnfinishedDownload = "unfinished_download"
 	CheckEmptyModelDir      = "empty_model_directory"
+
+	CheckRankRevisionConflict = "rank_revision_conflict"
 )
 
 // Recognized reports whether the directory identifies exactly one complete
@@ -96,6 +98,14 @@ func uniqueFindings(findings []Finding) []Finding {
 	return out
 }
 
+// RankDirectory describes the independently transferable directory of a
+// pre-split model. SizeBytes includes that rank's auxiliary files.
+type RankDirectory struct {
+	Rank      int    `json:"rank"`
+	Subfolder string `json:"subfolder"`
+	SizeBytes int64  `json:"size_bytes"`
+}
+
 // DirInspection is what a node finds in one model directory: the rules'
 // report, every finding, and the directory's size. It states facts only;
 // whether the directory may be registered is the server's call.
@@ -103,6 +113,16 @@ type DirInspection struct {
 	StorageID uint   `json:"storage_id,omitempty"`
 	Path      string `json:"path"`
 	SizeBytes int64  `json:"size_bytes"`
+	// RankDirectories is set only for a complete group of independent
+	// subdirectories in rank order. Its length is the declared group size.
+	RankDirectories []RankDirectory `json:"rank_directories,omitempty"`
+	// RankRevision is the commit recorded by the local download markers
+	// of that group, if known. A branch name is not a commit.
+	RankRevision string `json:"rank_revision,omitempty"`
+	// RankFinding explains a refusal to split the group. It has no bearing
+	// on registration of the complete directory. Path, if set, is the
+	// conflicting child name relative to the group.
+	RankFinding *Finding `json:"rank_finding,omitempty"`
 	// Revision is the commit a huggingface download left in the directory,
 	// when all its files share one.
 	Revision string    `json:"revision,omitempty"`

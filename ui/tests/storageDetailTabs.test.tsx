@@ -412,3 +412,18 @@ test("a node whose mount predates the storage's options is marked with what it m
   assert.equal(within(gpu3).queryAllByRole("img", { name: /mounted the storage with/ }).length, 0);
   assert.ok(within(detailOf(gpu3)).queryByText(s.nodes.column.mountOptions) === null, "a passing check adds no line");
 });
+
+test("a local rank copy links to its registration and deletes only the confirmed peer file", async () => {
+  const peer = modelFile({
+    id: 51, model_id: 13, local_root_id: 7, source: "local", acquisition: "peer",
+    model_name: "Local group", node_uuid: "n2", node_name: "gpu-02", path: "/models/pack/rank1-model-13",
+  });
+  const calls = stubDetail({ storage: localStorage(), files: [peer] });
+  const { user } = renderDetail("/storage/1?tab=files");
+  const link = await screen.findByRole("link", { name: "Local group" });
+  const target = link.getAttribute("href");
+  assert.equal(target, "/models?detail=7");
+  await user.click(screen.getByRole("button", { name: models.files.deleteOnNode }));
+  await confirm(user, models.action.delete);
+  await waitFor(() => assert.deepEqual(calls.deleteModelOnNode, [[13, "n2", 1, { id: 51, path: peer.path }]]));
+});

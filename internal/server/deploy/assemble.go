@@ -59,6 +59,9 @@ type ResolveLaunchInput struct {
 	// ComponentModelMount is the template component's primary mount; it
 	// replaces DefaultModelMount, and an override may not contradict it.
 	ComponentModelMount string
+	// LocalRankDirectory is the direct child directory represented by the
+	// host path. Only the bind target takes this suffix, never the argv.
+	LocalRankDirectory string
 	// Image is the effective runtime image selected for this launch. Fixed
 	// release images can require a runtime-specific compatibility overlay.
 	Image           string
@@ -378,7 +381,10 @@ func ResolveLaunchWithWarnings(input ResolveLaunchInput) (ResolvedLaunch, []mess
 	if err := validateResolvedMounts(launch.Mounts, modelMount, platformFilePaths(launch.Peers != nil, input.StoredLaunch)); err != nil {
 		return ResolvedLaunch{}, nil, fmt.Errorf("resolve launch mounts: %w", err)
 	}
-	launch.ModelMount = modelMount
+	launch.ModelMount, err = rankModelMount(modelMount, input.LocalRankDirectory)
+	if err != nil {
+		return ResolvedLaunch{}, nil, err
+	}
 	launch.HealthPath = input.HealthPath
 	launch.PlacementVariables = cloneVariables(input.PlacementVariables)
 	if raw, ok := input.APIContract.(json.RawMessage); ok {

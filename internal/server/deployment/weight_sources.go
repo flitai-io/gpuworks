@@ -47,20 +47,10 @@ func TemplateWeightMatchesModel(source weightSource, model *store.Model) bool {
 		(!deploy.RankScopedSubfolder(source.Subfolder) || !revisionConflicts(source, model))
 }
 
-// revisionConflicts reports whether model is at a known revision other than
-// the one source names. An unknown revision on either side (a copy scanned
-// from a storage, a source that names none) conflicts with nothing, as in
-// ADR 0018.
-func revisionConflicts(source weightSource, model *store.Model) bool {
-	want, have := strings.TrimSpace(source.Revision), strings.TrimSpace(model.Revision)
-	return want != "" && have != "" && want != have
-}
-
-// TemplateWeightOffersModel is TemplateWeightMatchesModel for the models a
-// deploy form offers to choose: of a rank-scoped source only rank 0's
-// artifact, which is the deployment's own model. The other ranks' artifacts
-// are created and bound by the platform, and naming one as the deployment's
-// model is refused (checkRankZeroModel).
+// TemplateWeightOffersModel reports directly reusable artifacts. A rank-scoped
+// source offers only the deployment's own artifact (rank zero). A registered
+// local directory requires separate inspection and qualifies only through
+// LocalRankCandidate.
 func TemplateWeightOffersModel(source weightSource, model *store.Model) bool {
 	if !TemplateWeightMatchesModel(source, model) {
 		return false
@@ -128,8 +118,10 @@ func modelArtifactSatisfiesSubfolder(actual, requested string) bool {
 }
 
 func templateWeightModel(source weightSource, original *store.InferenceModel, engine, quantization string, weightBytes int64) *store.Model {
+	// Preserve the stored revision during lookup. Only a new registration
+	// uses the provider's spelling of the default branch.
 	return &store.Model{
-		Source: source.Provider, SourceID: source.RepoID, Revision: source.Revision, ArtifactSubfolder: source.Subfolder, Name: source.RepoID,
+		Source: source.Provider, SourceID: source.RepoID, Revision: SourceRevision(source.Provider, source.Revision), ArtifactSubfolder: source.Subfolder, Name: source.RepoID,
 		Arch: original.Architecture, QuantLabel: quantization, WeightBytes: weightBytes,
 		ContextLength: original.ContextLength,
 	}
@@ -144,7 +136,7 @@ func (s *Service) resolveWeightRevision(source weightSource, nodeID uint) (weigh
 		return source, nil
 	}
 	if err != nil {
-		return source, err
+		return source, internal(err)
 	}
 	source.Revision = model.Revision
 	return source, nil

@@ -238,6 +238,7 @@
     "advanced": "高级选项",
     "revisionNote": "留空 = 平台默认分支",
     "revisionPlaceholder": "留空使用平台默认分支",
+    "localRanks": "已识别目录中的 {{count}} 份权重，只需注册一次",
     "localParsed": "本地模型解析完成",
     "directoryURL": "目录地址",
     "directoryURLLabel": "目录",

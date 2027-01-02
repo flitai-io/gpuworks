@@ -28,5 +28,6 @@ func (s *Store) SetModelCopyRate(ref FileRef, rateLimitKiB int) error {
 	if rateLimitKiB < 0 {
 		return errors.New("model copy rate limit must be non-negative")
 	}
-	return refQuery(s.db.Model(&ModelFile{}), s.resolveRef(ref)).Where("acquisition = ?", proto.ModelAcquireCopy).Update("rate_limit", rateLimitKiB).Error
+	return writableModelFiles(refQuery(s.db.Model(&ModelFile{}), s.resolveRef(ref))).
+		Where("acquisition = ?", proto.ModelAcquireCopy).Update("rate_limit", rateLimitKiB).Error
 }

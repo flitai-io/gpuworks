@@ -33,6 +33,7 @@ func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	models := map[uint]*store.Model{}
+	registrations := map[uint]uint{}
 	nodes := map[uint]*store.Node{}
 	for _, file := range files {
 		for _, id := range []uint{file.NodeID, file.WriterNodeID} {
@@ -64,14 +65,23 @@ func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) 
 		}
 		model, ok := models[mf.ModelID]
 		if !ok {
-			if m, err := a.d.Store.GetModel(mf.ModelID); err == nil {
-				model = m
+			model, err = a.d.Store.GetModel(mf.ModelID)
+			if err != nil && !errors.Is(err, store.ErrNotFound) {
+				writeStoreErr(w, r, err)
+				return
+			}
+			if model != nil {
+				if registrations[model.ID], err = a.d.Store.LocalRankRoot(model); err != nil {
+					writeStoreErr(w, r, err)
+					return
+				}
 			}
 			models[mf.ModelID] = model
 		}
 		item := dto.StorageModelFile{
-			DeleteRoot: modelNodeFileDeleteRoot(roots, mf),
-			ID:         mf.ID, ModelID: mf.ModelID, Path: mf.Path, State: mf.State, Message: mf.Message,
+			LocalRootID: registrations[mf.ModelID],
+			DeleteRoot:  modelNodeFileDeleteRoot(roots, mf),
+			ID:          mf.ID, ModelID: mf.ModelID, Path: mf.Path, State: mf.State, Message: mf.Message,
 			Acquisition: mf.Acquisition, SizeBytes: mf.SizeBytes, Downloaded: mf.Downloaded,
 			Progress: deployment.TransferProgress(mf.Downloaded, mf.SizeBytes), LastUsedAt: mf.LastUsedAt,
 			Cache:         mf.NodeID != 0 && row.Type == proto.StorageNFSCache,

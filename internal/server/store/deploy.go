@@ -34,7 +34,7 @@ func (s *Store) UpsertModel(m *Model) (*Model, error) {
 		return nil, err
 	}
 	var existing Model
-	err := modelIdentityQuery(s.db, m).First(&existing).Error
+	err := findModelRegistration(s.db, m, &existing)
 	if err == nil {
 		// Update mutable metadata.
 		if err := s.db.Model(&existing).Updates(map[string]any{
@@ -80,9 +80,7 @@ func (s *Store) GetModelContext(ctx context.Context, id uint) (*Model, error) {
 // API layer validates and normalizes the JSON before calling this method; the
 // store deliberately treats both arrays as opaque JSON values.
 func (s *Store) SetModelInferenceConfig(id uint, operations, inputModalities string) (*Model, error) {
-	result := s.db.Model(&Model{}).Where("id = ?", id).Updates(map[string]any{
-		"operations": operations, "input_modalities": inputModalities,
-	})
+	result := setModelInferenceConfig(s.db, id, operations, inputModalities)
 	if result.Error != nil {
 		return nil, result.Error
 	}
@@ -93,9 +91,21 @@ func (s *Store) SetModelInferenceConfig(id uint, operations, inputModalities str
 	return s.GetModel(id)
 }
 
+// Deployment readers (including the gateway) resolve the live contract by
+// artifact ID. An edit to the registration must reach those internal rows in
+// the same statement. Independently registered subfolders have no link.
+func setModelInferenceConfig(db *gorm.DB, id uint, operations, inputModalities string) *gorm.DB {
+	return visibleModels(db.Model(&Model{})).Where("id = ?", id).
+		Or("id IN (?)", localRankIDs(db, id)).
+		Updates(map[string]any{"operations": operations, "input_modalities": inputModalities})
+}
+
 // ListModels returns models newest-first, optionally limited to repository IDs.
 func (s *Store) ListModels(sourceIDs ...string) ([]Model, error) {
-	query := s.reader()
+	return listModels(s.reader(), sourceIDs)
+}
+
+func listModels(query *gorm.DB, sourceIDs []string) ([]Model, error) {
 	if len(sourceIDs) > 0 {
 		ids := make([]string, len(sourceIDs))
 		for i, id := range sourceIDs {
@@ -115,7 +125,7 @@ func (s *Store) FindModelBySourceID(sourceID, preferredSource string) (*Model, e
 	preferredSource = strings.ToLower(strings.TrimSpace(preferredSource))
 	var model Model
 	if preferredSource != "" {
-		err := s.db.Where("lower(source_id) = ? AND lower(source) = ?", sourceID, preferredSource).Order("id asc").First(&model).Error
+		err := visibleModels(s.db).Where("lower(source_id) = ? AND lower(source) = ?", sourceID, preferredSource).Order("id asc").First(&model).Error
 		if err == nil {
 			return &model, nil
 		}
@@ -123,7 +133,7 @@ func (s *Store) FindModelBySourceID(sourceID, preferredSource string) (*Model, e
 			return nil, err
 		}
 	}
-	err := s.db.Where("lower(source_id) = ?", sourceID).Order("id asc").First(&model).Error
+	err := visibleModels(s.db).Where("lower(source_id) = ?", sourceID).Order("id asc").First(&model).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}
@@ -150,7 +160,7 @@ func (s *Store) FindModelArtifact(sourceID, source, revision, subfolder string) 
 		return nil, err
 	}
 	var model Model
-	err := modelIdentityQuery(s.db, &identity).First(&model).Error
+	err := modelIdentityQuery(visibleModels(s.db), &identity).First(&model).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, ErrNotFound
 	}

@@ -150,6 +150,7 @@ func (a *apiHandlers) deploymentDraft(dep *store.Deployment, reqs map[string][]s
 	if err != nil {
 		return dto.DeploymentDraft{}, err
 	}
+	req.ModelID = snapshot.UserModelID(dep.ModelID)
 	if provider := a.draftWeightProvider(snapshot); dep.SaveToStorageID != 0 || provider != "" {
 		req.ModelSource = &dto.ModelSource{StorageID: dep.SaveToStorageID, Provider: provider}
 	}

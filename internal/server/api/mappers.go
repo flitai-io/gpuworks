@@ -103,6 +103,7 @@ func (a *apiHandlers) deploymentDTOWithInstances(rows deployment.Rows, d *store.
 		// version that changed a type) still reaches the client as it was
 		// stored, because the response reports the row rather than judging it.
 		if selection, err := deploy.DecodeCatalogSelection([]byte(d.CatalogSelectionSnapshot)); err == nil {
+			out.ModelID = selection.UserModelID(d.ModelID)
 			out.MatchedBy = selection.MatchedBy
 			encoded, encodeErr := selection.Encode()
 			if encodeErr != nil {

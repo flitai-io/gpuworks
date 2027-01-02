@@ -94,6 +94,7 @@ GPUWorks 跑在 SQLite 与 dqlite 上，没有行级安全，隔离只能做在 
    - **平台数据**：
      - 节点、硬件与节点上的访问：`Node`、`GPU`、`CardHealthEpisode`、`DeletedNode`、`AgentUpgradeRun`、`AgentUpgradeItem`、`NodeSSHCredential`、`PlatformSSHKey`；
      - 节点所在的集群与云厂商接入：`KubeCluster`、`KubeClusterPool`、`SlurmCluster`、`SlurmGPUNode`、`Provider`、`ProviderInstance`、`ProviderBootstrapToken`、`ProviderSSHHostKey`，以及 `store/zstack/cloud` 的 `CloudHost`、`CloudResourceLease`（ZStack Cloud 云主机的发现快照与云主机上资源的预留，和节点一样由多个租户的部署共用）；
+     - 本地模型来源与分片文件的关联 `LocalRankLink`，随 ADR 0099 中的 `ModelFile` 归平台所有。
      - 节点挂载的存储与网络：`Storage`、`StorageNode`、`StorageNodeState`、`StorageCacheOperation`、`RetiredCacheDisposition`、`ComputeContainerSharedDir`、`Network`、`NetworkAttachment`、`NetworkTestRun`。它们描述节点上挂的东西（挂载点、网卡、RDMA 网络），和节点一样由多个租户的部署共用，所以留在平台、保留全局名字；租户只通过部署用到它们，部署归属租户之后（第 2 步），一个租户看得到哪些存储与网络，由它的部署决定；
      - 控制面集群与复制：`ClusterIdentity`、`ClusterInvitation`、`ClusterAdmission`、`ActionDrainBarrier`、`ActionGrantReservation`、`ActionGrantRosterRecord`、`ActionGrantRosterMemberRecord`、`ActionRosterDrainBarrier`、`MaterialManifestRecord`、`MaterialRemoteReceipt`、`MaterialReplica`、`OfflineBlobGCClaim`、`CommittedNotification`；
      - 调度策略与整台安装的设置：`PriorityClass`、`Setting`、`AIConfig`；

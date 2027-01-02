@@ -97,6 +97,7 @@ var deleters = []deleter{
 			{"gpus", "node_id", rowsDeleted, "the node's cards"},
 			{"card_health_episodes", "node_id", rowsDeleted, "its cards' failure records"},
 			{"model_files", "node_id", rowsDeleted, "its copies of models"},
+			{"local_rank_links", "source_file_id", rowsDeleted, "removing a registered source file on the node retires the rank bindings of its model"},
 			{"image_nodes", "node_id", rowsDeleted, "its image versions"},
 			{"storage_nodes", "node_id", rowsDeleted, "its storage selection"},
 			{"storage_node_states", "node_id", rowsDeleted, "its storage reports"},

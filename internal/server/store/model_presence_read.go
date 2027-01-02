@@ -10,7 +10,7 @@ func (s *Store) ModelPresenceFacts(ids []uint) (files map[uint][]ModelFile, stor
 		return
 	}
 	var models []Model
-	if err = s.reader().Select("id").Where("id IN ?", ids).Find(&models).Error; err != nil {
+	if err = visibleModels(s.reader()).Select("id").Where("id IN ?", ids).Find(&models).Error; err != nil {
 		return
 	}
 	known := make([]uint, 0, len(models))

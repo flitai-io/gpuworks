@@ -95,3 +95,12 @@ test("reselecting the same node preserves the preview and edited model ID", asyn
   await waitFor(() => assert.equal(bodies.length, 1));
   assert.deepEqual(bodies[0], { node_uuid: "n1", path: "/opt/models/Qwen3-0.6B", source_id: "team/custom", name: "Qwen3-0.6B" });
 });
+
+test("one complete local directory is registered once regardless of its rank count", async () => {
+  const bodies = await preview({ rank_count: 4, source_id: "org/ranked" });
+  const notice = i18n.t("models:register.localRanks", { count: 4 });
+  assert.ok(Boolean(screen.queryByText(notice)), "rank count is visible");
+  fireEvent.click(screen.getByRole("button", { name: models.register.confirm }));
+  await waitFor(() => assert.equal(bodies.length, 1));
+  assert.deepEqual(bodies, [{ node_uuid: "n1", path: "/opt/models/Qwen3-0.6B", source_id: "org/ranked", name: "Qwen3-0.6B" }]);
+});

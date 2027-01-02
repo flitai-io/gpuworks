@@ -27,57 +27,6 @@ type imagePeerSyncer interface {
 	SyncImageDirectFrom(ctx context.Context, imageID uint, targetNodeUUID, sourceNodeUUID string, rateLimitKiB int64) (*store.ImageNode, error)
 }
 
-// peerCooldown is how long a pair of nodes that failed to copy to one another
-// is not tried again automatically: a pair that cannot reach each other (two
-// cloud containers behind their own NAT) fails fast, and retrying it on every
-// launch would only delay the pull that works.
-const peerCooldown = 3 * time.Hour
-
-// pairCooldown remembers node pairs whose automatic copy failed, in memory: a
-// server restart forgets them, which costs one more failed attempt. A target
-// paired with managementPeers could not be connected to over the management
-// network.
-type pairCooldown struct {
-	mu    sync.Mutex
-	until map[[2]uint]time.Time
-	// relayed are the image copies sent through the relay, whose failure
-	// rules the relay out for their target.
-	relayed relayedCopies
-}
-
-// managementPeers stands for every holder a target reaches over the
-// management network, relayPeers for every holder that could copy to it
-// through the management server's relay. No node has either id.
-const (
-	managementPeers uint = 0
-	relayPeers      uint = ^uint(0)
-)
-
-// cool rules the pair out for peerCooldown from failedAt, the time the copy
-// failed: a failure read again on a later launch does not start the wait over.
-func (p *pairCooldown) cool(source, target uint, failedAt time.Time) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	if p.until == nil {
-		p.until = map[[2]uint]time.Time{}
-	}
-	p.until[[2]uint{source, target}] = failedAt.Add(peerCooldown)
-}
-
-func (p *pairCooldown) cooling(source, target uint, now time.Time) bool {
-	p.mu.Lock()
-	defer p.mu.Unlock()
-	until, ok := p.until[[2]uint{source, target}]
-	if !ok {
-		return false
-	}
-	if now.After(until) {
-		delete(p.until, [2]uint{source, target})
-		return false
-	}
-	return true
-}
-
 // relayedCopies remembers the copies the controller sent through the relay,
 // in memory, by image row and target node and the transfer each was, so the
 // failure of one is told from any other copy's: every failed copy leaves a

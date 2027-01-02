@@ -1,14 +1,10 @@
 package store
 
 import (
-	"cmp"
 	"errors"
-	"fmt"
-	"maps"
 
 	"gorm.io/gorm"
 
-	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 )
 
@@ -21,9 +17,12 @@ func modelInUse(refs []DeploymentReference, by Deleter) *InUseError {
 }
 
 // modelReferences lists, per model in ids, the deployments that name it in
-// tx, with each one's instance rows counted: three queries, however many
+// tx, with each one's instance rows counted: fixed queries, however many
 // models and deployments there are.
-func modelReferences(tx *gorm.DB, ids []uint) (map[uint][]DeploymentReference, error) {
+func modelReferences(tx *gorm.DB, ids []uint, ownersByRank map[uint]uint) (map[uint][]DeploymentReference, error) {
+	for id := range ownersByRank {
+		ids = append(ids, id)
+	}
 	refs, err := deploymentReferences(tx, func(q *gorm.DB) *gorm.DB { return q.Where("model_id IN ?", ids) }, nil)
 	if err != nil || len(refs) == 0 {
 		return nil, err
@@ -35,6 +34,9 @@ func modelReferences(tx *gorm.DB, ids []uint) (map[uint][]DeploymentReference, e
 	modelOf := make(map[uint]uint, len(owners))
 	for _, dep := range owners {
 		modelOf[dep.ID] = dep.ModelID
+		if owner := ownersByRank[dep.ModelID]; owner != 0 {
+			modelOf[dep.ID] = owner
+		}
 	}
 	out := make(map[uint][]DeploymentReference, len(ids))
 	for _, ref := range refs {
@@ -95,80 +97,9 @@ func (s *Store) DeleteModels(ids []uint, withIdleDeployments bool, by Deleter) (
 	var out []ModelDeletion
 	var gone map[uint]deletedDeployment
 	err := s.db.Transaction(func(tx *gorm.DB) error {
-		out, gone = make([]ModelDeletion, len(ids)), map[uint]deletedDeployment{}
-		if len(ids) == 0 {
-			return nil
-		}
-		var models []Model
-		if err := tx.Select("ID", "Name", "SourceID").Where("id IN ?", ids).Find(&models).Error; err != nil {
-			return err
-		}
-		names := make(map[uint]string, len(models))
-		for _, m := range models {
-			names[m.ID] = cmp.Or(m.Name, m.SourceID, fmt.Sprintf("#%d", m.ID))
-		}
-		refs, err := modelReferences(tx, ids)
-		if err != nil {
-			return err
-		}
-		// An unconfirmed cache deletion must outlive the rows it is about
-		// (checkNoCacheDeletion): removing them would let a replacement race
-		// its remote RPC.
-		var pendingIDs []uint
-		if err := tx.Model(&ModelFile{}).Distinct("model_id").Where("model_id IN ? AND state = ?", ids, proto.MFDeleting).Pluck("model_id", &pendingIDs).Error; err != nil {
-			return err
-		}
-		pending := s.modelFiles.deletingModels(0)
-		for _, id := range pendingIDs {
-			pending[id] = true
-		}
-		var eligible []int
-		for i, id := range ids {
-			out[i] = ModelDeletion{ID: id, Name: names[id]}
-			switch {
-			case out[i].Name == "":
-				out[i].Err = ErrNotFound
-			case len(refs[id]) > 0 && (!withIdleDeployments || !by.MayDeleteWith(refs[id])):
-				out[i].Err = modelInUse(refs[id], by)
-			case pending[id]:
-				out[i].Err = ErrCacheDeletionPending
-			default:
-				eligible = append(eligible, i)
-			}
-		}
-		// All the deletable models go together under one savepoint, a
-		// statement per table. Only when one of them is not as read does
-		// that savepoint roll back, and each model is then deleted under
-		// its own, so the one that changed leaves the others deleted.
-		together := make([]uint, len(eligible))
-		for n, i := range eligible {
-			together[n] = ids[i]
-		}
-		rows, err := deleteModelsSavepoint(tx, together, refs)
-		if err == nil {
-			for _, i := range eligible {
-				out[i].Deployments = refs[ids[i]]
-			}
-			gone = rows
-			return nil
-		}
-		if !itemRefusal(err) {
-			return err
-		}
-		for _, i := range eligible {
-			id := ids[i]
-			rows, err := deleteModelsSavepoint(tx, []uint{id}, refs)
-			switch {
-			case err == nil:
-				out[i].Deployments = refs[id]
-				maps.Copy(gone, rows)
-			case itemRefusal(err):
-				out[i].Err = err
-			default:
-				return err
-			}
-		}
-		return nil
+		var err error
+		out, gone, err = s.deleteModelsInTx(tx, ids, withIdleDeployments, by)
+		return err
 	})
 	if err != nil {
 		return nil, err
@@ -187,16 +118,16 @@ func (s *Store) DeleteModels(ids []uint, withIdleDeployments bool, by Deleter) (
 // itemRefusal reports whether err is one model's own outcome in
 // DeleteModels rather than the transaction's failure.
 func itemRefusal(err error) bool {
-	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrStateChanged)
+	return errors.Is(err, ErrNotFound) || errors.Is(err, ErrStateChanged) || errors.Is(err, ErrCacheDeletionPending)
 }
 
 // deleteModelsSavepoint is deleteModelsTx under a savepoint of tx, which
 // rolls back when it fails.
-func deleteModelsSavepoint(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference) (map[uint]deletedDeployment, error) {
+func (s *Store) deleteModelsSavepoint(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference, hasRanks bool) (map[uint]deletedDeployment, error) {
 	var rows map[uint]deletedDeployment
 	err := tx.Transaction(func(sp *gorm.DB) error {
 		var err error
-		rows, err = deleteModelsTx(sp, ids, refs)
+		rows, err = s.deleteModelsTx(sp, ids, refs, hasRanks)
 		return err
 	})
 	return rows, err
@@ -207,7 +138,7 @@ func deleteModelsSavepoint(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentRe
 // however many models there are. It fails with ErrStateChanged when one of
 // those deployments is gone and with ErrNotFound when one of the models is;
 // what it wrote is then the caller's to roll back.
-func deleteModelsTx(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference) (map[uint]deletedDeployment, error) {
+func (s *Store) deleteModelsTx(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference, hasRanks bool) (map[uint]deletedDeployment, error) {
 	if len(ids) == 0 {
 		return map[uint]deletedDeployment{}, nil
 	}
@@ -225,6 +156,11 @@ func deleteModelsTx(tx *gorm.DB, ids []uint, refs map[uint][]DeploymentReference
 	}
 	if err != nil {
 		return nil, err
+	}
+	if hasRanks {
+		if err := s.discardLocalRanks(tx, ids); err != nil {
+			return nil, err
+		}
 	}
 	if err := tx.Where("model_id IN ?", ids).Delete(&ModelFile{}).Error; err != nil {
 		return nil, err

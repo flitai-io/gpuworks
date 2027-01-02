@@ -80,6 +80,7 @@ export interface RegisteredModel extends Model {
 }
 
 export interface LocalModelPreview {
+  rank_count?: number;
   node_uuid: string;
   path: string;
   source_id: string;

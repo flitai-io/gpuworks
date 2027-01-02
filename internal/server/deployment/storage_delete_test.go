@@ -157,6 +157,7 @@ func TestStorageDeleteRefusals(t *testing.T) {
 		{"deleted before the writers are read", 5, fails("writers", store.ErrNotFound), lifecycleRefusal{KindNotFound, "", store.ErrNotFound}, tried[:4]},
 		{"deleted before the write", 5, fails("delete 5 []", store.ErrNotFound), lifecycleRefusal{KindNotFound, "", store.ErrNotFound}, tried},
 		{"default", 5, fails("delete 5 []", store.ErrStorageIsDefault), lifecycleRefusal{KindConflict, messages.ErrorStorageIsDefault, nil}, tried},
+		{"linked copy changed", 5, fails("delete 5 []", store.ErrStateChanged), lifecycleRefusal{KindConflict, messages.ErrorStateChanged, store.ErrStateChanged}, tried},
 		{"cache deletion unconfirmed", 5, fails("delete 5 []", store.ErrCacheDeletionPending), lifecycleRefusal{KindConflict, messages.ErrorCacheDeletionPending, store.ErrCacheDeletionPending}, tried},
 		{"failed write", 5, fails("delete 5 []", errLifecycleDisk), lifecycleRefusal{KindInternal, "", errLifecycleDisk}, tried},
 	} {

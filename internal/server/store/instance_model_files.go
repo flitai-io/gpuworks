@@ -78,14 +78,14 @@ func liveReadersOfStorage(db *gorm.DB, storageID, nodeID uint) (deploymentIDs []
 }
 
 // DeploymentsReadingFiles lists, for each of a storage's model file rows that
-// a live instance reads, the deployments of those instances.
+// a live instance reads, the deployments of those instances. A borrowed
+// directory is displayed as its source file. Transferred copies keep their IDs.
 func (s *Store) DeploymentsReadingFiles(storageID uint) (map[uint][]uint, error) {
 	var rows []struct {
 		ModelFileID  uint
 		DeploymentID uint
 	}
-	if err := liveReads(s.reader()).Where("model_files.storage_id = ?", storageID).
-		Distinct("instance_model_files.model_file_id", "instances.deployment_id").
+	if err := shownAsSource(liveReads(s.reader())).Where("model_files.storage_id = ?", storageID).
 		Order("instances.deployment_id asc").Scan(&rows).Error; err != nil {
 		return nil, err
 	}

@@ -102,13 +102,15 @@ func TestQuickRegistersARankScopedSourceAsRankZero(t *testing.T) {
 }
 
 // A model of the template's repository at a subfolder no rank reads (the
-// unexpanded one earlier versions registered, the whole repository, a
-// complete local directory) is refused for its subfolder; another repository
+// unexpanded one earlier versions registered, the whole repository, another
+// rank's local directory) is refused for its subfolder; another repository
 // or revision still is another model.
 func TestRankScopedTemplateNamesTheSubfolderItRefuses(t *testing.T) {
 	st, h, templateID := rankScopedTemplate(t, "rank_scoped_subfolder_refusal")
 	for _, tc := range []struct{ source, repo, revision, subfolder, want string }{
-		{"local", "Acme/Deploy-TP3", "local", "", messages.ErrorRankWeightsModelNotRankZero},
+		// A complete local directory is a candidate: what it lacks here is a copy.
+		{"local", "Acme/Deploy-TP3", "local", "", messages.ErrorModelSourceUnavailable},
+		{"local", "Acme/Deploy-TP3", "local", "rank1", messages.ErrorRankWeightsModelNotRankZero},
 		{"modelscope", "Acme/Deploy-TP3", "r1", "rank${NODE_RANK}", messages.ErrorRankWeightsModelNotRankZero},
 		{"modelscope", "Acme/Deploy-TP3", "r1", "", messages.ErrorRankWeightsModelNotRankZero},
 		{"modelscope", "Acme/Deploy-TP3", "r0", "rank0", messages.ErrorTemplateModelMismatch},

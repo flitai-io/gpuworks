@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"gorm.io/gorm"
+
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -219,5 +221,31 @@ func TestStorageModelFilesOmitsCopiesWithoutANode(t *testing.T) {
 	}
 	if retained, err := st.ModelFileByID(cache.ID); err != nil || retained.NodeID != node.ID+1000 {
 		t.Fatalf("listing discarded the orphaned cache: %+v %v", retained, err)
+	}
+}
+
+func TestStorageModelFilesRejectsIncompleteIdentityOnReadFailure(t *testing.T) {
+	st := modelEvictionStore(t, "read-failure")
+	model, node := modelEvictionFixture(t, st)
+	storage := evictionStorage(t, st, proto.StorageNFSCache, node)
+	if _, err := st.UpsertModelFile(&store.ModelFile{ModelID: model.ID, StorageID: storage.ID, Path: "weights", State: proto.MFPresent}); err != nil {
+		t.Fatal(err)
+	}
+	router, token := modelEvictionRouter(t, st, nil)
+	reads := 0
+	if err := st.DB().Callback().Query().Before("gorm:query").Register("test:fail-storage-model-read", func(db *gorm.DB) {
+		if _, ok := db.Statement.Dest.(*store.Model); ok {
+			reads++
+			db.AddError(context.Canceled)
+		}
+	}); err != nil {
+		t.Fatal(err)
+	}
+	req := httptest.NewRequest(http.MethodGet, fmt.Sprintf("/api/v1/storages/%d/model-files", storage.ID), nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	res := httptest.NewRecorder()
+	router.ServeHTTP(res, req)
+	if reads != 1 || res.Code != http.StatusInternalServerError {
+		t.Fatalf("model reads=%d HTTP %d: %s", reads, res.Code, res.Body)
 	}
 }

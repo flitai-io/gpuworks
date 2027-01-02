@@ -22,12 +22,13 @@ type ModelSourceIDs interface {
 // returns the model as it is afterwards. Such a model's source id is a label
 // chosen at registration; correcting it to the repository id lets an
 // inference template recognize the model. Files already copied keep their
-// paths; later copies derive theirs from the new id.
+// paths. A rename retires the derived shard records and their cache
+// identities. Future transfers resolve new paths from the corrected id.
 //
 // It is KindInvalid for an id that is missing (nil) or cannot be stored and
 // for a model of a public repository, KindNotFound for no such model, and
 // KindConflict when another model has the id or a transfer of the model is in
-// progress.
+// progress, or the model is already serving a deployment through its ranks.
 func ChangeModelSourceID(st ModelSourceIDs, modelID uint, requested *string) (*store.Model, error) {
 	if requested == nil {
 		return nil, sourceIDInvalid("source_id is required")
@@ -47,6 +48,8 @@ func ChangeModelSourceID(st ModelSourceIDs, modelID uint, requested *string) (*s
 		return nil, invalid(productError(messages.ErrorModelSourceIDFixed, err.Error(), nil))
 	case errors.As(err, &taken):
 		return nil, conflict(productError(messages.ErrorModelSourceIDTaken, err.Error(), map[string]any{"model_id": taken.ModelID}))
+	case errors.Is(err, store.ErrStateChanged), errors.Is(err, store.ErrCacheDeletionPending):
+		return nil, conflict(err)
 	case errors.Is(err, store.ErrModelTransferActive):
 		return nil, conflict(productError(messages.ErrorModelTransferActive, err.Error(), nil))
 	}
