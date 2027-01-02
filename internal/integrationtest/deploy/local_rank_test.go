@@ -66,7 +66,7 @@ func readRankResource(t *testing.T, api *testenv.APIClient, path string, want in
 // Register before installing the template: existing local models must work
 // without re-registration. No remote hub, engine or physical GPU is used.
 func TestLocalRankDirectoryDeployment(t *testing.T) {
-	for _, n := range []int{2, 3} {
+	for _, n := range []int{2, 3, 4} {
 		t.Run(fmt.Sprintf("%d-nodes", n), func(t *testing.T) { testLocalRankDirectory(t, n) })
 	}
 }
