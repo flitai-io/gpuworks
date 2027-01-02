@@ -192,7 +192,9 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 		if cc.State == proto.ComputeContainerRunning {
 			out.ProgramExitCode, out.LimitsHidden = st.ProgramExitCode, st.LimitsHidden
 		}
-		out.Pull = pullOf(cc, st)
+		if out.Pull = pullOf(cc, st); out.Pull != nil {
+			out.Message = st.Message
+		}
 	}
 	for _, a := range s.actions(c, cc) {
 		out.Actions = append(out.Actions, string(a))
