@@ -38,7 +38,7 @@ func TestSecuritySettingsWebTermGuardDefaultsAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	router := routerAt(Deps{Store: st, AuthSigner: signer}, clock)
+	router := routerAt(Deps{Store: st, AuthSigner: signer, Server: StaticServerSettings{GuardMinMode: store.WebTermGuardModeOff}}, clock)
 
 	loginReq := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(`{"username":"admin","password":"`+testPassword+`"}`))
 	loginRec := httptest.NewRecorder()
@@ -98,11 +98,11 @@ func TestSecuritySettingsWebTermGuardDefaultsAndValidation(t *testing.T) {
 		t.Fatalf("set password guard auth = %d %s", res.Code, res.Body.String())
 	}
 
-	// When step_up_mode is enabled, loosening webterm_guard_mode requires step-up.
+	// When high_risk_action_verification_mode is enabled, loosening webterm_guard_mode requires step-up.
 	if err := st.SetSecurityPolicy(store.SecurityPolicy{
-		StepUpMode:           store.StepUpModePassword,
-		WebTermGuardMode:     store.WebTermGuardModeEnforce,
-		WebTermGuardAuthMode: store.WebTermGuardAuthModePassword,
+		HighRiskActionVerificationMode: store.HighRiskVerificationPassword,
+		WebTermGuardMode:               store.WebTermGuardModeEnforce,
+		WebTermGuardAuthMode:           store.WebTermGuardAuthModePassword,
 	}); err != nil {
 		t.Fatal(err)
 	}

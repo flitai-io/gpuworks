@@ -36,7 +36,7 @@ func TestSecuritySettingsAPI(t *testing.T) {
 	}
 	// Every switch, in the DTO's field order, with open access and container
 	// host access off, plus read-only server.yaml ceilings.
-	const ceilings = `,"allow_container_host_access":true,"webterm_max_mode":"host","console_upgrade":"signed_only","step_up_mode":"off","webterm_guard_mode":"enforce","webterm_guard_auth_mode":"auto","require_mfa_for_privileged":false}`
+	const ceilings = `,"allow_container_host_access":true,"webterm_max_mode":"host","console_upgrade":"signed_only","high_risk_action_verification_mode":"off","high_risk_action_verification_modes":["off","password","totp","password_and_totp"],"webterm_guard_mode":"enforce","webterm_guard_modes":["enforce"],"webterm_guard_auth_mode":"auto","require_mfa_for_privileged":false}`
 	const offStored, onStored = `{"playground_preview_network":false,"inference_open_access":false,"container_host_access":false}`,
 		`{"playground_preview_network":true,"inference_open_access":false,"container_host_access":false}`
 	const off = `{"playground_preview_network":false,"inference_open_access":false,"container_host_access":false` + ceilings

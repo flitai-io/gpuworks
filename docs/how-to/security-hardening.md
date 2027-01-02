@@ -11,7 +11,7 @@ GPUWorks 的安全架构遵循四条基本原则：
 1. **不防同权，专防跨边界扩权与爆炸半径放大**：当攻击者已经取得 Server 宿主机的 `root` 权限时，Server 进程本身做的自我防护没有意义；当攻击者已经取得某台计算节点的 `root` 权限时，节点上的 `gpuworks-agent` 同样无法对抗本机 `root`。平台真正要守住的是跨边界扩权闸口：推理 API Key 泄露绝不触碰控制面，被盗管理员会话绝不绕过二次核验直接打开宿主机终端，即便 Web 管理员密码泄露也无法仅凭 Web 权限突破到 Server 主机代码执行或全集群计算节点 `root`。
 2. **三路同步收口，消除木桶效应**：只封死 Web 终端，却放任控制台开启特权容器或上传未签名包升级控制面，攻击者仍能拿下全集群宿主机 `root`。GPUWorks 将宿主机 Web 终端、容器宿主访问与控制台升级三条扩权通路统一收口至主机 `root` 所有的 `server.yaml` 硬天花板。
 3. **收紧永远零阻力，放宽才触发核验**：关闭 Web 终端总开关、断开在途会话、关闭 MCP、缩紧出站或会话策略、吊销令牌、停用插件及日常模型部署永不弹出额外验证，确保应急止血零卡顿；只有放宽策略、打开宿主机终端或提权时才触发高危二次确认。
-4. **默认值分层设定，保障平滑升级**：对常规推理无需开放且风险极高的路径默认从严，如 `/v1` 强制鉴权、`allow_container_host_access: false` 与 `console_upgrade: signed_only`；对强依赖小团队使用习惯的能力默认保持平滑并支持一键收紧，如 `webterm_max_mode: host`、`step_up_mode: off` 与节点默认允许终端。
+4. **默认值分层设定，保障平滑升级**：对常规推理无需开放且风险极高的路径默认从严，如 `/v1` 强制鉴权、`allow_container_host_access: false` 与 `console_upgrade: signed_only`；对强依赖小团队使用习惯的能力默认保持平滑并支持一键收紧，如 `webterm_max_mode: host`、`high_risk_action_verification_mode: off` 与节点默认允许终端。
 
 下图展示了三层控制权分离（Web 控制台 / 控制面 `server.yaml` / 计算节点本地 CLI），说明为何即使管理员凭据泄露也无法通过网页抬高底层安全上限：
 
@@ -28,7 +28,7 @@ GPUWorks 由控制面 `gpuworks` 与计算节点 `gpuworks-agent` 两个静态�
 > GPUWorks 默认面向可信内网开箱即用；若对外暴露 `/v1` 推理服务或处于公网可达的高危网络，上线前请务必逐项完成：
 >
 > 1. **分端口与反代隔离**：将管理控制台与 `/v1` 推理网关拆至不同监听端口，管理面放 VPN / 内网或 IP 白名单 + HTTPS 反代之后，并正确配置 `trusted_proxies` 防止登录限流误伤全员。
-> 2. **强制两步验证与二次确认**：为所有管理员账号绑定 TOTP，并在「设置 → 安全」开启 `step_up_mode`（`totp` 或 `password_and_totp`）。
+> 2. **强制两步验证与二次确认**：为所有管理员账号绑定 TOTP，并在「设置 → 安全」开启 `high_risk_action_verification_mode`（`totp` 或 `password_and_totp`）。
 > 3. **控制面与计算节点双向关闭 Web Terminal**：在控制面 `server.yaml` 将 `webterm_max_mode` 设为 `off` 并重启；同时在计算节点安装时传 `--enable-web-terminal-host no --enable-web-terminal-container no`，或在存量节点免重启执行 `sudo gpuworks-agent web-terminal --disable-host --disable-container`（确需保留容器排障时至少将控制面收紧为 `container`、节点禁用宿主机终端，按需临时 `--enable-host 30m`）。
 > 4. **锁死容器宿主机访问与升级入口**：保持 `allow_container_host_access: false`，公网环境将 `console_upgrade` 设为 `off`（或至少保持默认 `signed_only`，严禁设为 `all`）。
 > 5. **最小权限令牌与审计巡检**：按需签发最小范围平台令牌，定期巡检审计日志并熟悉文末 30 秒止血步骤。
@@ -108,7 +108,8 @@ GPUWorks 绝不按用户名或邮箱自动合并外部身份，防止外部身�
 
 - **覆盖范围**：打开宿主机 Web 终端、放宽安全/终端/出站/认证/会话/MCP 策略、升级服务端或插件（含启用、回滚与覆盖）、轮换或导入平台 SSH 密钥、创建 `write` 平台令牌、授予管理员、绑定外部身份以及重置他人密码或 MFA。
 - **独立计时与防自锁**：同一会话 5 分钟内连续操作免重复验证，密码与 TOTP 独立计算过期时间互不延长；切换模式前自动检查当前管理员是否已设本地密码或已绑 TOTP，防止自我锁死。
-- **封锁令牌绕过**：开启 `step_up_mode` 后，受保护的高危放宽路由必须由交互式登录会话完成核验，`write` 平台 API 令牌与 MCP 写入工具均无法绕过。
+- **防止在控制台关掉**：开关保存在数据库中，只验证密码时，偷到密码的人能先关掉它。在 `server.yaml` 设置 `high_risk_action_verification_min_mode` 后，控制台不能把它调得更宽松。
+- **封锁令牌绕过**：开启 `high_risk_action_verification_mode` 后，受保护的高危放宽路由必须由交互式登录会话完成核验，`write` 平台 API 令牌与 MCP 写入工具均无法绕过。
 - **集群注意**：二次验证窗口保存在各 server 成员内存中，集群入口在多成员间轮询且未开启会话粘性时，落到另一成员的后续请求会提示重新验证。
 
 ### 三类凭据严格隔离
@@ -121,11 +122,18 @@ GPUWorks 绝不按用户名或邮箱自动合并外部身份，防止外部身�
 
 ## 控制面机器级硬配置
 
-控制台中的安全开关保存在数据库中，适合日常运营调整；但在管理员账号失陷时，数据库开关本身也可能被改写。GPUWorks 在主机 `root` 所有的 `server.yaml` 中提供三项机器级硬天花板，Web 控制台与管理 API 只能读取，无法突破，修改后须重启控制面生效：
+控制台中的安全开关保存在数据库中，适合日常运营调整；但在管理员账号失陷时，数据库开关本身也可能被改写。GPUWorks 在主机 `root` 所有的 `server.yaml` 中提供五项机器级硬限制，Web 控制台与管理 API 只能读取，无法放宽，修改后须重启控制面生效：
 
 ```yaml
 # Web 终端最高允许模式：off | container | host，默认 host
 webterm_max_mode: container
+
+# Web 终端命令风控底线：enforce | observe | off，默认 enforce
+webterm_guard_min_mode: enforce
+
+# 高危操作前验证身份的底线：off | password | totp | password_and_totp，默认 off
+# 设为含 totp 的值前，先让所有管理员绑定两步验证
+high_risk_action_verification_min_mode: totp
 
 # 是否允许控制台开启容器宿主访问及非可信模板引入宿主参数，默认 false
 allow_container_host_access: false
@@ -187,6 +195,8 @@ sudo gpuworks-agent web-terminal status
 | **登录与身份** | 强口令 + 管理员 TOTP | 企业 SSO + 管理员全员 TOTP + `session_idle_timeout: 8h` | `local_password: local_admin` + `provision: existing` + `session_idle_timeout: 2h` |
 | **Step-up 二次确认** | `off` 或 `password` | `totp` 或 `password_and_totp` | `password_and_totp` |
 | **`webterm_max_mode`** | `host` | `container` | `off` |
+| **`webterm_guard_min_mode`** | `enforce` | `enforce` | `enforce` |
+| **`high_risk_action_verification_min_mode`** | `off` | `totp` | `password_and_totp` |
 | **Agent 本地终端** | 默认开启 | 安装时 `--enable-web-terminal-host=no` | 宿主机与容器全关，排障时本机 `30m` 临时放行 |
 | **`allow_container_host_access`** | `false` | `false` | `false` |
 | **`console_upgrade`** | `signed_only` | `signed_only` | `off`，仅宿主机 CLI 升级 |
@@ -213,8 +223,11 @@ trusted_proxies:
 session_idle_timeout: 8h
 session_max_lifetime: 72h
 
-# 三项机器级防扩权硬天花板
+# 机器级防扩权硬限制
 webterm_max_mode: container
+webterm_guard_min_mode: enforce
+# 管理员全部绑定 TOTP 后再启用
+high_risk_action_verification_min_mode: totp
 allow_container_host_access: false
 console_upgrade: signed_only
 
@@ -227,7 +240,7 @@ auth:
 usage_report: false
 ```
 
-重启控制面并在「设置 → 安全」确认 `inference_open_access` 与 `playground_preview_network` 保持关闭、管理员绑定 TOTP 后开启 `step_up_mode`，即可完成标准生产基线部署。
+重启控制面并在「设置 → 安全」确认 `inference_open_access` 与 `playground_preview_network` 保持关闭、管理员绑定 TOTP 后开启 `high_risk_action_verification_mode`，即可完成标准生产基线部署。
 
 ## 运维审计、备份与应急止血
 

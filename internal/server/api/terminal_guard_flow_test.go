@@ -165,7 +165,7 @@ func (g *guardSite) open(node string) {
 }
 
 func TestFanoutAsksForOneNewVerificationThatCounts(t *testing.T) {
-	g := newGuardSite(t, store.SecurityPolicy{StepUpMode: store.StepUpModePassword}, 9)
+	g := newGuardSite(t, store.SecurityPolicy{HighRiskActionVerificationMode: store.HighRiskVerificationPassword}, 9)
 	g.verify()
 	for i := 1; i <= 4; i++ {
 		g.advance(time.Second)

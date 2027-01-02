@@ -70,9 +70,15 @@ const (
 	// a password step-up policy) when the signed-in account has no local
 	// password (for example, an SSO-only account). Params: action.
 	ErrorStepUpPasswordNotSet = "STEP_UP_PASSWORD_NOT_SET"
-	// ErrorStepUpModeInvalid refuses an unknown step_up_mode value in
+	// ErrorHighRiskVerificationModeInvalid refuses an unknown high_risk_action_verification_mode value in
 	// PATCH /api/v1/security/settings. Params: mode.
-	ErrorStepUpModeInvalid = "STEP_UP_MODE_INVALID"
+	ErrorHighRiskVerificationModeInvalid = "HIGH_RISK_ACTION_VERIFICATION_MODE_INVALID"
+	// ErrorSecuritySettingLockedByServerConfig refuses a console setting looser
+	// than its floor in server.yaml. Params: setting, config_key, min_mode.
+	ErrorSecuritySettingLockedByServerConfig = "SECURITY_SETTING_LOCKED_BY_SERVER_CONFIG"
+	// ErrorSecuritySettingRenamed refuses a security setting sent under its
+	// former name, which would otherwise change nothing. Params: old, new.
+	ErrorSecuritySettingRenamed = "SECURITY_SETTING_RENAMED"
 	// ErrorWebTermGuardModeInvalid refuses an unknown webterm_guard_mode value.
 	// Params: mode.
 	ErrorWebTermGuardModeInvalid = "WEBTERM_GUARD_MODE_INVALID"

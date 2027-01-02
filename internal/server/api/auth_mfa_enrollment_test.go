@@ -258,9 +258,9 @@ func TestMFARecoveryRegenerateNegativeAndForcedEnrollmentGuards(t *testing.T) {
 	wantAnswer(t, "regenerate with wrong password", rig.do(http.MethodPost, "/api/v1/auth/mfa/recovery-codes/regenerate", adminCookie, string(badPwBody)),
 		http.StatusBadRequest, `{"code":"CURRENT_PASSWORD_INVALID","error":"the current password is wrong"}`)
 
-	// 4. Disabling require_mfa_for_privileged is guarded by step_up_mode (both interactive session and write platform token).
-	if rec := rig.do(http.MethodPatch, "/api/v1/security/settings", adminCookie, `{"require_mfa_for_privileged":true,"step_up_mode":"password"}`); rec.Code != http.StatusOK {
-		t.Fatalf("enable mandatory MFA + step_up_mode = %d %s", rec.Code, rec.Body)
+	// 4. Disabling require_mfa_for_privileged is guarded by high_risk_action_verification_mode (both interactive session and write platform token).
+	if rec := rig.do(http.MethodPatch, "/api/v1/security/settings", adminCookie, `{"require_mfa_for_privileged":true,"high_risk_action_verification_mode":"password"}`); rec.Code != http.StatusOK {
+		t.Fatalf("enable mandatory MFA + high_risk_action_verification_mode = %d %s", rec.Code, rec.Body)
 	}
 	if rec := rig.do(http.MethodPatch, "/api/v1/security/settings", adminCookie, `{"require_mfa_for_privileged":false}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "STEP_UP_REQUIRED") {
 		t.Fatalf("disable require_mfa_for_privileged without step-up = %d %s, want 403 STEP_UP_REQUIRED", rec.Code, rec.Body)

@@ -18,7 +18,7 @@
      - `container_enabled`（`bool`，默认 `true`）
      - `allowed_cidrs`（`[]string`，默认空切片，空表示不限制来源网段）
    - 保留原有 `enabled` 作为总开关（kill switch）。有效开关为 `EffectiveHostEnabled() = Enabled && HostEnabled`、`EffectiveContainerEnabled() = Enabled && ContainerEnabled`。
-   - 向后兼容与部分更新叠加：旧库中省略 `host_enabled`/`container_enabled`/`allowed_cidrs` 的 JSON 在解码时继承默认值（`host_enabled=true`、`container_enabled=true`、`allowed_cidrs=[]`）；`PUT /api/v1/settings/terminal` 在当前持久化策略上叠加解码（仅当数据库已有行损坏不可读时回退默认值以支持修复），因此部分更新（例如紧急关闭总开关 `{"enabled":false}`）不会静默清空已配置的 `allowed_cidrs` 或重置子开关，也不会在启用 `step_up_mode` 时误触发二次确认拦截；完整请求体显式传入 `"allowed_cidrs": []` 仍会按预期清空。
+   - 向后兼容与部分更新叠加：旧库中省略 `host_enabled`/`container_enabled`/`allowed_cidrs` 的 JSON 在解码时继承默认值（`host_enabled=true`、`container_enabled=true`、`allowed_cidrs=[]`）；`PUT /api/v1/settings/terminal` 在当前持久化策略上叠加解码（仅当数据库已有行损坏不可读时回退默认值以支持修复），因此部分更新（例如紧急关闭总开关 `{"enabled":false}`）不会静默清空已配置的 `allowed_cidrs` 或重置子开关，也不会在启用 `high_risk_action_verification_mode` 时误触发二次确认拦截；完整请求体显式传入 `"allowed_cidrs": []` 仍会按预期清空。
 
 2. **CIDR 规范化、上限与精准放宽判定（`internal/server/webterm/cidr.go`）。**
    - 单条输入支持 IPv4/IPv6 CIDR 与裸 IP（自动转为 `/32` 或 `/128`），校验时去除主机位并按标准前缀规范化、解包 IPv4-mapped IPv6（`::ffff:a.b.c.d`）、拒绝带 zone 的地址与非法格式、去重；上限 `MaxAllowedCIDRs = 64`。
@@ -38,7 +38,7 @@
    - `GET /api/v1/nodes/{uuid}/terminal/settings` 改用强类型 DTO `dto.TerminalPreflight`（替代 `map[string]any`），返回 `host_enabled`、`container_enabled`、`allowed_cidrs`、`client_ip`、`source_allowed` 以及各目标的 `reason_code`，前端只按 server 下发结果展示与本地化，不自行推导。
 
 4. **放宽受二次确认保护，收紧立即精准踢出不合规活跃会话。**
-   - 启用 `step_up_mode` 时，通过 `PUT /api/v1/settings/terminal` 将 `enabled`、`host_enabled` 或 `container_enabled` 从 `false` 改为 `true`，或使 `allowed_cidrs` 变宽/清空（`webterm.CIDRsLoosened` 为 `true`），均须通过二次身份确认（`403 STEP_UP_REQUIRED`）；收紧任一开关或缩小白名单无需二次确认。
+   - 启用 `high_risk_action_verification_mode` 时，通过 `PUT /api/v1/settings/terminal` 将 `enabled`、`host_enabled` 或 `container_enabled` 从 `false` 改为 `true`，或使 `allowed_cidrs` 变宽/清空（`webterm.CIDRsLoosened` 为 `true`），均须通过二次身份确认（`403 STEP_UP_REQUIRED`）；收紧任一开关或缩小白名单无需二次确认。
    - `PUT /api/v1/settings/terminal` 落库后，调用 `webterm.Manager.DisconnectWhere` 仅断开不再满足新策略（总开关、对应目标开关或新 CIDR 白名单）的活跃会话（退出原因为 `TERMINAL_DISABLED_BY_POLICY`），仍满足新策略的会话不受影响。例如仅关闭 `host_enabled` 只踢出宿主机终端，不中断容器终端。
    - 允许管理员保存不含当前 IP 的 `allowed_cidrs`（不强拦截，支持代配专网网段），界面通过提示文案明确告知误封风险。
 

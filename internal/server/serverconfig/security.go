@@ -21,6 +21,64 @@ const (
 	ConsoleUpgradeAll        = "all"
 )
 
+// WebTermGuardMinMode values: machine-level floor in server.yaml below which
+// Web API settings cannot loosen the web terminal command guard.
+const (
+	WebTermGuardOff     = "off"
+	WebTermGuardObserve = "observe"
+	WebTermGuardEnforce = "enforce"
+)
+
+// HighRiskActionVerificationMinMode values: machine-level floor in server.yaml
+// of the verification asked for before high-risk console actions.
+const (
+	HighRiskVerificationOff             = "off"
+	HighRiskVerificationPassword        = "password"
+	HighRiskVerificationTOTP            = "totp"
+	HighRiskVerificationPasswordAndTOTP = "password_and_totp"
+)
+
+// EffectiveWebTermGuardMinMode returns the configured floor or the default
+// ("enforce") when unset.
+func EffectiveWebTermGuardMinMode(raw string) string {
+	if trimmed := strings.TrimSpace(raw); trimmed != "" {
+		return trimmed
+	}
+	return WebTermGuardEnforce
+}
+
+// ValidateWebTermGuardMinMode accepts empty or one of enforce, observe, off.
+func ValidateWebTermGuardMinMode(raw string) error {
+	switch strings.TrimSpace(raw) {
+	case "", WebTermGuardEnforce, WebTermGuardObserve, WebTermGuardOff:
+		return nil
+	default:
+		return fmt.Errorf("webterm_guard_min_mode %q is not one of %s, %s, %s",
+			raw, WebTermGuardEnforce, WebTermGuardObserve, WebTermGuardOff)
+	}
+}
+
+// EffectiveHighRiskActionVerificationMinMode returns the configured floor or
+// the default ("off") when unset.
+func EffectiveHighRiskActionVerificationMinMode(raw string) string {
+	if trimmed := strings.TrimSpace(raw); trimmed != "" {
+		return trimmed
+	}
+	return HighRiskVerificationOff
+}
+
+// ValidateHighRiskActionVerificationMinMode accepts empty or one of off,
+// password, totp, password_and_totp.
+func ValidateHighRiskActionVerificationMinMode(raw string) error {
+	switch strings.TrimSpace(raw) {
+	case "", HighRiskVerificationOff, HighRiskVerificationPassword, HighRiskVerificationTOTP, HighRiskVerificationPasswordAndTOTP:
+		return nil
+	default:
+		return fmt.Errorf("high_risk_action_verification_min_mode %q is not one of %s, %s, %s, %s", raw,
+			HighRiskVerificationOff, HighRiskVerificationPassword, HighRiskVerificationTOTP, HighRiskVerificationPasswordAndTOTP)
+	}
+}
+
 // EffectiveWebTermMaxMode returns the configured mode or the default ("host")
 // when unset.
 func EffectiveWebTermMaxMode(raw string) string {
