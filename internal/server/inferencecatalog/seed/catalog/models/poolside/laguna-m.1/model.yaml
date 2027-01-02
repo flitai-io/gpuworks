@@ -132,6 +132,10 @@ specs:
   - poolside_v1
   - --reasoning-parser
   - poolside_v1
+  # vLLM turns the checkpoint's zero window into None, which Laguna's strict
+  # integer field rejects. All 70 layers use full attention up to this limit.
+  - --hf-overrides
+  - '{"sliding_window":262144}'
   - --default-chat-template-kwargs
   - '{"enable_thinking":true}'
   api:
