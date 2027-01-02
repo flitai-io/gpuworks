@@ -219,6 +219,10 @@ func releasePlacementNodeCounts(spec inferencecatalog.InferenceSpec) []int {
 	if layout := spec.MultiNode.Effective(); layout != nil {
 		return []int{layout.Nodes}
 	}
+	if needsSeveralNodes(spec) {
+		// Any count from two up, so the spec states none.
+		return []int{2}
+	}
 	if spec.Placement != nil && placement.UsesLaunchParallelism(spec.Placement.Resolver) {
 		return []int{1, 2}
 	}
