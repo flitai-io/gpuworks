@@ -402,6 +402,27 @@ func TestVerifyRejectsChangedPinnedManifest(t *testing.T) {
 	}
 }
 
+func TestSplitRefPinnedTemplateUsesDigestWithoutDisplayTag(t *testing.T) {
+	digest := sha256Digest([]byte("original image"))
+	host, repo, reference, err := splitRef("quay.io/ascend/vllm-ascend:display@" + digest)
+	if err != nil || host != "quay.io" || repo != "ascend/vllm-ascend" || reference != digest {
+		t.Fatalf("registry request would target the wrong repository: %s %s %s %v", host, repo, reference, err)
+	}
+}
+
+func TestVerifyTemplateImagesChecksDeletedTagsAndDigestsIncludingAlternates(t *testing.T) {
+	f := newVerifyFixture(t)
+	img := buildImage(t, "upstream", "linux/amd64")
+	f.registries["quay.io"].push("ascend/vllm-ascend", "current", img)
+	pinned := "quay.io/ascend/vllm-ascend:old@" + sha256Digest(img.index)
+	tag := "vllm/vllm-openai:gone"
+	missing := "quay.io/ascend/vllm-ascend@" + sha256Digest([]byte("deleted manifest"))
+	report := verifyTemplateImages(t.Context(), [][]string{{pinned, missing}, {tag}, {"docker.io/" + tag, pinned}}, f.verifier)
+	if report.Refs != 3 || len(report.Problems) != 2 || report.Problems[0] != missing+": not found" || report.Problems[1] != tag+": not found" {
+		t.Fatalf("a reachable digest must not mask deleted sources or duplicate aliases: %+v", report)
+	}
+}
+
 // An unlisted runner still needs a complete, verifiable image in every mirror.
 func TestTemplatePrebuiltPublicationChecksMirrorsAndLayers(t *testing.T) {
 	f := newVerifyFixture(t)

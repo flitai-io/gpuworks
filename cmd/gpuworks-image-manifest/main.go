@@ -67,7 +67,14 @@ func main() {
 	verifyPath := flag.String("verify", "", "instead of generating, check that every reference in this manifest pulls whole from every registry it lists")
 	pinsOnly := flag.Bool("pins-only", false, "with -verify and -in, check the matrix and pinned source tags before publishing")
 	grammarPath := flag.String("grammar-out", "", "also write the release tag grammar the publishing scripts read")
+	verifyTemplates := flag.Bool("verify-template-images", false, "check anonymous manifest resolution for every built-in inference template image and source")
 	flag.Parse()
+	if *verifyTemplates {
+		if flag.NFlag() != 1 || flag.NArg() != 0 {
+			fatal(fmt.Errorf("-verify-template-images is a separate check, use it without generation or publication flags"))
+		}
+		os.Exit(runVerifyTemplateImages())
+	}
 	if *pinsOnly && (*inPath == "" || *verifyPath == "") {
 		fatal(fmt.Errorf("-pins-only requires -verify and -in"))
 	}

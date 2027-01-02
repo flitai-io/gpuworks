@@ -823,6 +823,11 @@ image-manifest:
 image-manifest-verify:
 	$(GO) run ./cmd/gpuworks-image-manifest -verify $(IMAGE_MANIFEST_SEED)
 
+.PHONY: template-images-verify
+## template-images-verify: check public manifest resolution for embedded template images and sources
+template-images-verify:
+	$(GO) run ./cmd/gpuworks-image-manifest -verify-template-images
+
 .PHONY: fake-engine
 fake-engine:
 	@arch="$${FAKE_ENGINE_GOARCH:-$$(docker info --format '{{.Architecture}}' 2>/dev/null)}"; \
