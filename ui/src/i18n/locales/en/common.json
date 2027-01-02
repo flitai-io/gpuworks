@@ -536,7 +536,7 @@
     "INFERENCE_TEMPLATE_NOT_FOUND": "Inference template {{template_id}} is unavailable. Select a template again.",
     "INFERENCE_SPEC_NOT_FOUND": "Inference spec {{name}} is unavailable for the selected source, engine and scenario. Select a spec again.",
     "INFERENCE_SPECS_NO_MATCH": "No inference specs match the selected source, engine and scenario. Change the filters or select a spec.",
-    "RANK_WEIGHTS_MODEL_NOT_RANK_ZERO": "This template gives each rank its own subfolder of {{repo_id}}; the selected model (ID {{model_id}}) is {{subfolder}}, not rank 0's {{want}}. Select rank 0's model, or leave the model unselected.",
+    "RANK_WEIGHTS_MODEL_NOT_RANK_ZERO": "This template gives each rank its own subfolder of {{repo_id}}; the selected model (ID {{model_id}}) has the subfolder \"{{subfolder}}\", not rank 0's \"{{want}}\". Select rank 0's model; if there is none, choose the template again and the platform registers it.",
     "RANK_WEIGHTS_PD_UNSUPPORTED": "Spec {{spec}} gives each rank of a multi-node group its own weights, which a PD deployment cannot run. Deploy it as an ordinary multi-node deployment.",
     "MOUNT_TARGET_DUPLICATE": "Two mounts target {{target}} inside the container. The platform already mounts that path (the KV disk tier uses one), so remove the duplicate mount row or choose another container path.",
     "MOUNT_MODEL_NOT_FOUND": "The model a mount row names (ID {{model_id}}) does not exist; it may have been deleted. Choose another model or remove the mount row.",
