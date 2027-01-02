@@ -24,6 +24,8 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp8-pico-nvidia-gb10-tp4-max-speed` | Same | Same engine and weights with Wave 12's max-speed profile: FP4/FP8 decode and prefill paths, OEA and a recalibrated gate; 1.4–1.6× the default recipe's throughput at high concurrency, outputs no longer bit-exact |
 | `fp8-pico-nvidia-gb10-tp4-turbo` | Same | max-speed plus relaxed draft acceptance and MoE expert pruning on verify rows: about 1.6× at one stream, **lossy** (one-stream GSM8K 94.5%, default 99.0%) |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark (GB10) × 4, **switchless ring** | The default recipe's engine and weights over a cabled ring (`--topology ring`); **not yet verified on hardware** |
+| `fp8-spark-tp4-nvidia-gb10-tp4` | DGX Spark (GB10) × 4, one GPU per node, **RoCE switch** | `wtflx010/dgx-spark-ds41-1214` (CUDA 13.5 FULL-LTO, W73 MoE, WS128 TMA prefill, image `gpuworks/pico-dgx-ds4:sparktp4-cu135-r1`): 100% lossless, 132 concurrent slots (4 × 1M + 128 × 32K), 64 KiB hybrid direct to avoid switch incast, up to 100 images, OpenAI + Anthropic `/v1/messages` + `/v1/responses`; reuses the same per-rank weights, see below |
+| `fp8-spark-tp4-nvidia-gb10-tp4-ring` | DGX Spark (GB10) × 4, **switchless ring** | Same engine, image, and weights over a switchless cabled 200G ring (`--topology ring`; auto-detects ConnectX-7 hardware hairpin `DIRECT=3`, otherwise falls back to 16-slice cut-through ring `DIRECT=0`) |
 | `exl3-tensorfold-nvidia-gb10-tp2` | DGX Spark (GB10) × 2, one GPU per node, RoCE | Mia's AI Lab 1214 two-node recipe (TensorFold `83b5b7f1` + 74 patches) on Mia-AiLab's EXL3 2.9 bpw weights with per-rank packed Engram tables, TP2, 1M context, 8 concurrent slots, image input, Anthropic `/v1/messages`; see below |
 | `maya-xs-nvidia-rtx4090-48g` | Ampere / Ada 48G × 1 (RTX 4090 48G, RTX A6000, RTX 6000 Ada, L40S, …) | Project Maya 1.2.19 (`cuda13.0-maya1.2.19-r4`) on the Maya-XS IQ1_S GGUF (about 1.6-bit experts, 283 GB with the DSpark drafter and vision tower): the experts that do not fit in VRAM are pinned in host RAM and the Engram tables are read from disk; DSpark, 4 conversations of 256K context each, image input; see below |
 | `maya-xs-nvidia-rtx3090-x2` | Ampere / Ada ≥24G × 2 (RTX 3090, RTX 4090, RTX A5000, …) | Same engine and weights, layers split over both cards |
@@ -328,6 +330,49 @@ Accuracy (GSM8K first 200 / HumanEval 164, greedy): `w12-lossless` 99.0% / 97.6%
 | 8 × 8K at once | 1.0–6.9 s | 9,200 tok/s total | 0.8–5.3 s | 11,900 tok/s total |
 
 The first few long requests right after the deployment starts are noticeably slower (about 22 s at 128K); after that the figures hold.
+
+## DGX Spark (GB10) × 4 · CUDA 13.5 (`spark-tp4`)
+
+Profiles `fp8-spark-tp4-nvidia-gb10-tp4` (RoCE switch) and `fp8-spark-tp4-nvidia-gb10-tp4-ring` (switchless cabled ring) run `wtflx010/dgx-spark-ds41-1214` (commit `437b128c`, CUDA 13.5.79 FULL-LTO, native W73 `16U4_ALIGN16B` MoE, WS128 TMA prefill, CopySam whole-file edit drafting, S3-FIFO Engram, and `io_uring` spill) on the same ModelScope per-rank weights (`gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4`) as `fp8-pico-nvidia-gb10-tp4`.
+
+- **Image and driver compatibility**: `gpuworks/pico-dgx-ds4:sparktp4-cu135-r1` (layers split under 1 GB each; mirrored on Huawei SWR and Docker Hub) bundles `cuda-compat-13-5` (620.70.10). `sparktp4launch` automatically injects the compat library into the engine child only when the host driver is older than 620 (such as DGX OS R580), leaving the host driver and vision encoder untouched.
+- **Topologies and RDMA resilience**:
+  - **Switch (`--topology switch`)**: matches local RDMA devices and RoCE v2 GIDs automatically by IP (supporting heterogeneous ports and mixed GID indexes across nodes), runs control-plane TCP QP exchange over the management address while keeping 100% of data on dual-rail RoCE v2, and uses 64 KiB hybrid direct routing (`SPARK_TP4_RING_DIRECT=2`, `RO=2`, `RSBAL=1`, `DIRECT_MAX=65536`) so small decode collectives get the 0-relay latency win (-27%) while large wide/prefill collectives use 0-drop pipelined relay without 3:1 switch incast.
+  - **Ring (`--topology ring`)**: validates all four cabled ConnectX-7 ports form a closed 0–1–2–3–0 loop across distinct `/24` subnets, auto-detects the host `cx7_tx_tag` hardware hairpin daemon (`RING_DIRECT=3`), and falls back cleanly to the 16-slice cut-through ring (`RING_DIRECT=0`) otherwise.
+- **Memory and concurrency**: defaults to `132` concurrent session slots (`4 × 1M` big slots + `128 × 32K` small slots) and a `10 GiB` RAM session store. Before starting the engine, `sparktp4launch` calls `POSIX_FADV_DONTNEED` on the rank's weight and Engram files without requiring root, reclaiming clean page cache so unprivileged containers retain full unified-memory headroom for prefix caching.
+- **Profiles and custom arguments**: defaults to `--profile lossless` (100% lossless target execution, `ENABLE_OEA=0`). Custom arguments support `--profile strict` (`PF_WOA_FP8=0` strict BF16 prefill), `--profile oea` (`OEA=2,24,9` + wide FP8 throughput mode), front-end/engine flags, and `SPARK_TP4_*` environment overrides.
+
+### Measured (2027-01-02, 4 × DGX Spark, RoCE switch 3 × 200G + 1 × 100G, default lossless profile)
+
+- **Single-stream diversity (3-run median, 100% lossless)**: short code 256 tok (`T=0`) **157.0 tok/s** (TTFT 0.136 s), short code 256 tok (`T=1.0`) **153.7 tok/s**, long code 4096 tok (`T=0`) **156.9 tok/s** (TTFT 0.150 s), prose 512 tok **88.0 tok/s**, JSON 512 tok **195.0 tok/s**, count 1–200 **196.9 tok/s**, thinking-enabled math **128.8 tok/s**.
+- **Multi-concurrency throughput (100% lossless, 132 slots)**:
+
+| Concurrency | 1024-tok agg (tok/s) | 1024-tok per-user med | 1024-tok TTFT p95 | 4096-tok agg (tok/s) | 4096-tok per-user med |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 116.7 | 119.0 | 0.17 s | 125.4 | 126.2 |
+| 4 | 188.3 | 51.6 | 0.25 s | 191.9 | 55.3 |
+| 8 | 262.3 | 35.1 | 0.31 s | 247.0 | 33.1 |
+| 16 | 348.7 | 23.9 | 0.42 s | 325.4 | 22.3 |
+| 32 | 493.4 | 16.5 | 0.83 s | 458.5 | 15.5 |
+| 64 | 697.4 | 11.8 | 0.88 s | 647.9 | 11.2 |
+| 128 | **1,027.0** | 8.8 | 1.51 s | — | — |
+
+- **Cold prefill (`cached=0`, unique prompts) and warm prefix-cache TTFT**:
+
+| Input tokens | Cold prefill TTFT | Cold prefill speed | Warm prefix-cache TTFT (hit rate) |
+|---:|---:|---:|---:|
+| 4.7K | 0.567 s | 8,328 tok/s | 0.237 s (2K, 91.9%) |
+| 9.4K | 0.934 s | 10,112 tok/s | 0.257 s (8K, 97.4%) |
+| 37.7K | 3.096 s | 12,193 tok/s | 0.249 s (32K, 99.5%, 12.4×) |
+| 75.9K | 6.131 s | 12,386 tok/s | — |
+| 152.9K | 12.102 s | **12,631 tok/s** | **0.271 s** (153K, 99.9%, 44.2×) |
+| 306.8K | 24.341 s | **12,603 tok/s** | — |
+
+- **Agent workloads, vision, accuracy, and stability**:
+  - OpenAI `/v1/chat/completions` 4-way 3-turn tool-calling agent passed 4/4 with 91.1% / 99.7% prefix cache reuse on turns 2/3 (TTFT 4.59 s → 1.36 s → 0.42 s); Anthropic `/v1/messages` streaming `tool_use` hit 99.5% prefix cache (turn 2 TTFT 0.116 s); OpenAI `/v1/responses` returned 200 OK; CopySam whole-file rewrite reached **365.4 tok/s** (**375.4 tok/s** with `prediction`); 152K needle-in-a-haystack retrieved **3/3** exact passkeys at 15%, 50%, and 85% depth.
+  - Vision passed single image, two images (with image prefix reuse), **100 images in one request (38,328 tokens, 23.63 s)**, 101-image and corrupt-image 400 rejection, and subsequent text regression.
+  - Accuracy (`T=0`, concurrency 16): GSM8K first 200 **198/200 (99.0%)**, HumanEval 164 **161/164 (98.2%)** (identical to `--profile strict` `PF_WOA_FP8=0`); concurrency-1 GSM8K first 50 **50/50 (100%)**.
+  - 30-minute mixed soak (10 concurrent streams: 4 short chat + 4 cached 8K agent + 1 whole-file rewrite + 1 32K long prefill): **921 requests completed** (9.65M prompt + 308K output tokens), **0 errors, 0 empty answers**, 4-node minimum `MemAvailable` steady at **11.2–13.1 GiB**.
 
 ## RTX PRO 6000 × 4 · Hyperflare
 
