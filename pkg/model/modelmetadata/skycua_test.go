@@ -8,14 +8,14 @@ import (
 
 func skyCUABundleFiles() map[string]string {
 	return map[string]string{
-		"README.md":                              "# SkyCUA-27B\n",
-		"config.json":                            `{"model_type":"skycua","format_version":1,"files":{"backbone/config.json":{"size":42},"backbone/model.safetensors.index.json":{"size":120},"backbone/model-00001-of-00002.safetensors":{"size":10},"backbone/model-00002-of-00002.safetensors":{"size":10},"policy/config.json":{"size":30},"policy/model.safetensors":{"size":12}}}`,
-		"backbone/config.json":                   `{"model_type":"qwen3_5","architectures":["Qwen3_5ForConditionalGeneration"]}`,
-		"backbone/model.safetensors.index.json":  `{"weight_map":{"a":"model-00001-of-00002.safetensors","b":"model-00002-of-00002.safetensors"}}`,
+		"README.md":                                 "# SkyCUA-27B\n",
+		"config.json":                               `{"model_type":"skycua","format_version":1,"files":{"backbone/config.json":{"size":42},"backbone/model.safetensors.index.json":{"size":120},"backbone/model-00001-of-00002.safetensors":{"size":10},"backbone/model-00002-of-00002.safetensors":{"size":10},"policy/config.json":{"size":30},"policy/model.safetensors":{"size":12}}}`,
+		"backbone/config.json":                      `{"model_type":"qwen3_5","architectures":["Qwen3_5ForConditionalGeneration"]}`,
+		"backbone/model.safetensors.index.json":     `{"weight_map":{"a":"model-00001-of-00002.safetensors","b":"model-00002-of-00002.safetensors"}}`,
 		"backbone/model-00001-of-00002.safetensors": "shard-1",
 		"backbone/model-00002-of-00002.safetensors": "shard-2",
-		"policy/config.json":                     `{"version":3,"precision":{"backbone":"bf16"}}`,
-		"policy/model.safetensors":               "policy-weights",
+		"policy/config.json":                        `{"version":3,"precision":{"backbone":"bf16"}}`,
+		"policy/model.safetensors":                  "policy-weights",
 	}
 }
 
