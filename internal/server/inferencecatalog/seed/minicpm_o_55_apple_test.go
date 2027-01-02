@@ -30,10 +30,10 @@ var minicpmO55AppleSpecs = []string{
 // Metal GPU Token2Wav + low-latency duplex tuning, and declares both Chat and
 // Realtime operations.
 func TestMiniCPMO55AppleLaunchContracts(t *testing.T) {
-	const wantImage = "gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3"
+	const wantImage = "gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r4"
 	wantSources := []string{
-		"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3",
-		"quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3",
+		"swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r4",
+		"quay.io/gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r4",
 	}
 
 	for _, specName := range minicpmO55AppleSpecs {

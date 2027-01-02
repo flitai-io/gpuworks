@@ -87,6 +87,7 @@ func (b *omniBridge) routes() http.Handler {
 	mux.HandleFunc("/health", b.handleHealth)
 	mux.HandleFunc("/healthz", b.handleHealth)
 	mux.HandleFunc("/v1/models", b.handleModels)
+	mux.HandleFunc("/v1/info", b.handleInfo)
 	mux.HandleFunc("/v1/chat/completions", b.handleChatCompletions)
 	mux.HandleFunc("/v1/realtime", b.handleRealtime)
 	return mux
