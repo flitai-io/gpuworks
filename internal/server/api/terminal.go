@@ -448,8 +448,7 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 		"container_runtime":     containerRuntime,
 		"container_capability":  containerCapability,
 	}
-	a.applyTerminalStepUpPreflight(r, out)
-	a.applyWebTermGuardPreflight(r, uuid, out)
+	a.applyTerminalStepUpPreflight(r, a.applyWebTermGuardPreflight(r, uuid, out), out)
 	writeJSON(w, http.StatusOK, out)
 }
 

@@ -30,10 +30,11 @@ const (
 	// it as root, the nohup fallback as whoever installed it), so the UI reports
 	// what the shell actually is rather than assuming root.
 	TermInfo byte = 0x03
-	// TermEcho is agent->server, carrying a 1-byte flag (1 = echo on, 0 = echo
-	// off) whenever the pty's local echo mode changes (for example during a
-	// sudo or ssh password prompt) so server-side input inspection never buffers
-	// or evaluates passwords. Older servers ignore unknown frame types.
+	// TermEcho is agent->server, carrying a 1-byte flag: 0 when a program starts
+	// reading a line it hides (a sudo or ssh password prompt), 1 when it stops,
+	// so server-side input inspection never buffers or evaluates passwords. A
+	// shell that turns the terminal's echo off to draw its own line (readline)
+	// is not hiding anything and sends 1. Older servers ignore unknown frames.
 	TermEcho byte = 0x04
 )
 
@@ -189,7 +190,7 @@ func DecodeExit(payload []byte) (code int32, reason string, err error) {
 	return int32(binary.BigEndian.Uint32(payload[0:4])), string(payload[4:]), nil
 }
 
-// EncodeEcho encodes a TermEcho payload (1 = echo enabled, 0 = disabled).
+// EncodeEcho encodes a TermEcho payload (0 = a hidden line is being read).
 func EncodeEcho(enabled bool) []byte {
 	if enabled {
 		return []byte{1}

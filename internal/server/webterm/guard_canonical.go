@@ -1,7 +1,3 @@
-// Package webtermguard provides in-process command risk scoring, pre-execution
-// input gating, cross-node fan-out rate limiting, and exponential backoff for
-// web terminal sessions. It uses an embedded int8-quantized pure-Go model with
-// zero cgo or external runtime dependencies.
 package webterm
 
 import (

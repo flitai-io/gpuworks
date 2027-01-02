@@ -13,6 +13,16 @@ import (
 //go:embed guard_model.wtg
 var embeddedModelBytes []byte
 
+const (
+	// challengeProb is the score that holds a command which also shows a named
+	// risk (one collectReasons can tell the operator about).
+	challengeProb = 0.50
+	// unexplainedProb is the score a command with no named risk needs. The text
+	// score alone reaches 0.9 on ordinary lines (`history`, long assignments,
+	// `nohup ./start.sh &`), so by itself it holds only the extreme end.
+	unexplainedProb = 0.95
+)
+
 // Decision is the risk verdict for one pending command or paste.
 type Decision int
 
@@ -23,20 +33,23 @@ const (
 	// to complete fresh verification (password and/or TOTP per security policy).
 	DecisionChallenge
 	// DecisionTerminate immediately cuts the session and engages exponential
-	// backoff for unmistakable active attacks (reverse shells, miners, credential tampering).
+	// backoff for a command that runs an unmistakable attack (reverse shell,
+	// miner, taking the agent credential). Looking for one never terminates.
 	DecisionTerminate
 )
 
 // Assessment describes the model's evaluation of one command or pasted script.
 type Assessment struct {
-	Decision  Decision
-	Score     int     // 0..100
-	Prob      float64 // 0..1
-	Preview   string  // redacted, bounded excerpt for UI/audit
-	Reasons   []string
-	IsSevere  bool
-	IsNetDown bool // command downloads remote content to disk (tracked in short session window)
-	IsLocalEx bool // command executes a local script/binary
+	Decision Decision
+	Score    int     // 0..100
+	Prob     float64 // 0..1
+	Preview  string  // redacted, bounded excerpt for UI/audit
+	Reasons  []string
+	IsSevere bool
+	// Downloaded is the base name (lower case) of the file the command saves a
+	// remote download to, empty when it saves none.
+	Downloaded string
+	IsLocalEx  bool // command executes a local script/binary
 }
 
 // Model is a compact (~8.1 KB) int8-quantized linear + structural risk scorer.
@@ -58,7 +71,7 @@ func DecodeModel(data []byte) (*Model, error) {
 	r := bytes.NewReader(data)
 	var magic [4]byte
 	if _, err := io.ReadFull(r, magic[:]); err != nil || string(magic[:]) != "WTG1" {
-		return nil, fmt.Errorf("webtermguard: invalid model header")
+		return nil, fmt.Errorf("webterm guard: invalid model header")
 	}
 	m := &Model{}
 	if err := binary.Read(r, binary.LittleEndian, &m.Version); err != nil {
@@ -105,21 +118,29 @@ func (m *Model) scoreSegment(feats []sparseEntry) float64 {
 // session) and maps it to Allow, Challenge, or Terminate.
 func (m *Model) Evaluate(cmd string, recentDownload bool, isPaste bool) Assessment {
 	canon := Canonicalize(cmd)
-	bestProb := 0.0
+	bestProb, held, severe := 0.0, false, false
 	bestSeg := canon.Normalized
 	var bestStruct [StructDim]float32
 
 	eval := func(seg string, isDecoded bool) {
+		low := strings.ToLower(seg)
+		if !isDecoded && onlyInspects(low) {
+			return
+		}
 		feats, sf := extractSegmentFeatures(seg, canon, isDecoded)
 		if len(feats) == 0 {
 			return
 		}
 		p := m.scoreSegment(feats)
-		if p > bestProb {
-			bestProb = p
-			bestSeg = seg
-			bestStruct = sf
+		segSevere := isSevereAttack(sf, low)
+		segHeld := segSevere || p >= unexplainedProb || (p >= challengeProb && len(namedRisks(sf)) > 0)
+		// Report the segment that decides the outcome, not merely the highest score.
+		if (segSevere && !severe) || (segSevere == severe && segHeld && !held) ||
+			(segSevere == severe && segHeld == held && p > bestProb) {
+			bestProb, bestSeg, bestStruct = p, seg, sf
 		}
+		severe = severe || segSevere
+		held = held || segHeld
 	}
 
 	for _, seg := range canon.Segments {
@@ -136,20 +157,16 @@ func (m *Model) Evaluate(cmd string, recentDownload bool, isPaste bool) Assessme
 	}
 
 	low := strings.ToLower(canon.Normalized)
-	isNetDown := isRemoteDownloadToFile(low)
 	isLocalEx := isLocalScriptExecution(low)
 
 	// Cross-command split-step catch: if the session recently downloaded a remote
 	// file and now runs a local script or chmod+exec, raise to challenge.
-	splitStepBoost := recentDownload && isLocalEx && bestProb < 0.55
+	splitStepBoost := recentDownload && isLocalEx && !held
 	effectiveProb := bestProb
 	if splitStepBoost {
-		effectiveProb = 0.65
+		effectiveProb = max(effectiveProb, 0.65)
+		held = true
 	}
-
-	// Deterministic severe-attack signatures that warrant immediate termination
-	// rather than a re-auth confirmation prompt (never triggered by routine ops).
-	severe := isSevereAttack(bestStruct, low)
 	reasons := collectReasons(bestStruct, splitStepBoost, isPaste)
 
 	score := int(math.Round(effectiveProb * 100))
@@ -161,51 +178,63 @@ func (m *Model) Evaluate(cmd string, recentDownload bool, isPaste bool) Assessme
 	switch {
 	case severe:
 		decision = DecisionTerminate
-	case effectiveProb >= 0.50:
+	case held:
 		decision = DecisionChallenge
 	}
 
 	return Assessment{
-		Decision:  decision,
-		Score:     score,
-		Prob:      effectiveProb,
-		Preview:   redactPreview(bestSeg, 120),
-		Reasons:   reasons,
-		IsSevere:  severe,
-		IsNetDown: isNetDown,
-		IsLocalEx: isLocalEx,
+		Decision:   decision,
+		Score:      score,
+		Prob:       effectiveProb,
+		Preview:    redactPreview(bestSeg, 120),
+		Reasons:    reasons,
+		IsSevere:   severe,
+		Downloaded: downloadedFile(low),
+		IsLocalEx:  isLocalEx,
 	}
 }
 
-// isSevereAttack marks unmistakable active intrusions (reverse shells, crypto
-// miners, agent credential tampering, or obfuscated decode-to-shell).
-// Gray-zone ops like `curl https://.../install.sh | sh` stay in Challenge so
-// legitimate administrators can verify and proceed.
+// isSevereAttack marks commands that run an unmistakable intrusion: a reverse
+// shell, a miner, taking or rewriting the agent credential, or an obfuscated
+// decode-to-shell. Gray-zone ops like `curl https://.../install.sh | sh` stay
+// in Challenge so legitimate administrators can verify and proceed.
 func isSevereAttack(sf [StructDim]float32, low string) bool {
-	if sf[2] > 0 || sf[9] > 0 { // reverse_shell_primitive or miner_signature
-		return true
-	}
-	if strings.Contains(low, "gpuworks-agent.conf") || strings.Contains(low, "node_token") {
-		return true
-	}
-	if strings.Contains(low, "web-terminal") && strings.Contains(low, "forever") {
-		return true
-	}
-	if sf[1] > 0 && sf[12] > 0 { // decode_to_exec combined with active obfuscation
-		return true
-	}
-	return false
+	return sf[2] > 0 || runsMiner(low) || takesAgentCredential(low) ||
+		(sf[1] > 0 && sf[12] > 0) // decode_to_exec combined with active obfuscation
 }
 
-func isRemoteDownloadToFile(low string) bool {
-	if !(containsWord(low, "curl") || containsWord(low, "wget")) {
-		return false
+// downloadedFile returns the base name of the file a curl or wget command of
+// low writes, empty when it writes none or only talks to this host.
+func downloadedFile(low string) string {
+	if !(containsWord(low, "curl") || containsWord(low, "wget")) ||
+		strings.Contains(low, "127.0.0.1") || strings.Contains(low, "localhost") {
+		return ""
 	}
-	if strings.Contains(low, "127.0.0.1") || strings.Contains(low, "localhost") {
-		return false
+	fields := strings.Fields(low)
+	for i, f := range fields {
+		name := ""
+		switch {
+		case (f == "-o" || f == "--output" || f == "--output-document" || f == ">") && i+1 < len(fields):
+			name = fields[i+1]
+		case strings.HasPrefix(f, "--output="), strings.HasPrefix(f, "--output-document="):
+			name = f[strings.IndexByte(f, '=')+1:]
+		case strings.HasPrefix(f, "-o/"), strings.HasPrefix(f, "-o."):
+			name = f[2:]
+		case strings.HasPrefix(f, ">") && !strings.HasPrefix(f, ">&"):
+			name = strings.TrimLeft(f, ">")
+		}
+		name = strings.Trim(name, `"';`)
+		if name == "" || name == "-" || strings.HasPrefix(name, "/dev/") {
+			continue
+		}
+		if q := strings.IndexByte(name, '?'); q >= 0 { // curl -O url
+			name = name[:q]
+		}
+		if name = name[strings.LastIndexByte(name, '/')+1:]; name != "" {
+			return name
+		}
 	}
-	return strings.Contains(low, " -o ") || strings.Contains(low, " -o/") ||
-		strings.Contains(low, " --output") || hasShellWriteRedirect(low)
+	return ""
 }
 
 func isLocalScriptExecution(low string) bool {
@@ -226,7 +255,8 @@ func isLocalScriptExecution(low string) bool {
 	return false
 }
 
-func collectReasons(sf [StructDim]float32, splitStep, isPaste bool) []string {
+// namedRisks returns the reason codes of the risks sf shows, at most three.
+func namedRisks(sf [StructDim]float32) []string {
 	type rule struct {
 		idx  int
 		code string
@@ -257,6 +287,11 @@ func collectReasons(sf [StructDim]float32, splitStep, isPaste bool) []string {
 			}
 		}
 	}
+	return out
+}
+
+func collectReasons(sf [StructDim]float32, splitStep, isPaste bool) []string {
+	out := namedRisks(sf)
 	if splitStep {
 		out = append(out, "download_then_exec")
 	}

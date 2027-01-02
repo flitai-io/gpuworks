@@ -14,7 +14,7 @@ type Guard struct {
 func NewGuard(clock func() time.Time) *Guard {
 	m, err := LoadEmbedded()
 	if err != nil {
-		panic("webtermguard: failed to load embedded model: " + err.Error())
+		panic("webterm guard: failed to load embedded model: " + err.Error())
 	}
 	if clock == nil {
 		clock = time.Now

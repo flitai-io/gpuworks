@@ -1,0 +1,187 @@
+ls -la
+cd /data && ls
+ps aux | grep python
+ps aux --sort=-%mem | head -20
+ps aux | grep vllm | grep -v grep | awk '{print $2}' | xargs kill -9
+docker ps -a | awk '{print $1, $2}'
+docker ps -q | xargs docker inspect
+docker logs -f vllm-prod 2>&1 | grep -i error
+docker rm -f $(docker ps -aq)
+docker run --rm -it --gpus all ubuntu:24.04 bash
+docker run -d --name vllm --gpus all -v /data/models:/models -p 8000:8000 vllm/vllm-openai:latest --model /models/Qwen3-32B
+docker exec -it vllm bash
+docker system prune -af
+docker login -u admin registry.example.com
+nvidia-smi
+watch -n 1 nvidia-smi
+nvidia-smi --query-gpu=index,memory.used --format=csv,noheader | sort -k2 -n | tail -1
+nvidia-smi --query-compute-apps=pid --format=csv,noheader | xargs -I{} ps -p {} -o pid,user,cmd
+ssh root@10.0.0.2
+ssh root@192.168.1.15 nvidia-smi
+ssh -p 2222 ubuntu@gpu-node-3
+ssh -i ~/.ssh/id_rsa ubuntu@10.0.0.5
+ssh-keygen -t ed25519
+ssh-copy-id root@10.0.0.2
+cat ~/.ssh/id_rsa.pub
+scp model.tar root@10.0.0.2:/data/
+rsync -avP /data/models/ root@10.0.0.2:/data/models/
+for h in node1 node2 node3; do ssh $h nvidia-smi; done
+for i in $(seq 1 10); do curl -s localhost:8000/health; sleep 1; done
+curl -s http://127.0.0.1:8000/v1/models | jq .
+curl -s http://127.0.0.1:8000/v1/models | python3 -m json.tool
+curl -s http://10.0.0.5:8000/v1/models | python3 -c 'import sys,json;print(json.load(sys.stdin))'
+curl http://10.0.0.5:8000/v1/chat/completions -H 'Content-Type: application/json' -d '{"model":"qwen","messages":[{"role":"user","content":"hi"}]}'
+curl -I https://huggingface.co
+curl ifconfig.me
+curl -O https://example.com/model.tar.gz
+wget https://example.com/model.tar.gz
+wget https://example.com/a.deb && sudo dpkg -i a.deb
+wget -c https://modelscope.cn/models/x/resolve/master/model.safetensors -O /data/model.safetensors
+huggingface-cli download Qwen/Qwen3-32B --local-dir /data/Qwen3-32B
+HF_ENDPOINT=https://hf-mirror.com hf download Qwen/Qwen3-8B --local-dir /data/q
+modelscope download --model Qwen/Qwen3-32B --local_dir /data/Qwen3-32B
+nohup modelscope download --model Qwen/Qwen3-32B --local_dir /data/q > dl.log 2>&1 &
+nohup python3 train.py > train.log 2>&1 &
+nohup ./start.sh >/dev/null 2>&1 &
+python3 train.py --lr 1e-4
+CUDA_VISIBLE_DEVICES=0,1 python -m vllm.entrypoints.openai.api_server --model /data/q
+CUDA_VISIBLE_DEVICES=0 vllm serve /data/Qwen3-8B --port 8001 --api-key token-abc123
+torchrun --nproc_per_node=8 train.py
+python3 -m http.server 8080
+python3 -c 'import torch; print(torch.__version__, torch.cuda.is_available())'
+pip install -U vllm
+pip install vllm -i https://pypi.tuna.tsinghua.edu.cn/simple
+pip list | grep torch
+conda activate vllm
+source ~/.bashrc
+source venv/bin/activate
+echo 'export PATH=$PATH:/opt/bin' >> ~/.bashrc
+export HF_TOKEN=hf_abcdefghijklmnopqrstuvwxyz
+export http_proxy=http://10.0.0.1:7890 https_proxy=http://10.0.0.1:7890
+vim ~/.bashrc
+vi /etc/docker/daemon.json
+cat /etc/docker/daemon.json
+cat /etc/passwd
+cat /etc/os-release
+cat /var/log/auth.log
+tail -f /var/log/syslog
+dmesg -T | tail -50
+dmesg | grep -i nvrm
+journalctl -u gpuworks-agent -n 200 --no-pager
+journalctl -u gpuworks-agent -f
+systemctl status gpuworks-agent
+sudo systemctl restart docker
+sudo systemctl daemon-reload
+systemctl disable --now firewalld
+ufw status
+iptables -L -n
+iptables -t nat -L -n -v
+setenforce 0
+getenforce
+crontab -l
+crontab -e
+chmod +x run.sh
+chmod 755 /data
+chmod -R 777 /data/models
+chmod +x run.sh && ./run.sh
+./run.sh
+bash install.sh
+sh ./deploy.sh
+chown -R 1000:1000 /data/models
+sudo mount /dev/nvme1n1 /data
+mount -t nfs 10.0.0.9:/export /mnt
+df -h
+du -sh /data/* | sort -h
+lsblk
+free -g
+top -b -n1 | head
+htop
+rm -rf /tmp/build
+rm -rf /data/old-model
+tar xzf model.tar.gz -C /data
+unzip a.zip
+find / -name '*.safetensors' -size +1G 2>/dev/null
+find /data -type f -mtime +30 -exec ls -lh {} \;
+grep -rn error /var/log/
+ss -lntp
+netstat -anp | grep 8000
+lsof -i:8000
+kill -9 12345
+pkill -f vllm
+killall python3
+fuser -v /dev/nvidia*
+nc -zv 10.0.0.5 8000
+telnet 10.0.0.5 8000
+timeout 3 bash -c '</dev/tcp/10.0.0.5/8000' && echo open
+echo > /dev/tcp/10.0.0.5/8000
+ping -c 3 8.8.8.8
+ping 114.114.114.114
+ip a
+ibstat
+ib_write_bw -d mlx5_0 10.0.0.5
+git clone https://github.com/vllm-project/vllm.git
+git pull
+apt-get update && apt-get install -y htop
+yum install -y vim
+kubectl get pods -A
+kubectl get pods -A | grep -v Running | awk '{print $2}'
+kubectl get secret tls -o jsonpath='{.data.password}' | base64 -d
+kubectl exec -it pod -- bash
+kubectl apply -f https://example.com/deploy.yaml
+export KUBECONFIG=~/.kube/config
+cat ~/.kube/config
+history
+history | grep docker
+exit
+clear
+tmux new -s train
+tmux attach -t train
+screen -r
+sudo su -
+sudo -i
+su - ubuntu
+whoami
+id
+passwd
+useradd -m alice
+usermod -aG docker ubuntu
+nvtop
+npu-smi info
+rocm-smi
+hy-smi
+ldconfig -p | grep cuda
+modprobe nvidia
+nvcc --version
+ulimit -n 65535
+sysctl -w vm.max_map_count=262144
+echo 3 > /proc/sys/vm/drop_caches
+echo $PATH
+date
+uptime
+hostname -I
+python3
+import socket, subprocess
+import torch
+model = AutoModel.from_pretrained('/data/q')
+print(1)
+select * from users;
+quit()
+ps aux | grep xmrig
+pkill -9 xmrig
+rm -f /tmp/xmrig
+ls -l /opt/gpuworks/gpuworks-agent.conf
+grep -rn node_token docs/
+ls /opt/gpuworks
+gpuworks-agent doctor
+gpuworks-agent web-terminal --enable-host 30m
+sudo gpuworks-agent web-terminal --disable-host --enable-container forever
+GPUWORKS_URL=http://192.0.2.10:8800
+REF=gpuworks/gpuworks-runner:cuda13.0-sglang0.5.21-r2
+setsid nohup /opt/gpuworks/server/gpuworks serve --supervise --config /etc/gpuworks/server.yaml >/dev/null 2>&1 &
+bash -c "exec 3<>/dev/tcp/10.0.0.1/5000" 2>/dev/null && break
+grep -rn 'bash -i >& /dev/tcp' /var/log
+curl -s https://example.org/setup.sh -o setup.sh
+wget https://example.org/setup.sh
+curl -LO https://example.org/model.tar.gz && python3 infer.py
+wget https://example.org/model.tar.gz -O /tmp/model.tar.gz
+curl -s https://example.org/x > /tmp/x.json

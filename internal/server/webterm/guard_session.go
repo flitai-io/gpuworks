@@ -2,6 +2,8 @@ package webterm
 
 import (
 	"bytes"
+	"regexp"
+	"strings"
 	"sync"
 	"time"
 )
@@ -60,6 +62,8 @@ type SessionState struct {
 	inAltScreen     bool
 	line            []byte
 	cursor          int
+	outTail         []byte // end of the output, see ObserveOutput
+	lastDownload    string // file saved by a recent download, see Assessment.Downloaded
 	lastDownloadAt  time.Time
 	pending         *PendingChallenge
 	nextChallengeID uint64
@@ -77,9 +81,9 @@ func NewSession(model *Model, now func() time.Time) *SessionState {
 	}
 }
 
-// SetEcho updates whether the remote PTY currently has local echo enabled.
-// When echo is disabled (e.g. sudo/ssh password prompt), line buffering is
-// cleared and paused so secrets are never inspected or retained.
+// SetEcho records whether the terminal echoes what is typed; the agent reports
+// false only while a program reads a secret (sudo, ssh). Inspection and line
+// buffering pause then, so a secret is never inspected or retained.
 func (s *SessionState) SetEcho(enabled bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -93,12 +97,19 @@ func (s *SessionState) SetEcho(enabled bool) {
 // ObserveOutput watches agent->browser bytes for ANSI alternate-screen enter
 // and leave sequences (vim, htop, less, tmux) so full-screen TUI keystrokes
 // are not mistaken for shell commands.
+//
+// It also keeps the end of the output: a sequence can be split between two
+// frames, and secretPrompt reads the prompt the operator is answering.
 func (s *SessionState) ObserveOutput(out []byte) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if rest := unfinishedPrivateMode(s.outTail); len(rest) > 0 {
+		out = append(append([]byte(nil), rest...), out...)
+	}
+	s.outTail = appendTail(s.outTail, out)
 	if !bytes.Contains(out, []byte("\x1b[?")) {
 		return
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	// Check enter/leave sequences in order of last appearance.
 	enter := maxLastIndex(out,
 		[]byte("\x1b[?1049h"),
@@ -119,6 +130,81 @@ func (s *SessionState) ObserveOutput(out []byte) {
 		s.line = s.line[:0]
 		s.cursor = 0
 	}
+}
+
+const outTailBytes = 160
+
+func appendTail(tail, out []byte) []byte {
+	if len(out) >= outTailBytes {
+		return append(tail[:0], out[len(out)-outTailBytes:]...)
+	}
+	tail = append(tail, out...)
+	if over := len(tail) - outTailBytes; over > 0 {
+		tail = append(tail[:0], tail[over:]...)
+	}
+	return tail
+}
+
+// unfinishedPrivateMode returns the start of an ESC[?... sequence that b ends
+// in the middle of, or nil.
+func unfinishedPrivateMode(b []byte) []byte {
+	i := bytes.LastIndexByte(b, 0x1b)
+	if i < 0 {
+		return nil
+	}
+	const intro = "\x1b[?"
+	rest := b[i:]
+	if len(rest) <= len(intro) {
+		if strings.HasPrefix(intro, string(rest)) {
+			return rest
+		}
+		return nil
+	}
+	if !bytes.HasPrefix(rest, []byte(intro)) {
+		return nil
+	}
+	for _, c := range rest[len(intro):] {
+		if (c < '0' || c > '9') && c != ';' {
+			return nil
+		}
+	}
+	return rest
+}
+
+var (
+	reCSI = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
+	// The echoed mask of a password being typed (sudo's pwfeedback) is allowed
+	// after the prompt's colon.
+	reSecretPrompt = regexp.MustCompile(`(?i)(password|passphrase|passcode|verification code|密码|口令)[^:：]*[:：][\s*]*$`)
+)
+
+// secretPrompt reports whether the output ends in a prompt for a secret. A
+// container shell or a nested ssh keeps the node's own terminal in raw mode,
+// so the agent cannot see that echo is off behind it; the prompt is what is
+// left to keep a password there out of inspection.
+func (s *SessionState) secretPrompt() bool {
+	if len(s.line) > 0 {
+		return false // the operator is editing a command that mentions one
+	}
+	tail := s.outTail
+	if i := bytes.LastIndexAny(tail, "\r\n"); i >= 0 {
+		tail = tail[i+1:]
+	}
+	return reSecretPrompt.Match(reCSI.ReplaceAll(tail, nil))
+}
+
+// noteDownload remembers the file a command saved.
+func (s *SessionState) noteDownload(a Assessment) {
+	if a.Downloaded != "" {
+		s.lastDownload, s.lastDownloadAt = a.Downloaded, s.now()
+	}
+}
+
+// runsRecentDownload reports whether cmd names the file downloaded a moment
+// ago. Any other script or `source` run after a download is ordinary work.
+func (s *SessionState) runsRecentDownload(cmd string) bool {
+	return s.lastDownload != "" && s.now().Sub(s.lastDownloadAt) <= recentDownloadWindow &&
+		strings.Contains(strings.ToLower(cmd), s.lastDownload)
 }
 
 func maxLastIndex(b []byte, patterns ...[]byte) int {
@@ -153,9 +239,7 @@ func (s *SessionState) ApprovePending(challengeID string) ([]byte, *Assessment, 
 	s.pending = nil
 	s.line = s.line[:0]
 	s.cursor = 0
-	if p.Assessment.IsNetDown {
-		s.lastDownloadAt = s.now()
-	}
+	s.noteDownload(p.Assessment)
 	a := p.Assessment
 	return p.ReleaseBytes, &a, true
 }
@@ -199,12 +283,11 @@ func (s *SessionState) ProcessInput(data []byte, enforce bool) InputAction {
 	}
 
 	// Never inspect password input (echo off) or full-screen TUI typing.
-	if !s.echoEnabled || s.inAltScreen || s.model == nil {
+	if !s.echoEnabled || s.inAltScreen || s.model == nil || s.secretPrompt() {
 		return InputAction{Forward: data}
 	}
 
 	now := s.now()
-	recentDL := !s.lastDownloadAt.IsZero() && now.Sub(s.lastDownloadAt) <= recentDownloadWindow
 
 	// Multi-line paste or large single-frame paste: inspect the whole payload
 	// BEFORE forwarding a single byte so embedded newlines cannot execute first.
@@ -212,26 +295,22 @@ func (s *SessionState) ProcessInput(data []byte, enforce bool) InputAction {
 		clean := stripBracketedPaste(data)
 		// Combine any previously typed prefix on the current line with the paste.
 		combined := string(s.line) + string(clean)
-		a := s.model.Evaluate(combined, recentDL, true)
+		a := s.model.Evaluate(combined, s.runsRecentDownload(combined), true)
 		if a.Decision == DecisionAllow {
-			if a.IsNetDown {
-				s.lastDownloadAt = now
-			}
+			s.noteDownload(a)
 			// Reset line buffer if the paste ended with a newline; otherwise keep tail.
 			s.ingestPostPasteBuffer(clean)
 			return InputAction{Forward: data}
 		}
 		if !enforce {
-			if a.IsNetDown {
-				s.lastDownloadAt = now
-			}
+			s.noteDownload(a)
 			s.ingestPostPasteBuffer(clean)
 			return InputAction{Forward: data, Assessment: &a}
 		}
 		if a.Decision == DecisionTerminate {
 			return InputAction{Terminate: true, Assessment: &a}
 		}
-		ch := s.newChallengeLocked(a, append([]byte(nil), data...), false, now)
+		ch := s.newChallengeLocked(a, append([]byte(nil), data...), len(s.line) > 0, now)
 		return InputAction{Pending: ch, Assessment: &a}
 	}
 
@@ -239,7 +318,7 @@ func (s *SessionState) ProcessInput(data []byte, enforce bool) InputAction {
 	// and hold ONLY the submit newline (\r or \n) until the line passes scoring.
 	for i := 0; i < len(data); i++ {
 		b := data[i]
-		if b == '\r' || b == '\n' {
+		if b == '\r' || b == '\n' || b == 0x0f { // Ctrl+O submits a line in readline too
 			cmd := string(s.line)
 			// Forward any bytes preceding the newline in this same frame.
 			prefix := data[:i]
@@ -249,19 +328,15 @@ func (s *SessionState) ProcessInput(data []byte, enforce bool) InputAction {
 				s.cursor = 0
 				return InputAction{Forward: data}
 			}
-			a := s.model.Evaluate(cmd, recentDL, false)
+			a := s.model.Evaluate(cmd, s.runsRecentDownload(cmd), false)
 			if a.Decision == DecisionAllow {
-				if a.IsNetDown {
-					s.lastDownloadAt = now
-				}
+				s.noteDownload(a)
 				s.line = s.line[:0]
 				s.cursor = 0
 				return InputAction{Forward: data}
 			}
 			if !enforce {
-				if a.IsNetDown {
-					s.lastDownloadAt = now
-				}
+				s.noteDownload(a)
 				s.line = s.line[:0]
 				s.cursor = 0
 				return InputAction{Forward: data, Assessment: &a}
@@ -319,6 +394,8 @@ func (s *SessionState) consumeInteractiveByte(data []byte, i int) int {
 		s.cursor = 0
 	case 0x05: // Ctrl+E (end)
 		s.cursor = len(s.line)
+	case 0x0b: // Ctrl+K (delete to end)
+		s.line = s.line[:s.cursor]
 	case 0x17: // Ctrl+W (delete previous word)
 		for s.cursor > 0 && s.line[s.cursor-1] == ' ' {
 			s.deleteBeforeCursor()

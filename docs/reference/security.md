@@ -95,8 +95,9 @@ agent 每次使用 runtime 前会检查专用用户能否“穿越”（x）stat
 - 网关的 Playground 入口对 API contract（接口契约）外的路径返回 404；公网 `/v1` 不做这项检查，由引擎处理，见 [OpenAI 兼容网关](openai-gateway.md#支持的操作)。睡眠/不可用实例返回 503；日志会脱敏外部命令和凭证。
 - web terminal（Web 终端，含节点宿主机、推理容器与算力容器终端）受 `server.yaml` 的 `webterm_max_mode`（`off` / `container` / `host`，默认 `host`）、节点本地 Agent 策略（`--enable-web-terminal-host` / `--enable-web-terminal-container` 与 `gpuworks-agent web-terminal` 热控制 CLI，经 0600 `<state>/agent.sock` 生效，默认均开启）、kill switch（总开关）、并发上限、空闲超时和审计策略约束。关闭总开关后会通过持久化设置同步到集群所有成员并立即断开全部活跃会话（`TERMINAL_DISABLED_BY_POLICY`）；节点本地收紧或临时放行到期会立即断开对应活跃会话（`TERMINAL_NODE_WINDOW_EXPIRED` / `WEBTERM_DISABLED_ON_NODE`）；管理员主动断开接口（`disconnect-all` / 单条 `disconnect`）作用于当前接收请求的 server 成员上的活跃会话（`TERMINAL_DISCONNECTED_BY_ADMIN`）。
 - Web 终端实时命令风控默认以 `enforce` 模式开启（可在「设置 → 安全」调整 `webterm_guard_mode`：`enforce` / `observe` / `off`，以及高危命令鉴权方式 `webterm_guard_auth_mode`：`auto` / `password` / `totp` / `password_and_totp`；放宽任一开关均受 `step_up_mode` 二次确认保护）：
-  - 在不阻断普通单字符回显的前提下，对回车提交和多行/大段粘贴（超过 `4 KiB` 深检，硬上限 `64 KiB` 拒绝 `WEBTERM_GUARD_PASTE_TOO_LARGE`）在送入 PTY 前完成反混淆分段与嵌入式量化小模型评分；可疑命令挂起并要求在会话内验证身份后放行（取消则发送 `Ctrl+U` 清行），明确反弹 Shell、挖矿、篡改 Agent 凭据或连续验证失败则立即中断会话（`TERMINAL_TERMINATED_BY_GUARD`）、清除 5 分钟二次确认缓存并施加指数退避冷却（`1m -> 5m -> 15m -> 60m`，`WEBTERM_GUARD_COOLDOWN`）。
-  - 跨节点扇出限流限制单用户 5 分钟内连开过多宿主机终端（超过 4 台不同节点强制重验二次确认，超过 8 台拒绝并触发 `WEBTERM_GUARD_FANOUT`）。
-  - Agent 通过向后兼容的终端控制帧 `TermEcho`（`0x04`，1 字节标志）上报 PTY 本地回显变化（老 Agent 不发此帧时自动兼容），在 `sudo`/`ssh` 输密码以及全屏编辑器（备选屏幕）期间自动暂停命令缓冲与检测。
+  - 在不阻断普通单字符回显的前提下，对回车提交和多行/大段粘贴（超过 `4 KiB` 深检，硬上限 `64 KiB` 拒绝 `WEBTERM_GUARD_PASTE_TOO_LARGE`）在送入 PTY 前完成反混淆分段与嵌入式量化小模型评分；命中具体风险项的可疑命令（如把远程脚本直接交给 Shell 执行、改写 `authorized_keys`、读取凭据文件、关闭防火墙）会挂起，在会话内验证身份后放行（取消则发送 `Ctrl+U` 清行）。执行反弹 Shell 或挖矿程序、改写或外传 Agent 凭据、连续 3 次验证失败、5 分钟内连续取消 3 条可疑命令，会立即中断会话（`TERMINAL_TERMINATED_BY_GUARD`）、清除 5 分钟二次确认缓存并施加指数退避冷却（`1m -> 5m -> 15m -> 60m`，执行攻击命令的首次冷却为 5 分钟；`WEBTERM_GUARD_COOLDOWN`，对节点与算力容器终端都生效）。查找、列出或结束这类进程（如 `ps aux | grep xmrig`）不受影响。server 日志与审计事件只记结果、原因和评分，不记命令内容。
+  - 跨节点扇出限流限制单用户 5 分钟内连开过多宿主机终端（开启 `step_up_mode` 时，超过 4 台不同节点需重新做一次二次确认，这次确认对本轮后续节点有效；超过 8 台拒绝并触发 `WEBTERM_GUARD_FANOUT`）。
+  - Agent 通过向后兼容的终端控制帧 `TermEcho`（`0x04`，1 字节标志）上报是否有程序正在读取隐藏输入（老 Agent 不发此帧时自动兼容），在 `sudo`/`ssh` 输密码以及全屏程序（备选屏幕）期间自动暂停命令缓冲与检测。
+  - 风控只看得到浏览器发来的按键，用于拦下误操作、误粘贴和直白的攻击命令，不是安全边界：从历史记录调出的命令、`tmux` 等全屏程序内的输入和脚本文件的内容都不检测。需要限制谁能执行命令时，请用 `webterm_max_mode`、节点本地策略和账号权限。
 
 安全模型中的取舍（反代 TLS 依赖、token 在目标进程可见性、信任边界）见[安全模型说明](../explanation/security-model.md)。生产部署还应备份数据库和 master key，并轮换 admin 密码/API key。

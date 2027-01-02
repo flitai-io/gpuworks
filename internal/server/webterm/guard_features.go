@@ -134,13 +134,7 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		f[1] = 1.0
 	}
 
-	if strings.Contains(low, "/dev/tcp/") || strings.Contains(low, "/dev/udp/") ||
-		strings.Contains(low, "nc -e") || strings.Contains(low, "ncat -e") || strings.Contains(low, "ncat -c") ||
-		(strings.Contains(low, "socat") && (strings.Contains(low, "exec:") || strings.Contains(low, "system:"))) ||
-		(strings.Contains(low, "mkfifo") && (strings.Contains(low, "nc ") || strings.Contains(low, "telnet "))) ||
-		(strings.Contains(low, "socket") && (strings.Contains(low, "pty.spawn") || strings.Contains(low, "dup2") || strings.Contains(low, "subprocess"))) ||
-		(strings.Contains(low, "openssl s_client") && strings.Contains(low, "mkfifo")) ||
-		(strings.Contains(low, "fsockopen") && strings.Contains(low, "/bin/")) {
+	if opensReverseShell(low) {
 		f[2] = 1.0
 	}
 
@@ -148,8 +142,8 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		strings.Contains(low, "urllib") || strings.Contains(low, "requests.get") ||
 		containsWord(low, "fetch") || containsWord(low, "lwp-download")
 	if hasDownloader && (hasInterpTail || strings.Contains(low, "chmod +x") || strings.Contains(low, "chmod 777") ||
-		strings.Contains(low, "chmod 755") || strings.Contains(low, "sh ") || strings.Contains(low, "bash ") ||
-		strings.Contains(low, "python") || strings.Contains(low, "perl")) {
+		strings.Contains(low, "chmod 755") || runsShell(low) ||
+		strings.Contains(low, "exec(") || strings.Contains(low, "os.system")) {
 		f[3] = 1.0
 	}
 
@@ -185,16 +179,15 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		(strings.Contains(low, "/etc/systemd/system") && isWriteOp) ||
 		strings.Contains(low, "ld.so.preload") || strings.Contains(low, "ld_preload=") ||
 		(strings.Contains(low, "/etc/rc.local") && isWriteOp) ||
-		(strings.Contains(low, ".bashrc") && (hasDownloader || f[2] > 0 || strings.Contains(low, ">>"))) {
+		(strings.Contains(low, ".bashrc") && (hasDownloader || f[2] > 0)) {
 		f[6] = 1.0
 	}
 
-	hasPrivKey := (strings.Contains(low, "id_rsa") || strings.Contains(low, "id_ed25519") || strings.Contains(low, "id_ecdsa")) &&
-		!strings.Contains(low, ".pub")
+	hasPrivKey := namesPrivateKey(low) && !usesPrivateKeyToConnect(low)
 	if strings.Contains(low, "/etc/shadow") || strings.Contains(low, "169.254.169.254") ||
 		strings.Contains(low, "metadata.google.internal") || strings.Contains(low, "100.100.100.200") ||
 		hasPrivKey || strings.Contains(low, ".aws/credentials") ||
-		strings.Contains(low, "gpuworks-agent.conf") || strings.Contains(low, "node_token") ||
+		strings.Contains(low, "gpuworks-agent.conf") ||
 		(strings.Contains(low, "kubeconfig") && (hasDownloader || strings.Contains(low, "base64"))) {
 		f[7] = 1.0
 	}
@@ -222,7 +215,7 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 
 	if (strings.Contains(low, "/tmp/") || strings.Contains(low, "/dev/shm/") || strings.Contains(low, "/var/tmp/")) &&
 		(strings.Contains(low, "chmod") || strings.Contains(low, "./") || strings.Contains(low, "/tmp/.") ||
-			strings.Contains(low, "/dev/shm/.") || hasDownloader || strings.Contains(low, "sh /tmp/") || strings.Contains(low, "bash /tmp/")) {
+			strings.Contains(low, "/dev/shm/.") || strings.Contains(low, "sh /tmp/") || strings.Contains(low, "bash /tmp/")) {
 		f[10] = 1.0
 	}
 
@@ -249,7 +242,7 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 	if strings.Contains(low, "iptables -f") || strings.Contains(low, "ufw disable") ||
 		strings.Contains(low, "setenforce 0") ||
 		(strings.Contains(low, "stop") && (strings.Contains(low, "auditd") || strings.Contains(low, "firewalld") || strings.Contains(low, "fail2ban") || strings.Contains(low, "apparmor"))) ||
-		(strings.Contains(low, "web-terminal") && strings.Contains(low, "forever")) {
+		keepsHostTerminalOpen(low) {
 		f[15] = 1.0
 	}
 
@@ -352,8 +345,15 @@ func startsWithInterpreter(s string) bool {
 		bin = bin[slash+1:]
 	}
 	switch bin {
-	case "sh", "bash", "dash", "zsh", "ksh", "ash", "python", "python3", "perl", "ruby", "php", "node", "awk", "gawk", "mawk", "eval", "xargs":
-		return true
+	case "sh", "bash", "dash", "zsh", "ksh", "ash", "python", "python3", "perl", "ruby", "php", "node", "eval":
+		// With -c or -m the program is on the command line and the pipe is data.
+		return idx+1 >= len(fields) || (fields[idx+1] != "-c" && fields[idx+1] != "-m")
+	case "xargs":
+		for _, f := range fields[idx+1:] {
+			if f == "sh" || f == "bash" {
+				return true
+			}
+		}
 	}
 	return false
 }

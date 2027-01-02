@@ -95,6 +95,17 @@ func (s *stepUpTracker) clear(sessionID string) {
 	s.mu.Unlock()
 }
 
+// verifiedSince reports whether every needed factor was verified at or after
+// since. A factor's expiry is its verification time plus stepUpTTL.
+func (s *stepUpTracker) verifiedSince(sessionID string, needPassword, needTOTP bool, since time.Time) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.records[sessionID]
+	return ok &&
+		(!needPassword || !rec.passwordUntil.Add(-stepUpTTL).Before(since)) &&
+		(!needTOTP || !rec.totpUntil.Add(-stepUpTTL).Before(since))
+}
+
 func (a *apiHandlers) stepUpNow() time.Time {
 	if a.clock != nil {
 		return a.clock().UTC()
@@ -264,6 +275,12 @@ func (a *apiHandlers) verifyStepUp(w http.ResponseWriter, r *http.Request) {
 // requireStepUp enforces the configured step-up policy for a high-risk action.
 // When step_up_mode is "off" (default), it immediately returns true.
 func (a *apiHandlers) requireStepUp(w http.ResponseWriter, r *http.Request, action string) bool {
+	return a.requireStepUpSince(w, r, action, time.Time{})
+}
+
+// requireStepUpSince is requireStepUp that also refuses a verification made
+// before since (zero for none).
+func (a *apiHandlers) requireStepUpSince(w http.ResponseWriter, r *http.Request, action string, since time.Time) bool {
 	if a.d.Store == nil {
 		return true
 	}
@@ -282,7 +299,8 @@ func (a *apiHandlers) requireStepUp(w http.ResponseWriter, r *http.Request, acti
 		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 		return false
 	}
-	if a.stepUp.satisfies(claims.SessionID, needPassword, needTOTP, a.stepUpNow()) {
+	if a.stepUp.satisfies(claims.SessionID, needPassword, needTOTP, a.stepUpNow()) &&
+		a.stepUp.verifiedSince(claims.SessionID, needPassword, needTOTP, since) {
 		return true
 	}
 	if needPassword && claims.SessionID != "" {
@@ -321,7 +339,10 @@ func (a *apiHandlers) requireStepUp(w http.ResponseWriter, r *http.Request, acti
 // applyTerminalStepUpPreflight annotates GET /api/v1/nodes/{uuid}/terminal/settings
 // so the console can prompt for step-up authentication before dialing a host
 // terminal WebSocket.
-func (a *apiHandlers) applyTerminalStepUpPreflight(r *http.Request, out map[string]any) {
+//
+// since is when the caller's cross-node fan-out began, zero for none; an older
+// verification does not count, as at admission.
+func (a *apiHandlers) applyTerminalStepUpPreflight(r *http.Request, since time.Time, out map[string]any) {
 	if a.d.Store == nil {
 		return
 	}
@@ -335,7 +356,8 @@ func (a *apiHandlers) applyTerminalStepUpPreflight(r *http.Request, out map[stri
 		return
 	}
 	claims, ok := a.claimsFromRequest(r)
-	if !ok || a.stepUp.satisfies(claims.SessionID, needPassword, needTOTP, a.stepUpNow()) {
+	if !ok || (a.stepUp.satisfies(claims.SessionID, needPassword, needTOTP, a.stepUpNow()) &&
+		a.stepUp.verifiedSince(claims.SessionID, needPassword, needTOTP, since)) {
 		return
 	}
 	out["host_step_up_required"] = true

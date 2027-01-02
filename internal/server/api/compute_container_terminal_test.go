@@ -112,6 +112,16 @@ func TestATerminalIntoAContainer(t *testing.T) {
 		t.Error("the administrator is refused")
 	}
 
+	// The command guard's cooldown covers a container as it does a node, for
+	// the account it is on alone.
+	tracker := site.deps.Terminal.Sessions.Guard().Tracker()
+	tracker.RecordViolation(cc.OwnerID, "cc-node", false)
+	refused("under cooldown", ann, 429, "WEBTERM_GUARD_COOLDOWN")
+	if rec := site.do(site.session, "GET", "/api/v1/compute-containers/"+cc.ID+"/terminal", ""); rec.Code != http.StatusNoContent {
+		t.Errorf("another account's cooldown stops the administrator: %d %s", rec.Code, rec.Body)
+	}
+	tracker.ClearCooldown(cc.OwnerID)
+
 	// Disabling the account ends its shell, and says why.
 	if _, err := site.st.DisableUser(fixtureAudit(), cc.OwnerID); err != nil {
 		t.Fatal(err)
