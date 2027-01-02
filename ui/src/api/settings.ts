@@ -67,6 +67,8 @@ export interface SecuritySettings {
   webterm_guard_mode?: "enforce" | "observe" | "off";
   /** Verification method when command guard holds a risky command (defaults to auto). */
   webterm_guard_auth_mode?: "auto" | "password" | "totp" | "password_and_totp";
+  /** Requires accounts holding high-sensitivity permissions (nodes.terminal, nodes.access) to enable MFA. */
+  require_mfa_for_privileged?: boolean;
 }
 
 export interface ServerListenUpdate {

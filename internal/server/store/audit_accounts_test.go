@@ -43,7 +43,7 @@ func administeredAccount(t *testing.T, s *Store) (in *TenantStore, u *User, sess
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := in.EnableTOTP(by, u.ID, e.Token, totpCodeAt(t, e.Secret, at), at); err != nil {
+	if _, err := in.EnableTOTP(by, u.ID, e.Token, totpCodeAt(t, e.Secret, at), at); err != nil {
 		t.Fatal(err)
 	}
 	return in, u, session
@@ -71,17 +71,17 @@ func accountWrites(in *TenantStore, id uint) []accountWrite {
 			do: func(a Audit) error { _, err := in.UnlinkIdentity(a, id, 1); return err }},
 		{name: "revoke keys", repeats: true, off: map[string]int{"query": 2, "update": 1},
 			do: func(a Audit) error { _, _, err := in.RevokeUserAPIKeys(a, id); return err }},
-		{name: "reset second factor", repeats: true, off: map[string]int{"query": 2, "delete": 3},
+		{name: "reset second factor", repeats: true, off: map[string]int{"query": 2, "delete": 5},
 			do: func(a Audit) error { _, err := in.ResetUserMFA(a, 99, id); return err }},
 		{name: "grant", repeats: true, off: map[string]int{"query": 1, "update": 1},
 			do: func(a Audit) error { _, err := in.GrantAdmin(a, id); return err }},
 		{name: "revoke", repeats: true, off: map[string]int{"query": 1, "update": 1},
 			do: func(a Audit) error { _, err := in.RevokeAdmin(a, id); return err }},
-		{name: "lock", repeats: true, off: map[string]int{"query": 2, "update": 1, "delete": 1},
+		{name: "lock", repeats: true, off: map[string]int{"query": 2, "update": 1, "delete": 2},
 			do: func(a Audit) error { _, err := in.LockUser(a, id, LockReasonPolicy, nil); return err }},
 		{name: "unlock", repeats: true, off: map[string]int{"query": 1, "update": 1},
 			do: func(a Audit) error { _, err := in.UnlockUser(a, id); return err }},
-		{name: "disable", repeats: true, off: map[string]int{"query": 2, "update": 1, "delete": 1},
+		{name: "disable", repeats: true, off: map[string]int{"query": 2, "update": 1, "delete": 2},
 			do: func(a Audit) error { _, err := in.DisableUser(a, id); return err }},
 		{name: "enable", repeats: true, off: map[string]int{"query": 1, "update": 1},
 			do: func(a Audit) error { _, err := in.EnableUser(a, id); return err }},
@@ -339,7 +339,7 @@ func TestRefusedAccountAdministrationRecordsNothing(t *testing.T) {
 	if n := len(storedAudit(t, s)); n != had {
 		t.Errorf("%d events after refusals, want %d", n, had)
 	}
-	if methods, err := in.MFAMethods(u.ID); err != nil || len(methods) != 1 || methods[0] != mfa.MethodTOTP {
+	if methods, err := in.MFAMethods(u.ID); err != nil || len(methods) != 2 || methods[0] != mfa.MethodTOTP || methods[1] != mfa.MethodRecoveryCode {
 		t.Errorf("ann's second factors = %v, %v", methods, err)
 	}
 }

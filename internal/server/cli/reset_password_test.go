@@ -9,10 +9,12 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/installcred"
+	"gpuworks.ai/gpuworks/internal/server/mfa"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/testenv/memdb"
 )
@@ -298,5 +300,86 @@ func TestResetPasswordRestoresTheLocalAdministratorFloor(t *testing.T) {
 		if u.LocalAdmin != want {
 			t.Errorf("%s local_admin after reset-password = %v, want %v", user, u.LocalAdmin, want)
 		}
+	}
+}
+
+// Out-of-band reset-password removes TOTP, recovery codes, and pending
+// verify/enroll challenges even when mandatory privileged MFA is enabled, so
+// an operator with host access can always recover an administrator account.
+func TestResetPasswordClearsMFAAndRecoveryCodes(t *testing.T) {
+	data := t.TempDir()
+	db := seedAdmin(t, data)
+	st, err := store.Open(db, bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	var admin store.User
+	if err := st.DB().Where("username = ?", "admin").First(&admin).Error; err != nil {
+		t.Fatal(err)
+	}
+	box, err := auth.NewSecretbox("test-master-key-for-reset-password")
+	if err != nil {
+		t.Fatal(err)
+	}
+	st.SetSecretbox(box)
+	ts := st.InTenant(store.DefaultTenantID)
+	now := time.Now().UTC()
+	enrollment, err := ts.BeginTOTPEnrollment(admin.ID, now)
+	if err != nil {
+		t.Fatalf("BeginTOTPEnrollment: %v", err)
+	}
+	code, err := mfa.TOTPCode(enrollment.Secret, mfa.TOTPStep(now))
+	if err != nil {
+		t.Fatalf("TOTPCode: %v", err)
+	}
+	codes, err := ts.EnableTOTP(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), admin.ID, enrollment.Token, code, now)
+	if err != nil {
+		t.Fatalf("EnableTOTP: %v", err)
+	}
+	if len(codes) != mfa.RecoveryCodeCount {
+		t.Fatalf("recovery codes = %d, want %d", len(codes), mfa.RecoveryCodeCount)
+	}
+	audit := store.SystemAudit(store.AuditSourceSeed, "tests.prepare")
+	if _, _, _, err := ts.BeginMFAChallenge(audit, &admin, now); err != nil {
+		t.Fatalf("BeginMFAChallenge: %v", err)
+	}
+	if _, _, err := ts.BeginMFAEnrollmentChallenge(audit, &admin, now); err != nil {
+		t.Fatalf("BeginMFAEnrollmentChallenge: %v", err)
+	}
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{RequireMFAForPrivileged: true}); err != nil {
+		t.Fatalf("SetSecurityPolicy: %v", err)
+	}
+	if err := st.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := (Options{}).resetPassword(discardLog(), []string{"--data", data, "--user", "admin", "--password", "recovered-admin-2026"}); err != nil {
+		t.Fatalf("reset-password: %v", err)
+	}
+	if !verifyPassword(t, db, "recovered-admin-2026") {
+		t.Fatal("new password did not verify")
+	}
+
+	st, err = store.Open(db, bus.New())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close()
+	methods, err := st.InTenant(store.DefaultTenantID).MFAMethods(admin.ID)
+	if err != nil {
+		t.Fatalf("MFAMethods: %v", err)
+	}
+	if len(methods) != 0 {
+		t.Fatalf("MFAMethods after reset-password = %v, want empty", methods)
+	}
+	var recCount, chCount int64
+	if err := st.DB().Model(&store.MFARecoveryCode{}).Where("tenant_id = ?", store.DefaultTenantID).Count(&recCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if err := st.DB().Model(&store.MFAChallenge{}).Where("user_id = ?", admin.ID).Count(&chCount).Error; err != nil {
+		t.Fatal(err)
+	}
+	if recCount != 0 || chCount != 0 {
+		t.Fatalf("leftover MFA rows after reset-password: recovery_codes=%d challenges=%d", recCount, chCount)
 	}
 }

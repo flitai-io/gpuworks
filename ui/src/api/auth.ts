@@ -47,18 +47,23 @@ export interface SignInEntry {
 
 /** One second-factor method in GET /api/v1/auth/mfa: the caller's state and what the server lets them do now. */
 export interface MFAMethodStatus {
-  /** The method's id as the server defines it ("totp"); the console only localizes it. */
+  /** The method's id as the server defines it ("totp", "recovery_code"); the console only localizes it. */
   method: string;
   enrolled: boolean;
   enrolled_at: string | null;
   last_used_at: string | null;
   can_enroll: boolean;
   can_remove: boolean;
+  can_regenerate?: boolean;
+  remaining_codes?: number;
 }
 
-/** GET /api/v1/auth/mfa, and the answer of enabling or removing a method: every supported method. */
+/** GET /api/v1/auth/mfa, and the answer of enabling, regenerating, or removing a method: every supported method. */
 export interface MFAStatus {
   methods: MFAMethodStatus[];
+  required_by_policy?: boolean;
+  /** Returned once when TOTP is enabled or recovery codes are regenerated. */
+  recovery_codes?: string[];
 }
 
 /** POST /api/v1/auth/mfa/totp/enrollment: a secret to show; nothing is stored until it is confirmed with a code. */

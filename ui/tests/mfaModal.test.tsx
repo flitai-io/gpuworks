@@ -275,3 +275,137 @@ test("the account menu opens the modal and reads the account again after a chang
   await waitFor(() => assert.equal(updated.length, 1));
   assert.deepEqual((updated[0] as { mfa_methods: string[] }).mfa_methods, []);
 });
+
+test("enabling TOTP displays one-time recovery codes once before returning to the method list", async () => {
+  const codes = ["ABCDE-FGHIJ", "KLMNP-QRSTV"];
+  const after = {
+    methods: [
+      method({ enrolled: true, enrolled_at: "2026-12-13T09:00:00Z", can_enroll: false, can_remove: true }),
+      method({ method: "recovery_code", enrolled: true, can_enroll: false, can_remove: false, can_regenerate: true, remaining_codes: 2 }),
+    ],
+    recovery_codes: codes,
+  };
+  serve({
+    "GET /api/v1/auth/mfa": { body: { methods: [method()] } },
+    "POST /api/v1/auth/mfa/totp/enrollment": { body: enrollment },
+    "POST /api/v1/auth/mfa/totp": { body: after },
+  }, []);
+  render(modal());
+  const user = userEvent.setup({ delay: null });
+  await user.click(await screen.findByRole("button", { name: `${auth.enable} ${auth.methods.totp}` }));
+  await screen.findByRole("img", { name: auth.qrLabel });
+  await user.type(label(auth.code), "123456");
+  await user.type(label(auth.currentPassword), "pw-1");
+  await user.click(screen.getByRole("button", { name: auth.confirmEnable }));
+  const panel = await screen.findByTestId("mfa-recovery-codes");
+  assert.ok(within(panel).getByText(auth.recovery.onceTitle));
+  for (const c of codes) assert.ok(within(panel).getByText(c));
+  await user.click(within(panel).getByRole("button", { name: auth.recovery.savedContinue }));
+  assert.equal(screen.queryByTestId("mfa-recovery-codes"), null);
+  const recRow = await screen.findByRole("region", { name: auth.methods.recovery_code });
+  assert.ok(within(recRow).getByText(auth.recovery.remaining.replace("{{count}}", "2")));
+});
+
+test("recovery codes row shows remaining count, regenerates with proof, and shows the new codes", async () => {
+  const sent: Sent[] = [];
+  const before = {
+    methods: [
+      method({ enrolled: true, can_enroll: false, can_remove: true }),
+      method({ method: "recovery_code", enrolled: true, can_enroll: false, can_remove: false, can_regenerate: true, remaining_codes: 3 }),
+    ],
+  };
+  const regenerated = {
+    methods: [
+      method({ enrolled: true, can_enroll: false, can_remove: true }),
+      method({ method: "recovery_code", enrolled: true, can_enroll: false, can_remove: false, can_regenerate: true, remaining_codes: 10 }),
+    ],
+    recovery_codes: ["NEW01-CODE1", "NEW02-CODE2"],
+  };
+  serve({
+    "GET /api/v1/auth/mfa": { body: before },
+    "POST /api/v1/auth/mfa/recovery-codes/regenerate": { body: regenerated },
+  }, sent);
+  let changed = 0;
+  render(modal(() => { changed++; }));
+  const user = userEvent.setup({ delay: null });
+  const recRow = await screen.findByRole("region", { name: auth.methods.recovery_code });
+  assert.ok(within(recRow).getByText(auth.recovery.remaining.replace("{{count}}", "3")));
+  await user.click(within(recRow).getByRole("button", { name: `${auth.recovery.regenerate} ${auth.methods.recovery_code}` }));
+  await user.type(label(auth.code), "654321");
+  await user.type(label(auth.currentPassword), "pw-1");
+  await user.click(screen.getByRole("button", { name: auth.recovery.confirmRegenerate }));
+  await waitFor(() => assert.equal(changed, 1));
+  assert.deepEqual(sent.find((s) => s.url === "/api/v1/auth/mfa/recovery-codes/regenerate")?.body, { code: "654321", current_password: "pw-1" });
+  const panel = await screen.findByTestId("mfa-recovery-codes");
+  assert.ok(within(panel).getByText("NEW01-CODE1"));
+  assert.ok(within(panel).getByText("NEW02-CODE2"));
+});
+
+test("mandatory policy notice and unbind lock appear when required_by_policy is true", async () => {
+  serve({
+    "GET /api/v1/auth/mfa": {
+      body: {
+        required_by_policy: true,
+        methods: [
+          method({ enrolled: true, can_enroll: false, can_remove: false }),
+          method({ method: "recovery_code", enrolled: true, can_enroll: false, can_remove: false, can_regenerate: true, remaining_codes: 10 }),
+        ],
+      },
+    },
+  }, []);
+  render(modal());
+  assert.ok(await screen.findByText(auth.requiredByPolicyNotice));
+  const totpRow = screen.getByRole("region", { name: auth.methods.totp });
+  assert.ok(within(totpRow).getByText(auth.cannotRemoveByPolicy));
+  assert.equal(within(totpRow).queryByRole("button", { name: `${auth.disable} ${auth.methods.totp}` }), null);
+});
+
+test("closing MFAModal clears recovery codes on reopen, and regenerate/policy errors surface Reload", async () => {
+  const before = {
+    methods: [
+      method({ enrolled: true, can_enroll: false, can_remove: true }),
+      method({ method: "recovery_code", enrolled: true, can_enroll: false, can_remove: false, can_regenerate: true, remaining_codes: 0 }),
+    ],
+  };
+  serve({
+    "GET /api/v1/auth/mfa": { body: before },
+    "POST /api/v1/auth/mfa/totp/remove": { status: 409, body: { code: "MFA_REQUIRED_BY_POLICY", error: "policy" } },
+    "POST /api/v1/auth/mfa/recovery-codes/regenerate": [
+      { status: 400, body: { code: "MFA_CODE_INVALID", error: "bad code" } },
+      { status: 400, body: { code: "CURRENT_PASSWORD_INVALID", error: "bad pw" } },
+      { body: { ...before, recovery_codes: ["TEMP1-AAAAA", "TEMP2-BBBBB"] } },
+    ],
+  }, []);
+  const { rerender } = render(<I18nextProvider i18n={i18n}><MFAModal open onClose={() => {}} onChanged={() => {}} /></I18nextProvider>);
+  const user = userEvent.setup({ delay: null });
+
+  // Remaining count 0 is displayed.
+  const recRow = await screen.findByRole("region", { name: auth.methods.recovery_code });
+  assert.ok(within(recRow).getByText(auth.recovery.remaining.replace("{{count}}", "0")));
+
+  // Stale remove returning MFA_REQUIRED_BY_POLICY offers Reload action.
+  await user.click(screen.getByRole("button", { name: `${auth.disable} ${auth.methods.totp}` }));
+  await user.type(label(auth.code), "123456");
+  await user.type(label(auth.currentPassword), "pw-1");
+  await user.click(screen.getByRole("button", { name: auth.confirmDisable }));
+  assert.ok(await screen.findByText(apiError.MFA_REQUIRED_BY_POLICY));
+  assert.ok(screen.getByRole("button", { name: auth.reload }));
+  await user.click(screen.getByRole("button", { name: "Cancel" }));
+
+  // Regenerate surfaces MFA_CODE_INVALID and CURRENT_PASSWORD_INVALID before succeeding.
+  await user.click(within(recRow).getByRole("button", { name: `${auth.recovery.regenerate} ${auth.methods.recovery_code}` }));
+  await user.type(label(auth.code), "000000");
+  await user.type(label(auth.currentPassword), "pw-1");
+  await user.click(screen.getByRole("button", { name: auth.recovery.confirmRegenerate }));
+  assert.ok(await screen.findByText(apiError.MFA_CODE_INVALID));
+  await user.click(screen.getByRole("button", { name: auth.recovery.confirmRegenerate }));
+  assert.ok(await screen.findByText(apiError.CURRENT_PASSWORD_INVALID));
+  await user.click(screen.getByRole("button", { name: auth.recovery.confirmRegenerate }));
+  assert.ok(await screen.findByTestId("mfa-recovery-codes"));
+
+  // Closing the modal via prop and reopening must NOT show stale recovery codes.
+  rerender(<I18nextProvider i18n={i18n}><MFAModal open={false} onClose={() => {}} onChanged={() => {}} /></I18nextProvider>);
+  rerender(<I18nextProvider i18n={i18n}><MFAModal open onClose={() => {}} onChanged={() => {}} /></I18nextProvider>);
+  await screen.findByRole("region", { name: auth.methods.totp });
+  assert.equal(screen.queryByTestId("mfa-recovery-codes"), null);
+});

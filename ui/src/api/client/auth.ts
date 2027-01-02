@@ -19,4 +19,7 @@ export const authApi = {
   /** Removes one method, proven by a code of it and the current password. */
   removeMFA: (method: string, code: string, currentPassword: string) =>
     sendJSON<MFAStatus>("POST", `/api/v1/auth/mfa/${encodeURIComponent(method)}/remove`, { code, current_password: currentPassword }),
+  /** Replaces one-time recovery codes, proven by a current TOTP code and the current password. */
+  regenerateRecoveryCodes: (code: string, currentPassword: string) =>
+    sendJSON<MFAStatus>("POST", "/api/v1/auth/mfa/recovery-codes/regenerate", { code, current_password: currentPassword }),
 };

@@ -142,7 +142,10 @@ served POST /api/v1/apikeys/{prefix}/rotate
 served POST /api/v1/auth/activity
 served POST /api/v1/auth/login
 served POST /api/v1/auth/login/mfa
+served POST /api/v1/auth/login/mfa/totp
+served POST /api/v1/auth/login/mfa/totp/enrollment
 served POST /api/v1/auth/logout
+served POST /api/v1/auth/mfa/recovery-codes/regenerate
 served POST /api/v1/auth/mfa/totp
 served POST /api/v1/auth/mfa/totp/enrollment
 served POST /api/v1/auth/mfa/{method}/remove

@@ -515,7 +515,7 @@ func TestStepUpTOTPPreventsSelfLockoutAndVerifiesCode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tenant.EnableTOTP(store.SystemAudit(store.AuditSourceSeed, "test"), adminUser.ID, e.Token, initCode, now); err != nil {
+	if _, err := tenant.EnableTOTP(store.SystemAudit(store.AuditSourceSeed, "test"), adminUser.ID, e.Token, initCode, now); err != nil {
 		t.Fatal(err)
 	}
 

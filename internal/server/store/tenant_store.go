@@ -79,6 +79,11 @@ func tenantTOTPFactors(db *gorm.DB, tenant TenantID) *gorm.DB {
 	return db.Model(&TOTPFactor{}).Where("tenant_id = ?", tenant)
 }
 
+// tenantMFARecoveryCodes is db limited to the one-time recovery codes of tenant.
+func tenantMFARecoveryCodes(db *gorm.DB, tenant TenantID) *gorm.DB {
+	return db.Model(&MFARecoveryCode{}).Where("tenant_id = ?", tenant)
+}
+
 // tenantMFAChallenges is db limited to the sign-ins of tenant waiting for
 // their second factor.
 func tenantMFAChallenges(db *gorm.DB, tenant TenantID) *gorm.DB {
@@ -92,9 +97,10 @@ func tenantAuditEvents(db *gorm.DB, tenant TenantID) *gorm.DB {
 
 func (t *TenantStore) auditEvents(db *gorm.DB) *gorm.DB { return tenantAuditEvents(db, t.id) }
 
-func (t *TenantStore) mfaChallenges(db *gorm.DB) *gorm.DB { return tenantMFAChallenges(db, t.id) }
-func (t *TenantStore) mfaFactors(db *gorm.DB) *gorm.DB    { return tenantMFAFactors(db, t.id) }
-func (t *TenantStore) totpFactors(db *gorm.DB) *gorm.DB   { return tenantTOTPFactors(db, t.id) }
+func (t *TenantStore) mfaChallenges(db *gorm.DB) *gorm.DB    { return tenantMFAChallenges(db, t.id) }
+func (t *TenantStore) mfaFactors(db *gorm.DB) *gorm.DB       { return tenantMFAFactors(db, t.id) }
+func (t *TenantStore) totpFactors(db *gorm.DB) *gorm.DB      { return tenantTOTPFactors(db, t.id) }
+func (t *TenantStore) mfaRecoveryCodes(db *gorm.DB) *gorm.DB { return tenantMFARecoveryCodes(db, t.id) }
 
 func (t *TenantStore) users(db *gorm.DB) *gorm.DB          { return tenantUsers(db, t.id) }
 func (t *TenantStore) identities(db *gorm.DB) *gorm.DB     { return tenantIdentities(db, t.id) }

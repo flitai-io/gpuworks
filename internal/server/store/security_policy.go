@@ -63,6 +63,11 @@ type SecurityPolicy struct {
 	// defaults to auto (follows step_up_mode if enabled, otherwise TOTP when
 	// enrolled or local password).
 	WebTermGuardAuthMode string `json:"webterm_guard_auth_mode,omitempty"`
+	// RequireMFAForPrivileged requires accounts holding high-sensitivity
+	// platform permissions (nodes.terminal, nodes.access) to enroll a primary
+	// second factor; unenrolled accounts must enroll on sign-in before
+	// receiving a session and cannot remove their last primary factor (ADR 0160).
+	RequireMFAForPrivileged bool `json:"require_mfa_for_privileged,omitempty"`
 }
 
 // EffectiveWebTermGuardMode returns the normalized command guard mode,
@@ -203,16 +208,24 @@ func (s *Store) InferenceOpenAccess() (bool, error) {
 // update the policy. They must not replace an unreadable policy with defaults.
 // Missing and corrupt values retain the existing restrictive-default behavior.
 func (s *Store) ReadSecurityPolicy() (SecurityPolicy, error) {
-	var policy SecurityPolicy
-	raw, err := s.LookupSetting(SettingSecurityPolicy)
+	return readSecurityPolicyTx(s.ReadDB())
+}
+
+// readSecurityPolicyTx reads SecurityPolicy on tx so transactional guards
+// (such as RemoveMFAWithPolicy) observe the policy atomically without TOCTOU.
+func readSecurityPolicyTx(tx *gorm.DB) (SecurityPolicy, error) {
+	var row Setting
+	err := tx.First(&row, "key = ?", string(SettingSecurityPolicy)).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return SecurityPolicy{}, nil
+	}
 	if err != nil {
-		return policy, err
+		return SecurityPolicy{}, err
 	}
-	if raw != "" {
-		// A corrupt value is the restrictive policy, not a storage failure:
-		// it reads as the zero policy, which is closed.
-		policy, _ = decodeSecurityPolicy(raw)
+	if row.Value == "" {
+		return SecurityPolicy{}, nil
 	}
+	policy, _ := decodeSecurityPolicy(row.Value)
 	return policy, nil
 }
 

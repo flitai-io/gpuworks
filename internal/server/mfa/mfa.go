@@ -19,10 +19,19 @@ const (
 	// MethodTOTP is a time-based one-time password (RFC 6238) from an
 	// authenticator app.
 	MethodTOTP Method = "totp"
+	// MethodRecoveryCode is a one-time backup code issued when a primary
+	// second factor is enrolled (ADR 0160).
+	MethodRecoveryCode Method = "recovery_code"
 )
 
 // methods are the supported methods, in the order a sign-in offers them.
-var methods = []Method{MethodTOTP}
+var methods = []Method{MethodTOTP, MethodRecoveryCode}
+
+// IsPrimary reports whether m is a primary interactive second factor rather
+// than a backup recovery method.
+func IsPrimary(m Method) bool {
+	return m == MethodTOTP
+}
 
 // Methods returns the supported methods, in the order a sign-in offers them.
 func Methods() []Method { return append([]Method(nil), methods...) }

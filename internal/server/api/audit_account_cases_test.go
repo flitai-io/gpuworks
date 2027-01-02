@@ -76,7 +76,7 @@ func enrollTOTP(t *testing.T, st *store.Store, tenant store.TenantID, id uint) s
 	t.Helper()
 	at := time.Now().Add(-5 * time.Minute)
 	e := startTOTP(t, st, tenant, id, at)
-	if err := st.InTenant(tenant).EnableTOTP(store.SystemAudit(store.AuditSourceSeed, fixtureAction), id, e.Token, codeAt(t, e.Secret, at), at); err != nil {
+	if _, err := st.InTenant(tenant).EnableTOTP(store.SystemAudit(store.AuditSourceSeed, fixtureAction), id, e.Token, codeAt(t, e.Secret, at), at); err != nil {
 		t.Fatal(err)
 	}
 	return e.Secret
@@ -104,10 +104,39 @@ var firstStepCase = auditCase{storage: "with a second factor", action: auth.Audi
 // secondStepCase finishes a sign-in to the tenant of slug with a code.
 func secondStepCase(name, slug string) auditCase {
 	return auditCase{storage: name, action: auth.AuditMFASignIn, deps: withAccountServices,
-		signIn: &auditSignInCase{before: []string{"mfa_challenges", "mfa_factors", "mfa_totp_factors"}},
+		signIn: &auditSignInCase{before: []string{"mfa_challenges", "mfa_factors", "mfa_totp_factors", "mfa_recovery_codes"}},
 		request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
 			u := signInAccount(t, rig.st, slug, "ann")
 			secret := enrollTOTP(t, rig.st, u.TenantID, u.ID)
 			return "/api/v1/auth/login/mfa", signInBody(t, map[string]string{"ticket": signInStarted(t, rig.st, u), "code": codeNow(t, secret), "tenant": slug}), userObject(u)
+		}}
+}
+
+func forcedEnrollTicket(t *testing.T, st *store.Store, u *store.User) string {
+	t.Helper()
+	ticket, _, err := st.InTenant(u.TenantID).BeginMFAEnrollmentChallenge(store.SystemAudit(store.AuditSourceSeed, fixtureAction), u, time.Now())
+	if err != nil || ticket == "" {
+		t.Fatalf("enroll ticket %q, %v", ticket, err)
+	}
+	return ticket
+}
+
+func forcedEnrollStartCase(name, slug string) auditCase {
+	return auditCase{storage: name, action: auth.AuditMFAEnrollStart, deps: withAccountServices, afterEffect: true,
+		signIn: &auditSignInCase{noSession: true, before: []string{"mfa_challenges"}},
+		request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
+			u := signInAccount(t, rig.st, slug, "ann")
+			return "/api/v1/auth/login/mfa/totp/enrollment", signInBody(t, map[string]string{"ticket": forcedEnrollTicket(t, rig.st, u), "tenant": slug}), userObject(u)
+		}}
+}
+
+func forcedEnrollConfirmCase(name, slug string) auditCase {
+	return auditCase{storage: name, action: auth.AuditMFAEnrollConfirm, deps: withAccountServices,
+		signIn: &auditSignInCase{before: []string{"mfa_challenges", "mfa_factors", "mfa_totp_factors", "mfa_recovery_codes"}},
+		request: func(t *testing.T, rig *tokenRig) (string, string, auditCaseObject) {
+			u := signInAccount(t, rig.st, slug, "ann")
+			ticket := forcedEnrollTicket(t, rig.st, u)
+			e := startTOTP(t, rig.st, u.TenantID, u.ID, time.Now())
+			return "/api/v1/auth/login/mfa/totp", signInBody(t, map[string]string{"ticket": ticket, "token": e.Token, "code": codeNow(t, e.Secret), "tenant": slug}), userObject(u)
 		}}
 }

@@ -458,6 +458,8 @@
     "MFA_UNAVAILABLE": "此服务器不提供两步验证。",
     "OWN_MFA_RESET": "不能在此重置自己的两步验证，请在账号菜单中关闭。",
     "LOCAL_ADMIN_MFA_RESET": "不能在此重置本地管理员的两步验证。",
+    "MFA_REQUIRED_BY_POLICY": "平台安全策略要求当前账号保持两步验证开启，不可解绑。",
+    "MFA_METHOD_NOT_REMOVABLE": "恢复码随身份验证器一起管理，不可单独移除。",
     "MANAGEMENT_ORIGIN_REJECTED": "管理请求来源校验失败。若使用反向代理，请管理员根据服务日志核对 trusted_origins。",
     "AUTHENTICATION_REQUIRED": "需要登录后才能执行此操作。",
     "ADMINISTRATOR_REQUIRED": "此操作需要管理员权限。",

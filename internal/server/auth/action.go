@@ -127,17 +127,18 @@ const (
 	AuditMFASignIn = "auth.mfa_sign_in"
 	// AuditPasswordAccepted is a right password that still needs a second
 	// factor: there is no session yet.
-	AuditPasswordAccepted = "auth.password_accepted"
-	AuditSignOut          = "auth.sign_out"
-	AuditPassword         = "auth.password"
-	AuditMFAEnrollStart   = "auth.mfa_enroll_start"
-	AuditMFAEnrollConfirm = "auth.mfa_enroll_confirm"
-	AuditMFARemove        = "auth.mfa_remove"
-	AuditStepUp           = "auth.step_up"
-	AuditNoticesRead      = "auth.notices_read"
-	AuditTrim             = "audit.trim"
-	AuditTrimSize         = "audit.trim_size"
-	AuditRestore          = "audit.restore"
+	AuditPasswordAccepted           = "auth.password_accepted"
+	AuditSignOut                    = "auth.sign_out"
+	AuditPassword                   = "auth.password"
+	AuditMFAEnrollStart             = "auth.mfa_enroll_start"
+	AuditMFAEnrollConfirm           = "auth.mfa_enroll_confirm"
+	AuditMFARemove                  = "auth.mfa_remove"
+	AuditMFARecoveryCodesRegenerate = "auth.mfa_recovery_codes_regenerate"
+	AuditStepUp                     = "auth.step_up"
+	AuditNoticesRead                = "auth.notices_read"
+	AuditTrim                       = "audit.trim"
+	AuditTrimSize                   = "audit.trim_size"
+	AuditRestore                    = "audit.restore"
 
 	// Each part of users.manage by itself: who disabled an account must not
 	// read like who renamed it.
@@ -172,7 +173,7 @@ const (
 func AuditOnlyActions() []string {
 	return []string{
 		AuditSignIn, AuditMFASignIn, AuditPasswordAccepted, AuditSignOut, AuditPassword,
-		AuditMFAEnrollStart, AuditMFAEnrollConfirm, AuditMFARemove, AuditStepUp, AuditNoticesRead, AuditTrim, AuditTrimSize, AuditRestore,
+		AuditMFAEnrollStart, AuditMFAEnrollConfirm, AuditMFARemove, AuditMFARecoveryCodesRegenerate, AuditStepUp, AuditNoticesRead, AuditTrim, AuditTrimSize, AuditRestore,
 		AuditUserCreate, AuditUserRename, AuditUserDisable, AuditUserEnable, AuditUserLock, AuditUserUnlock, AuditUserGrantAdmin, AuditUserRevokeAdmin,
 		AuditAPIKeyRename, AuditAPIKeyEnable, AuditAPIKeyRotate,
 		AuditUserResetPassword, AuditUserResetMFA, AuditUserRevokeAPIKeys, AuditUserSetDisplayName, AuditUserLinkIdentity, AuditUserUnlinkIdentity,

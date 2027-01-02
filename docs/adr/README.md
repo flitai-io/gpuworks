@@ -1194,6 +1194,14 @@ PD 角色按数量扩缩（`PUT /api/v1/deployments/{id}/pd/scale`，带 `from`/
 
 **状态** 已接受，实施中
 
+## ADR 0160
+
+两步验证扩展一次性恢复码（`MethodRecoveryCode`、`mfa_recovery_codes` 10 枚 50-bit Crockford Base32 域分隔 SHA-256、原子单次核销、TOTP 校验重生成与级联删除）与高敏感权限强制两步验证策略（`require_mfa_for_privileged` 按 `nodes.terminal`/`nodes.access` 判定、登录期 `mfa_challenges.purpose="enroll"` / `next_step:"mfa_enroll"` 强制绑定、解绑守护 `MFA_REQUIRED_BY_POLICY`、防自锁与放宽二次确认、`mfa` 核心标记升至版本 2），并明确 `reset-password` 带外恢复及与 ADR 0136 租户账号登录的边界
+
+[决策原文](0160-mfa-recovery-codes-and-mandatory-enrollment.md) · 2026-12-31
+
+**状态** 已接受
+
 ## ADR 0173
 
 算力容器是平台原生功能；SSH 经统一网关；容器端口从网络命名空间内连接

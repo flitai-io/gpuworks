@@ -28,4 +28,11 @@ const (
 	// ErrorLocalAdminMFAReset: a local administrator's second factors are
 	// reset only by gpuworks reset-password on the server's host.
 	ErrorLocalAdminMFAReset = "LOCAL_ADMIN_MFA_RESET"
+	// ErrorMFARequiredByPolicy: the platform security policy requires this
+	// account to keep a primary second factor enrolled, so its last primary
+	// factor cannot be removed.
+	ErrorMFARequiredByPolicy = "MFA_REQUIRED_BY_POLICY"
+	// ErrorMFAMethodNotRemovable: backup recovery codes are managed with the
+	// account's primary second factor and cannot be removed independently.
+	ErrorMFAMethodNotRemovable = "MFA_METHOD_NOT_REMOVABLE"
 )

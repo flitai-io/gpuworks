@@ -109,6 +109,8 @@ var readRouteExclusions = map[string]string{
 	"POST /api/v1/ai/configs/test":                            exOutbound,
 	"POST /api/v1/auth/login":                                 exSignIn,
 	"POST /api/v1/auth/login/mfa":                             exSignIn,
+	"POST /api/v1/auth/login/mfa/totp":                        exSignIn,
+	"POST /api/v1/auth/login/mfa/totp/enrollment":             exSignIn,
 	"POST /api/v1/benchmarks/probe":                           exChangingRPC,
 	"POST /api/v1/deployments/preflight":                      exChangingRPC,
 	"POST /api/v1/deployments/{id}/catalog-template":          exDependency,
