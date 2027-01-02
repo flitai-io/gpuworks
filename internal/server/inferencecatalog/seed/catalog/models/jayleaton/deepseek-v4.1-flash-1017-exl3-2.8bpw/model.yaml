@@ -42,6 +42,9 @@ specs:
     vendor: nvidia
     cc: '>=12.0'
     name: (^|[^A-Za-z0-9])(?:DGX[ _-]?Spark|GB10)([^A-Za-z0-9]|$)
+  multi_node:
+    nodes: 2
+    tp: 2
   placement:
     language: starlark
     resolver: |
@@ -50,6 +53,8 @@ specs:
       # pool, graphs and workspaces in unified memory: about 105 GiB measured
       # on a GB10 pair; its Engram part stays on disk.
       def resolve(gpu):
+          if gpu.nnodes != 2:
+              return reject("this recipe requires two DGX Spark nodes: choose a multi-node deployment with 2 nodes")
           if gpu.count != 1:
               return reject("this recipe runs one TensorFold rank per DGX Spark (1 GB10 per node, two nodes)")
           return accept(gpu_memory_mib_per_device=107520, variables={"TP_SIZE": 1, "SP_DEGREE": 1})

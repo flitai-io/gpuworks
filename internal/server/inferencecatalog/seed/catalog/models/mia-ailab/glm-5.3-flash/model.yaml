@@ -150,6 +150,9 @@ specs:
           revision: 52653cabba9e128366a3a3ac0e00b979c413cd44
     weight_bytes: 2342460697
     mount_path: /draft
+  multi_node:
+    nodes: 2
+    tp: 2
   api:
     health_endpoint: /health
     operations:
