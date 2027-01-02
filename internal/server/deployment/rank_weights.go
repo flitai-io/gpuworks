@@ -3,6 +3,7 @@ package deployment
 import (
 	"context"
 	"fmt"
+	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
@@ -43,6 +44,29 @@ func checkRankZeroModel(template weightSource, requested *store.Model) error {
 			map[string]any{"model_id": requested.ID, "repo_id": template.RepoID, "subfolder": requested.ArtifactSubfolder, "want": want})
 	}
 	return nil
+}
+
+// checkRequestedModel refuses a model the request names that cannot serve the
+// template's weights.
+func (sel *templateSelection) checkRequestedModel(requested *store.Model) error {
+	sources := append(SpecWeightSources(sel.Spec), sel.Weight)
+	if templateWeightMatchesAnySource(sources, requested) {
+		return checkRankZeroModel(sel.Weight, requested)
+	}
+	// The right repository at a subfolder no rank reads is refused for its
+	// subfolder: the repository id is not what differs. A local model's
+	// revision is not a commit, so it conflicts with none.
+	for _, source := range sources {
+		if strings.EqualFold(strings.TrimSpace(requested.SourceID), strings.TrimSpace(source.RepoID)) &&
+			(strings.EqualFold(requested.Source, "local") || !revisionConflicts(source, requested)) {
+			if err := checkRankZeroModel(source, requested); err != nil {
+				return err
+			}
+		}
+	}
+	return productError(messages.ErrorTemplateModelMismatch,
+		fmt.Sprintf("model_id %d conflicts with template model %s@%s", requested.ID, sel.Weight.RepoID, sel.Weight.Revision),
+		map[string]any{"model_id": requested.ID, "repo_id": sel.Weight.RepoID, "revision": sel.Weight.Revision})
 }
 
 // readsByRank reports whether a rank reads anything of its own: the

@@ -190,9 +190,7 @@ func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool
 	req.SourceID = strings.TrimSpace(req.SourceID)
 	req.Revision = strings.TrimSpace(req.Revision)
 	req.Name = strings.TrimSpace(req.Name)
-	// Older consoles send the template's pattern. Quick registration always
-	// names the deployment's primary artifact, including for the lookup.
-	req.ArtifactSubfolder = deploy.ExpandRankSubfolder(strings.TrimSpace(req.ArtifactSubfolder), 0)
+	req.ArtifactSubfolder = strings.TrimSpace(req.ArtifactSubfolder)
 	if req.Source == "" || req.SourceID == "" {
 		return nil, false, invalid(productError(messages.ErrorQuickRegisterFieldsRequired, "source and source_id are required", nil))
 	}
@@ -209,6 +207,14 @@ func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool
 			"context_length must be non-negative",
 			map[string]any{"field": "context_length", "detail": "context_length must be non-negative"}))
 	}
+	if unknown := deploy.UnknownSubfolderVariable(req.ArtifactSubfolder); unknown != "" {
+		detail := "artifact_subfolder may name only the rank variable, not " + unknown
+		return nil, false, invalid(productError(messages.ErrorFieldInvalid, detail,
+			map[string]any{"field": "artifact_subfolder", "detail": detail}))
+	}
+	// A rank-scoped source is registered as rank 0's artifact, which is the
+	// deployment's own model; the create registers the other ranks (ADR 0076).
+	req.ArtifactSubfolder = deploy.ExpandRankSubfolder(req.ArtifactSubfolder, 0)
 	req.Revision = SourceRevision(req.Source, req.Revision)
 	if req.Name == "" {
 		req.Name = req.SourceID

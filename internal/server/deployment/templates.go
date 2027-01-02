@@ -13,7 +13,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/inferenceapi"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
-	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
@@ -65,19 +64,11 @@ func (s *Service) resolveDeploymentModelFromTemplate(ctx context.Context, modelI
 		}
 		if source, ok := selection.localRankSource(requested, s.target.Managed()); ok {
 			model, err = s.planLocalRanks(selection, requested, source)
-			if err != nil {
-				return nil, err
-			}
 		} else {
-			if !templateWeightMatchesAnySource(append(SpecWeightSources(selection.Spec), selection.Weight), requested) {
-				return nil, productError(messages.ErrorTemplateModelMismatch,
-					fmt.Sprintf("model_id %d conflicts with template model %s@%s", modelID, selection.Weight.RepoID, selection.Weight.Revision),
-					map[string]any{"model_id": modelID, "repo_id": selection.Weight.RepoID, "revision": selection.Weight.Revision})
-			}
-			if err := checkRankZeroModel(selection.Weight, requested); err != nil {
-				return nil, err
-			}
-			model = requested
+			model, err = requested, selection.checkRequestedModel(requested)
+		}
+		if err != nil {
+			return nil, err
 		}
 	}
 	if model == nil {
