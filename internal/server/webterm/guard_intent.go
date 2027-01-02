@@ -2,6 +2,7 @@ package webterm
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -128,19 +129,6 @@ func readsProgram(fields []string) bool {
 	return true
 }
 
-// runsShell reports whether a shell is one of the programs low runs, rather
-// than a name that ends in .sh.
-func runsShell(low string) bool {
-	for _, seg := range splitCommandSegments(low) {
-		for _, p := range stagePrograms(seg) {
-			if isShell(p) || p == "source" || p == "." {
-				return true
-			}
-		}
-	}
-	return false
-}
-
 // splitStages splits seg on | and a background &, outside quotes. The & of a
 // redirection (2>&1, &>file) is not a separator.
 func splitStages(seg string) []string {
@@ -245,6 +233,44 @@ func usesPrivateKeyToConnect(low string) bool {
 	return false
 }
 
+// execCommand returns the command of `docker exec [options] name command`.
+func execCommand(fields []string) (string, bool) {
+	i := slices.Index(fields, "exec")
+	if i < 0 {
+		return "", false
+	}
+	named := false
+	for i++; i < len(fields); i++ {
+		f := fields[i]
+		switch {
+		case f == "--":
+			return strings.Join(fields[i+1:], " "), true
+		case named:
+			return strings.Join(fields[i:], " "), true
+		case slices.Contains(execValueOptions, f):
+			i++
+		case !strings.HasPrefix(f, "-"):
+			named = true
+		}
+	}
+	return "", true
+}
+
+var execValueOptions = []string{"-u", "--user", "-e", "--env", "--env-file", "-w", "--workdir", "-n", "--namespace", "-c", "--container"}
+
+// namesTarget reports whether fields[i] is the user or session a launcher works
+// on, not the program it starts.
+func namesTarget(fields []string, i int) bool {
+	prev := fields[i-1]
+	switch fields[0] {
+	case "su", "sg":
+		return i == 1 || prev == "-" || prev == "-l"
+	case "tmux", "screen":
+		return prev == "-t" || prev == "-r" || prev == "-s" || prev == "-dms"
+	}
+	return false
+}
+
 // runsMiner reports whether seg starts a miner: by name, through a program that
 // launches another, or any program pointed at a mining pool.
 func runsMiner(low string) bool {
@@ -268,11 +294,20 @@ func runsMiner(low string) bool {
 			return true
 		}
 		container := fields[0] == "docker" || fields[0] == "podman" || fields[0] == "nerdctl" || fields[0] == "kubectl"
-		if container && !containsWord(stage, "run") && !containsWord(stage, "create") && !containsWord(stage, "exec") {
+		if inner, ok := execCommand(fields); container && ok {
+			if runsMiner(inner) {
+				return true
+			}
+			continue
+		}
+		if container && !containsWord(stage, "run") && !containsWord(stage, "create") {
 			continue // docker rm xmrig, docker logs xmrig
 		}
 		for i, f := range fields[1:] {
-			name := programName(f)
+			name := programName(strings.TrimLeft(f, "$"))
+			if namesTarget(fields, i+1) {
+				continue
+			}
 			if handlesFiles[name] || metadataPrograms[name] || filterPrograms[name] || textPrograms[name] {
 				break // ssh host 'pkill xmrig', xargs mv /tmp/xmrig
 			}

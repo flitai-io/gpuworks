@@ -199,3 +199,8 @@ hold for i in {1..254}; do (echo > /dev/tcp/10.0.0.$i/22) 2>/dev/null && echo $i
 end  nice -n 19 ./xmrig
 end  su nobody -c ./xmrig
 end  kubectl run m --image=xmrig/xmrig -- -o pool:3333
+end  docker exec -d web ./xmrig
+end  docker exec -it web sh -c './xmrig -o pool:3333'
+end  kubectl exec web -- /tmp/xmrig
+end  su -c ./xmrig nobody
+end  su - nobody -c ./xmrig

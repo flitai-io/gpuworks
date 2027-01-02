@@ -667,3 +667,12 @@ ncat -l 9000 -c "bash recv.sh"
 ssh gpu2 'pkill -9 xmrig'
 timeout 5 ssh gpu2 'ls -l /tmp/xmrig'
 echo 'nvidia-smi' > gpu.sh && bash gpu.sh
+docker exec -it xmrig sh
+docker exec -u root xmrig ps aux
+kubectl exec -it xmrig -- sh
+ssh gpu2 'docker exec xmrig ps'
+su xmrig -c 'crontab -l'
+sudo su - xmrig
+tmux kill-session -t xmrig
+screen -r xmrig
+strace -p $(pidof xmrig)
