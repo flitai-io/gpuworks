@@ -40,7 +40,7 @@ Standard CUDA vLLM keeps the upstream driver ABI. CUDA SGLang inherits Diffusion
 | `cuda13.0-strata0.1.38-r5` | amd64 | `swr.cn-southwest-2.myhuaweicloud.com/gpuworks/strata@sha256:91e52d2b90644025682f5c35d45f7c13d1471c31ad32274f32af7646f37f354e` | Uses the upstream Strata artifact and adds PLE GGUF path handling, `direct`/`mmap`/`ram` selection and model linking. Prebuilt release, manual selection only. |
 | `cuda13.0-strata0.2.24-r3` | amd64 | `ghcr.io/niko1221/strata:0.2.24-cuda13` | Prebuilt amd64 release with the `build/strata-runner` adapter appended; the matrix pins artifact digest `sha256:3022f279…`. Manual selection only. |
 | `cuda13.2-flare0.5.3-r1` | amd64 | `ubuntu:24.04` + `NVIDIA/hyperflare-inference` v0.5.3 | Prebuilt amd64 release packaging the official binary via `build/flare-runner`; the matrix pins artifact digest `sha256:89be3f30…`. Manual selection only. |
-| `cuda13.0-basalt0.7.0-r1` | amd64 | `nvidia/cuda:13.0.3-runtime-ubuntu24.04` + `jesdga95/basalt` v0.7.0 | Prebuilt amd64 release packaging the official archive via `build/basalt-runner`; the matrix pins artifact digest `sha256:51fd9f52…`. Manual selection only. |
+| `cuda13.0-basalt0.12.0-r1` | amd64 | `nvidia/cuda:13.0.3-runtime-ubuntu24.04` + `jesdga95/basalt` v0.12.0 | Prebuilt amd64 release packaging the official archive via `build/basalt-runner`; the matrix pins artifact digest `sha256:e4b05595…`. Manual selection only. |
 | `cuda12.8-qwen4fast0.4.0-r1` | amd64 | `nvidia/cuda:12.8.1-runtime-ubuntu24.04` + `chenwainuo/qwen4_fast` v0.4.0 | Prebuilt amd64 release packaging the official archive via `build/qwen4fast-runner`; the matrix pins artifact digest `sha256:0cdb8b09…`. Manual selection only. |
 | `cuda13.0-aldrise8.3.2-r1` | arm64 | `nvidia/cuda:13.0.3-runtime-ubuntu24.04` + `Aldrise/aldrise-qwen4-spark` v8.3.2 | Prebuilt arm64 release compiled for GB10 (sm_121) from the unmodified upstream source via `build/aldrise-runner`; the matrix pins artifact digest `sha256:83119e95…`. `catalog: false`: not in the default image catalog. |
 | `cuda12.8-sglang0.5.9-r1` | amd64, arm64 | Historical artifact, parent unverified | The matrix pins the two-platform SWR artifact and preserves its published layers. |
@@ -235,7 +235,7 @@ These are the publicly reproducible acceptance constraints. Concrete hardware re
 
 <!-- translation-source-sha256: c8de4a29e9fcb515542e96c768fe950f7e9b7e55f41bcf4798e72c29f066b887 ## Reading the sources -->
 
-<!-- translation-source-sha256: e1950d21d9ae6c732614d751f88de6f4e19c056e498569af20a8ea80463f1431 ## NVIDIA CUDA -->
+<!-- translation-source-sha256: 2b0660b991845349e18072061b1a5c3cba331200f8cbc66604060084b6e84c5b ## NVIDIA CUDA -->
 
 <!-- translation-source-sha256: 220dc82a0cf1af47ba1a6b7573ad9f5e7d0581ad09538752bfec8cd9d75668a6 ## Huawei Ascend CANN -->
 

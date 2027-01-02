@@ -155,8 +155,8 @@ func TestGenerateMapsMatrixItems(t *testing.T) {
 	if flare := seriesOf["cuda13.2-flare0.5.3-r1"]; flare.Engine != "callable" || flare.Framework != "cuda" || flare.Name != "Hyperflare · CUDA" || versions["cuda13.2-flare0.5.3-r1"].EngineVersion != "0.5.3" {
 		t.Fatalf("hyperflare series = %+v, version %+v", flare, versions["cuda13.2-flare0.5.3-r1"])
 	}
-	if basalt := seriesOf["cuda13.0-basalt0.7.0-r1"]; basalt.Engine != "callable" || basalt.Framework != "cuda" || basalt.Name != "Basalt · CUDA" || versions["cuda13.0-basalt0.7.0-r1"].EngineVersion != "0.7.0" {
-		t.Fatalf("basalt series = %+v, version %+v", basalt, versions["cuda13.0-basalt0.7.0-r1"])
+	if basalt := seriesOf["cuda13.0-basalt0.12.0-r1"]; basalt.Engine != "callable" || basalt.Framework != "cuda" || basalt.Name != "Basalt · CUDA" || versions["cuda13.0-basalt0.12.0-r1"].EngineVersion != "0.12.0" {
+		t.Fatalf("basalt series = %+v, version %+v", basalt, versions["cuda13.0-basalt0.12.0-r1"])
 	}
 	if q4f := seriesOf["cuda12.8-qwen4fast0.4.0-r1"]; q4f.Engine != "callable" || q4f.Framework != "cuda" || q4f.Name != "qwen4_fast · CUDA" || versions["cuda12.8-qwen4fast0.4.0-r1"].EngineVersion != "0.4.0" {
 		t.Fatalf("qwen4_fast series = %+v, version %+v", q4f, versions["cuda12.8-qwen4fast0.4.0-r1"])

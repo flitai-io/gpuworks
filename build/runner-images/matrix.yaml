@@ -243,15 +243,15 @@ items:
       200G RoCE switch, 2026-12-17: serves the DeepSeek-V4.1-Flash-1214 gb10 TP4 core with the
       compat libcuda 595.58.03 (without it, Prepare execution fails in cuGraphKernelNodeSetAttribute
       with CUDA_ERROR_INVALID_VALUE); RoCE over two rails needs the image's libibverbs.
-  # Basalt (jesdga95/basalt, MIT): the official v0.7.0 release archive on the
+  # Basalt (jesdga95/basalt, MIT): the official v0.12.0 release archive on the
   # CUDA 13.0 runtime with the server's Python environment (build/basalt-runner).
   # A single-card engine for Blackwell (sm_120) that serves its own .basalt packs.
-  - id: cuda13.0-basalt0.7.0
+  - id: cuda13.0-basalt0.12.0
     revision: r1
     backend: cuda
     builder: prebuilt
-    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.0-basalt0.7.0-r1]
-    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:51fd9f521af10b970890524991d9e2fbb7e622668de7dae656082225d433341f
+    registry_sources: [quay.io/gpuworks/gpuworks-runner:cuda13.0-basalt0.12.0-r1]
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:e4b055951ac6b1274c32d698b9f9c0a498fc3c3d0d140027e6a33d2ab3b5d432
     platforms: [linux/amd64]
     manual_only: true
   # ALDRISE Engine (Aldrise/aldrise-qwen4-spark, Apache-2.0): the unmodified v8.3.2

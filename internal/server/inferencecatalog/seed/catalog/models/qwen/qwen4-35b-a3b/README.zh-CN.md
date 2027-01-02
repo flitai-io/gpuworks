@@ -58,7 +58,7 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 | `w8a8-sglang-hygon-k100ai-tp2` | 同上 | 同镜像与同套 K100_AI 优化补丁包，去掉外部草稿模型以将每请求 Mamba 状态槽从 5 降到 1：上下文扩至 **256K**（651K KV 池，并发上限 **137 路**，6.14 GB 显存余量），高并发开放式对话吞吐达 **2,154.2 tok/s**（较 DFlash2 对话并发高 70%），适合大批量高并发与超长文档吞吐场景 |
 | `w8a8-sglang-hygon-k100ai-tp4-1m-dflash2` | 海光 K100_AI / K500SM_AI 64 GB × 4（单机） | 同镜像与同套 `qwen4-35b-k100.tar.gz` 补丁包（内置 4 卡 `E=256,N=128` 调优 MoE 表与 `gfx928` SKU 别名），纯 TP4 将单卡目标权重减半至 **19.69 GB**（+1.02 GB DFlash2 草稿），在开启 DFlash2 块扩散加速的同时完整解锁 **1M（1,048,576）原生上下文**（**1,593,728** BF16 KV 池，769 Mamba 槽，80 路并发，单卡 5.21 GB 显存安全余量），支持 977K 极限冷 Prefill 精准召回，4 卡 1M 首选档位 |
 | `w8a8-sglang-hygon-k100ai-tp4-1m` | 同上 | 同镜像与同套补丁包的 4 卡 1M 无草稿高并发档位：去掉外部草稿后 Mamba 状态池扩至 **2,136 槽**（**1,617,088** BF16 KV 池，单卡 6.88 GB 安全余量），支持 **160 路**同时在途请求与单权重极简部署 |
-| `nvfp4-basalt-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 6000 等，sm120，x86-64） | [Basalt](https://github.com/jesdga95/basalt) 0.7.0（MIT）官方发行包：单卡引擎，读自己的单文件 pack `jesdga/Qwen4-35B-A3B-Basalt`（34.4 GB：校准过的 NVFP4 专家、int8 稠密层与输出头、FP8 hyper-connection、IQ4_NL N-gram 表，内含视觉塔、MTP 与 DFlash2 两个草稿模型）。全部专家常驻显存，N-gram 表放主机内存（`--ple-io ram`，约 11 GiB），int8 KV，上下文 256K，单卡 DFlash2 投机解码，**最多 64 路并发**（连续批处理）；读图片（`--vision dynamic`：在主卡上借用专家缓存编码，平时不占显存）；启动约 1 分钟 |
+| `nvfp4-basalt-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 6000 等，sm120，x86-64） | [Basalt](https://github.com/jesdga95/basalt) 0.12.0（MIT）官方发行包：单卡引擎，读自己的单文件 pack `jesdga/Qwen4-35B-A3B-Basalt`（34.4 GB：校准过的 NVFP4 专家、int8 稠密层与输出头、FP8 hyper-connection、IQ4_NL N-gram 表，内含视觉塔、MTP 与 DFlash2 两个草稿模型）。全部专家常驻显存，N-gram 表放主机内存（`--ple-io ram`，约 11 GiB），空闲会话的 KV 也留在主机内存、最多用到系统只剩 2 GB，int8 KV，上下文 256K，单卡 DFlash2 投机解码，**最多 64 路并发**（连续批处理，`--max-running 64`）；读图片（`--vision dynamic`：在主卡上借用专家缓存编码，平时不占显存）；启动约 1 分钟 |
 | `nvfp4-qwen4fast-nvidia-rtx5090` | 单张 32 GB 的 Blackwell 消费级 / 工作站卡（RTX 5090、RTX PRO 4500 / 6000，sm120，x86-64） | [qwen4_fast](https://github.com/chenwainuo/qwen4_fast) v0.4.0（Apache-2.0）官方发行包：专为本模型写的 C++/CUDA 单卡引擎，配自带的 OpenAI 兼容服务（也提供 Anthropic Messages 与 Responses 接口）。权重是作者预打包的 `nvfp4/` 目录（ModelScope `gpuworks/Qwen4-35B-A3B-qwen4_fast` 为原样转存，41.5 GiB）：NVFP4 专家，`--fp6` 下注意力与共享权重 MXFP6/MXFP8、输出头精确 BF16，N-gram 表 FP8 锁页放主机内存（20.5 GB），DFlash2 投机解码，FP8 KV，上下文 256K。**一次只服务一个请求**，其余排队；没有前缀缓存，不读图片（图片会被忽略），没有 Prometheus 指标。单用户速度最高，约 40 秒就绪 |
 | `iq4xs-qwen4fast-nvidia-24g` | 单张 24 GB 的 Ampere / Ada 卡（RTX 3090、RTX 4090、A10、L4 等，sm86 / sm89） | 同一个 qwen4_fast 发行包里的 `qwen4_fast_iq` 引擎，读作者预打包的 4 bit GGUF I-quant `ud_iq4_xs/`（19.2 GiB，全部专家常驻显存），N-gram 表用 `iq3_xxs/` 里的 IQ4_NL 版放锁页主机内存（11.5 GB），DFlash2 草稿量化为 Q4，INT8 KV，上下文 128K（RTX 4090 上占 21.5 / 23.5 GiB）。四份文件在仓库的不同目录，各作为一个组件挂载，引擎命令经 `--engine-cmd` 整体给出。同样一次只服务一个请求 |
 | `nvfp4-atlas-nvidia-gb10-dflash2` | 单台 NVIDIA DGX Spark / RTX Spark（GB10，128 GB 统一内存，arm64） | [Atlas](https://github.com/Atlas-Inf/atlas)（`sha-9952656`，AGPL-3.0-only）：约 75 MB 纯 Rust + CUDA 引擎，零 Python 依赖（`ghcr.io/atlas-inf/atlas-gb10:sha-9952656@sha256:339657e5eda715b54eea7ae8067ba2579b66b0cc48453da4124a97ae291440ea`）。运行 `RadixArk/Qwen4-35B-A3B-NVFP4` 与挂在 `/models/draft` 的 `RadixArk/Qwen4-35B-A3B-Dflash2`，纯 BF16 KV cache、128K 上下文、最多 32 路并发，零环境变量自动启用 GB10 优化配置（分片预填让渡、CUDA graph、PLE 常驻）；冷启动约 20 秒 |
@@ -156,6 +156,22 @@ N-gram 嵌入表只做查表，不参与矩阵运算。vLLM 默认把它放在�
 - 量化主要换来显存：单卡 KV 池从 29.8 万涨到 88.4 万 token，并发上限从 7 到 23，单流只快约 12%。
 - 把线性注意力、共享专家和注意力投影也量化成 INT8，准确率不变，速度也没有提升（单流 365 tok/s、整机 1,770 tok/s），所以模板只量化路由专家。
 - 810E 不支持 FP8（官方 FP8 权重只能在 M890P 上跑）。
+
+## 实测（RTX 5090，Basalt 0.12.0 与 0.7.0 同机对比）
+
+2027-01-02，Vast RTX 5090 32 GB（600 W，驱动 580.95.05，AMD EPYC 9334，49 GB 内存的虚拟机）。两个版本在同一台机器上用同一份权重、同一套客户端先后测：本机直连引擎的 HTTP 接口，贪心，关思考。0.12.0 用模板参数（`--max-running 64`），0.7.0 用它当时的模板参数。
+
+| 负载 | 0.7.0 | 0.12.0 |
+| --- | ---: | ---: |
+| 单路：代码 / 中文文稿 / JSON（最多 1,024 token，两轮均值） | 703 / 381 / 987 tok/s | **953 / 466 / 1,314 tok/s** |
+| 并发 4 / 8 / 16 / 32 合计 | 792 / 1,129 / 1,354 / 1,263 tok/s | **1,010 / 1,469 / 2,105 / 2,744 tok/s** |
+| 64 个请求同时到达 | 引擎退出，请求全部失败（3/3 次） | **3,677、3,613、3,670 tok/s**，无报错 |
+| 128K token 输入的首 token | 4.0 s | **3.6 s** |
+| 8 路 agent（工具调用，共 96 轮） | 175 轮/分 | **261 轮/分** |
+
+- GSM8K 全量 1,319 题（关思考）：0.12.0 在并发 8 和 64 下都是 1,274 题正确（96.59%）。
+- 16 路混合负载 10 分钟（短问答、4K–30K token 长文、工具调用，温度 1）：1,404 个请求 0 报错、0 空回答，长文埋点找回 1,236/1,239，首 token P50 / P95 0.42 / 2.0 s，合计 747 tok/s。之后 64 路并发、图片和 128K 输入都正常。
+- `--max-running 64` 不影响单路速度：与只开 1 路相比差在 2% 以内。
 
 ## 实测（RTX 5090，Basalt 0.7.0）
 
