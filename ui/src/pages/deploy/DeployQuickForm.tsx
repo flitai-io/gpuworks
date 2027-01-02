@@ -276,6 +276,7 @@ export default function DeployQuickForm({
         knownNodes={knownNodes}
         eligibleNodes={eligibleNodes}
         selection={selection}
+        templateModelId={selectedSpec ? selectedTemplate?.model_id : undefined}
         selectedNode={selectedNode}
         modelReady={Boolean(selectedModel)}
         result={result}

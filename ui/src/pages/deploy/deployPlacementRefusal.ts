@@ -15,6 +15,7 @@ export interface NodeRefusal {
   uuid: string;
   name: string;
   reason: string;
+  templateMismatch?: boolean;
   /** Only present for a local-model disk refusal with a server model ID. */
   modelId?: number;
 }
@@ -62,13 +63,24 @@ export function nodeRefusals(
       || Number(eligibilityOnly(a.candidate)) - Number(eligibilityOnly(b.candidate)) || a.index - b.index)
     .map(({ candidate }) => {
       const primaryReason = placementRefusalText(t, candidate.reason);
-      const modelId = diskRegistrationModelID(primaryReason ? candidate.reason : candidate.plan?.message);
+      const rejected = candidate.plan?.explain?.rejected ?? [];
+      const rules = rejected.flatMap(({ reason }) => typeof reason === "object" && reason?.code === "placement_rejected" ? [reason] : []);
+      const main = primaryReason ? candidate.reason : candidate.plan?.message;
+      const mainIsRule = typeof main === "object" && main?.code === "placement_rejected";
+      const details = new Set((mainIsRule ? [main, ...rules] : rules)
+        .map((rule) => rule.params?.detail)
+        .filter((detail): detail is string => typeof detail === "string" && detail.trim() !== ""));
+      const modelId = diskRegistrationModelID(main);
       return {
         uuid: candidate.node_uuid,
         name: candidate.node_name || candidate.node_uuid,
         ...(modelId !== undefined ? { modelId } : {}),
+        ...(rules.length > 0 && rules.length === rejected.length ? { templateMismatch: true } : {}),
         reason: [...new Set([
-          primaryReason || placementRefusalText(t, candidate.plan?.message),
+          !mainIsRule && (primaryReason || placementRefusalText(t, main)),
+          (mainIsRule || rules.length > 0) && placementRefusalText(t, {
+            code: "placement_rejected", params: { detail: [...details].join(" · ") },
+          }),
           ...(eligibility.get(candidate.node_uuid)?.reasons ?? []).map((reason) => placementRefusalText(t, reason)),
         ].filter(Boolean))].join(" "),
       };

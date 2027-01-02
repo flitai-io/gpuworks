@@ -193,6 +193,15 @@ export function apiErrorText(t: APIErrorTranslator, error: unknown): string {
   // gets its word.
   if (error.code === "LIMIT_EXCEEDED") params.dimension = countLimitDimensionText(t, params);
   if (error.code === "DISTRIBUTED_PARALLELISM_UNAVAILABLE") params.reason = distributedRefusal(t, params);
+  if (error.code === "DEPLOYMENT_NEVER_FITS") {
+    if (params.pool === 0 || !params.node || !params.reason) {
+      const detail = typeof params.detail === "string" ? params.detail.trim() : "";
+      return detail
+        ? t("deploy:action.noNodeFits", { detail })
+        : t("deploy:workbench.node.noCandidateNodes", {});
+    }
+    if (params.reason === "placement_rejected") params.reason = distributedRefusal(t, params);
+  }
   if (error.code === "DEPLOYMENT_RANK_NEVER_FITS") {
     params.where = startupRankLabel(((key: string, options: Record<string, unknown> = {}) => t(key, { ns: "deploy", ...options })) as unknown as TFunction<"deploy">, params);
     params.reason = distributedRefusal(t, params);

@@ -266,7 +266,7 @@ func detectedChipKeys(cards DetectedCards) (map[string]bool, error) {
 		keys[hardwarecatalog.ChipKey(normVendor, row.Name, row.CC, row.ArchID)] = true
 		// A detected probe name can be a catalog alias with different
 		// punctuation (e.g. "PPU-ZW810E" vs catalog "PPU ZW810E", or
-		// "910B4" vs "Ascend 910B"). Also index the matching same-vendor
+		// "910B4" vs "Ascend 910B4"). Also index the matching same-vendor
 		// catalog key when the vendor's match fact (CC/arch_id) agrees.
 		if hit, ok := hardwarecatalog.LookupByNameOrAliasForVendor(normVendor, row.Name); ok && hit.Vendor == normVendor {
 			switch accelerator.TemplateMatchField(normVendor) {

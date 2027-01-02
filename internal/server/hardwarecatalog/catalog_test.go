@@ -37,7 +37,7 @@ func TestCatalogUsesTwoLevelNVIDIAClassification(t *testing.T) {
 
 func TestCatalogIncludesLockedDomesticChoices(t *testing.T) {
 	want := map[string]string{
-		"Ascend 310P": "ascend", "Ascend 910B": "ascend", "Ascend 910C": "ascend", "Ascend 950PR": "ascend", "Ascend 950DT": "ascend",
+		"Ascend 310P": "ascend", "Ascend 910B": "ascend", "Ascend 910B4": "ascend", "Ascend 910C": "ascend", "Ascend 950PR": "ascend", "Ascend 950DT": "ascend",
 		"Hygon K100": "hygon", "Hygon K500": "hygon", "Hygon BW1000": "hygon", "Hygon BW1100": "hygon",
 		"PPU ZW810E": "ppu", "PPU M890": "ppu",
 	}
@@ -208,6 +208,8 @@ func TestLookupByNameOrAliasAndVendorHintBehavior(t *testing.T) {
 		"MetaX MXN260":    {accelerator.VendorMetaX, "MetaX N260"},
 		"P800":            {accelerator.VendorKunlunxin, "Kunlunxin P800 PCIe"},
 		"Ascend910B":      {accelerator.VendorAscend, "Ascend 910B"},
+		"910B4":           {accelerator.VendorAscend, "Ascend 910B4"},
+		"Ascend910B4":     {accelerator.VendorAscend, "Ascend 910B4"},
 		"K100AI":          {accelerator.VendorHygon, "Hygon K100_AI"},
 		"MI325X":          {accelerator.VendorAMD, "AMD Instinct MI325X"},
 		"NVIDIA RTX 4090": {accelerator.VendorNVIDIA, "GeForce RTX 4090"},

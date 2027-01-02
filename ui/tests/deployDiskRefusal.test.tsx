@@ -83,3 +83,31 @@ test("a legacy candidate with only a model plan still exposes the registration a
   render(<I18nextProvider i18n={i18n}><View refusals={nodeRefusals(i18n.getFixedT("en", "deploy"), evaluation)} conditions={null} /></I18nextProvider>);
   assert.equal(screen.getByRole("link").getAttribute("href"), "/models?detail=42");
 });
+
+test("all TP choices rejected by the template show distinct requirements and an action to change spec", async () => {
+  const { i18n } = await createI18n(["deploy"]);
+  const reject = (detail: string) => ({ code: "placement_rejected", params: { detail } });
+  const sizes = [reject("exactly two NPUs"), reject("64 GiB per NPU"), reject("exactly two NPUs")];
+  const evaluation = result(sizes[0]);
+  evaluation.candidates![0].plan = { ok: false, explain: { rejected: sizes.map((reason, i) => ({ tp: 2 ** i, reason })) } };
+  const refusals = nodeRefusals(i18n.getFixedT("en", "deploy"), evaluation);
+  render(<I18nextProvider i18n={i18n}><View refusals={refusals} conditions={null} templateModelId="qwen/qwen4-35b-a3b" /></I18nextProvider>);
+  const text = screen.getByRole("alert").textContent ?? "";
+  assert.equal(text.split("exactly two NPUs").length, 2);
+  assert.equal(text.split("Reported failure:").length, 2);
+  assert.match(text, /64 GiB per NPU/);
+  assert.equal(screen.getByRole("link").getAttribute("href"), "/inference-templates/qwen/qwen4-35b-a3b");
+});
+
+test("a busy TP choice keeps the resource reason alongside the other shape's template requirement", async () => {
+  const { i18n } = await createI18n(["deploy"]);
+  const evaluation = result("busy");
+  evaluation.candidates![0].plan = { ok: false, explain: { rejected: [
+    { tp: 2, reason: { code: "placement_rejected", params: { detail: "64 GiB per NPU" } } },
+    { tp: 4, reason: "busy" },
+  ] } };
+  const refusals = nodeRefusals(i18n.getFixedT("en", "deploy"), evaluation);
+  assert.match(refusals[0].reason, /busy/);
+  assert.match(refusals[0].reason, /64 GiB per NPU/);
+  assert.ok(!refusals[0].templateMismatch);
+});

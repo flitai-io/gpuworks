@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"gpuworks.ai/gpuworks/internal/server/chipmatch"
 	"gpuworks.ai/gpuworks/internal/server/placement"
 )
 
@@ -272,5 +273,23 @@ func TestQwen4AscendDFlash2SpecForTwo32GiBCards(t *testing.T) {
 				t.Errorf("placement = %+v, want TP2 within the per-card budget", result)
 			}
 		})
+	}
+}
+
+func TestQwen4AscendProfilesSeparate32GiBFrom64GiBCards(t *testing.T) {
+	for _, name := range []string{qwen4AscendSpecName, qwen4DFlash2Spec, qwen4DFlash2Spec32} {
+		_, spec := catalogSpec(t, qwen4AscendModelID, name)
+		p := chipmatch.Predicate{Vendor: spec.GPUs.Vendor, Name: spec.GPUs.Name}
+		for _, card := range []string{"Ascend 910B", "910B1", "Ascend 910B2", "910B2C", "Ascend 910B3", "910B4", "Ascend 910B4", "910C"} {
+			want := card == "Ascend 910B"
+			if name == qwen4DFlash2Spec32 {
+				want = want || strings.HasSuffix(card, "910B4")
+			} else {
+				want = want || card != "910C" && !strings.HasSuffix(card, "910B4")
+			}
+			if chipmatch.Evaluate(chipmatch.GPU{Vendor: "ascend", Name: card}, p).Matched != want {
+				t.Errorf("%s, %s: want eligible=%t", name, card, want)
+			}
+		}
 	}
 }
