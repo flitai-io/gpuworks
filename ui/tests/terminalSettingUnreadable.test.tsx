@@ -101,11 +101,11 @@ async function settled() {
   await new Promise((resolve) => setTimeout(resolve, 0));
 }
 
-// What the card shows of a policy: the switch and the four limits in order.
+// What the card shows of a policy: the master switch and the four limits in order.
 async function shownPolicy() {
   const card = await terminalCard();
   return {
-    enabled: within(card).getByRole("switch").getAttribute("aria-checked") === "true",
+    enabled: within(card).getByRole("switch", { name: settingsLocale.terminal.enabled as string }).getAttribute("aria-checked") === "true",
     limits: within(card).getAllByRole("spinbutton").map((input) => (input as HTMLInputElement).value),
   };
 }
@@ -133,13 +133,13 @@ test("an unreadable terminal setting shows the defaults and saving writes them i
 });
 
 test("a readable terminal setting is shown and saved as stored", async () => {
-  const stored = { enabled: false, idle_timeout_min: 30, grace_sec: 10, max_per_node: 2, max_global: 8 };
+  const stored = { enabled: false, host_enabled: false, container_enabled: true, allowed_cidrs: ["10.0.0.0/8"], idle_timeout_min: 30, grace_sec: 10, max_per_node: 2, max_global: 8 };
   const stub = stubAPI({ terminal: stored });
   try {
     renderPage();
     const title = await screen.findByText(settingsLocale.terminal.title as string);
     const card = title.closest("section") as HTMLElement;
-    await waitFor(() => assert.equal(within(card).getByRole("switch").getAttribute("aria-checked"), "false"));
+    await waitFor(() => assert.equal(within(card).getByRole("switch", { name: settingsLocale.terminal.enabled as string }).getAttribute("aria-checked"), "false"));
     await saveTerminalCard();
     await waitFor(() => assert.equal(stub.puts.length, 1));
     assert.deepEqual(stub.puts[0].value, stored);
@@ -196,16 +196,17 @@ test("when the settings cannot be read the card still offers the defaults and sa
 });
 
 test("the terminal card saves from the keyboard", async () => {
-  const stored = { enabled: true, idle_timeout_min: 60, grace_sec: 6, max_per_node: 4, max_global: 32 };
+  const stored = { ...defaultTerminalSettings, enabled: true, idle_timeout_min: 60, grace_sec: 6, max_per_node: 4, max_global: 32 };
   const stub = stubAPI({ terminal: stored });
   try {
     renderPage();
     const card = await terminalCard();
     await waitFor(() => assert.equal((within(card).getAllByRole("spinbutton")[0] as HTMLInputElement).value, "60"));
     // Switch the terminal off with the space key, then save with Enter.
-    within(card).getByRole("switch").focus();
+    const masterSwitch = within(card).getByRole("switch", { name: settingsLocale.terminal.enabled as string });
+    masterSwitch.focus();
     await userEvent.keyboard(" ");
-    await waitFor(() => assert.equal(within(card).getByRole("switch").getAttribute("aria-checked"), "false"));
+    await waitFor(() => assert.equal(masterSwitch.getAttribute("aria-checked"), "false"));
     within(card).getByRole("button", { name: settingsLocale.common.save as string }).focus();
     await userEvent.keyboard("{Enter}");
     await waitFor(() => assert.equal(stub.puts.length, 1));
@@ -311,7 +312,7 @@ test("toggling terminal access preserves null limits from the server", async () 
   try {
     renderPage();
     await waitFor(async () => assert.equal((await shownPolicy()).limits[0], ""));
-    await userEvent.click(within(await terminalCard()).getByRole("switch"));
+    await userEvent.click(within(await terminalCard()).getByRole("switch", { name: settingsLocale.terminal.enabled as string }));
     await saveTerminalCard();
     await waitFor(() => assert.deepEqual(stub.puts[0]?.value, { ...stored, enabled: false }));
   } finally {

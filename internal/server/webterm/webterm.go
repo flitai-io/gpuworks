@@ -44,6 +44,12 @@ const (
 var (
 	// ErrDisabled means an operator turned the feature off.
 	ErrDisabled = errors.New("web terminal is disabled in platform settings")
+	// ErrHostDisabled means an operator turned host web terminals off.
+	ErrHostDisabled = errors.New("host web terminal is disabled in platform settings")
+	// ErrContainerDisabled means an operator turned container web terminals off.
+	ErrContainerDisabled = errors.New("container web terminal is disabled in platform settings")
+	// ErrSourceNotAllowed means the client's resolved IP is not in allowed_cidrs.
+	ErrSourceNotAllowed = errors.New("web terminal access is not allowed from this source address")
 	// ErrNodeBusy means this node is at its concurrent session limit.
 	ErrNodeBusy = errors.New("too many terminal sessions on this node")
 	// ErrClusterBusy means the platform-wide limit is reached.
@@ -57,22 +63,79 @@ const maxPerComputeContainer = 8
 
 // Settings is the operator-configurable web terminal policy read per admission.
 type Settings struct {
-	Enabled        bool
-	IdleTimeoutMin int
-	GraceSec       int
-	MaxPerNode     int
-	MaxGlobal      int
+	Enabled          bool
+	HostEnabled      bool
+	ContainerEnabled bool
+	AllowedCIDRs     []string
+	IdleTimeoutMin   int
+	GraceSec         int
+	MaxPerNode       int
+	MaxGlobal        int
 }
 
 // DefaultSettings returns the default web terminal policy.
 func DefaultSettings() Settings {
 	return Settings{
-		Enabled:        true,
-		IdleTimeoutMin: 15,
-		GraceSec:       6,
-		MaxPerNode:     4,
-		MaxGlobal:      32,
+		Enabled:          true,
+		HostEnabled:      true,
+		ContainerEnabled: true,
+		IdleTimeoutMin:   15,
+		GraceSec:         6,
+		MaxPerNode:       4,
+		MaxGlobal:        32,
 	}
+}
+
+// TargetEnabled reports whether the global switch and target-specific switch
+// both allow target ("host" or "container").
+func (s Settings) TargetEnabled(target string) bool {
+	if !s.Enabled {
+		return false
+	}
+	switch target {
+	case "host":
+		return s.HostEnabled
+	case "container":
+		return s.ContainerEnabled
+	default:
+		return false
+	}
+}
+
+// AllowsIP reports whether clientAddr is permitted by s.AllowedCIDRs.
+func (s Settings) AllowsIP(clientAddr string) bool {
+	return CIDRAllowsIP(s.AllowedCIDRs, clientAddr)
+}
+
+// Allows reports whether target and clientAddr are both allowed by s.
+func (s Settings) Allows(target, clientAddr string) bool {
+	return s.TargetEnabled(target) && s.AllowsIP(clientAddr)
+}
+
+func (s Settings) checkAdmission(req Request) error {
+	if !s.Enabled {
+		return ErrDisabled
+	}
+	addr := req.ClientAddr
+	if addr == "" {
+		addr = req.ClientIP
+	}
+	if !s.AllowsIP(addr) {
+		return ErrSourceNotAllowed
+	}
+	switch req.Target {
+	case "host":
+		if !s.HostEnabled {
+			return ErrHostDisabled
+		}
+	case "container":
+		if !s.ContainerEnabled {
+			return ErrContainerDisabled
+		}
+	default:
+		return ErrDisabled
+	}
+	return nil
 }
 
 // IdleTimeout returns the idle timeout as a duration.
@@ -111,7 +174,10 @@ type Request struct {
 	NodeUUID string
 	Target   string // store's host | container
 	Ref      string // container id when Target is container
-	ClientIP string
+	ClientIP string // socket peer IP recorded in terminal_sessions audit rows
+	// ClientAddr is the client IP resolved through TrustedProxies, used to
+	// enforce terminal.allowed_cidrs at admission and on live policy tightening.
+	ClientAddr string
 	// ComputeContainer marks a session in the compute container Ref, which its owner
 	// works in. The limits per node and platform protect machines from
 	// administrators' shells, so it does not count towards them but towards
@@ -194,8 +260,8 @@ func New(s Sessions, opts ...Option) *Manager {
 // Settings are read per call, so a limit change takes effect immediately.
 func (m *Manager) Begin(req Request) (*Session, error) {
 	cfg := m.sessions.TerminalSettings()
-	if !cfg.Enabled {
-		return nil, ErrDisabled
+	if err := cfg.checkAdmission(req); err != nil {
+		return nil, err
 	}
 
 	// Reserve the slot before the (slower) database write so two concurrent
@@ -227,10 +293,15 @@ func (m *Manager) Begin(req Request) (*Session, error) {
 	if m.idleOver > 0 {
 		idle = m.idleOver
 	}
+	clientAddr := req.ClientAddr
+	if clientAddr == "" {
+		clientAddr = req.ClientIP
+	}
 	s := &Session{
 		ID:           rec.ID,
 		NodeUUID:     req.NodeUUID,
 		Target:       req.Target,
+		ClientAddr:   clientAddr,
 		Grace:        cfg.Grace(),
 		mgr:          m,
 		release:      release,
@@ -253,8 +324,8 @@ func (m *Manager) Begin(req Request) (*Session, error) {
 // slot and records nothing.
 func (m *Manager) Admits(req Request) error {
 	cfg := m.sessions.TerminalSettings()
-	if !cfg.Enabled {
-		return ErrDisabled
+	if err := cfg.checkAdmission(req); err != nil {
+		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -293,10 +364,18 @@ func (m *Manager) Disconnect(id uint, reason string) bool {
 // DisconnectAll terminates every live session with reason and returns how many
 // sessions were signaled.
 func (m *Manager) DisconnectAll(reason string) int {
+	return m.DisconnectWhere(func(*Session) bool { return true }, reason)
+}
+
+// DisconnectWhere terminates every live session matching match with reason and
+// returns how many sessions were signaled.
+func (m *Manager) DisconnectWhere(match func(*Session) bool, reason string) int {
 	m.mu.Lock()
 	sessions := make([]*Session, 0, len(m.live))
 	for _, s := range m.live {
-		sessions = append(sessions, s)
+		if match(s) {
+			sessions = append(sessions, s)
+		}
 	}
 	m.mu.Unlock()
 	for _, s := range sessions {
@@ -340,9 +419,10 @@ func (m *Manager) Active(nodeUUID string) (total, node int) {
 
 // Session is one live terminal session.
 type Session struct {
-	ID       uint
-	NodeUUID string
-	Target   string
+	ID         uint
+	NodeUUID   string
+	Target     string
+	ClientAddr string
 	// Grace is the SIGTERM-to-SIGKILL window the agent should use; it travels in
 	// the stream header so the agent needs no settings of its own.
 	Grace time.Duration

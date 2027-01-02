@@ -1,15 +1,10 @@
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
-import { HelpTip } from "../ui-kit/HelpTip";
-import { Notice } from "../ui-kit/Notice";
 import { ConsoleIcon } from "../ui-kit/consoleIcons";
-import { NumberInput } from "../ui-kit/NumberInput";
 import { message } from "../ui-kit/feedback";
-import { api, unreadableSetting } from "../api";
-import { defaultTerminalSettings, type TerminalSettings } from "../terminal";
+import { api } from "../api";
 import { Button } from "@/components/ui/button";
-import { Field, FieldDescription } from "@/components/ui/field";
 import { NavMenu } from "@/components/ui/nav-menu";
 import { NavItem, NavItemContent, NavItemLabel, NavItemTrailing, NavItemTrigger } from "@/components/ui/nav-item";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectTrigger } from "@/ui-kit/Select";
@@ -23,6 +18,7 @@ import ComputeContainerSettings from "./settings/computeContainers/ComputeContai
 import DeploymentPolicyCard from "./settings/DeploymentPolicyCard";
 import SecurityCard from "./settings/SecurityCard";
 import OutboundPolicyCard from "./settings/OutboundPolicyCard";
+import TerminalCard from "./settings/TerminalCard";
 import UpdatesCard from "./settings/UpdatesCard";
 import MCPCard from "./settings/MCPCard";
 import TelemetryCard from "./settings/TelemetryCard";
@@ -344,168 +340,6 @@ export default function SettingsPage() {
 
 function extensionTerms(t: (key: string) => string, entry: { searchKeys?: string[]; keywords?: string[] }): string[] {
   return [...(entry.searchKeys ?? []).map((key) => t(key)), ...(entry.keywords ?? [])];
-}
-
-type TerminalDraft = {
-  enabled: boolean;
-  idle_timeout_min: number | null;
-  grace_sec: number | null;
-  max_per_node: number | null;
-  max_global: number | null;
-};
-
-function TerminalNumberField({ label, help, value, min, max, onChange }: {
-  label: string;
-  help: string;
-  value: number | null;
-  min: number;
-  max: number;
-  onChange: (v: number | null) => void;
-}) {
-  const id = useId();
-  const cleared = useRef(false);
-  const settle = () => {
-    if (cleared.current) onChange(min);
-    else if (value != null && (value < min || value > max)) onChange(Math.min(max, Math.max(min, value)));
-    cleared.current = false;
-  };
-  return (
-    <div className="flex min-w-0 flex-col gap-1.5">
-      <div className="inline-flex items-center gap-1">
-        <label htmlFor={id} className="text-body font-medium text-fg-default">{label}</label>
-        <HelpTip content={help} />
-      </div>
-      <NumberInput
-        id={id}
-        min={min}
-        max={max}
-        value={value}
-        onChange={(next) => { cleared.current = next == null; onChange(next); }}
-        onBlur={settle}
-        onKeyDown={(event) => { if (event.key === "Enter") settle(); }}
-        className="w-40"
-      />
-    </div>
-  );
-}
-
-function TerminalCard() {
-  const { t } = useTranslation("settings");
-  const [cfg, setCfg] = useState<TerminalDraft>(defaultTerminalSettings);
-  const [maxMode, setMaxMode] = useState<"off" | "container" | "host">("host");
-  const [saving, setSaving] = useState(false);
-  const [disconnecting, setDisconnecting] = useState(false);
-  const savingRef = useRef(false);
-  useEffect(() => {
-    let cancelled = false;
-    api.settings()
-      .then((settings) => {
-        if (cancelled) return;
-        // Only a stored policy object is laid over the defaults: a marker, a
-        // string or an array would add keys the server refuses on save.
-        const value: unknown = settings?.terminal;
-        if (typeof value !== "object" || value === null || Array.isArray(value) || unreadableSetting(value)) return;
-        setCfg((current) => ({ ...current, ...(value as Partial<TerminalSettings>) }));
-      })
-      .catch(() => {});
-    api.securitySettings()
-      .then((sec) => {
-        if (!cancelled && sec.webterm_max_mode) setMaxMode(sec.webterm_max_mode);
-      })
-      .catch(() => {});
-    return () => { cancelled = true; };
-  }, []);
-  const save = async () => {
-    if (savingRef.current) return;
-    savingRef.current = true;
-    setSaving(true);
-    try {
-      await api.putSetting("terminal", cfg);
-      message.success(t("terminal.saved"));
-    } catch (e) {
-      message.error(t("error.save", { detail: (e as { message?: string })?.message ?? String(e) }));
-    } finally {
-      savingRef.current = false;
-      setSaving(false);
-    }
-  };
-  const disconnectAll = async () => {
-    setDisconnecting(true);
-    try {
-      const res = await api.disconnectAllTerminalSessions();
-      message.success(res.disconnected > 0 ? t("terminal.disconnectedCount", { count: res.disconnected }) : t("terminal.noActiveSessions"));
-    } catch (e) {
-      message.error(t("error.save", { detail: (e as { message?: string })?.message ?? String(e) }));
-    } finally {
-      setDisconnecting(false);
-    }
-  };
-  return (
-    <SettingsSection
-      title={t("terminal.title")}
-      extra={(
-        <div className="flex items-center gap-2">
-          <Button variant="secondary" loading={disconnecting} onClick={() => void disconnectAll()}>{t("terminal.disconnectAll")}</Button>
-          <Button variant="primary" loading={saving} onClick={() => void save()}>{t("common.save")}</Button>
-        </div>
-      )}
-    >
-      <div className="flex w-full flex-col gap-3">
-        {maxMode !== "host" && (
-          <Notice tone="info" title={t(maxMode === "off" ? "terminal.maxModeOff" : "terminal.maxModeContainer")} />
-        )}
-        <p className="m-0 text-body text-fg-muted">
-          {t("terminal.description")}{" "}
-          <strong className="font-semibold text-fg-default">{t("terminal.privacy")}</strong>{" "}
-          <HelpTip content={t("terminal.auditHelp")} />
-        </p>
-        <div className="flex flex-col gap-3">
-          <Field>
-            <Switch
-              id="terminal-enabled"
-              label={t("terminal.enabled")}
-              className="w-fit p-0"
-              checked={cfg.enabled}
-              onCheckedChange={(enabled) => setCfg((c) => ({ ...c, enabled }))}
-            />
-            <FieldDescription>{t("terminal.enabledHint")} <HelpTip content={t("terminal.enabledHelp")} /></FieldDescription>
-          </Field>
-          <TerminalNumberField
-            label={t("terminal.idle")}
-            help={t("terminal.idleHelp")}
-            value={cfg.idle_timeout_min}
-            min={1}
-            max={1440}
-            onChange={(v) => setCfg((c) => ({ ...c, idle_timeout_min: v }))}
-          />
-          <TerminalNumberField
-            label={t("terminal.grace")}
-            help={t("terminal.graceHelp")}
-            value={cfg.grace_sec}
-            min={1}
-            max={120}
-            onChange={(v) => setCfg((c) => ({ ...c, grace_sec: v }))}
-          />
-          <TerminalNumberField
-            label={t("terminal.nodeLimit")}
-            help={t("terminal.nodeLimitHelp")}
-            value={cfg.max_per_node}
-            min={1}
-            max={64}
-            onChange={(v) => setCfg((c) => ({ ...c, max_per_node: v }))}
-          />
-          <TerminalNumberField
-            label={t("terminal.globalLimit")}
-            help={t("terminal.globalLimitHelp")}
-            value={cfg.max_global}
-            min={1}
-            max={512}
-            onChange={(v) => setCfg((c) => ({ ...c, max_global: v }))}
-          />
-        </div>
-      </div>
-    </SettingsSection>
-  );
 }
 
 function OrphanCleanupCard() {

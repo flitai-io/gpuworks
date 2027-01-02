@@ -18,6 +18,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
 )
@@ -30,7 +31,7 @@ type bridgeSessions struct {
 }
 
 func (*bridgeSessions) TerminalSettings() webterm.Settings {
-	return webterm.Settings{Enabled: true, IdleTimeoutMin: 15, MaxPerNode: 4, MaxGlobal: 8}
+	return webterm.Settings{Enabled: true, HostEnabled: true, ContainerEnabled: true, IdleTimeoutMin: 15, MaxPerNode: 4, MaxGlobal: 8}
 }
 
 func (*bridgeSessions) CreateTerminalSession(s *webterm.SessionRecord) (*webterm.SessionRecord, error) {
@@ -522,4 +523,59 @@ func TestNodeTerminalClosesWebSocketBeforeSlowAuditWrite(t *testing.T) {
 		t.Fatal("expected CloseTerminalSession to run after closing WebSocket")
 	}
 	release()
+}
+
+// TestBridgeTerminalPeriodicPolicyRecheckKicksWithPolicyClosed verifies the HA
+// multi-member mechanism: when another member tightens terminal settings in the
+// shared store, bridgeTerminal's periodic policy() recheck terminates the live
+// session with TERMINAL_DISABLED_BY_POLICY and ReasonPolicyClosed.
+func TestBridgeTerminalPeriodicPolicyRecheckKicksWithPolicyClosed(t *testing.T) {
+	mgr := webterm.New(&bridgeSessions{})
+	sess, err := mgr.Begin(webterm.Request{UserID: 1, NodeUUID: "node-ha-1", Target: "host"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var allowed atomic.Bool
+	allowed.Store(true)
+
+	reason := make(chan string, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		c, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			t.Error(err)
+			return
+		}
+		defer c.CloseNow()
+		serverSide, agentSide := net.Pipe()
+		defer agentSide.Close()
+		got := bridgeTerminal(r.Context(), c, serverSide, sess, terminalAccess{
+			every:  15 * time.Millisecond,
+			check:  func(context.Context) streamAccess { return streamAllowed },
+			policy: func() bool { return allowed.Load() },
+		})
+		_ = serverSide.Close()
+		_ = sess.Close(got)
+		reason <- got
+		_ = c.Close(websocket.StatusNormalClosure, "session ended")
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	c, _, err := websocket.Dial(ctx, "ws"+strings.TrimPrefix(srv.URL, "http"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.CloseNow()
+
+	// Tighten policy out-of-band (simulating replicated setting change on another cluster member).
+	allowed.Store(false)
+
+	typ, data, err := c.Read(ctx)
+	if err != nil || typ != websocket.MessageText || !strings.Contains(string(data), messages.ErrorTerminalDisabledByPolicy) {
+		t.Fatalf("policy recheck exit frame = typ:%v data:%q err:%v, want %s", typ, data, err, messages.ErrorTerminalDisabledByPolicy)
+	}
+	if got := <-reason; got != webterm.ReasonPolicyClosed {
+		t.Fatalf("close reason = %q, want %q", got, webterm.ReasonPolicyClosed)
+	}
 }

@@ -180,7 +180,7 @@ func TestPutSettingAcceptsTheConsoleBodies(t *testing.T) {
 // takes as it is, not one it would replace with the defaults.
 func TestPutTerminalSettingKeepsItsOwnRefusals(t *testing.T) {
 	st, router, admin, _ := settingsFencingRouter(t)
-	stored := `{"enabled":false,"idle_timeout_min":10,"grace_sec":5,"max_per_node":2,"max_global":4}`
+	stored := `{"enabled":false,"host_enabled":true,"container_enabled":true,"idle_timeout_min":10,"grace_sec":5,"max_per_node":2,"max_global":4}`
 	if rec := settingsFencingRequest(t, router, http.MethodPut, "/api/v1/settings/terminal", stored, admin); rec.Code != http.StatusOK {
 		t.Fatalf("PUT terminal = %d %s", rec.Code, rec.Body)
 	}
@@ -272,7 +272,7 @@ func TestGetSettingsMarksAnUnreadableValueAndListsTheRest(t *testing.T) {
 	for key, want := range map[string]string{
 		"test.ee.cluster.roll":    `"a2-roll-1733270495000"`,
 		"orphan_cleanup":          `true`,
-		"terminal":                `{"enabled":false,"idle_timeout_min":15,"grace_sec":6,"max_per_node":4,"max_global":32}`,
+		"terminal":                `{"enabled":false,"host_enabled":true,"container_enabled":true,"idle_timeout_min":15,"grace_sec":6,"max_per_node":4,"max_global":32}`,
 		"image_community_catalog": `{"schema_version":3,"repos":[]}`,
 		"security":                `{"playground_preview_network":false,"inference_open_access":false,"container_host_access":false}`,
 		"operator.note":           `{"text":"kept"}`,
@@ -299,7 +299,7 @@ func TestGetSettingsMarksATerminalValueOutOfItsBounds(t *testing.T) {
 	if got := string(body["terminal"]); got != want {
 		t.Fatalf("terminal = %s, want %s", got, want)
 	}
-	if got := st.TerminalSettings(); got != store.DefaultTerminalSettings() {
+	if got := st.TerminalSettings(); !got.Equal(store.DefaultTerminalSettings()) {
 		t.Fatalf("the reader of the marked value = %+v, want the defaults", got)
 	}
 }

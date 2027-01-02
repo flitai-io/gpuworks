@@ -424,6 +424,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Terminal.Sessions.Begin":                  memberNone, // store only: admission and audit
 	"Terminal.Sessions.Disconnect":             memberNone, // in-process session handle kick
 	"Terminal.Sessions.DisconnectAll":          memberNone, // in-process session handle kick
+	"Terminal.Sessions.DisconnectWhere":        memberNone, // in-process session handle kick
 	"Terminal.Sessions.Guard":                  memberNone, // in-process command risk model and cooldown tracker
 	"UIHandler.ServeHTTP":                      memberNone,
 	"UsageReport.Counters":                     memberNone,

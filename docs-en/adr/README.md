@@ -1202,6 +1202,14 @@ Extends two-factor sign-in with one-time recovery codes (`MethodRecoveryCode`, 1
 
 **Status** Accepted
 
+## ADR 0161
+
+Extends the Web Terminal policy (`settings.key="terminal"`) with a source CIDR allowlist (`allowed_cidrs`, up to 64 IPv4/IPv6 entries matched via `TrustedProxies`, fail-closed with `WEBTERM_SOURCE_NOT_ALLOWED`) and independent host/container switches (`host_enabled`/`container_enabled`, backward-compatible defaults `true`, composed with the master kill switch and `webterm_max_mode`), unifying enforcement across node and compute-container browser terminals (`checkTerminalPolicy`), gating loosening behind `step_up_mode` via 128-bit interval coverage, selectively terminating non-compliant live sessions on tightening (`DisconnectWhere`), moving preflight to typed `dto.TerminalPreflight`, and adding compute-container terminal refusals to ADR 0104 auditing
+
+[Decision record](0161-web-terminal-cidr-allowlist-and-target-switches.md) · 2027-01-02
+
+**Status** Accepted
+
 ## ADR 0173
 
 Compute containers are a native platform feature; SSH goes through one gateway; container ports are dialed inside the network namespace
@@ -1523,6 +1531,8 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: aca0f77d2442e582c7b51916aaf02787cb11508e205803b6bbe4781e7fc3c14b ## ADR 0159 -->
 
 <!-- translation-source-sha256: 8907912a0e6d4eebccfff0d157b4318f59fba466b0ee2b0f6036925dcaf1ee38 ## ADR 0160 -->
+
+<!-- translation-source-sha256: d3190d71e136cde1c3bc4850c4f0f4aac4d499ef6ca2e0812182a0e30c1dc56d ## ADR 0161 -->
 
 <!-- translation-source-sha256: 3418c25753c82600379f653f96e3ff689f9fe48f5d026d7b11ceec29baee4ea2 ## ADR 0173 -->
 

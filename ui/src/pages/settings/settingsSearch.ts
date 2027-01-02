@@ -27,7 +27,7 @@ export const SETTINGS_CARDS: readonly SettingsCard[] = [
   { anchor: "listen", category: "access", titleKey: "listen.title", termKeys: ["listen.console", "listen.agent", "listen.gateway"] },
   { anchor: "security", category: "access", titleKey: "security.title", termKeys: ["security.previewNetwork", "security.inferenceOpenAccess", "security.containerHostAccess"] },
   { anchor: "outbound-policy", category: "access", titleKey: "outboundPolicy.title", termKeys: ["outboundPolicy.restrict", "outboundPolicy.hosts"] },
-  { anchor: "terminal", category: "access", titleKey: "terminal.title", termKeys: ["terminal.enabled", "terminal.idle", "terminal.nodeLimit", "terminal.globalLimit"] },
+  { anchor: "terminal", category: "access", titleKey: "terminal.title", termKeys: ["terminal.enabled", "terminal.hostEnabled", "terminal.containerEnabled", "terminal.allowedCIDRs", "terminal.idle", "terminal.nodeLimit", "terminal.globalLimit"] },
   { anchor: "ssh-key", category: "access", titleKey: "sshKey.title", termKeys: ["sshKey.publicKey", "sshKey.fingerprint", "sshKey.authorizeCommand"] },
   { anchor: "ai-services", category: "integrations", titleKey: "ai.service", termKeys: ["ai.baseUrl", "ai.model", "ai.upstreamKey", "ai.proxy"] },
   { anchor: "mcp", category: "integrations", titleKey: "mcp.title", termKeys: ["mcp.endpoint"] },

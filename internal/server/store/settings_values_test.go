@@ -167,7 +167,7 @@ func TestSettingReadersFallBackOnARefusedValue(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if got := st.TerminalSettings(); got != DefaultTerminalSettings() {
+	if got := st.TerminalSettings(); !got.Equal(DefaultTerminalSettings()) {
 		t.Fatalf("terminal over a refused value = %+v, want the defaults", got)
 	}
 	if got, err := st.ReadSecurityPolicy(); err != nil || got != (SecurityPolicy{}) {
