@@ -177,17 +177,14 @@ export function Confirmation({ file, review, setSaving, recheck, onCancel, child
       {children}
       {file && !blocked && <Requirements review={review} blockers={blockers} />}
     </ReleaseContent>
-    {intent && <ActionDialog title={selected} busy={saving} subtitle={review.spec_name + " · " + review.version} onClose={close}>
-      {target ? <DeploymentStep copy={target} stageID={stage} saved={intent === "configure"} setSaving={v => { setLaunching(v); setSaving?.(v); }} /> : <>
-        <Notice title={t(intent === "deploy_only" ? "flow.stageHint" : intent === "configure" ? "flow.bothHint" : "flow.onlyHint")} />
-        <Requirements review={review} blockers={blockers} />
-        <Risks risks={risks} accepted={accepted} onAccept={setAccepted} disabled={frozen || invalid} />
-        {upgrade && intent !== "deploy_only" && <label className="flex items-center gap-2">
-          <Checkbox checked={replace} disabled={frozen || invalid} onCheckedChange={value => setReplace(Boolean(value))} />
-          {t("market.replace", { version: review.version, publisher: review.publisher_id })}
-        </label>}
-        {error && <Notice role="alert" tone="danger" title={error} />}
-        <span role="status">{invalid && !retry ? t(file ? "market.expired" : "releaseReview.expired") : t("market.expires", { time: formatTimeSec(review.expires_at) })}</span>
+    {intent && <ActionDialog
+      title={selected}
+      busy={saving}
+      subtitle={review.spec_name + " · " + review.version}
+      onClose={close}
+      footer={target ? undefined : <>
+        {error && <div className="w-full"><Notice role="alert" tone="danger" title={error} /></div>}
+        <span role="status" className="text-body text-fg-muted">{invalid && !retry ? t(file ? "market.expired" : "releaseReview.expired") : t("market.expires", { time: formatTimeSec(review.expires_at) })}</span>
         <div className="flex flex-wrap items-center justify-end gap-2">
           <Button variant="tertiary" disabled={saving} onClick={close}>{t("flat.cancel")}</Button>
           {retry ? <Button disabled={saving} loading={saving} onClick={() => void submit(retry.metadata.intent)}>{t("flat.retry")}</Button> :
@@ -197,6 +194,16 @@ export function Confirmation({ file, review, setSaving, recheck, onCancel, child
                 {t(intent === "deploy_only" ? "flow.prepare" : intent === "configure" ? "flow.saveNext" : upgrade ? "flow.confirmUpdate" : "flow.confirm")}
               </Button>}
         </div>
+      </>}
+    >
+      {target ? <DeploymentStep copy={target} stageID={stage} saved={intent === "configure"} setSaving={v => { setLaunching(v); setSaving?.(v); }} /> : <>
+        <Notice title={t(intent === "deploy_only" ? "flow.stageHint" : intent === "configure" ? "flow.bothHint" : "flow.onlyHint")} />
+        <Requirements review={review} blockers={blockers} />
+        <Risks risks={risks} accepted={accepted} onAccept={setAccepted} disabled={frozen || invalid} />
+        {upgrade && intent !== "deploy_only" && <label className="flex items-center gap-2">
+          <Checkbox checked={replace} disabled={frozen || invalid} onCheckedChange={value => setReplace(Boolean(value))} />
+          {t("market.replace", { version: review.version, publisher: review.publisher_id })}
+        </label>}
       </>}
     </ActionDialog>}
   </>;

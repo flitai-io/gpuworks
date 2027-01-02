@@ -178,7 +178,8 @@ function ScaleEditor({ open, dep, onClose, onChanged }: ScaleProps) {
         style={{ width: "min(520px, calc(100vw - 2rem))", maxWidth: "calc(100vw - 2rem)" }}
       >
         <DialogHeader><DialogTitle>{t("detail.pd.scale.title")}</DialogTitle></DialogHeader>
-        <div className="relative grid min-h-0 gap-4 overflow-y-auto">
+        <div data-slot="dialog-body" className="relative min-h-0 flex-1 overflow-y-auto">
+          <div className="grid gap-4">
       {error && <Alert type="error" showIcon message={error} style={{ marginBottom: 12 }} />}
       {auto && <Alert type="info" showIcon message={t("unitsPlacement.scale.autoNote")} style={{ marginBottom: 12 }} />}
       <DeploymentForm form={form}>
@@ -226,6 +227,7 @@ function ScaleEditor({ open, dep, onClose, onChanged }: ScaleProps) {
             }))} />}
         </DeployField>
       </DeploymentForm>
+          </div>
         </div>
         <DialogFooter>
           <Button variant="tertiary" disabled={saving} onClick={onClose}>{t("detail.pd.scale.cancel")}</Button>

@@ -141,7 +141,8 @@ function RequirementsModal({ dep, onClose, onChanged }: { dep: Deployment; onClo
         style={{ width: "min(640px, calc(100vw - 2rem))", maxWidth: "calc(100vw - 2rem)" }}
       >
         <DialogHeader><DialogTitle>{t("detail.placement.edit.title")}</DialogTitle></DialogHeader>
-        <div className="relative grid min-h-0 gap-4 overflow-y-auto">
+        <div data-slot="dialog-body" className="relative min-h-0 flex-1 overflow-y-auto">
+          <div className="grid gap-4">
       <p className="text-fg-muted">{t("detail.placement.edit.intro")}</p>
       <DeploymentForm form={form}>
         {vendor && (
@@ -180,6 +181,7 @@ function RequirementsModal({ dep, onClose, onChanged }: { dep: Deployment; onClo
           : <span className="text-fg-muted">{t("detail.placement.edit.matches", { count: matching, total: match.data.all })}</span>)}
         {error && <Alert type="error" showIcon message={t("detail.placement.edit.failed", { detail: error })} />}
       </div>
+          </div>
         </div>
         <DialogFooter>
           <Button variant="tertiary" disabled={saving} onClick={onClose}>{tCommon("actions.cancel")}</Button>

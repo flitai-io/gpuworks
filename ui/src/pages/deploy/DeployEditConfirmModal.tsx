@@ -113,7 +113,8 @@ export default function DeployEditConfirmModal({
         style={{ width: "min(72rem, calc(100vw - 2rem))", maxWidth: "calc(100vw - 2rem)" }}
       >
         <DialogHeader><DialogTitle>{t("edit.confirm.title")}</DialogTitle></DialogHeader>
-        <div className="relative grid min-h-0 gap-4 overflow-y-auto">
+        <div data-slot="dialog-body" className="relative min-h-0 flex-1 overflow-y-auto">
+          <div className="grid gap-4">
       {review.error != null && (
         <Alert
           style={{ marginBottom: 12 }}
@@ -186,6 +187,7 @@ export default function DeployEditConfirmModal({
           )}
         </>
       )}
+          </div>
         </div>
         <DialogFooter>
           <span className="inline-flex items-center gap-2">
