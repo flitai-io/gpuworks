@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strings"
 	"time"
 
@@ -13,6 +14,7 @@ import (
 
 	"gpuworks.ai/gpuworks/internal/server/auditlog"
 	"gpuworks.ai/gpuworks/internal/server/auth"
+	"gpuworks.ai/gpuworks/internal/server/webterm"
 )
 
 // Bounds for TerminalSettings. Exported so the API layer validates against the
@@ -30,25 +32,79 @@ const (
 
 // TerminalSettings is the operator-configurable web terminal policy.
 //
-// Enabled is a kill switch: this feature exposes a root shell on every GPU node
-// through the browser, so it must be possible to turn off without a redeploy.
+// Enabled is a master kill switch; HostEnabled and ContainerEnabled govern
+// host root shells and container terminals independently; AllowedCIDRs
+// restricts source IPs (resolved via TrustedProxies) when non-empty.
 type TerminalSettings struct {
-	Enabled        bool `json:"enabled"`
-	IdleTimeoutMin int  `json:"idle_timeout_min"`
-	GraceSec       int  `json:"grace_sec"`
-	MaxPerNode     int  `json:"max_per_node"`
-	MaxGlobal      int  `json:"max_global"`
+	Enabled          bool     `json:"enabled"`
+	HostEnabled      bool     `json:"host_enabled"`
+	ContainerEnabled bool     `json:"container_enabled"`
+	AllowedCIDRs     []string `json:"allowed_cidrs,omitempty"`
+	IdleTimeoutMin   int      `json:"idle_timeout_min"`
+	GraceSec         int      `json:"grace_sec"`
+	MaxPerNode       int      `json:"max_per_node"`
+	MaxGlobal        int      `json:"max_global"`
 }
 
-// DefaultTerminalSettings returns the seeded defaults.
+// DefaultTerminalSettings returns the seeded defaults. Existing deployments
+// and fresh installs keep host and container terminals enabled with no CIDR
+// restriction until an administrator tightens them.
 func DefaultTerminalSettings() TerminalSettings {
 	return TerminalSettings{
-		Enabled:        true,
-		IdleTimeoutMin: 15,
-		GraceSec:       6,
-		MaxPerNode:     4,
-		MaxGlobal:      32,
+		Enabled:          true,
+		HostEnabled:      true,
+		ContainerEnabled: true,
+		IdleTimeoutMin:   15,
+		GraceSec:         6,
+		MaxPerNode:       4,
+		MaxGlobal:        32,
 	}
+}
+
+// EffectiveHostEnabled reports whether host web terminals are enabled by
+// platform settings.
+func (t TerminalSettings) EffectiveHostEnabled() bool {
+	return t.Enabled && t.HostEnabled
+}
+
+// EffectiveContainerEnabled reports whether container web terminals are
+// enabled by platform settings.
+func (t TerminalSettings) EffectiveContainerEnabled() bool {
+	return t.Enabled && t.ContainerEnabled
+}
+
+// TargetEnabled reports whether target ("host" or "container") is enabled.
+func (t TerminalSettings) TargetEnabled(target string) bool {
+	switch target {
+	case "host":
+		return t.EffectiveHostEnabled()
+	case "container":
+		return t.EffectiveContainerEnabled()
+	default:
+		return false
+	}
+}
+
+// AllowsIP reports whether clientAddr is allowed by t.AllowedCIDRs.
+func (t TerminalSettings) AllowsIP(clientAddr string) bool {
+	return webterm.CIDRAllowsIP(t.AllowedCIDRs, clientAddr)
+}
+
+// Allows reports whether target and clientAddr are both permitted by t.
+func (t TerminalSettings) Allows(target, clientAddr string) bool {
+	return t.TargetEnabled(target) && t.AllowsIP(clientAddr)
+}
+
+// Equal reports whether t and other have identical field values.
+func (t TerminalSettings) Equal(other TerminalSettings) bool {
+	return t.Enabled == other.Enabled &&
+		t.HostEnabled == other.HostEnabled &&
+		t.ContainerEnabled == other.ContainerEnabled &&
+		slices.Equal(t.AllowedCIDRs, other.AllowedCIDRs) &&
+		t.IdleTimeoutMin == other.IdleTimeoutMin &&
+		t.GraceSec == other.GraceSec &&
+		t.MaxPerNode == other.MaxPerNode &&
+		t.MaxGlobal == other.MaxGlobal
 }
 
 // IdleTimeout returns the idle timeout as a duration.
@@ -82,7 +138,25 @@ func ValidateTerminalSettings(t TerminalSettings) error {
 	if t.MaxGlobal < t.MaxPerNode {
 		return fmt.Errorf("terminal.max_global (%d) must be at least terminal.max_per_node (%d)", t.MaxGlobal, t.MaxPerNode)
 	}
+	if _, err := webterm.NormalizeCIDRs(t.AllowedCIDRs); err != nil {
+		return err
+	}
 	return nil
+}
+
+// NormalizeTerminalSettings validates t and canonicalizes AllowedCIDRs
+// (trimming, masking host bits, converting bare IPs to /32 or /128, and
+// deduplicating).
+func NormalizeTerminalSettings(t TerminalSettings) (TerminalSettings, error) {
+	cidrs, err := webterm.NormalizeCIDRs(t.AllowedCIDRs)
+	if err != nil {
+		return t, err
+	}
+	t.AllowedCIDRs = cidrs
+	if err := ValidateTerminalSettings(t); err != nil {
+		return t, err
+	}
+	return t, nil
 }
 
 // EnsureTerminalSettings seeds defaults when the key is unset. A read that
@@ -132,18 +206,37 @@ func (s *Store) TerminalSettings() TerminalSettings {
 	return out
 }
 
+// ErrTerminalSettingsInvalid is matched by errors.Is when the persisted
+// terminal setting cannot be decoded or violates value bounds (distinct from a
+// database read failure).
+var ErrTerminalSettingsInvalid = errors.New("terminal settings invalid")
+
+type terminalSettingsInvalidError struct {
+	msg string
+	err error
+}
+
+func (e terminalSettingsInvalidError) Error() string { return e.msg }
+func (e terminalSettingsInvalidError) Unwrap() []error {
+	if e.err != nil {
+		return []error{ErrTerminalSettingsInvalid, e.err}
+	}
+	return []error{ErrTerminalSettingsInvalid}
+}
+
 // decodeTerminalSettings reads a terminal value: a JSON object laid over the
 // defaults whose limits ValidateTerminalSettings accepts, the same bounds
 // PUT /settings/terminal enforces.
 func decodeTerminalSettings(raw string) (TerminalSettings, error) {
 	out := DefaultTerminalSettings()
 	if err := json.Unmarshal([]byte(raw), &out); err != nil {
-		return DefaultTerminalSettings(), errors.New("terminal must be a JSON object of the web terminal switch and limits")
+		return DefaultTerminalSettings(), terminalSettingsInvalidError{msg: "terminal must be a JSON object of the web terminal switch and limits"}
 	}
-	if err := ValidateTerminalSettings(out); err != nil {
-		return DefaultTerminalSettings(), err
+	normalized, err := NormalizeTerminalSettings(out)
+	if err != nil {
+		return DefaultTerminalSettings(), terminalSettingsInvalidError{msg: err.Error(), err: err}
 	}
-	return out, nil
+	return normalized, nil
 }
 
 // CreateTerminalSession opens an audit record and returns it with its ID set.

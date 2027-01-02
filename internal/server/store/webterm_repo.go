@@ -36,11 +36,14 @@ func BindWebTermAudit(ctx context.Context, by Audit, object *AuditObject) func(w
 func (r *WebTermRepo) TerminalSettings() webterm.Settings {
 	cfg := r.st.TerminalSettings()
 	return webterm.Settings{
-		Enabled:        cfg.Enabled,
-		IdleTimeoutMin: cfg.IdleTimeoutMin,
-		GraceSec:       cfg.GraceSec,
-		MaxPerNode:     cfg.MaxPerNode,
-		MaxGlobal:      cfg.MaxGlobal,
+		Enabled:          cfg.Enabled,
+		HostEnabled:      cfg.HostEnabled,
+		ContainerEnabled: cfg.ContainerEnabled,
+		AllowedCIDRs:     cfg.AllowedCIDRs,
+		IdleTimeoutMin:   cfg.IdleTimeoutMin,
+		GraceSec:         cfg.GraceSec,
+		MaxPerNode:       cfg.MaxPerNode,
+		MaxGlobal:        cfg.MaxGlobal,
 	}
 }
 

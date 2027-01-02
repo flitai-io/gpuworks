@@ -89,16 +89,6 @@ func endForKick(ctx context.Context, c *websocket.Conn, reason string) {
 	writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: cause})
 }
 
-func writeWebTermRestrictedByServerConfig(w http.ResponseWriter, target, maxMode string) {
-	want := webTermModeHost
-	if target == proto.TermTargetContainer {
-		want = webTermModeContainer + " or " + webTermModeHost
-	}
-	writeProductError(w, http.StatusForbidden, messages.ErrorWebTermRestrictedByServerConfig,
-		"server.yaml sets webterm_max_mode to \""+maxMode+"\", which does not allow opening a "+target+" terminal; change webterm_max_mode to "+want+" in server.yaml and restart the server",
-		map[string]any{"target": target, "max_mode": maxMode})
-}
-
 const (
 	// termMaxClientMsg caps a single inbound message. Keystrokes and pastes are
 	// small; anything larger is a client bug or an attempt to push the agent
@@ -131,7 +121,19 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	if !a.terminalsOn(w) {
+	target := r.URL.Query().Get("target")
+	if target == "" {
+		target = proto.TermTargetHost
+	}
+	if target != proto.TermTargetHost && target != proto.TermTargetContainer {
+		if !a.terminalsOn(w) {
+			return
+		}
+		writeProductError(w, http.StatusBadRequest, ErrorTerminalTargetUnsupported, "unsupported terminal target: "+target, map[string]any{"target": target})
+		return
+	}
+	_, clientAddr, ok := a.checkTerminalPolicy(w, r, target)
+	if !ok {
 		return
 	}
 
@@ -152,14 +154,6 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	target := r.URL.Query().Get("target")
-	if target == "" {
-		target = proto.TermTargetHost
-	}
-	if maxMode := a.serverSettings().WebTermMaxMode(); !webTermModeAllows(maxMode, target) {
-		writeWebTermRestrictedByServerConfig(w, target, maxMode)
-		return
-	}
 	ref := r.URL.Query().Get("ref")
 	switch target {
 	case proto.TermTargetHost:
@@ -202,9 +196,6 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 			}
 			return
 		}
-	default:
-		writeProductError(w, http.StatusBadRequest, ErrorTerminalTargetUnsupported, "unsupported terminal target: "+target, map[string]any{"target": target})
-		return
 	}
 
 	access := terminalAccess{
@@ -213,8 +204,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 			return a.managementStreamAccess(r.WithContext(checkCtx), auth.ActionNodesTerminal)
 		},
 		policy: func() bool {
-			return a.d.Store.TerminalSettings().Enabled &&
-				webTermModeAllows(a.serverSettings().WebTermMaxMode(), target)
+			return a.terminalPolicyAllows(target, clientAddr)
 		},
 	}
 	if a.d.Bus != nil {
@@ -224,6 +214,7 @@ func (a *apiHandlers) nodeTerminal(w http.ResponseWriter, r *http.Request) {
 	}
 	a.serveTerminal(w, r, webterm.Request{
 		UserID: id.claims.UserID, Username: id.claims.Username, NodeUUID: node.UUID, Target: target, Ref: ref,
+		ClientAddr:   clientAddr,
 		BindSessions: store.BindWebTermAudit(r.Context(), a.audit(r), nil),
 	}, access)
 }
@@ -238,8 +229,13 @@ func (a *apiHandlers) terminalsOn(w http.ResponseWriter) bool {
 		writeErr(w, http.StatusServiceUnavailable, unavailable(errTerminalUnavailable))
 		return false
 	}
-	if !a.d.Store.TerminalSettings().Enabled {
-		writeErr(w, http.StatusForbidden, webterm.ErrDisabled)
+	cfg, err := a.d.Store.ReadTerminalSettings()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return false
+	}
+	if !cfg.Enabled {
+		writeProductError(w, http.StatusForbidden, messages.ErrorWebTermDisabled, webterm.ErrDisabled.Error(), nil)
 		return false
 	}
 	return true
@@ -264,9 +260,12 @@ func (a *apiHandlers) serveTerminal(w http.ResponseWriter, r *http.Request, req 
 	rows := termDimension(r.URL.Query().Get("rows"), 24)
 	cols := termDimension(r.URL.Query().Get("cols"), 80)
 	req.ClientIP = clientIP(r)
+	if req.ClientAddr == "" {
+		req.ClientAddr = a.terminalClientAddr(r)
+	}
 	sess, err := a.d.Terminal.Sessions.Begin(req)
 	if err != nil {
-		writeErr(w, terminalStatus(err), err)
+		writeTerminalAdmissionError(w, err, req.Target, req.ClientAddr)
 		return
 	}
 
@@ -310,7 +309,10 @@ func (a *apiHandlers) serveTerminal(w http.ResponseWriter, r *http.Request, req 
 // terminalStatus maps an admission failure to a status code.
 func terminalStatus(err error) int {
 	switch {
-	case errors.Is(err, webterm.ErrDisabled):
+	case errors.Is(err, webterm.ErrDisabled),
+		errors.Is(err, webterm.ErrHostDisabled),
+		errors.Is(err, webterm.ErrContainerDisabled),
+		errors.Is(err, webterm.ErrSourceNotAllowed):
 		return http.StatusForbidden
 	case errors.Is(err, webterm.ErrNodeBusy), errors.Is(err, webterm.ErrClusterBusy), errors.Is(err, webterm.ErrComputeContainerBusy):
 		return http.StatusTooManyRequests
@@ -368,7 +370,13 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
-	cfg := a.d.Store.TerminalSettings()
+	cfg, err := a.d.Store.ReadTerminalSettings()
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	clientAddr := a.terminalClientAddr(r)
+	sourceAllowed := cfg.AllowsIP(clientAddr)
 	total, node := 0, 0
 	if a.d.Terminal.Sessions != nil {
 		total, node = a.d.Terminal.Sessions.Active(uuid)
@@ -387,7 +395,13 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 		reasonCode = messages.ErrorWebTermRestrictedByServerConfig
 		reason = "server.yaml sets webterm_max_mode to \"off\"; change webterm_max_mode to \"container\" or \"host\" in server.yaml and restart the server"
 	case !cfg.Enabled:
-		canOpen, reason = false, webterm.ErrDisabled.Error()
+		canOpen = false
+		reasonCode = messages.ErrorWebTermDisabled
+		reason = webterm.ErrDisabled.Error()
+	case !sourceAllowed:
+		canOpen = false
+		reasonCode = messages.ErrorWebTermSourceNotAllowed
+		reason = "web terminal access is not allowed from " + clientAddr
 	case a.d.Online != nil && !a.d.Online(uuid):
 		canOpen, reason = false, errNodeOffline.Error()
 	case a.d.NodeCaps != nil && !hasCap(a.d.NodeCaps(uuid), proto.CapWebterm):
@@ -398,11 +412,14 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 		canOpen, reason = false, webterm.ErrNodeBusy.Error()
 	}
 
-	hostAllowed := canOpen && hostAllowedByConfig
+	hostAllowed := canOpen && hostAllowedByConfig && cfg.HostEnabled
 	hostReason, hostReasonCode, hostFix := reason, reasonCode, ""
 	if canOpen && !hostAllowedByConfig {
 		hostReasonCode = messages.ErrorWebTermRestrictedByServerConfig
 		hostReason = "server.yaml sets webterm_max_mode to \"" + maxMode + "\", which does not allow host terminals; change webterm_max_mode to \"host\" in server.yaml and restart the server"
+	} else if canOpen && !cfg.HostEnabled {
+		hostReasonCode = messages.ErrorWebTermHostDisabled
+		hostReason = webterm.ErrHostDisabled.Error()
 	} else if canOpen && a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(uuid), proto.TermTargetHost, nodeRow.RuntimeDriver) {
 		hostAllowed = false
 		hostReasonCode = messages.ErrorWebTermDisabledOnNode
@@ -415,66 +432,52 @@ func (a *apiHandlers) terminalSettings(w http.ResponseWriter, r *http.Request) {
 	// reconstructs the workload context from its persisted spec.
 	containerSupported, containerReason, containerRuntime, containerCapability := a.containerTerminalPreflight(uuid, nodeRow)
 	containerReasonCode, containerFix := "", ""
+	if !canOpen && reasonCode != "" {
+		containerReasonCode = reasonCode
+	}
 	if !containerAllowedByConfig {
 		containerSupported = false
 		containerReasonCode = messages.ErrorWebTermRestrictedByServerConfig
 		containerReason = "server.yaml sets webterm_max_mode to \"" + maxMode + "\"; change webterm_max_mode to \"container\" or \"host\" in server.yaml and restart the server"
+	} else if canOpen && !cfg.ContainerEnabled {
+		containerReasonCode = messages.ErrorWebTermContainerDisabled
+		containerReason = webterm.ErrContainerDisabled.Error()
 	} else if !containerSupported && a.d.NodeCaps != nil && nodeDisabledWebTermTarget(a.d.NodeCaps(uuid), proto.TermTargetContainer, nodeRow.RuntimeDriver) {
 		containerReasonCode = messages.ErrorWebTermDisabledOnNode
 		containerFix = webTermNodeFixCommand(proto.TermTargetContainer)
 		containerReason = "container web terminal is disabled on this node; run `" + containerFix + "` (or `forever`) on the node"
 	}
 
-	out := map[string]any{
-		"enabled":               cfg.Enabled,
-		"max_mode":              maxMode,
-		"host_allowed":          hostAllowed,
-		"host_reason":           hostReason,
-		"host_reason_code":      hostReasonCode,
-		"host_fix":              hostFix,
-		"container_allowed":     canOpen && containerAllowedByConfig && containerSupported,
-		"container_reason_code": containerReasonCode,
-		"container_fix":         containerFix,
-		"idle_timeout_min":      cfg.IdleTimeoutMin,
-		"max_per_node":          cfg.MaxPerNode,
-		"max_global":            cfg.MaxGlobal,
-		"active_total":          total,
-		"active_node":           node,
-		"can_open":              canOpen,
-		"reason":                reason,
-		"reason_code":           reasonCode,
-		"container_supported":   containerSupported,
-		"container_reason":      containerReason,
-		"container_runtime":     containerRuntime,
-		"container_capability":  containerCapability,
+	out := dto.TerminalPreflight{
+		Enabled:             cfg.Enabled,
+		HostEnabled:         cfg.HostEnabled,
+		ContainerEnabled:    cfg.ContainerEnabled,
+		AllowedCIDRs:        cfg.AllowedCIDRs,
+		ClientIP:            clientAddr,
+		SourceAllowed:       sourceAllowed,
+		MaxMode:             maxMode,
+		HostAllowed:         hostAllowed,
+		HostReason:          hostReason,
+		HostReasonCode:      hostReasonCode,
+		HostFix:             hostFix,
+		ContainerAllowed:    canOpen && containerAllowedByConfig && cfg.ContainerEnabled && containerSupported,
+		ContainerReasonCode: containerReasonCode,
+		ContainerFix:        containerFix,
+		IdleTimeoutMin:      cfg.IdleTimeoutMin,
+		MaxPerNode:          cfg.MaxPerNode,
+		MaxGlobal:           cfg.MaxGlobal,
+		ActiveTotal:         total,
+		ActiveNode:          node,
+		CanOpen:             canOpen,
+		Reason:              reason,
+		ReasonCode:          reasonCode,
+		ContainerSupported:  containerSupported,
+		ContainerReason:     containerReason,
+		ContainerRuntime:    containerRuntime,
+		ContainerCapability: containerCapability,
 	}
-	a.applyTerminalStepUpPreflight(r, a.applyWebTermGuardPreflight(r, uuid, out), out)
+	a.applyTerminalStepUpPreflight(r, a.applyWebTermGuardPreflight(r, uuid, &out), &out)
 	writeJSON(w, http.StatusOK, out)
-}
-
-func webTermNodeFixCommand(target string) string {
-	return "gpuworks-agent web-terminal --enable-" + target + " 30m"
-}
-
-func nodeDisabledWebTermTarget(caps []string, target, runtimeDriver string) bool {
-	if !hasCap(caps, proto.CapWebtermPolicy) {
-		return false
-	}
-	switch target {
-	case proto.TermTargetHost:
-		return !hasCap(caps, proto.CapWebtermHost)
-	case proto.TermTargetContainer:
-		return !hasCap(caps, proto.CapWebtermContainerAllow)
-	default:
-		return false
-	}
-}
-
-func writeWebTermDisabledOnNode(w http.ResponseWriter, target, nodeUUID string) {
-	fix := webTermNodeFixCommand(target)
-	writeProductError(w, http.StatusForbidden, messages.ErrorWebTermDisabledOnNode,
-		target+" web terminal is disabled on this node by local agent policy; run `"+fix+"` (or `forever`) on the node to allow it",
-		map[string]any{"target": target, "node_uuid": nodeUUID, "fix": fix})
 }
 
 // containerTerminalPreflight is deliberately runtime-specific. A generic
