@@ -40,17 +40,20 @@ type UnitTrial struct {
 func (t UnitTrial) Unit(ctx context.Context, role string, original, unit PDUnit, nodes map[string]*store.Node) (string, *scheduler.Reason, error) {
 	ranks := unit.Ranks()
 	rows := make([]store.Node, 0, len(ranks))
+	rankNodes := make([]*store.Node, 0, len(ranks))
 	for _, rank := range ranks {
 		node := nodes[rank.NodeUUID]
 		if node == nil {
 			return rank.NodeUUID, &scheduler.Reason{Code: scheduler.ReasonPlacementRejected, Params: map[string]any{"detail": "node not found"}}, nil
 		}
 		rows = append(rows, *node)
+		rankNodes = append(rankNodes, node)
 	}
 	group, err := t.Networks.ComputeGroup(rows)
 	if err != nil {
 		return ranks[0].NodeUUID, &scheduler.Reason{Code: scheduler.ReasonPlacementRejected, Params: map[string]any{"detail": err.Error()}}, nil //nolint:nilerr // Network rejection is returned as a ScheduleReason.
 	}
+	crossesSM90 := ReplicaCrossesSM90(rankNodes)
 	kept := original.Ranks()
 	for i, rank := range ranks {
 		node := nodes[rank.NodeUUID]
@@ -63,6 +66,7 @@ func (t UnitTrial) Unit(ctx context.Context, role string, original, unit PDUnit,
 		}
 		launch.Preview = true
 		launch.Topology = PreviewRankTopology(len(ranks), i, group.Ranks[node.ID])
+		launch.Topology.CrossesSM90 = crossesSM90
 		if t.PD != nil {
 			t.PD.RankLaunch(t.Mode, role, unit, i, launch.Topology, PDRankPorts{}).Apply(&launch)
 			launch.ReservationDeploymentID = t.Deployment.ID

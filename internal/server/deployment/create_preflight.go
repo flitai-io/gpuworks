@@ -82,6 +82,11 @@ func (s *Service) prepareLaunchPreflight(ctx context.Context, eng deploy.Engine,
 			}
 		}
 	}
+	if (nnodes > 1 || pdReq != nil) && eng != nil && eng.Name() == deploy.EngineVLLM {
+		out.rankChecks.mixedSM90 = func(image string) bool {
+			return deploy.SupportsVLLMMixedSM90(s.imageEngineVersion(eng.Name(), image))
+		}
+	}
 	params := deploy.Params{
 		ModelPath: out.modelMount, ServedName: req.ServedName, APIPort: planning.PreviewAPIPort, MetricsPort: planning.PreviewMetricsPort, MetricsPortSeparate: inferenceapi.SeparateMetricsPort(selection.APIContract),
 		AssignedGPUs: perNode, TensorParallel: parallel.TP, PipelineParallel: parallel.PP, Sleepable: req.Sleepable, PriorityScheduling: requestsPriorityScheduling(req), Quick: launch.Quick,
@@ -300,11 +305,8 @@ func (c *createState) checkUnpinnedRankPlacement(imageFor rankImageResolver) err
 		return err
 	}
 	build := c.s.poolLaunch(c.req, c.eng, model, preview, c.placement, quick, materialized.UserResidual, servedName, c.modelMount, c.componentMounts, overrides)
-	for rank, target := range c.distNodes {
-		node, err := c.s.d.Store.NodeWithGPUs(target.UUID)
-		if err != nil {
-			return err
-		}
+	crossesSM90 := planning.ReplicaCrossesSM90(c.distNodes)
+	for rank, node := range c.distNodes {
 		launch, layer, err := build(node)
 		if err != nil {
 			return err
@@ -312,6 +314,7 @@ func (c *createState) checkUnpinnedRankPlacement(imageFor rankImageResolver) err
 		launch.Source.Image = imageFor(node)
 		launch.MasterAddr, launch.MasterPort = c.req.MasterAddr, c.req.MasterPort
 		launch.Topology = planning.PreviewRankTopology(c.req.NNodes, rank, group.Ranks[node.ID])
+		launch.Topology.CrossesSM90 = crossesSM90
 		_, refusal, err := planning.PlanTemplateLaunch(c.ctx, c.s.d.Store, c.s.networks(), node, launch.UnloadedPreview(), layer)
 		if err != nil {
 			return err

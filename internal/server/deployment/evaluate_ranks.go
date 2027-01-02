@@ -97,8 +97,10 @@ func (s *Service) evaluateRanks(env evaluateRankEnv) bool {
 	}
 	var draftInputs []deploy.ResolveLaunchInput
 	var peers []proto.PeerRank
+	var crossesSM90 bool
 	if req.NNodes > 1 {
 		peers = planning.GroupPeers(rankNodes, group)
+		crossesSM90 = planning.ReplicaCrossesSM90(rankNodes)
 	}
 	for rank, rankNode := range rankNodes {
 		modelMount, componentMounts := previewComponentMounts(s.d.Store, selection.Components, rankNode)
@@ -106,6 +108,7 @@ func (s *Service) evaluateRanks(env evaluateRankEnv) bool {
 		if req.NNodes > 1 {
 			topology = planning.PreviewRankTopology(req.NNodes, rank, group.Ranks[rankNode.ID])
 			topology.Peers = peers
+			topology.CrossesSM90 = crossesSM90
 		}
 		resolution := s.rankImage(eng.Name(), selection, req.Image, rankNode)
 		rankImage := resolution.Image

@@ -25,6 +25,7 @@ func (s *Service) fixedDistributedRankVariables(ctx context.Context, req *dto.De
 	servedName := distributedServedName(req, draft.model, &quick)
 	resolver := templatePlacementResolver(draft.selection.Placement)
 	peers := planning.GroupPeers(nodes, group)
+	crossesSM90 := planning.ReplicaCrossesSM90(nodes)
 	variables := make([]map[string]any, len(nodes))
 	for i, node := range nodes {
 		if err := ctx.Err(); err != nil {
@@ -53,6 +54,7 @@ func (s *Service) fixedDistributedRankVariables(ctx context.Context, req *dto.De
 		}, node)
 		rank.Topology = planning.PreviewRankTopology(req.NNodes, i, group.Ranks[node.ID])
 		rank.Topology.Peers = peers
+		rank.Topology.CrossesSM90 = crossesSM90
 		rank.PartitionBackend = backend
 		rank.ModelRules.SaveTo = s.previewSaveToStorageID(req.ModelSource, draft.model, node)
 		rank.ImplicitServedName = s.implicitServedName(node)

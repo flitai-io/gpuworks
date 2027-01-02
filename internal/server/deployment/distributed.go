@@ -54,18 +54,11 @@ func (s *Service) prepareDistributedTemplateRequest(ctx context.Context, req *dt
 	if placement.PD != nil || !deploy.UsesDistributedTemplateTP(draft.engine.Name(), deploy.CommandMode(overrides.CommandMode)) {
 		resolver = ""
 	}
-	if resolver != "" {
-		for i, node := range nodes {
-			withGPUs, err := s.d.Store.NodeWithGPUs(node.UUID)
-			if err != nil {
+	if resolver != "" && len(placement.GPUIndexes) > 0 {
+		for _, node := range nodes {
+			if err := planning.CardsOnNode(placement, node); err != nil {
 				return nil, nil, err
 			}
-			if len(placement.GPUIndexes) > 0 {
-				if err := planning.CardsOnNode(placement, withGPUs); err != nil {
-					return nil, nil, err
-				}
-			}
-			nodes[i] = withGPUs
 		}
 	}
 	if resolver != "" && placement.TP > 0 && len(placement.GPUIndexes) == 0 {
@@ -198,7 +191,7 @@ func (s *Service) distributedNodes(req *dto.DeployRequest, editing uint) ([]*sto
 			return nil, placement, productError(messages.ErrorDistributedDuplicateNode, "distributed node list contains duplicates", map[string]any{"node": uuid})
 		}
 		seen[uuid] = true
-		n, err := s.d.Store.NodeByUUID(uuid)
+		n, err := s.d.Store.NodeWithGPUs(uuid)
 		if err != nil {
 			return nil, placement, fmt.Errorf("node %s: %w", uuid, err)
 		}
