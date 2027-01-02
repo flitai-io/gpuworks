@@ -59,7 +59,7 @@ func readQuorumDiscovery(parent context.Context, db *cluster.Database, expected 
 	// former leader. Each failed read fully cleans up before trying another;
 	// only this fixed SELECT snapshot is retried, never authorization writes.
 	for attempt := 0; attempt < 5; attempt++ {
-		requester, members, result = readClosedDiscoverySQL(ctx, db.SQL, expected, cluster.Member{ID: db.ID, Address: db.Address}, db.TransportMemberKey(), requesterKey, native, audit)
+		requester, members, result = readClosedDiscoverySQL(ctx, db.SQL, expected, cluster.Member{ID: db.ID, Address: db.CurrentAddress()}, db.TransportMemberKey(), requesterKey, native, audit)
 		if !errors.Is(result, driver.ErrBadConn) || ctx.Err() != nil {
 			return requester, members, result
 		}

@@ -63,6 +63,12 @@ export interface SecuritySettings {
   console_upgrade?: "off" | "signed_only" | "all";
   /** Platform step-up authentication requirement for high-risk actions. */
   step_up_mode?: "off" | "password" | "totp" | "password_and_totp";
+  /** Live command risk guard mode in Web Terminals (defaults to enforce). */
+  webterm_guard_mode?: "enforce" | "observe" | "off";
+  /** Verification method when command guard holds a risky command (defaults to auto). */
+  webterm_guard_auth_mode?: "auto" | "password" | "totp" | "password_and_totp";
+  /** Requires accounts holding high-sensitivity permissions (nodes.terminal, nodes.access) to enable MFA. */
+  require_mfa_for_privileged?: boolean;
 }
 
 export interface ServerListenUpdate {

@@ -8,17 +8,9 @@ import "strings"
 // after partially allocating the weights. Use exact published revisions so a
 // rebuilt runner can be used on its own immutable tag.
 func L2ReloadKnownBroken(image, imageID string) bool {
-	ref, digest, _ := strings.Cut(strings.TrimSpace(image), "@")
+	tag, digest := sleepRunnerIdentity(image)
 	if brokenL2RunnerDigest(digest) || brokenL2RunnerDigest(imageID) {
 		return true
-	}
-	colon := strings.LastIndexByte(ref, ':')
-	if colon < 0 {
-		return false
-	}
-	repo, tag := ref[:colon], ref[colon+1:]
-	if repo != "gpuworks/gpuworks-runner" && !strings.HasSuffix(repo, "/gpuworks/gpuworks-runner") {
-		return false
 	}
 	switch tag {
 	case "cann9.1-910b-vllm0.26.0rc1", "cann9.1-910b-vllm0.26.0rc1-r2",
@@ -58,6 +50,35 @@ func brokenL2RunnerDigest(digest string) bool {
 	default:
 		return false
 	}
+}
+
+// HygonWakeKnownBroken identifies the r4 runner that can serve corrupt weights
+// after either level of sleep, even when its health check succeeds.
+func HygonWakeKnownBroken(image, imageID string) bool {
+	tag, digest := sleepRunnerIdentity(image)
+	return tag == "dtk26.04-vllm0.21.0-r4" || brokenHygonWakeDigest(digest) || brokenHygonWakeDigest(imageID)
+}
+
+func brokenHygonWakeDigest(digest string) bool {
+	switch digest {
+	case "sha256:f7126ace70e3cf628f398668903a34ad0678268c964947e9b72943f35c66ad57",
+		"sha256:615cf5a56b94a5c38a39bba8e950544cc4f0a4531795c529a99e66bc59fc3cfb":
+		return true
+	}
+	return false
+}
+
+func sleepRunnerIdentity(image string) (tag, digest string) {
+	ref, digest, _ := strings.Cut(strings.TrimSpace(image), "@")
+	colon := strings.LastIndexByte(ref, ':')
+	if colon < 0 {
+		return "", digest
+	}
+	repo := ref[:colon]
+	if repo != "gpuworks/gpuworks-runner" && !strings.HasSuffix(repo, "/gpuworks/gpuworks-runner") {
+		return "", digest
+	}
+	return ref[colon+1:], digest
 }
 
 // SleepAllocatorMissing identifies the PPU vLLM release that fails while

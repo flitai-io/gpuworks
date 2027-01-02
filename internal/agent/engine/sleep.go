@@ -79,6 +79,19 @@ func (e *Engine) reconcileSleep(ctx context.Context, spec proto.InstanceDesiredS
 		return
 	}
 
+	// Switches between sleep levels wake the old engine too. Retire it
+	// normally so planned rebuilds never spend the failure retry budget.
+	if cur > 0 && engines.HygonWakeKnownBroken(spec.Image, proc.imageID) {
+		e.mu.Lock()
+		e.clearServingEpochLocked(spec.UUID)
+		e.mu.Unlock()
+		e.report(proto.InstanceStatus{
+			UUID: spec.UUID, State: proto.InstRemoving, ContainerID: e.endedContainerID(spec.UUID),
+			Message: fmt.Sprintf("rebuilding the engine to restore weights after L%d sleep", cur),
+		})
+		return
+	}
+
 	orderCtx, stop := e.watchEngine(ctx, spec)
 	err := e.applySleepLevel(orderCtx, spec, cur, spec.DesiredSleep)
 	died := diedDuring(orderCtx)

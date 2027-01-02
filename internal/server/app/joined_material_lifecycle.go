@@ -160,7 +160,9 @@ func (a *App) runClosedJoinedWithMaterialInterval(ctx context.Context, materialI
 		if err := server.Shutdown(shutdown); err != nil {
 			_ = server.Close()
 		}
-		closeConns(lns) // Shutdown leaves hijacked websocket connections open.
+		for _, ln := range lns { // Shutdown leaves hijacked websocket connections open.
+			ln.closeConns()
+		}
 		return nil
 	case err := <-errc:
 		a.markServerStopping()
@@ -216,19 +218,17 @@ func (a *App) runJoinedMaterialLifecycle(run context.Context, materialInterval t
 		}()
 	}
 	if !a.legacyClosed && a.store != nil {
-		memberLabel := a.cfg.DataDir
-		if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {
-			memberLabel = fmt.Sprintf("%d", route.ID)
-		}
-		adminSock, sockErr := startAdminSessionServer(a.cfg.DataDir, a.store, memberLabel, a.managementClosure, a.log)
+		adminSock, sockErr := startAdminSessionServer(a.cfg.DataDir, a.store, a.memberAdminLabel(), a.managementClosure, a.log)
 		if sockErr != nil {
 			return sockErr
 		}
-		defer func() {
-			if err := adminSock.Close(); err != nil {
-				resultErr = errors.Join(resultErr, memberStopError(a.log, "close_admin_session_socket", "", "close admin session socket", err))
-			}
-		}()
+		if adminSock != nil {
+			defer func() {
+				if err := adminSock.Close(); err != nil {
+					resultErr = errors.Join(resultErr, memberStopError(a.log, "close_admin_session_socket", "", "close admin session socket", err))
+				}
+			}()
+		}
 	}
 	var backfiller interface{ Run(context.Context) }
 	if !a.legacyClosed {

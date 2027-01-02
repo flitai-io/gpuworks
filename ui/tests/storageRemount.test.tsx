@@ -3,6 +3,7 @@ import { afterEach, test } from "node:test";
 import { api, detailOf, locale, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail } from "./helpers/storageDetailHarness.tsx";
 import { nfsStorage } from "./helpers/storageFixtures.ts";
 
+const { changeStorageActions } = await import("./helpers/storageActions.ts");
 const { cleanup, fireEvent, screen, waitFor, within } = rtl;
 afterEach(() => { cleanup(); restoreApi(); });
 
@@ -46,6 +47,21 @@ test("a viewer sees the check but no remount", async () => {
   const gpu1 = detailOf(await row("gpu-01"));
   await waitFor(() => assert.ok(within(gpu1).getByText(/mounted the storage with rw,noatime/)));
   assert.ok(within(gpu1).queryByRole("button", { name: remount.action }) === null, "a viewer is offered no remount");
+});
+
+test("withdrawing storage management closes the remount confirmation but keeps the node status", async () => {
+  stubDetail({ storage: archive(), actions: ["storages.read", "storages.manage", "nodes.read"] });
+  show();
+  const gpu1 = detailOf(await row("gpu-01"));
+  fireEvent.click(within(gpu1).getByRole("button", { name: remount.action }));
+  const title = remount.confirmTitle.replace("{{node}}", "gpu-01");
+  assert.ok(await screen.findByText(title));
+  await changeStorageActions(["storages.read"]);
+  await waitFor(() => assert.ok(!screen.queryByText(title)));
+  assert.equal(screen.queryByRole("link", { name: "gpu-01" }), null);
+  assert.ok(screen.getByText("gpu-01"));
+  assert.ok(screen.getByText(/mounted the storage with rw,noatime/));
+  assert.equal(screen.queryByRole("button", { name: remount.action }), null);
 });
 
 test("a confirmed remount asks for that node only, says how it went, and reloads the storage", async () => {

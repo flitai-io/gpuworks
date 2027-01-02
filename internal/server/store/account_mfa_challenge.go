@@ -19,11 +19,21 @@ import (
 // the same ticket, so a method or a sign-in path added later reuses it.
 
 const (
-	// MFAChallengeTTL is how long a ticket can finish its sign-in.
+	// MFAChallengeTTL is how long a verification ticket can finish its sign-in.
 	MFAChallengeTTL = 5 * time.Minute
+	// MFAEnrollChallengeTTL is how long a forced-enrollment sign-in ticket
+	// remains valid (ADR 0160).
+	MFAEnrollChallengeTTL = 10 * time.Minute
 	// MFAChallengeAttempts is how many wrong codes a ticket takes; the
 	// last one deletes it.
 	MFAChallengeAttempts = 5
+
+	// MFAChallengePurposeVerify is a sign-in ticket waiting for a code of an
+	// already-enrolled second factor.
+	MFAChallengePurposeVerify = "verify"
+	// MFAChallengePurposeEnroll is a sign-in ticket requiring the account to
+	// enroll a primary second factor before receiving a session (ADR 0160).
+	MFAChallengePurposeEnroll = "enroll"
 )
 
 // ErrMFAChallengeInvalid: the ticket is unknown, expired, used, or spent
@@ -32,21 +42,44 @@ var ErrMFAChallengeInvalid = errors.New("the sign-in ticket is invalid or expire
 
 // BeginMFAChallenge starts the second step of a password sign-in of u, an
 // account of the tenant whose password was just checked: the raw ticket,
-// when it expires, and the account's methods, in the order of mfa.Methods.
-// An account without factors has no second step: no ticket and no methods.
-// Expired challenges of the tenant are swept on the way. a is who gave the
-// password; the event is recorded with the challenge.
+// when it expires, and the account's usable methods, in the order of
+// mfa.Methods. An account without factors has no second step: no ticket and
+// no methods. Exhausted recovery codes are omitted from the offered methods
+// list. Expired challenges of the tenant are swept on the way.
 func (t *TenantStore) BeginMFAChallenge(a Audit, u *User, now time.Time) (string, time.Time, []mfa.Method, error) {
 	methods, err := t.MFAMethods(u.ID)
 	if err != nil || len(methods) == 0 {
 		return "", time.Time{}, nil, err
+	}
+	usable := make([]mfa.Method, 0, len(methods))
+	for _, m := range methods {
+		if m == mfa.MethodRecoveryCode {
+			rem, err := t.RecoveryCodesRemaining(u.ID)
+			if err != nil {
+				return "", time.Time{}, nil, err
+			}
+			if rem == 0 {
+				continue
+			}
+		}
+		usable = append(usable, m)
+	}
+	if len(usable) == 0 {
+		usable = methods
 	}
 	raw := auth.NewToken(32)
 	if raw == "" {
 		return "", time.Time{}, nil, errors.New("could not generate a sign-in ticket")
 	}
 	now = now.UTC()
-	c := MFAChallenge{TenantID: t.id, UserID: u.ID, TokenHash: HashToken(raw), CreatedAt: now, ExpiresAt: now.Add(MFAChallengeTTL)}
+	c := MFAChallenge{
+		TenantID:  t.id,
+		UserID:    u.ID,
+		TokenHash: HashToken(raw),
+		Purpose:   MFAChallengePurposeVerify,
+		CreatedAt: now,
+		ExpiresAt: now.Add(MFAChallengeTTL),
+	}
 	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
 		if err := t.mfaChallenges(tx).Where("expires_at <= ?", now).Delete(&MFAChallenge{}).Error; err != nil {
 			return err
@@ -59,7 +92,39 @@ func (t *TenantStore) BeginMFAChallenge(a Audit, u *User, now time.Time) (string
 	if err != nil {
 		return "", time.Time{}, nil, err
 	}
-	return raw, c.ExpiresAt, methods, nil
+	return raw, c.ExpiresAt, usable, nil
+}
+
+// BeginMFAEnrollmentChallenge starts a forced-enrollment sign-in step for u
+// when the platform policy requires MFA and u has no primary second factor
+// enrolled yet (ADR 0160). No session is created until enrollment completes.
+func (t *TenantStore) BeginMFAEnrollmentChallenge(a Audit, u *User, now time.Time) (string, time.Time, error) {
+	raw := auth.NewToken(32)
+	if raw == "" {
+		return "", time.Time{}, errors.New("could not generate an enrollment ticket")
+	}
+	now = now.UTC()
+	c := MFAChallenge{
+		TenantID:  t.id,
+		UserID:    u.ID,
+		TokenHash: HashToken(raw),
+		Purpose:   MFAChallengePurposeEnroll,
+		CreatedAt: now,
+		ExpiresAt: now.Add(MFAEnrollChallengeTTL),
+	}
+	err := t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		if err := t.mfaChallenges(tx).Where("expires_at <= ?", now).Delete(&MFAChallenge{}).Error; err != nil {
+			return err
+		}
+		if err := t.mark(tx).Create(&c).Error; err != nil {
+			return err
+		}
+		return rec.ok(UserAuditObject(u))
+	})
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return raw, c.ExpiresAt, nil
 }
 
 // endMFAChallengesTx deletes every pending second step of the account id
@@ -70,15 +135,22 @@ func (t *TenantStore) endMFAChallengesTx(tx *gorm.DB, id uint) error {
 	return t.mfaChallenges(tx).Where("user_id = ?", id).Delete(&MFAChallenge{}).Error
 }
 
-// MFAChallengeAccount reads the account a ticket of the tenant signs in, for
-// the sign-in throttle to name it before the code is checked:
-// ErrMFAChallengeInvalid for a ticket that is unknown or expired. It is a
-// read-only transaction: it commits nothing, so a refusal the second step
-// answers after it still comes before any work (ADR 0147 decision 3 B).
+// MFAChallengeAccount reads the account a verification ticket of the tenant
+// signs in, for the sign-in throttle to name it before the code is checked.
 func (t *TenantStore) MFAChallengeAccount(ticket string, now time.Time) (*User, error) {
+	return t.MFAChallengeAccountForPurpose(ticket, MFAChallengePurposeVerify, now)
+}
+
+// MFAChallengeAccountForPurpose reads the account a ticket of the given
+// purpose signs in, inside a read-only transaction (ADR 0147 decision 3 B).
+func (t *TenantStore) MFAChallengeAccountForPurpose(ticket, purpose string, now time.Time) (*User, error) {
+	return t.challengeAccountForPurpose(ticket, purpose, now, false)
+}
+
+func (t *TenantStore) challengeAccountForPurpose(ticket, purpose string, now time.Time, checkUsable bool) (*User, error) {
 	var u *User
 	err := t.reader().Transaction(func(tx *gorm.DB) error {
-		c, err := t.liveChallenge(tx, ticket, now)
+		c, err := t.liveChallenge(tx, ticket, purpose, now)
 		if err != nil {
 			return err
 		}
@@ -86,24 +158,122 @@ func (t *TenantStore) MFAChallengeAccount(ticket string, now time.Time) (*User, 
 		if err := t.users(tx).First(&row, c.UserID).Error; err != nil {
 			return sessionLookupError(err)
 		}
+		if checkUsable {
+			if err := tenantRefusalTx(tx, t.id); err != nil {
+				return err
+			}
+			if err := AccountRefusalWithLock(&row, AccountUseManagementSession, now.UTC()); err != nil {
+				return err
+			}
+		}
 		u = &row
 		return nil
 	}, &sql.TxOptions{ReadOnly: true})
 	return u, err
 }
 
-func (t *TenantStore) liveChallenge(tx *gorm.DB, ticket string, now time.Time) (*MFAChallenge, error) {
+func (t *TenantStore) liveChallenge(tx *gorm.DB, ticket, purpose string, now time.Time) (*MFAChallenge, error) {
 	if ticket == "" {
 		return nil, ErrMFAChallengeInvalid
 	}
 	var rows []MFAChallenge
-	if err := t.mfaChallenges(tx).Where("token_hash = ? AND expires_at > ?", HashToken(ticket), now.UTC()).Limit(1).Find(&rows).Error; err != nil {
+	if err := t.mfaChallenges(tx).
+		Where("token_hash = ? AND purpose = ? AND expires_at > ?", HashToken(ticket), purpose, now.UTC()).
+		Limit(1).
+		Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	if len(rows) == 0 {
 		return nil, ErrMFAChallengeInvalid
 	}
 	return &rows[0], nil
+}
+
+// BeginTOTPEnrollmentForChallenge starts TOTP enrollment for the account
+// named by a live forced-enrollment ticket without establishing a session.
+// Tenant and account usability are checked so a disabled or locked account
+// cannot start enrollment with a previously issued ticket.
+func (t *TenantStore) BeginTOTPEnrollmentForChallenge(ticket string, now time.Time) (*User, *TOTPEnrollment, error) {
+	u, err := t.challengeAccountForPurpose(ticket, MFAChallengePurposeEnroll, now, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	e, err := t.BeginTOTPEnrollment(u.ID, now)
+	if err != nil {
+		return nil, nil, err
+	}
+	return u, e, nil
+}
+
+// CompleteTOTPEnrollmentAndCreateSession atomically verifies a live
+// forced-enrollment ticket, checks tenant and account usability, validates
+// the enrollment token and first TOTP code, stores the TOTP factor and
+// one-time recovery codes, deletes the ticket, creates the management
+// session, and appends the audit event in a single transaction (ADR 0160).
+// A wrong TOTP code increments the challenge attempt counter (deleting it at
+// MFAChallengeAttempts) without recording an ok audit event and returns
+// ErrMFACodeInvalid.
+func (t *TenantStore) CompleteTOTPEnrollmentAndCreateSession(ctx context.Context, a Audit, ticket, token, code string, now time.Time, idleTTL, maxTTL time.Duration) (*User, string, *ManagementSession, []string, error) {
+	if idleTTL <= 0 || maxTTL <= 0 {
+		return nil, "", nil, nil, errors.New("session lifetimes must be positive")
+	}
+	raw := auth.NewToken(32)
+	if raw == "" {
+		return nil, "", nil, nil, errors.New("could not generate management session credential")
+	}
+	var u *User
+	var session *ManagementSession
+	var codes []string
+	var refused error
+	err := t.s.auditedTx(ctx, a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		c, err := t.liveChallenge(tx, ticket, MFAChallengePurposeEnroll, now)
+		if err != nil {
+			return err
+		}
+		var current User
+		if err := t.users(tx).First(&current, c.UserID).Error; err != nil {
+			return sessionLookupError(err)
+		}
+		if err := tenantRefusalTx(tx, current.TenantID); err != nil {
+			return err
+		}
+		if err := AccountRefusalWithLock(&current, AccountUseManagementSession, now.UTC()); err != nil {
+			return err
+		}
+		sealed, step, err := t.validateTOTPEnrollment(c.UserID, token, code, now)
+		if errors.Is(err, ErrMFACodeInvalid) {
+			refused = err
+			rec.unchanged()
+			if c.Attempts+1 >= MFAChallengeAttempts {
+				return t.mfaChallenges(tx).Where("id = ?", c.ID).Delete(&MFAChallenge{}).Error
+			}
+			return t.mfaChallenges(tx).Where("id = ?", c.ID).Update("attempts", c.Attempts+1).Error
+		}
+		if err != nil {
+			return err
+		}
+		u, codes, err = t.enableTOTPTx(tx, c.UserID, sealed, step, now)
+		if err != nil {
+			return err
+		}
+		if err := t.mfaChallenges(tx).Where("id = ?", c.ID).Delete(&MFAChallenge{}).Error; err != nil {
+			return err
+		}
+		created, err := createSessionForUserTx(tx, t, u, raw, time.Now().UTC(), idleTTL, maxTTL)
+		if err != nil {
+			return err
+		}
+		session = created
+		rec.audit.CredentialRef = auth.SessionRef(session.TokenHash)
+		return rec.ok(UserAuditObject(u))
+	})
+	if err != nil {
+		return nil, "", nil, nil, err
+	}
+	if refused != nil {
+		return nil, "", nil, nil, refused
+	}
+	return u, raw, session, codes, nil
 }
 
 // CompleteMFAChallenge finishes the sign-in of ticket with a current code of
@@ -116,7 +286,7 @@ func (t *TenantStore) CompleteMFAChallenge(ticket string, method mfa.Method, cod
 	var u User
 	var refused error
 	err := t.db().Transaction(func(tx *gorm.DB) error {
-		c, err := t.liveChallenge(tx, ticket, now)
+		c, err := t.liveChallenge(tx, ticket, MFAChallengePurposeVerify, now)
 		if err != nil {
 			return err
 		}

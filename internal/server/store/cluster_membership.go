@@ -26,10 +26,13 @@ func (s *Store) GrantClusterMembership(ctx context.Context, expected ClusterIden
 	}
 	ctx, cancel := context.WithTimeout(ctx, ClusterMembershipGrantTimeout)
 	defer cancel()
-	if s.grantClusterMembership == nil {
+	s.clusterMu.RLock()
+	fn := s.grantClusterMembership
+	s.clusterMu.RUnlock()
+	if fn == nil {
 		return 0, ClusterMembershipGrant{}, errors.New("live native cluster membership is unavailable")
 	}
-	revision, grant, err := s.grantClusterMembership(ctx, expected, requesterKey)
+	revision, grant, err := fn(ctx, expected, requesterKey)
 	s.rememberConfirmedMembership(grant, err)
 	return revision, grant, err
 }
@@ -43,10 +46,13 @@ func (s *Store) GrantClusterMembershipKeys(ctx context.Context, expected Cluster
 	}
 	ctx, cancel := context.WithTimeout(ctx, ClusterMembershipGrantTimeout)
 	defer cancel()
-	if s.grantClusterMembershipKeys == nil {
+	s.clusterMu.RLock()
+	fn := s.grantClusterMembershipKeys
+	s.clusterMu.RUnlock()
+	if fn == nil {
 		return 0, ClusterMembershipGrant{}, errors.New("live native cluster membership is unavailable")
 	}
-	revision, grant, err := s.grantClusterMembershipKeys(ctx, expected, keys)
+	revision, grant, err := fn(ctx, expected, keys)
 	s.rememberConfirmedMembership(grant, err)
 	return revision, grant, err
 }

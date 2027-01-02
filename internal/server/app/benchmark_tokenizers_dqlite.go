@@ -26,7 +26,7 @@ const benchmarkTokenizerFetchLimit = proto.LargeFileReadMaxBytes
 // member of a control-plane cluster, and false on a single server.
 func (a *App) clusterMaterialBundle() (*enrollmentBundle, bool) {
 	runtime, ok := a.ha.(*memberRuntime)
-	if !ok || runtime.bundle == nil || a.store == nil {
+	if !ok || runtime.activeBundle() == nil || a.store == nil {
 		return nil, false
 	}
 	bundle, err := readEnrollmentBundle(a.cfg.DataDir, false)

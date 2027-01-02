@@ -1,0 +1,20 @@
+Unlock the fused Talker TTS SwiGLU Metal kernel (kernel_swiglu_mv_f16) on
+Apple Silicon M1-M4 GPUs.
+
+kernel_swiglu_mv_f16 uses only standard Metal 2/3 simd_sum and half4 dot
+products (no Metal 4 mpp::tensor_ops), yet try_swiglu_mv gated it on
+has_tensor (which is only enabled on M5/M6). Switching the guard to
+has_simdgroup_reduction enables the fused gate+up+SiLU matvec on all
+Apple7+ GPUs (M1 through M5).
+
+--- a/ggml/src/ggml-metal/ggml-metal-ops.cpp
++++ b/ggml/src/ggml-metal/ggml-metal-ops.cpp
+@@ -2469,7 +2469,7 @@ static bool try_swiglu_mv(ggml_metal_op_t ctx, int idx) {
+         gate->ne[0] != N_SWIGLU_MV_K || gate->ne[1] != 3072 || !ggml_are_same_shape(gate, up) ||
+         !ggml_is_contiguous(gate) || !ggml_is_contiguous(up) || !ggml_is_contiguous(out) ||
+         tensor_ranges_overlap(out, x) || tensor_ranges_overlap(out, gate) || tensor_ranges_overlap(out, up) ||
+-        !ggml_metal_device_get_props(ctx->dev)->has_tensor || !ctx->can_fuse_into_last(idx, ops, 3)) {
++        !ggml_metal_device_get_props(ctx->dev)->has_simdgroup_reduction || !ctx->can_fuse_into_last(idx, ops, 3)) {
+         return false;
+     }
+     const auto pipeline = set_fused_pipeline(ctx, idx, 3, "kernel_swiglu_mv_f16");

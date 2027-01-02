@@ -17,6 +17,7 @@ import { FormField } from "../ui-kit/form/FormField";
 import { formSubmit } from "../ui-kit/form/submit";
 import { Notice } from "../ui-kit/Notice";
 import LoginMFAStep, { type MFAChallenge } from "./LoginMFAStep";
+import LoginMFAEnrollStep from "./LoginMFAEnrollStep";
 import { throttledText } from "./loginErrors";
 
 const ServerIcon = ConsoleIcon.nodes;
@@ -195,6 +196,17 @@ export function LoginForm({ onLogin, tenant }: { onLogin: () => void; tenant?: s
   const [notice, setNotice] = useState("");
 
   if (challenge) {
+    if (challenge.nextStep === "mfa_enroll") {
+      return (
+        <LoginMFAEnrollStep
+          challenge={challenge}
+          tenant={tenant}
+          onLogin={onLogin}
+          onBack={() => { setChallenge(null); setNotice(""); }}
+          onExpired={(message) => { setChallenge(null); setNotice(message); }}
+        />
+      );
+    }
     return (
       <LoginMFAStep
         challenge={challenge}
@@ -333,7 +345,7 @@ function PasswordStep({ tenant, username, notice, onLogin, onChallenge }: {
   );
 }
 
-/** The ticket of a 200 sign-in answer that asks for a second factor (next_step "mfa"); null for a signed-in answer. */
+/** The ticket of a 200 sign-in answer that asks for a second factor ("mfa") or mandatory enrollment ("mfa_enroll"); null for a signed-in answer. */
 async function mfaChallenge(res: Response, username: string): Promise<MFAChallenge | null> {
   let body: { next_step?: unknown; ticket?: unknown; methods?: unknown };
   try {
@@ -341,7 +353,7 @@ async function mfaChallenge(res: Response, username: string): Promise<MFAChallen
   } catch {
     return null;
   }
-  if (body?.next_step !== "mfa" || typeof body.ticket !== "string") return null;
+  if ((body?.next_step !== "mfa" && body?.next_step !== "mfa_enroll") || typeof body.ticket !== "string") return null;
   const methods = Array.isArray(body.methods) ? body.methods.filter((m): m is string => typeof m === "string") : [];
-  return { ticket: body.ticket, methods, username };
+  return { nextStep: body.next_step, ticket: body.ticket, methods, username };
 }

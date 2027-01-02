@@ -8,6 +8,7 @@ import (
 	"errors"
 	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -70,6 +71,7 @@ type tokenWriter struct {
 	// write up as not sent (ErrStopWriteNotSent): the stop's later
 	// final flushes do not make it again (ADR 0112 decision 9).
 	finalGivenUp bool
+	started      atomic.Bool
 }
 
 func newWriterID() string {
@@ -102,6 +104,7 @@ func (s *Service) StartTokenWrites(ctx context.Context, member func() int64) {
 	s.tokens.mu.Lock()
 	s.tokens.member = member
 	s.tokens.mu.Unlock()
+	s.tokens.started.Store(true)
 	ctx, cancel := context.WithTimeout(ctx, tokenWriteFirstTime)
 	defer cancel()
 	if err := s.RecoverUsageSpool(ctx); err != nil {
@@ -110,6 +113,15 @@ func (s *Service) StartTokenWrites(ctx context.Context, member func() int64) {
 	if err := s.FlushUsage(ctx, false); err != nil {
 		s.log.Warn("token usage writer not registered; the next write tries again", "err", err)
 	}
+}
+
+// EnsureTokenWritesStarted calls StartTokenWrites once if it was deferred
+// during standby fencing.
+func (s *Service) EnsureTokenWritesStarted(ctx context.Context, member func() int64) {
+	if s == nil || s.tokens == nil || !s.tokens.started.CompareAndSwap(false, true) {
+		return
+	}
+	s.StartTokenWrites(ctx, member)
 }
 
 // RunTokenWrites writes the token usage every usageFlushEvery until ctx

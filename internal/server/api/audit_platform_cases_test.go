@@ -123,6 +123,21 @@ func init() {
 				return "/api/v1/server/restart", "", auditCaseObject{}
 			},
 		}},
+		"POST /api/v1/cluster/standby/activate": {{
+			deps: func(d *Deps) {
+				_ = d.Store.SetStandbyFenceOffline(context.Background(), true, "audit-test", "tester")
+				d.Health.Standby = &auditStandbyControl{fenced: true}
+			},
+			request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
+				return "/api/v1/cluster/standby/activate", "", settingObject(store.SettingStandbyFence)
+			},
+		}},
+		"PUT /api/v1/maintenance/write-freeze": {{
+			deps: func(d *Deps) { d.Health.Standby = &auditStandbyControl{} },
+			request: func(*testing.T, *tokenRig) (string, string, auditCaseObject) {
+				return "/api/v1/maintenance/write-freeze", `{"frozen":true,"reason":"migration"}`, settingObject(store.SettingWriteFreeze)
+			},
+		}},
 		"PUT /api/v1/server/template-repository": {{
 			noQuery: true,
 			deps:    func(d *Deps) { d.Outside.Marketplace = &auditTemplateRepo{} },
@@ -298,6 +313,36 @@ func withAuditSecretbox(d *Deps) {
 
 func settingObject(key store.SettingKey) auditCaseObject {
 	return auditCaseObject{kind: "setting", id: key.String(), name: key.String()}
+}
+
+type auditStandbyControl struct {
+	fenced bool
+	frozen bool
+}
+
+func (c *auditStandbyControl) Fenced() bool { return c.fenced }
+func (c *auditStandbyControl) Frozen() bool { return c.frozen }
+func (c *auditStandbyControl) StandbyStatus() dto.StandbyFenceStatus {
+	return dto.StandbyFenceStatus{Fenced: c.fenced}
+}
+func (c *auditStandbyControl) ActivateStandby(ctx context.Context, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.StandbyFenceStatus, error) {
+	st := dto.StandbyFenceStatus{Fenced: false, UpdatedAt: "2026-01-01T00:00:00Z", UpdatedBy: by}
+	raw, _ := json.Marshal(st)
+	if err := write(ctx, store.SettingStandbyFence.String(), string(raw), func() { c.fenced = false }); err != nil {
+		return dto.StandbyFenceStatus{}, err
+	}
+	return st, nil
+}
+func (c *auditStandbyControl) WriteFreezeStatus() dto.WriteFreezeStatus {
+	return dto.WriteFreezeStatus{Frozen: c.frozen}
+}
+func (c *auditStandbyControl) SetWriteFreeze(ctx context.Context, frozen bool, reason, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.WriteFreezeStatus, error) {
+	st := dto.WriteFreezeStatus{Frozen: frozen, Reason: reason, UpdatedAt: "2026-01-01T00:00:00Z", UpdatedBy: by}
+	raw, _ := json.Marshal(st)
+	if err := write(ctx, store.SettingWriteFreeze.String(), string(raw), func() { c.frozen = frozen }); err != nil {
+		return dto.WriteFreezeStatus{}, err
+	}
+	return st, nil
 }
 
 func outboundPolicyCase(where string, save saveSetting) auditCase {

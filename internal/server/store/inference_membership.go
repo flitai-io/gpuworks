@@ -8,10 +8,8 @@ import (
 	"time"
 )
 
-// Bind only from native construction: SQL admissions and cached voter counts
-// cannot supply the actual local Raft identity or transport certificate key.
-func (s *Store) bindInferenceMembership(expected ClusterIdentity, id uint64, address, key string) {
-	s.inferenceMembership = func(ctx context.Context) error {
+func (s *Store) buildInferenceMembershipClosure(expected ClusterIdentity, id uint64, address, key string) func(context.Context) error {
+	return func(ctx context.Context) error {
 		ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		defer cancel()
 		if id == 0 || !validClusterDigest(key, 32) {
@@ -47,4 +45,13 @@ func (s *Store) bindInferenceMembership(expected ClusterIdentity, id uint64, add
 		}
 		return ctx.Err()
 	}
+}
+
+// Bind only from native construction: SQL admissions and cached voter counts
+// cannot supply the actual local Raft identity or transport certificate key.
+func (s *Store) bindInferenceMembership(expected ClusterIdentity, id uint64, address, key string) {
+	fn := s.buildInferenceMembershipClosure(expected, id, address, key)
+	s.clusterMu.Lock()
+	s.inferenceMembership = fn
+	s.clusterMu.Unlock()
 }

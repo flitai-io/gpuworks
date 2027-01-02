@@ -14,22 +14,16 @@ import (
 	"sync"
 	"time"
 
-	"gpuworks.ai/gpuworks/internal/server/api/dto"
-	"gpuworks.ai/gpuworks/internal/server/benchexec"
-	"gpuworks.ai/gpuworks/internal/server/obsingest"
-	"gpuworks.ai/gpuworks/internal/server/offlinepkg"
-	"gpuworks.ai/gpuworks/internal/server/planning"
-	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
-	"gpuworks.ai/gpuworks/internal/version"
-
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/selflog"
 	"gpuworks.ai/gpuworks/internal/server/agentbin"
 	"gpuworks.ai/gpuworks/internal/server/agentupgrade"
 	"gpuworks.ai/gpuworks/internal/server/api"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/batch"
 	"gpuworks.ai/gpuworks/internal/server/batch/consoleapi"
+	"gpuworks.ai/gpuworks/internal/server/benchexec"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/controller"
@@ -44,19 +38,25 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/leaderterm"
 	"gpuworks.ai/gpuworks/internal/server/modelmeta"
 	"gpuworks.ai/gpuworks/internal/server/network"
+	"gpuworks.ai/gpuworks/internal/server/obsingest"
+	"gpuworks.ai/gpuworks/internal/server/offlinepkg"
 	"gpuworks.ai/gpuworks/internal/server/opsstats"
 	"gpuworks.ai/gpuworks/internal/server/outbound"
+	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/provider"
 	_ "gpuworks.ai/gpuworks/internal/server/provider/all" // register drivers
 	"gpuworks.ai/gpuworks/internal/server/provision"
 	"gpuworks.ai/gpuworks/internal/server/proxy"
+	"gpuworks.ai/gpuworks/internal/server/proxy/storeplane"
 	"gpuworks.ai/gpuworks/internal/server/recovery"
 	"gpuworks.ai/gpuworks/internal/server/replicated"
 	"gpuworks.ai/gpuworks/internal/server/schedactivity"
 	"gpuworks.ai/gpuworks/internal/server/slurmsweep"
+	"gpuworks.ai/gpuworks/internal/server/standbyfence"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/server/webterm"
 	"gpuworks.ai/gpuworks/internal/server/webui"
+	"gpuworks.ai/gpuworks/internal/version"
 )
 
 // App holds the assembled server.
@@ -106,6 +106,7 @@ type App struct {
 	// replicated is the replicated settings this process keeps in memory,
 	// followed together (package replicated).
 	replicated *replicated.Group
+	standby    *standbyfence.Controller
 	http       *http.Server
 	// ln is created by Run instead of http.Server.ListenAndServe so tests can
 	// bind an ephemeral port and discover the actual address through Addr.
@@ -274,7 +275,6 @@ func assembleBusiness(cfg Config, log *slog.Logger, b *bus.Bus, st *store.Store,
 	h.SetEnginePorts(ctrl.EnginePorts)
 	px := proxy.New(storeplane.New(st), networks, storeplane.Tunnels(h), log, cfg.ProxyMaxBodyBytes)
 	a.proxy = px
-
 	// Credential encryption for cloud providers (master secret persisted in data dir).
 	box, err := auth.NewSecretbox(master)
 	if err != nil {
@@ -542,12 +542,7 @@ func (a *App) Run(ctx context.Context) error {
 	a.hub.StartSessions()
 	a.proxy.Start()
 	defer a.proxy.Close()
-	defer func() {
-		closeAll(lns)
-		a.lnMu.Lock()
-		a.lns = nil
-		a.lnMu.Unlock()
-	}()
+	defer a.clearListeners(lns)
 	// A member's own listeners and control loops come up before any business
 	// loop; one that cannot start fails Run like a failed bind.
 	errc := make(chan error, len(lns)+1)

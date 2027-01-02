@@ -9,6 +9,8 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/accessaddress"
 	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -67,12 +69,30 @@ func (m *memberReadiness) run(ctx context.Context) {
 	m.reads.run(ctx)
 }
 
+func (f *memberForward) activeReadiness() *memberReadiness {
+	if f == nil {
+		return nil
+	}
+	return loadOrFallback(&f.liveReadiness, f.readiness)
+}
+
+func (f *memberForward) activeEntryProof() *accessaddress.ProofResponder {
+	if f == nil {
+		return nil
+	}
+	return loadOrFallback(&f.liveEntryProof, f.entryProof)
+}
+
 // serveReadiness answers readyz on a member: 503 no_known_leader while its
 // database node has lost the majority or known no leader for longer than
 // the hold, then the route and clock verdicts, then the background business
 // read. next answers a member that has no readiness of its own.
 func (f *memberForward) serveReadiness(w http.ResponseWriter, r *http.Request, next http.Handler) {
-	m := f.readiness
+	if f.standbyFenced != nil && f.standbyFenced() {
+		api.WriteStandbyFenced(w)
+		return
+	}
+	m := f.activeReadiness()
 	if m.refuseWithoutNodeLeader(w, r, f.refusals) || m.refuseWhileCatchingUp(w, r, f) || f.refuseUnreachableLeader(w, r) || f.refuseClockSkew(w, r) {
 		return
 	}
@@ -108,10 +128,14 @@ func (f *memberForward) readinessVerdict() (bool, string) {
 	if f == nil {
 		return true, ""
 	}
-	if f.readiness.nodeLost() {
+	if f.standbyFenced != nil && f.standbyFenced() {
+		return false, proto.RefusalStandbyFenced
+	}
+	m := f.activeReadiness()
+	if m.nodeLost() {
 		return false, refusalNoKnownLeader
 	}
-	if f.readiness.nodeCatchingUp() {
+	if m.nodeCatchingUp() {
 		return false, refusalDatabaseCatchingUp
 	}
 	if f.routeDown() {
@@ -120,10 +144,10 @@ func (f *memberForward) readinessVerdict() (bool, string) {
 	if f.closedClock() != nil {
 		return false, refusalClockSkew
 	}
-	if f.readiness == nil || f.readiness.reads == nil {
+	if m == nil || m.reads == nil {
 		return true, ""
 	}
-	switch f.readiness.readsVerdict() {
+	switch m.readsVerdict() {
 	case businessReadsLate:
 		return false, refusalRequestDeadline
 	case businessReadsFailed:
@@ -137,20 +161,21 @@ func (f *memberForward) readinessVerdict() (bool, string) {
 // background read: true where the member has no reader, as readyz answers
 // without one (GWKS-674, ADR 0109 decision 3).
 func (f *memberForward) readsReady() bool {
-	if f == nil || f.readiness == nil || f.readiness.reads == nil {
+	m := f.activeReadiness()
+	if m == nil || m.reads == nil {
 		return true
 	}
-	return f.readiness.readsVerdict() == businessReadsReady
+	return m.readsVerdict() == businessReadsReady
 }
 
 // readinessNodeLost is nodeLost of the forward's readiness; a nil forward
 // has none.
 func (f *memberForward) readinessNodeLost() bool {
-	return f != nil && f.readiness.nodeLost()
+	return f.activeReadiness().nodeLost()
 }
 
 func (f *memberForward) readinessNodeCatchingUp() bool {
-	return f != nil && f.readiness.nodeCatchingUp()
+	return f.activeReadiness().nodeCatchingUp()
 }
 
 // nodeLost reports whether readyz answers no_known_leader now for this

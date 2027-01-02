@@ -114,7 +114,7 @@ func TestMFAEnrollSignInAndRemoveOnTheWire(t *testing.T) {
 	cookie := mfaSessionCookie(t, rig.login(passwordOnly))
 
 	wantAnswer(t, "status before", rig.do(http.MethodGet, "/api/v1/auth/mfa", cookie, ""), http.StatusOK,
-		`{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false}]}`)
+		`{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false},{"method":"recovery_code","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":false,"can_remove":false}]}`)
 
 	rec := rig.do(http.MethodPost, "/api/v1/auth/mfa/totp/enrollment", cookie, "")
 	var e map[string]any
@@ -141,13 +141,22 @@ func TestMFAEnrollSignInAndRemoveOnTheWire(t *testing.T) {
 		`{"code":"MFA_CODE_INVALID","error":"the second factor code is wrong","params":{"method":"totp"}}`)
 	wantAnswer(t, "enable with an unknown key", rig.do(http.MethodPost, "/api/v1/auth/mfa/totp", cookie, `{"token":"x","code":"1","current_password":"p","secret":"mine"}`),
 		http.StatusBadRequest, `{"code":"REQUEST_FIELD_UNKNOWN","error":"request body field secret is not part of this request","params":{"accepted":["code","current_password","token"],"field":"secret"}}`)
-	enrolled := `{"methods":[{"method":"totp","enrolled":true,"enrolled_at":"2026-12-13T08:00:00Z","last_used_at":"2026-12-13T08:00:00Z","can_enroll":false,"can_remove":true}]}`
-	wantAnswer(t, "enable", enable(testPassword, rig.code(t, secret, -1)), http.StatusOK, enrolled)
+	enableRec := enable(testPassword, rig.code(t, secret, -1))
+	var enableBody map[string]any
+	if enableRec.Code != http.StatusOK || json.Unmarshal(enableRec.Body.Bytes(), &enableBody) != nil {
+		t.Fatalf("enable = %d %s", enableRec.Code, enableRec.Body)
+	}
+	rawCodes, _ := enableBody["recovery_codes"].([]any)
+	if len(rawCodes) != mfa.RecoveryCodeCount {
+		t.Fatalf("enable recovery_codes = %v, want %d codes", enableBody["recovery_codes"], mfa.RecoveryCodeCount)
+	}
+	enrolled := `{"methods":[{"method":"totp","enrolled":true,"enrolled_at":"2026-12-13T08:00:00Z","last_used_at":"2026-12-13T08:00:00Z","can_enroll":false,"can_remove":true},{"method":"recovery_code","enrolled":true,"enrolled_at":"2026-12-13T08:00:00Z","last_used_at":null,"can_enroll":false,"can_remove":false,"can_regenerate":true,"remaining_codes":10}]}`
+	wantAnswer(t, "status after enable", rig.do(http.MethodGet, "/api/v1/auth/mfa", cookie, ""), http.StatusOK, enrolled)
 	wantAnswer(t, "enable again", enable(testPassword, rig.code(t, secret, 0)), http.StatusConflict,
 		`{"code":"MFA_ALREADY_ENROLLED","error":"the account already has a second factor of this method","params":{"method":"totp"}}`)
 
 	var me map[string]any
-	if rec := rig.do(http.MethodGet, "/api/v1/auth/me", cookie, ""); json.Unmarshal(rec.Body.Bytes(), &me) != nil || fmt.Sprint(me["mfa_methods"]) != "[totp]" {
+	if rec := rig.do(http.MethodGet, "/api/v1/auth/me", cookie, ""); json.Unmarshal(rec.Body.Bytes(), &me) != nil || fmt.Sprint(me["mfa_methods"]) != "[totp recovery_code]" {
 		t.Fatalf("me = %s", rec.Body)
 	}
 
@@ -159,7 +168,7 @@ func TestMFAEnrollSignInAndRemoveOnTheWire(t *testing.T) {
 		rec := rig.login(passwordOnly)
 		var step map[string]any
 		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &step) != nil || len(step) != 4 ||
-			step["next_step"] != "mfa" || fmt.Sprint(step["methods"]) != "[totp]" ||
+			step["next_step"] != "mfa" || fmt.Sprint(step["methods"]) != "[totp recovery_code]" ||
 			step["expires_at"] != rig.now.Add(store.MFAChallengeTTL).Format(time.RFC3339) {
 			t.Fatalf("password sign-in = %d %s", rec.Code, rec.Body)
 		}
@@ -221,7 +230,7 @@ func TestMFAEnrollSignInAndRemoveOnTheWire(t *testing.T) {
 	wantAnswer(t, "remove with a used code", remove("totp", testPassword, rig.code(t, secret, 0)), http.StatusBadRequest,
 		`{"code":"MFA_CODE_INVALID","error":"the second factor code is wrong","params":{"method":"totp"}}`)
 	wantAnswer(t, "remove", remove("totp", testPassword, rig.code(t, secret, 1)), http.StatusOK,
-		`{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false}]}`)
+		`{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false},{"method":"recovery_code","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":false,"can_remove":false}]}`)
 	wantAnswer(t, "remove again", remove("totp", testPassword, rig.code(t, secret, 1)), http.StatusConflict,
 		`{"code":"MFA_NOT_ENROLLED","error":"the account has no second factor of this method","params":{"method":"totp"}}`)
 	if rec := rig.login(passwordOnly); rec.Code != http.StatusOK {
@@ -237,7 +246,7 @@ func TestMFACodeGuessesAreThrottled(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := rig.st.InTenant(store.DefaultTenantID).EnableTOTP(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 1, e.Token, rig.code(t, e.Secret, -1), rig.now); err != nil {
+	if _, err := rig.st.InTenant(store.DefaultTenantID).EnableTOTP(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 1, e.Token, rig.code(t, e.Secret, -1), rig.now); err != nil {
 		t.Fatal(err)
 	}
 	ticket := func() string {
@@ -278,7 +287,7 @@ func TestRemovingAFactorCountsWrongCodes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := rig.st.InTenant(store.DefaultTenantID).EnableTOTP(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 1, e.Token, rig.code(t, e.Secret, -1), rig.now); err != nil {
+	if _, err := rig.st.InTenant(store.DefaultTenantID).EnableTOTP(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), 1, e.Token, rig.code(t, e.Secret, -1), rig.now); err != nil {
 		t.Fatal(err)
 	}
 	rig.restart()
@@ -307,7 +316,7 @@ func TestRemovingAFactorCountsWrongCodes(t *testing.T) {
 	if rec := rig.login(`{"username":"admin","password":"` + testPassword + `"}`); rec.Code != http.StatusTooManyRequests {
 		t.Fatalf("password sign-in after %d wrong codes = %d %s, want throttled", loginFailureAllowance, rec.Code, rec.Body)
 	}
-	if got, err := rig.st.InTenant(store.DefaultTenantID).MFAMethods(1); err != nil || fmt.Sprint(got) != "[totp]" {
+	if got, err := rig.st.InTenant(store.DefaultTenantID).MFAMethods(1); err != nil || fmt.Sprint(got) != "[totp recovery_code]" {
 		t.Fatalf("factors after the guesses = %v, %v", got, err)
 	}
 }
@@ -326,7 +335,7 @@ func TestResetUserMFAOnTheWire(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tenant.EnableTOTP(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), bob.ID, e.Token, rig.code(t, e.Secret, 0), rig.now); err != nil {
+	if _, err := tenant.EnableTOTP(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), bob.ID, e.Token, rig.code(t, e.Secret, 0), rig.now); err != nil {
 		t.Fatal(err)
 	}
 	cookie := mfaSessionCookie(t, rig.login(`{"username":"admin","password":"`+testPassword+`"}`))
@@ -342,7 +351,7 @@ func TestResetUserMFAOnTheWire(t *testing.T) {
 	for _, u := range list.Items {
 		got[u["username"].(string)] = fmt.Sprint(u["mfa_methods"], u["actions"].(map[string]any)["can_reset_mfa"])
 	}
-	if got["admin"] != "[] false" || got["bob"] != "[totp] true" {
+	if got["admin"] != "[] false" || got["bob"] != "[totp recovery_code] true" {
 		t.Fatalf("listed second factors = %v", got)
 	}
 

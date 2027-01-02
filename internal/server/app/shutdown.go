@@ -29,6 +29,9 @@ func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *bus
 	}
 	a.proxy.StopHolding()
 	a.stopLeaderEventStreams()
+	a.lnMu.Lock()
+	a.setListenersClosing(true)
+	a.lnMu.Unlock()
 	shutCtx, cancel := context.WithTimeout(context.Background(), httpShutdownGrace)
 	defer cancel()
 	if err := a.http.Shutdown(shutCtx); err != nil {
@@ -43,10 +46,25 @@ func (a *App) stopRun(lns []*trackingListener, waitRequests func(), workers *bus
 			a.log.Warn("forced HTTP shutdown", "err", err)
 		}
 	}
-	closeConns(lns) // Shutdown leaves hijacked websocket connections open.
+	a.lnMu.Lock()
+	activeLns := append([]*trackingListener(nil), a.lns...)
+	a.lnMu.Unlock()
+	if len(activeLns) == 0 {
+		activeLns = lns
+	}
+	closeAll(activeLns) // Shutdown leaves hijacked websocket connections open.
+	a.waitLiveListeners()
 	a.hub.StopSessions()
 	waitRequests()
 	workers.stop()
+}
+
+func (a *App) clearListeners(lns []*trackingListener) {
+	closeAll(lns)
+	a.lnMu.Lock()
+	a.lns = nil
+	a.setListenersClosing(false)
+	a.lnMu.Unlock()
 }
 
 // backgroundGroup tracks loops Run starts on its shared ctx (other than

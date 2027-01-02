@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -111,8 +112,9 @@ type ServiceDeps struct {
 // Service manages access-address check caching, pin union + audit, save/clear,
 // and status assembly.
 type Service struct {
-	deps ServiceDeps
-	pins *PinSet
+	deps    ServiceDeps
+	checker atomic.Pointer[Checker]
+	pins    *PinSet
 
 	mu          sync.Mutex
 	cachedURL   string
@@ -125,17 +127,41 @@ func NewService(deps ServiceDeps) *Service {
 	if deps.Now == nil {
 		deps.Now = time.Now
 	}
-	return &Service{
+	s := &Service{
 		deps: deps,
 		pins: NewPinSet(),
 	}
+	s.checker.Store(deps.Checker)
+	return s
+}
+
+func (s *Service) activeChecker() *Checker {
+	if c := s.checker.Load(); c != nil {
+		return c
+	}
+	return s.deps.Checker
+}
+
+// ReplaceChecker atomically swaps the active Checker (for example after a
+// standalone server adopts cluster identity without restarting) and clears any
+// cached check result computed under the previous mode.
+func (s *Service) ReplaceChecker(c *Checker) {
+	if s == nil {
+		return
+	}
+	s.checker.Store(c)
+	s.mu.Lock()
+	s.cachedURL = ""
+	s.cachedCheck = nil
+	s.cachedAt = time.Time{}
+	s.mu.Unlock()
 }
 
 // Check runs a fresh 7-step check without saving. If url matches the currently
 // saved access address, its outcome updates the converger's readiness state and
 // (on pass) merges observed SPKIs into the pin union with audit on change.
 func (s *Service) Check(ctx context.Context, rawURL string) CheckResult {
-	res := s.deps.Checker.Check(ctx, rawURL)
+	res := s.activeChecker().Check(ctx, rawURL)
 	if s.deps.ReadSaved != nil {
 		if saved, ok, err := s.deps.ReadSaved(); err == nil && ok && CanonicalURL(saved) == CanonicalURL(res.URL) {
 			var pins []string
@@ -158,7 +184,7 @@ func (s *Service) Save(ctx context.Context, rawURL, actor string) (SaveOutcome, 
 
 // SaveWith is Save persisting through saveURL when non-nil.
 func (s *Service) SaveWith(ctx context.Context, rawURL, actor string, saveURL func(context.Context, string) (int, error)) (SaveOutcome, bool, error) {
-	res := s.deps.Checker.Check(ctx, rawURL)
+	res := s.activeChecker().Check(ctx, rawURL)
 	if !res.OK {
 		return SaveOutcome{URL: res.URL, Check: res}, false, nil
 	}
@@ -314,14 +340,15 @@ func (s *Service) AttachConverger(c *Converger) {
 // this platform's ProofVerifierConfig (member ed25519 + generation or
 // single-node HMAC).
 func (s *Service) VerifyAgentProof(ctx context.Context, req proto.AccessAddressVerifyRequest) proto.AccessAddressVerifyResult {
-	if s.deps.Checker == nil || !ValidNonce(req.Nonce) {
+	checker := s.activeChecker()
+	if checker == nil || !ValidNonce(req.Nonce) {
 		return proto.AccessAddressVerifyResult{OK: false, Reason: proto.AccessAddressReasonProofRejected}
 	}
 	var proof ProofResponse
 	if err := json.Unmarshal(req.Proof, &proof); err != nil {
 		return proto.AccessAddressVerifyResult{OK: false, Reason: proto.AccessAddressReasonProofRejected}
 	}
-	v, err := VerifyProof(ctx, req.Nonce, proof, s.deps.Checker.deps.Verifier)
+	v, err := VerifyProof(ctx, req.Nonce, proof, checker.deps.Verifier)
 	if err != nil || !v.Valid {
 		return proto.AccessAddressVerifyResult{OK: false, Reason: proto.AccessAddressReasonProofRejected}
 	}
@@ -350,7 +377,7 @@ func (s *Service) cachedOrFreshCheck(ctx context.Context, savedURL string) Check
 	}
 	s.mu.Unlock()
 
-	res := s.deps.Checker.Check(ctx, savedURL)
+	res := s.activeChecker().Check(ctx, savedURL)
 	var pins []string
 	if res.OK {
 		pins = s.mergePins(savedURL, res.ObservedPins, "status_refresh")

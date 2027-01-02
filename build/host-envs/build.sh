@@ -7,7 +7,7 @@
 # needs no Mac. See README.md for the contract the agent relies on.
 #
 # usage: build.sh <engine> <version> <revision> <output.tar>
-#   engine    vllm-metal | mlx-vlm | mlx-audio | llama.cpp | splash
+#   engine    vllm-metal | mlx-vlm | mlx-audio | llama.cpp | llama-omni | splash
 #   version   the engine release (vllm-metal: its GitHub tag without "v";
 #             llama.cpp: its bNNNNN build; splash: its GitHub release tag;
 #             others: the PyPI version)
@@ -27,6 +27,11 @@
 #                           model support merged after the latest release.
 #                           version is then the PEP 440 development version
 #                           the matrix names the package by (0.8.1.dev20261121)
+#   GPUWORKS_LLAMA_OMNI_ARCHIVE
+#                           llama-omni only: optional path to the prebuilt
+#                           macOS arm64 binary tarball (defaults to
+#                           $cache/llama-omni-$version-bin-macos-arm64.tar.gz),
+#                           verified against LLAMA_OMNI_SHA256.
 set -euo pipefail
 
 engine=${1:?engine}
@@ -54,6 +59,13 @@ SPLASH_MACOS_TARGET=26.4
 declare -A SPLASH_SHA256=(
   [1.9.1]=67166819ab453bf2ffa222d77ff50bfbe1e08e7b7c54a100a3606fe1c158df94
   [1.9.2]=1fd96f5e4d5b213935544f7e42aefe32bd24be57c0cc1a780292638e532b419c
+)
+# The SHA-256 of each prebuilt macOS arm64 llama-omni archive this script may
+# package (built on macOS from OpenBMB/llama.cpp-omni@de250a94fb +
+# patches/llama-omni-metal3-swiglu.patch with -DCMAKE_OSX_DEPLOYMENT_TARGET=15.0
+# -DGGML_METAL_EMBED_LIBRARY=ON -DGGML_NATIVE=OFF).
+declare -A LLAMA_OMNI_SHA256=(
+  [2026.12.30]=b600522bd777ec6d910e2092254fa906f3cea4487ed6429f0da79224f2924f99
 )
 # Wheel tags derived from the pins above.
 cp_tag=cp${PBS_PYTHON%.*} cp_tag=${cp_tag//./}  # cp312
@@ -104,6 +116,33 @@ if [[ $engine == llama.cpp ]]; then
   [[ -n $server ]] || { echo "no llama-server in $archive" >&2; exit 1; }
   cp -a "$(dirname "$server")"/. "$root/bin/"
   printf '{"engine": "%s", "version": "%s", "macos_min": "%s"}\n' "$engine" "$version" "$MACOS_TARGET" >"$root/gpuworks-env.json"
+  package "PATH=/bin:/usr/bin:/bin"
+  exit 0
+fi
+
+# llama-omni is OpenBMB/llama.cpp-omni built natively for macOS 15+ arm64
+# (M1-M5, embedded Metal 3/4 shaders, relocatable @loader_path dylibs) paired
+# with GPUWorks's zero-dependency Go OpenAI bridge (/bin/gpuworks-llama-omni)
+# exposing /health, /v1/models, /v1/chat/completions and full-duplex /v1/realtime.
+if [[ $engine == llama-omni ]]; then
+  want=${LLAMA_OMNI_SHA256[$version]:-}
+  [[ -n $want ]] || { echo "no SHA-256 pinned for llama-omni $version; add it to LLAMA_OMNI_SHA256" >&2; exit 2; }
+  archive=${GPUWORKS_LLAMA_OMNI_ARCHIVE:-$cache/llama-omni-$version-bin-macos-arm64.tar.gz}
+  [[ -s $archive ]] || { echo "llama-omni requires a prebuilt macOS arm64 tarball at GPUWORKS_LLAMA_OMNI_ARCHIVE=$archive" >&2; exit 2; }
+  archive_sha=$(sha256sum "$archive" | cut -d' ' -f1)
+  [[ $archive_sha == "$want" ]] || { echo "llama-omni $version archive SHA-256 $archive_sha, want $want" >&2; exit 1; }
+  mkdir -p "$work/omni" "$root/bin"
+  tar -xzf "$archive" -C "$work/omni"
+  server=$(find "$work/omni" -name llama-omni-server -type f | head -1)
+  [[ -n $server ]] || { echo "no llama-omni-server in $archive" >&2; exit 1; }
+  cp -a "$(dirname "$server")"/. "$root/bin/"
+  # Cross-compile the native darwin/arm64 Go OpenAI Realtime + Chat bridge.
+  repo=$(cd "$(dirname "$0")/../.." && pwd)
+  (cd "$repo" && CGO_ENABLED=0 GOOS=darwin GOARCH=arm64 go build -buildvcs=false -trimpath -ldflags="-s -w" \
+    -o "$root/bin/gpuworks-llama-omni" ./build/host-envs/llama-omni-bridge)
+  chmod 0755 "$root/bin/gpuworks-llama-omni"
+  printf '{"engine": "%s", "version": "%s", "archive_sha256": "%s", "macos_min": "%s"}\n' \
+    "$engine" "$version" "$archive_sha" "$MACOS_TARGET" >"$root/gpuworks-env.json"
   package "PATH=/bin:/usr/bin:/bin"
   exit 0
 fi

@@ -31,13 +31,19 @@ var postRouteDocs = map[string]string{
 
 	"POST /api/v1/auth/activity": "报告真实操作并延长空闲期限；无请求体，成功返回 204",
 
-	"POST /api/v1/auth/login": "用户名密码登录，创建持久化会话；返回绑定会话的 JWT 并写不透明 Cookie。账号绑定了[两步验证](#两步验证)时不建会话，返回下一步与登录票据",
+	"POST /api/v1/auth/login": "用户名密码登录，创建持久化会话；返回绑定会话的 JWT 并写不透明 Cookie。账号绑定了[两步验证](#两步验证)或受高敏感权限强制策略约束而尚未绑定时不建会话，返回下一步与登录票据",
 
-	"POST /api/v1/auth/login/mfa": "两步验证的第二步：`{ticket, method?, code, tenant?}`，成功时与一步登录的成功响应相同",
+	"POST /api/v1/auth/login/mfa": "两步验证的第二步：`{ticket, method?, code, tenant?}`（支持 `totp` 与一次性 `recovery_code`），成功时与一步登录的成功响应相同",
+
+	"POST /api/v1/auth/login/mfa/totp": "完成登录期强制 TOTP 绑定：`{ticket, token, code, tenant?}`，写入 TOTP 因子、生成一次性恢复码并建立会话，返回 `{token, user, recovery_codes}`",
+
+	"POST /api/v1/auth/login/mfa/totp/enrollment": "登录期强制绑定 TOTP 的起点：`{ticket, tenant?}`（需 `next_step: \"mfa_enroll\"` 票据），返回新密钥、`otpauth://` URI 与绑定令牌；此时什么都不保存",
 
 	"POST /api/v1/auth/logout": "撤销所提交凭证对应的会话并清除 Cookie；重复退出幂等",
 
-	"POST /api/v1/auth/mfa/totp": "完成 TOTP 绑定：`{token, code, current_password}`",
+	"POST /api/v1/auth/mfa/recovery-codes/regenerate": "重新生成一次性恢复码：`{code, current_password}`（需 TOTP 验证码），旧码全部作废并返回新 `recovery_codes`",
+
+	"POST /api/v1/auth/mfa/totp": "完成 TOTP 绑定：`{token, code, current_password}`，响应附带一次性 `recovery_codes`",
 
 	"POST /api/v1/auth/mfa/totp/enrollment": "开始绑定身份验证器应用（TOTP）：返回新密钥、`otpauth://` URI 与绑定票据；此时什么都不保存",
 
@@ -62,6 +68,8 @@ var postRouteDocs = map[string]string{
 	"POST /api/v1/benchmarks/tokenizers/import": "导入评测 tokenizer（`tokenizer.json` 或 tiktoken 词表，最大 20 MiB）；按内容命名保存，返回 `{\"tokenizer_ref\":\"artifact://<name>\",\"name\":\"<name>\"}`，同样的内容得到同样的名字",
 
 	"POST /api/v1/benchmarks/{}/cancel": "取消未结束的评测；排队中的评测立即变为 `canceled` 并回 200，不需要停止执行",
+
+	"POST /api/v1/cluster/standby/activate": "在线解除控制面待机围栏（0 重启）：放开 `/api/v1/readyz`、`/api/v1/agent/connect`、`/v1/*` 推理与控制面后台循环，重置 agent 重连观察窗口；已处于激活状态时幂等返回当前状态不写库",
 
 	"POST /api/v1/community/copies/{}/clone": "复制为可独立编辑的用户模板，保留来源。返回 201 及 `template_id, spec_name`",
 

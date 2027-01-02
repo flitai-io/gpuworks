@@ -111,6 +111,10 @@ func (a *apiHandlers) accessAddressManager() (AccessAddressManager, bool) {
 // entryProof answers GET /api/v1/entry-proof?nonce=<hex> on a single server
 // (cluster members answer it directly in memberForward before forwarding).
 func (a *apiHandlers) entryProof(w http.ResponseWriter, r *http.Request) {
+	if a.standbyFenced() {
+		writeStandbyFenced(w)
+		return
+	}
 	if mgr, ok := a.accessAddressManager(); ok {
 		mgr.ServeEntryProof(w, r)
 		return

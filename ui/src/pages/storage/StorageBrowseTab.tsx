@@ -15,6 +15,7 @@ import { storageErrorText, storageStateLabel } from "../../storageDisplay";
 import {
   joinStorageRel, storageRelParent, storageTypeInfo, type Storage, type StorageDirectoryModelAction, type StorageFileItem, type StorageModelFile,
 } from "../../storageTypes";
+import { useConsoleActions } from "../../extensions/featureAccess";
 import { FileIcon, FolderAddIcon, FolderIcon, LinkIcon } from "../models/icons";
 import { PlaceSelect } from "../models/PlaceSelect";
 import { RegisterModal } from "../models/RegisterModelModal";
@@ -48,6 +49,8 @@ const EMPTY_ITEMS: StorageFileItem[] = [];
  */
 export default function StorageBrowseTab({ storage, files, onManage }: { storage: Storage; files: StorageModelFile[] | null; onManage: () => void }) {
   const { t } = useTranslation("storage");
+  const { actions } = useConsoleActions();
+  const canRegister = actions.has("models.create") && actions.has("nodes.read");
   const shared = storageTypeInfo(storage.type).shared;
   const nodeChoices = useMemo(() => (shared ? [] : storage.nodes.all ?? []), [shared, storage.nodes.all]);
   const nodeOptions = useMemo(() => nodeChoices.map((n) => ({
@@ -64,6 +67,9 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
   const [error, setError] = useState<Error | null>(null);
   const [reload, setReload] = useState(0);
   const [dialog, setDialog] = useState<DialogState>(null);
+  useEffect(() => {
+    if (!canRegister) setDialog((current) => current?.kind === "register" ? null : current);
+  }, [canRegister]);
   const ready = shared || !!node;
   const key = `${node ?? ""}|${dir}`;
 
@@ -137,8 +143,10 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
   if (current && (shared || (fileID !== undefined && !registered))) {
     modelAction = <Button variant="secondary" size="sm" onClick={onManage}>{t("browse.manageFiles")}</Button>;
   } else if (registered && files) {
-    modelAction = <StorageFileActions storage={storage} file={registered} files={files} onChanged={onManage} />;
-  } else if (current?.node && registerPath) {
+    if (actions.has("models.delete")) {
+      modelAction = <StorageFileActions storage={storage} file={registered} files={files} onChanged={onManage} />;
+    }
+  } else if (canRegister && current?.node && registerPath) {
     const register = { kind: "register" as const, node: current.node, path: registerPath, storageId: storage.id };
     modelAction = <Button variant="secondary" size="sm" onClick={() => setDialog(register)}>{t("browse.registerDirectory")}</Button>;
   }
@@ -242,7 +250,7 @@ export default function StorageBrowseTab({ storage, files, onManage }: { storage
       )}
       {/* A read-only place already says where one can write, next to its disabled buttons. */}
       {ready && !dirReasonText && <span className="text-label text-fg-muted">{t("browse.writableAreas")}</span>}
-      {ready && dialog?.kind === "register" && <RegisterModal open localDirectory={dialog} onClose={() => setDialog(null)} onDone={() => { setDialog(null); onManage(); }} />}
+      {ready && canRegister && dialog?.kind === "register" && <RegisterModal open localDirectory={dialog} onClose={() => setDialog(null)} onDone={() => { setDialog(null); onManage(); }} />}
       {ready && dialog?.kind === "upload" && (
         <StorageUploadDialog
           storageId={storage.id}

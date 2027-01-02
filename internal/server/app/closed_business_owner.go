@@ -76,11 +76,11 @@ func (a *App) closeBusinessAdmissionVerdict(cause admissionCloseCause, isVerdict
 		return
 	}
 	// Any other close withdraws as before, and ends a grace window.
-	if a.singleMemberTrust != nil {
+	if c := a.singleMemberTrust.Load(); c != nil {
 		if !singleMemberTrustClosesOn(cause) {
 			return
 		}
-		a.singleMemberTrust.close(cause, a.store)
+		c.close(cause, a.store)
 		if a.store != nil {
 			a.store.ForgetConfirmedClusterMembership()
 		}

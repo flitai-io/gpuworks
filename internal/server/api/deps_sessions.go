@@ -201,6 +201,12 @@ var depsMemberGroups = map[string]memberGroup{
 	"Health.LeaderTermSince":                   memberNone, // when this cluster member's leadership term began
 	"Health.MemberAnswers":                     memberNone, // the control-plane cluster member's own answers
 	"Health.SessionCount":                      memberRead,
+	"Health.Standby.ActivateStandby":           memberNone,
+	"Health.Standby.Fenced":                    memberNone,
+	"Health.Standby.Frozen":                    memberNone,
+	"Health.Standby.SetWriteFreeze":            memberNone,
+	"Health.Standby.StandbyStatus":             memberNone,
+	"Health.Standby.WriteFreezeStatus":         memberNone,
 	"Health.WatchLeaderStream":                 memberNone, // closes open /api/v1/events streams on leadership loss
 	"ImageExists":                              memberCall,
 	"ImageFetch.Cancel":                        memberCall,
@@ -418,6 +424,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Terminal.Sessions.Begin":                  memberNone, // store only: admission and audit
 	"Terminal.Sessions.Disconnect":             memberNone, // in-process session handle kick
 	"Terminal.Sessions.DisconnectAll":          memberNone, // in-process session handle kick
+	"Terminal.Sessions.Guard":                  memberNone, // in-process command risk model and cooldown tracker
 	"UIHandler.ServeHTTP":                      memberNone,
 	"UsageReport.Counters":                     memberNone,
 	"UsageReport.Preview":                      memberRead, // the report counts online nodes from the session count

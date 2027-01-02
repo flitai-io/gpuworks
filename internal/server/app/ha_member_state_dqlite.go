@@ -16,8 +16,9 @@ import (
 type memberState struct {
 	// businessHTTP admits requests to the business handler; enrollment is
 	// the member's enrollment listener and material endpoint.
-	businessHTTP *businessHandlerGate
-	enrollment   *enrollmentServer
+	businessHTTP   *businessHandlerGate
+	enrollment     *enrollmentServer
+	liveEnrollment atomic.Pointer[enrollmentServer]
 	// joinedClosed marks a member whose business is closed; legacyClosed one
 	// that also waits for a coordinated schema migration. joinedRaft is the
 	// Raft session such a member keeps while it has no store.
@@ -53,7 +54,9 @@ type memberState struct {
 	// freshly restored from backup); nil on standalone servers without
 	// enrollment and on closed multi-member runtimes (which use
 	// materialEligibility instead).
-	singleMemberTrust *singleMemberTrustClosure
+	singleMemberTrust atomic.Pointer[singleMemberTrustClosure]
+	lnsClosing        bool
+	liveLnsWG         sync.WaitGroup
 	// proofGrace keeps the installed generation through a proof that ran
 	// out with no verdict, refusing business and holding its controller
 	// stopped meanwhile (closed_business_grace.go). Each generation's
@@ -80,10 +83,19 @@ type memberState struct {
 
 type memberMaterialPointers = materials.MemberPointers
 
-func (a *App) materialPointers() memberMaterialPointers {
-	return a.materials.Pointers()
-}
-
+func (a *App) materialPointers() memberMaterialPointers { return a.materials.Pointers() }
 func (a *App) currentMaterialCompletion() *materials.Completion {
 	return a.materials.CurrentCompletion()
+}
+func (a *App) activeEnrollment() *enrollmentServer {
+	return loadOrFallback(&a.liveEnrollment, a.enrollment)
+}
+func (m *memberState) setListenersClosing(v bool) { m.lnsClosing = v }
+func (m *memberState) waitLiveListeners()         { m.liveLnsWG.Wait() }
+
+func loadOrFallback[T any](live *atomic.Pointer[T], fallback *T) *T {
+	if v := live.Load(); v != nil {
+		return v
+	}
+	return fallback
 }

@@ -9,7 +9,12 @@ import (
 
 // TransportAuthorizationEnabled reports a configured native transport owner.
 // SQL fixtures and plaintext runtimes have no policy to update.
-func (s *Store) TransportAuthorizationEnabled() bool { return s.refreshTransportAuthorization != nil }
+func (s *Store) TransportAuthorizationEnabled() bool {
+	s.clusterMu.RLock()
+	ok := s.refreshTransportAuthorization != nil
+	s.clusterMu.RUnlock()
+	return ok
+}
 
 // RefreshTransportAuthorization obtains a committed authorization snapshot for
 // the bound local member. Its transport owner applies only tightening live
@@ -18,10 +23,13 @@ func (s *Store) RefreshTransportAuthorization(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	if s.refreshTransportAuthorization == nil {
+	s.clusterMu.RLock()
+	fn := s.refreshTransportAuthorization
+	s.clusterMu.RUnlock()
+	if fn == nil {
 		return nil
 	}
-	return s.refreshTransportAuthorization(ctx)
+	return fn(ctx)
 }
 
 // SetTransportAdmissionsObserver registers a callback invoked after each
@@ -48,8 +56,11 @@ func (s *Store) ConfirmTransportAuthorization(ctx context.Context, requesterKey,
 	if err := ctx.Err(); err != nil {
 		return identity.TransportPolicy{}, err
 	}
-	if s.confirmTransportAuthorization == nil {
+	s.clusterMu.RLock()
+	fn := s.confirmTransportAuthorization
+	s.clusterMu.RUnlock()
+	if fn == nil {
 		return identity.TransportPolicy{}, errors.New("runtime transport authorization confirmation is unavailable")
 	}
-	return s.confirmTransportAuthorization(ctx, requesterKey, expectedLocalKey)
+	return fn(ctx, requesterKey, expectedLocalKey)
 }

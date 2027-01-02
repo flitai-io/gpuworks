@@ -148,6 +148,22 @@ func (t *leaderConnTracker) closeStale(newLeaderAddr string, newEpoch uint64) {
 	}
 }
 
+func (t *leaderConnTracker) closeAll() {
+	if t == nil {
+		return
+	}
+	t.mu.Lock()
+	var open []*trackedLeaderConn
+	for conn := range t.conns {
+		open = append(open, conn)
+		delete(t.conns, conn)
+	}
+	t.mu.Unlock()
+	for _, conn := range open {
+		_ = conn.Close()
+	}
+}
+
 func (t *leaderConnTracker) count() int {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -232,6 +248,87 @@ func wrapClosedOpError(op string, err error) error {
 // cached LeaderTracker) on genuine IdentityEpoch changes (ADR 0147 decisions
 // 10.2 and 10.3).
 func openTransactionSQLWithLeadership(connector driver.Connector, freshConnector func() (driver.Connector, error), admission bool, stop *StopDeadline, leadership *nodeLeadership) *sql.DB {
+	db, _ := openTransactionSQLOwned(connector, freshConnector, admission, stop, leadership, nil, nil)
+	return db
+}
+
+// swapBarrier pauses new Connect attempts during an in-process single-member
+// transport hot-swap while respecting caller ctx deadlines and StopDeadline
+// without holding any lock across network or subprocess I/O.
+type swapBarrier struct {
+	mu      sync.Mutex
+	done    chan struct{}
+	entered chan struct{}
+}
+
+func (b *swapBarrier) enter() func() {
+	if b == nil {
+		return func() {}
+	}
+	ch := make(chan struct{})
+	b.mu.Lock()
+	b.done = ch
+	prev := b.entered
+	b.entered = nil
+	b.mu.Unlock()
+	if prev != nil {
+		close(prev)
+	}
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			b.mu.Lock()
+			if b.done == ch {
+				b.done = nil
+			}
+			b.mu.Unlock()
+			close(ch)
+		})
+	}
+}
+
+// watch returns a channel closed when a transport hot-swap enters the barrier
+// (or already closed if a hot-swap is currently in progress) so an in-flight
+// Connect() attempt can abandon the dying helper immediately instead of
+// dialing the stopped loopback address until its caller deadline.
+func (b *swapBarrier) watch() <-chan struct{} {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.done != nil {
+		ch := make(chan struct{})
+		close(ch)
+		return ch
+	}
+	if b.entered == nil {
+		b.entered = make(chan struct{})
+	}
+	return b.entered
+}
+
+func (b *swapBarrier) wait(ctx context.Context, stopSig <-chan struct{}) error {
+	if b == nil {
+		return nil
+	}
+	b.mu.Lock()
+	ch := b.done
+	b.mu.Unlock()
+	if ch == nil {
+		return nil
+	}
+	select {
+	case <-ch:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-stopSig:
+		return notSent(errSearchNotBegun)
+	}
+}
+
+func openTransactionSQLOwned(connector driver.Connector, freshConnector func() (driver.Connector, error), admission bool, stop *StopDeadline, leadership *nodeLeadership, barrier *swapBarrier, swapGen *atomic.Uint64) (*sql.DB, *transactionSQLConnector) {
 	var initEpoch uint64
 	if leadership != nil {
 		initEpoch, _ = leadership.identityEpochState()
@@ -242,18 +339,33 @@ func openTransactionSQLWithLeadership(connector driver.Connector, freshConnector
 		connectorIdentityEpoch: initEpoch,
 		sharedStop:             stop,
 		leadership:             leadership,
+		swapBarrier:            barrier,
+		swapGen:                swapGen,
 	}
 	if admission {
 		owner.writer = make(chan struct{}, 1)
 	}
-	return sql.OpenDB(owner)
+	return sql.OpenDB(owner), owner
 }
 
-func (c *transactionSQLConnector) currentConnector() (driver.Connector, uint64) {
+func (c *transactionSQLConnector) replaceConnector(next driver.Connector, fresh func() (driver.Connector, error), leadership *nodeLeadership) {
+	c.connMu.Lock()
+	defer c.connMu.Unlock()
+	c.Connector = next
+	c.freshConnector = fresh
+	c.leadership = leadership
+	if leadership != nil {
+		c.connectorIdentityEpoch, _ = leadership.identityEpochState()
+	} else {
+		c.connectorIdentityEpoch = 0
+	}
+}
+
+func (c *transactionSQLConnector) currentConnector() (driver.Connector, *nodeLeadership, uint64) {
 	c.connMu.Lock()
 	defer c.connMu.Unlock()
 	if c.leadership == nil {
-		return c.Connector, 0
+		return c.Connector, nil, 0
 	}
 	idEpoch, _ := c.leadership.identityEpochState()
 	if c.freshConnector != nil && c.connectorIdentityEpoch != idEpoch {
@@ -262,7 +374,7 @@ func (c *transactionSQLConnector) currentConnector() (driver.Connector, uint64) 
 			c.connectorIdentityEpoch = idEpoch
 		}
 	}
-	return c.Connector, idEpoch
+	return c.Connector, c.leadership, idEpoch
 }
 
 func (c *transactionSQLConnector) connectWithLeadershipEdge(ctx context.Context) (driver.Conn, error) {
@@ -278,6 +390,16 @@ func (c *transactionSQLConnector) connectWithLeadershipEdge(ctx context.Context)
 		defer cancelWait()
 	}
 	stop := c.stopDeadline()
+	if err := c.swapBarrier.wait(waitCtx, stop.begunSignal()); err != nil {
+		if hasWait && callerCtx.Err() == nil && (waitCtx.Err() != nil || !time.Now().Before(deadline)) {
+			return nil, databaseBusyError("connect", time.Since(started), context.DeadlineExceeded)
+		}
+		return nil, err
+	}
+	var connGen uint64
+	if c.swapGen != nil {
+		connGen = c.swapGen.Load()
+	}
 	search, done, cut := stop.boundLeaderWait(waitCtx, true)
 	if cut() {
 		done()
@@ -296,6 +418,7 @@ func (c *transactionSQLConnector) connectWithLeadershipEdge(ctx context.Context)
 	}
 	var got answer
 	var connIdentityEpoch uint64
+	var connLeadership *nodeLeadership
 
 attemptLoop:
 	for {
@@ -316,10 +439,15 @@ attemptLoop:
 			}
 		}
 
-		seenState, edgeCh := c.leadership.stateAndWatch()
+		swapWatch := c.swapBarrier.watch()
+		if c.swapGen != nil {
+			connGen = c.swapGen.Load()
+		}
+		connector, leadership, attemptIdentityEpoch := c.currentConnector()
+		seenState, edgeCh := leadership.stateAndWatch()
 		seenEpoch := seenState.Epoch
-		connector, attemptIdentityEpoch := c.currentConnector()
 		connIdentityEpoch = attemptIdentityEpoch
+		connLeadership = leadership
 		slot := &dialedConnSlot{}
 		attemptCtx, cancelAttempt := context.WithCancel(context.WithValue(search, dialedConnSlotKey{}, slot))
 		answered := make(chan answer, 1)
@@ -346,19 +474,32 @@ attemptLoop:
 			select {
 			case got = <-answered:
 				cancelAttempt()
-				if got.err != nil && search.Err() == nil && c.leadership != nil {
-					if st := c.leadership.state(); st.Epoch != seenEpoch && st.Known {
+				if got.err != nil && search.Err() == nil && leadership != nil {
+					if st := leadership.state(); st.Epoch != seenEpoch && st.Known {
 						continue attemptLoop
 					}
 				}
 				break attemptLoop
+			case <-swapWatch:
+				abandonAttempt()
+				if err := c.swapBarrier.wait(waitCtx, stop.begunSignal()); err != nil {
+					done()
+					if hasWait && callerCtx.Err() == nil && (waitCtx.Err() != nil || !time.Now().Before(deadline)) {
+						return nil, databaseBusyError("connect", time.Since(started), context.DeadlineExceeded)
+					}
+					return nil, err
+				}
+				if c.swapGen != nil {
+					connGen = c.swapGen.Load()
+				}
+				continue attemptLoop
 			case <-edgeCh:
-				if c.leadership == nil {
+				if leadership == nil {
 					edgeCh = nil
 					continue
 				}
 				var st NodeLeader
-				st, edgeCh = c.leadership.stateAndWatch()
+				st, edgeCh = leadership.stateAndWatch()
 				if st.Known && st.Epoch != seenEpoch && search.Err() == nil {
 					// A leader edge arrived while this search was sleeping in
 					// driver backoff or dialing a stale leader (ADR 0147
@@ -416,5 +557,5 @@ attemptLoop:
 		// stop cut the search in the moment it returned.
 		stop.foundLeader()
 	}
-	return wrapTransactionSQLConnWithLeadership(conn, err, c.leadership, connIdentityEpoch, got.wire)
+	return wrapTransactionSQLConnWithSwap(conn, err, connLeadership, connIdentityEpoch, got.wire, c.swapGen, connGen)
 }

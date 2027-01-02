@@ -152,6 +152,7 @@ func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, mode 
 	st.writerGuard.opening.Store(true)
 	defer st.writerGuard.opening.Store(false)
 	bindNativeRuntimeCallbacks(st, db)
+	hasClusterIdentity := false
 	if clusterID, pin := db.TransportIdentity(); clusterID != "" {
 		current, identityErr := st.ClusterIdentity(ctx)
 		if identityErr != nil || current.ClusterID != clusterID || current.CAFingerprint != pin || current.Protocol != ClusterProtocolVersion {
@@ -159,8 +160,9 @@ func openRuntimeDatabaseMode(ctx context.Context, path string, b *bus.Bus, mode 
 			return nil, errors.Join(ErrClusterIdentityConflict, identityErr)
 		}
 		bindNativeClusterIdentity(st, db, ClusterIdentity{ClusterID: clusterID, CAFingerprint: pin, Protocol: ClusterProtocolVersion}, ctx)
-		bindSingleMemberDatabase(st, db, path+".dqlite")
+		hasClusterIdentity = true
 	}
+	bindSingleMemberDatabase(st, db, path+".dqlite", hasClusterIdentity)
 	switch mode {
 	case runtimeOpenRead:
 		return st, nil
@@ -321,19 +323,46 @@ func bindNativeRuntimeCallbacks(st *Store, db *cluster.Database) {
 }
 
 func bindNativeClusterIdentity(st *Store, db *cluster.Database, expected ClusterIdentity, ctx context.Context) {
-	st.bindTransportAuthorization(expected, db.TransportMemberKey(), db.ApplyTransportPolicySnapshot, db.TransportPolicySnapshot)
-	st.bindClusterMembership(expected, db.Members)
-	st.bindInferenceMembership(expected, db.ID, db.Address, db.TransportMemberKey())
-	bindNativeActionLeader(st, db)
-	if db.ID != 0 {
-		node := db.MembershipNode()
-		st.membershipNode = &node
-		st.NoteClusterSessionRoute(sessionRouteFromMembers(db.ID, db.Address, membersOrEmpty(ctx, db)))
-	}
+	_ = bindNativeClusterIdentityAtomic(st, db, expected, ctx, false)
 }
 
-func bindNativeActionLeader(st *Store, db *cluster.Database) {
-	st.currentClusterLeader = func(ctx context.Context) (uint64, error) {
+func bindNativeClusterIdentityAtomic(st *Store, db *cluster.Database, expected ClusterIdentity, ctx context.Context, refreshBeforeBind bool) error {
+	addr := db.CurrentAddress()
+	key := db.TransportMemberKey()
+	refresh, confirm := st.buildTransportAuthorizationClosures(expected, key, db.ApplyTransportPolicySnapshot, db.TransportPolicySnapshot)
+	if refreshBeforeBind {
+		if err := refresh(ctx); err != nil {
+			return fmt.Errorf("refresh initial transport authorization: %w", err)
+		}
+	}
+	grantKeys, grantOne, receipts := st.buildClusterMembershipClosures(expected, db.Members)
+	infFn := st.buildInferenceMembershipClosure(expected, db.ID, addr, key)
+	leaderFn := buildNativeActionLeaderClosure(db)
+	var nodePtr *cluster.MembershipNode
+	if db.ID != 0 {
+		node := db.MembershipNode()
+		nodePtr = &node
+	}
+	st.clusterMu.Lock()
+	st.refreshTransportAuthorization = refresh
+	st.confirmTransportAuthorization = confirm
+	st.grantClusterMembershipKeys = grantKeys
+	st.grantClusterMembership = grantOne
+	st.verifiedMaterialReceipts = receipts
+	st.inferenceMembership = infFn
+	st.currentClusterLeader = leaderFn
+	if nodePtr != nil {
+		st.membershipNode = nodePtr
+	}
+	st.clusterMu.Unlock()
+	if db.ID != 0 {
+		st.NoteClusterSessionRoute(sessionRouteFromMembers(db.ID, addr, membersOrEmpty(ctx, db)))
+	}
+	return nil
+}
+
+func buildNativeActionLeaderClosure(db *cluster.Database) func(context.Context) (uint64, error) {
+	return func(ctx context.Context) (uint64, error) {
 		leader, err := db.Leader(ctx)
 		if err != nil {
 			return 0, err
@@ -343,6 +372,13 @@ func bindNativeActionLeader(st *Store, db *cluster.Database) {
 		}
 		return leader.ID, nil
 	}
+}
+
+func bindNativeActionLeader(st *Store, db *cluster.Database) {
+	fn := buildNativeActionLeaderClosure(db)
+	st.clusterMu.Lock()
+	st.currentClusterLeader = fn
+	st.clusterMu.Unlock()
 }
 
 // JoinedTransportAuthorizationRefresher binds a still-running join session to

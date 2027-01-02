@@ -270,6 +270,31 @@ items:
     catalog: false
     artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:83119e953fed05f1961eee0e13a247d3f3e877121b19faedc267ce3864dabb6a
     platforms: [linux/arm64]
+  # SkyCUA (Accio-org/SkyCUA, Apache-2.0): dual-speed real-time computer-use
+  # agent runtime with its pinned vllm-0.36.0rc1.dev802 wheel and
+  # flash-linear-attention 0.6.2 on nvidia/cuda:13.0.3-devel-ubuntu24.04
+  # (build/skycua-runner). Dedicated to SkyCUA bundles, so it stays out of the
+  # system catalog and is referenced directly by accio-lab/skycua-27b.
+  - id: cuda13.0-skycua0.1.0
+    revision: r1
+    backend: cuda
+    builder: prebuilt
+    catalog: false
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:1e37b740224cbae179c78a8722fd0fbc279e620dd460b07f36216467ffb40960
+    platforms: [linux/amd64]
+  # SkyCUA (Accio-org/SkyCUA, Apache-2.0) on T-Head PPU (HGGC 13.0): thin
+  # pure-Python overlay (~41 MiB added) on hggc13.0-vllm0.34.0-r2 adding
+  # transformers 5.27.1, flash-linear-attention 0.6.2, skycua, and PPU-native
+  # PLA FlashQLA / BF16 addmm LoRA / split LoRA weight merge / fused CUDA
+  # RMSNorm optimizations (build/skycua-runner/Dockerfile.ppu).
+  - id: hggc13.0-skycua0.1.0
+    revision: r1
+    backend: hggc
+    builder: prebuilt
+    catalog: false
+    registry_sources: []
+    artifact: swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner@sha256:8e171f6580498dea92bcbb2ad28b4503bc29e20af144ac02dac9060bcb77e248
+    platforms: [linux/amd64]
   # qwen4_fast (chenwainuo/qwen4_fast, Apache-2.0): the official v0.4.0 linux
   # release binaries on the CUDA 12.8 runtime they are built against, with the
   # project's OpenAI-compatible server (build/qwen4fast-runner). Single-card
@@ -2320,6 +2345,24 @@ items:
       上游 b13xxx 起（ggml-org/llama.cpp PR #35028，2026-12-17 合入）支持 NemoChonk（Mistral 5
       Nano 95B-A7B Preview，GDP 线性注意力 + DSA 稀疏 MQA）及其视觉投影器；Mistral 5 Nano 的 Mac
       模板用这档。构建：build/host-envs/build.sh llama.cpp b13584 r1。
+
+  - id: metal15.0-llama-omni2026.12.30
+    revision: r4
+    backend: metal
+    engine: callable
+    builder: host-env
+    catalog: false
+    platforms: [darwin/arm64]
+    args:
+      ENGINE_VERSION: "2026.12.30"
+      FRAMEWORK_VERSION: "15.0"
+    note: >-
+      Apple silicon（M1–M5，macOS 15+）的 MiniCPM-o 5.5 专用全双工多模态运行时（目录引擎 callable）：
+      OpenBMB/llama.cpp-omni（de250a94fb，含 Metal 3/4 内嵌着色器、SwiGLU 融合路由与 @loader_path
+      相对动态库）配零依赖原生 Go 双模桥接 /bin/gpuworks-llama-omni（/health、/v1/models、/v1/info、
+      /v1/chat/completions 多模态对话与 tools/tool_calls、全双工 /v1/realtime 同时支持 OpenAI Realtime
+      与 MiniCPM-o 原生 semantic-v5 / fc_duplex 协议，可直接对接 CPM-o-Desktop、LivePilot 与 MiniCPM-o-Demo）。
+      仅供 MiniCPM-o 5.5 推理模板直接引用，不进系统镜像目录（catalog: false）。构建：build/host-envs/build.sh llama-omni 2026.12.30 r4。
 
   - id: metal26.4-splash1.9.1
     revision: r1

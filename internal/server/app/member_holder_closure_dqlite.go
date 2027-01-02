@@ -39,8 +39,8 @@ func (r *memberRuntime) managementClosure() *messages.Refusal {
 	if r == nil {
 		return nil
 	}
-	if r.clusterGeneration != nil {
-		if err := r.clusterGeneration.Err(); err != nil {
+	if gen := r.activeClusterGeneration(); gen != nil {
+		if err := gen.Err(); err != nil {
 			var product *messages.ProductError
 			if errorsAsProduct(err, &product) {
 				return messages.Persistent(product.Code(), product.Params(), product.Error())
@@ -92,7 +92,7 @@ func (r *memberRuntime) materialHolderClosure() materials.HolderClosure {
 	if r == nil {
 		return materials.HolderClosure{}
 	}
-	if r.clusterGeneration != nil && r.clusterGeneration.Err() != nil {
+	if gen := r.activeClusterGeneration(); gen != nil && gen.Err() != nil {
 		return materials.HolderClosure{Code: messages.ErrorClusterDataSuperseded}
 	}
 	if r.eligibility != nil {

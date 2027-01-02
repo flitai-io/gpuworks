@@ -37,7 +37,7 @@ To specify another installation directory, append `--dir /path/to/installation` 
 | | [`uninstall`](#gpuworks-uninstall) | Uninstall the control plane, optionally removing configuration and data | Operators, during migration or decommissioning |
 | | [`expose`](#gpuworks-expose) | Publish a public endpoint for the console | Operators, when the control plane is behind NAT |
 | | [`migrate`](#gpuworks-migrate) | Run migrations and seed the built-in catalog in the specified SQLite database, then exit | Operators/developers, for offline checks or database premigration |
-| | [`reset-password`](#gpuworks-reset-password) | Reset the administrator account password | Operators, when the password is forgotten |
+| | [`reset-password`](#gpuworks-reset-password) | Reset a user's password and clear their two-factor methods and recovery codes | Operators, when a password or authenticator is lost |
 | | [`plugin`](#gpuworks-plugin) | Verify, install, list, enable, disable and uninstall plugin packages, show pushed state, import trust and package indexes, check compatibility before a downgrade, correct the plugin clock and release restriction tables offline | Operators; works with the server stopped; enable, disable, uninstall, clock reset and pstate clear require it |
 | | `version` | Print the version | Anyone |
 | | `edition` | Print the build edition (`community` for the community build); the `version` output does not include it | Anyone; to confirm which build is installed when troubleshooting |
@@ -302,12 +302,14 @@ Take a consistent hot snapshot of a SQLite data directory without stopping the r
 | `--data DIR` | None (required) | Source SQLite data directory containing `gpuworks.db` and `master.key` (leading `~` expands to home directory) |
 | `--out DIR` | None (required) | Destination directory; must not exist and must lie outside `--data` (leading `~` expands to home directory) |
 | `--skip-auxiliary` | `false` | Skip companion SQLite databases (`stats.db`, `ux.db`, `logs.db`, `metrics.db`); useful when `logs.db` or `metrics.db` is large so a long read snapshot does not delay WAL checkpoints |
+| `--include-assets` | `false` | Also export non-SQLite control-plane assets (`ssh-hostkeys.json`, `model-logos/`, `benchmark-artifacts/`, `batch-files/`) symlink-safely under `<out>/assets/` with `<out>/assets-manifest.json` |
 | `--json` | `false` | Print the snapshot path, byte size, SHA-256 digests, and elapsed time as JSON |
 
 Key behavior:
 
 - Supports SQLite main databases only; refuses data directories that contain `gpuworks.db.dqlite`.
 - The source server stays running throughout; any failure or interruption cleans up the staging directory without leaving a partial snapshot at `--out`.
+- For zero-stop Blue/Green migration, operators can place the source control plane in maintenance write-freeze (`PUT /api/v1/maintenance/write-freeze`, keeping `/v1/*` inference and connected agents live), boot the target control plane with standby fencing (`GET /api/v1/cluster/standby`; `/api/v1/readyz` and agent connections answer `503 CLUSTER_STANDBY_FENCED` with `X-Gpuworks-Refusal: standby_fenced`), and lift fencing live without a restart via `POST /api/v1/cluster/standby/activate`.
 
 ## gpuworks reset-password
 
@@ -322,7 +324,7 @@ Reset a user's password by modifying the database directly, without going throug
 
 - Without `--data`, the data directory is, in order: `data_dir` from the `server.yaml` next to the binary, `data_dir` from the default installation (`/opt/gpuworks/server/server.yaml`; `~/gpuworks/server/server.yaml` on macOS), then `./data`. The installation's database is therefore found regardless of the current working directory.
 - The database file must already exist: if it does not, the command reports the path it used and where that path came from, then exits without creating an empty database.
-- It also removes all of the user's [two-factor](api.md#两步验证) methods (the way back in after losing an authenticator); the user then signs in with the new password alone and enrolls again if needed.
+- It also removes all of the user's [two-factor](api.md#两步验证) methods, one-time recovery codes, and pending sign-in tickets (the way back in after losing an authenticator and recovery codes); the user then signs in with the new password (and is guided through TOTP enrollment on sign-in if mandatory privileged MFA is active).
 - When the user is an administrator, the command also restores its local administrator floor (`users.local_admin`, see [Installable extensions](../dev/extensions.md#本地管理员兜底)), so it can sign in and manage plugins even with every plugin down; another user's flag is left as it was.
 - On success, if the `initial-credentials` beside the database records this user, the command tries to delete it, since its password no longer works; a failure only prints a warning and does not affect the reset.
 - On a SQLite main database, run as the operator; `sudo` is not required. If database permissions are insufficient, the operation fails with the database's own permission error. For a replicated database see [Maintenance commands on a replicated database](#副本库上的维护命令): stop the server, and run with `sudo` or as the service account.
@@ -765,7 +767,7 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: e48f15361d91f7b2f52f08c0c47cc942c26fcef3931465b0068745f4003f3da5 ## Example: Restart the Control Plane -->
 
-<!-- translation-source-sha256: 2d4451b1950a507532434a8616c3874860aed563b8018f00e6e77a154906ad02 ## Command Overview -->
+<!-- translation-source-sha256: 7944da214990682904d8f7c05376cbbd24b86c0a53924deff08a0306654e912b ## Command Overview -->
 
 <!-- translation-source-sha256: a777464dcaa5ab2e801882ba260ce009faaad87d7306889e1f961d3171182231 ## gpuworks serve -->
 
@@ -785,9 +787,9 @@ Maintain each model's `model_config` in the inference catalog package (the subse
 
 <!-- translation-source-sha256: 589eccaf7a61583a09397b2ebd09e5e221fa58f395f87ca928264511bec22a78 ## gpuworks migrate -->
 
-<!-- translation-source-sha256: 194a400a92da9de09168755ef2215e5cd32755f6e3c1625be51d4bc360166c63 ## gpuworks snapshot-sqlite -->
+<!-- translation-source-sha256: 5e9c396fad9df3efd6d3d69935a1682816318612c2f76398ab17dae481e7cfc5 ## gpuworks snapshot-sqlite -->
 
-<!-- translation-source-sha256: 5c69344d93c43707d42a46ca45c3fe05cdad010c7a4dd439604c40a489990018 ## gpuworks reset-password -->
+<!-- translation-source-sha256: d04a4f676044139a78f0470cf78898cd46a9dbed4b02689ad4670bb677a955dd ## gpuworks reset-password -->
 
 <!-- translation-source-sha256: 807ea698f63ce244c7e347ac5e48c14578464e1c18a0fd24dc4bbdcdfa054eb4 ## gpuworks admin-session -->
 

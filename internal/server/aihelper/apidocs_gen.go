@@ -79,6 +79,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/branding/options": "品牌外观的可选项：数组 `theme_colors`（主题色）和 `theme_modes`（默认外观），第一项为默认值。外观选项依次为 `light`（浅色）、`dark`（深色）、`system`（跟随系统）",
 
+	"/api/v1/cluster/standby": "读取控制面待机围栏状态（`fenced`、`reason`、`updated_at`、`updated_by`）；蓝绿影子集群启动待机围栏时 `fenced=true`",
+
 	"/api/v1/community/copies": "返回 `items, total`。每个只读副本提供 `copy_id, revision`、原档位名、发布者和当前发布版本。`template_id, local_spec_name` 对应当前版本的本地目录父记录和受管档位",
 
 	"/api/v1/community/plans": "检索已核验的本地索引，关联当前副本。离线配置返回 403 `COMMUNITY_OFFLINE`",
@@ -229,6 +231,8 @@ var routeDocs = map[string]string{
 
 	"/api/v1/logs/search": "日志检索/tail（`q`、`instance`（完整的实例 UUID 按相等匹配，更短的按前缀匹配、不分大小写）、`instances`（逗号分隔 uuid 精确匹配集合，最多 64 个，与 `instance` 互斥）、`node`、`level`、`source`、`from`/`to`、`cursor`、`cursor_ts`/`cursor_id`、`limit`、`with_total`；按每行日志自带的时间倒序分页，同一毫秒内按行号倒序：断线后补发的行排在它自己的时间处，时钟不准的节点按它记下的时间排；带 `q` 的全文检索例外，同一天（UTC）内按 server 收到的先后倒序；未指定时间边界表示该方向不限制，均未指定时查询所有尚未清理的日志；列表与总数使用同一范围，页面默认显式传最近 24h）。返回 `{\"items\": [{\"id\", \"instance\", \"node\", \"level\", \"source\", \"time_ms\", \"line\", \"member\"}], \"total\", \"total_capped\", \"truncated\", \"cursor\", \"partial\", \"unavailable_members\"}`（`items` 之外按需出现）。下一页传上一页的 `cursor`，没有 `cursor` 表示没有下一页；`cursor_ts`/`cursor_id` 从某一行的时间与行号起读（按这一页的顺序读它之后的行），`cursor` 优先，不是某一页给出的 `cursor` 回 400 `LOGS_CURSOR_INVALID`。控制面集群上每个成员只保存自己接收的日志（ADR 0120 决策 4.2）：检索经成员通道问每个成员，按时间合并，`member` 是保存这一行的成员（以数据库地址命名；`id` 是这一行在该成员上的行号，单机上没有 `member`）；`cursor` 记着每个成员各自读到的位置，一页可能少于 `limit` 行而仍有下一页；有成员没有应答时这一页带 `partial: true` 与 `unavailable_members`，它的位置原样留在 `cursor` 里，恢复后下一页从那里接上；`total` 是应答成员的总和；成员的单次应答受成员通道 64 KiB 的限制，超长的一行截到开头 8 KiB 并以 `…` 结尾",
 
+	"/api/v1/maintenance/write-freeze": "读取控制面维护只读冻结状态（`frozen`、`reason`、`updated_at`、`updated_by`）",
+
 	"/api/v1/mcp/status": "MCP 服务状态：`{enabled, path, protocol_version, tools}`，`tools` 是调用者能拿到的工具",
 
 	"/api/v1/metrics/plugins": "已安装插件的 `gpuworks_plugin_*` 指标，Prometheus 文本格式（`text/plain; version=0.0.4`），供外部 Prometheus 抓取，不写入内置时序库或历史指标目录；指标见[扩展点](../dev/extensions.md#健康横幅诊断检查与指标)",
@@ -361,7 +365,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/scheduling/yield-policies": "出让策略字典：四个策略按等级从高到低，每个带 `defaults` 与可能适用的参数 `applies`，加只在另一个参数取某些值时才适用的条件 `applies_when`，各数值参数的范围 `bounds`（`at_most` 为不得超过的另一个参数）、`sleep_levels`、`unfinished`，客户端据此编辑，不另存默认值；见[出让策略](#出让策略)",
 
-	"/api/v1/security/settings": "安全开关与 `server.yaml` 机器级上限：`playground_preview_network`、`inference_open_access`、`container_host_access`（受 `allow_container_host_access` 约束，默认 `false`）、`step_up_mode`（高危操作二次确认策略：`off`/`password`/`totp`/`password_and_totp`，默认 `off`），另只读返回 `allow_container_host_access`、`webterm_max_mode`、`console_upgrade`；设置读取失败时接口返回 500 `SECURITY_SETTINGS_UNAVAILABLE`，不返回伪造的默认值",
+	"/api/v1/security/settings": "安全开关与 `server.yaml` 机器级上限：`playground_preview_network`、`inference_open_access`、`container_host_access`（受 `allow_container_host_access` 约束，默认 `false`）、`require_mfa_for_privileged`（高敏感权限账号强制启用两步验证，默认 `false`，覆盖 `nodes.terminal` 与 `nodes.access`）、`step_up_mode`（高危操作二次确认策略：`off`/`password`/`totp`/`password_and_totp`，默认 `off`）、`webterm_guard_mode`（Web 终端命令风控：`enforce`/`observe`/`off`，默认 `enforce`）、`webterm_guard_auth_mode`（风控挂起命令时的验证方式：`auto`/`password`/`totp`/`password_and_totp`，默认 `auto`），另只读返回 `allow_container_host_access`、`webterm_max_mode`、`console_upgrade`；设置读取失败时接口返回 500 `SECURITY_SETTINGS_UNAVAILABLE`，不返回伪造的默认值",
 
 	"/api/v1/server/listen": "server 的监听地址：已保存的 `console`/`agent`/`gateway` 地址、当前实际打开的 `running` 套接字、`restart_pending`（保存的地址要重启才生效）、`config_path`，以及 `editable`/`overridden`（未用 server.yaml 启动或被 `--addr` 覆盖时不可编辑）",
 

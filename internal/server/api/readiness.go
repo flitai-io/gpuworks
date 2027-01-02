@@ -15,6 +15,10 @@ var errBusinessNotReady = errors.New("business service is not ready")
 // ready is anonymous but remains inside the App's ordinary business gates.
 // A fixed response exposes no settings, identities, counts, or storage errors.
 func (a *apiHandlers) ready(w http.ResponseWriter, r *http.Request) {
+	if a.standbyFenced() {
+		writeStandbyFenced(w)
+		return
+	}
 	WriteReadiness(w, a.d.Store != nil && a.d.AuthSigner != nil && a.d.Store.CheckBusinessReads(r.Context()) == nil)
 }
 

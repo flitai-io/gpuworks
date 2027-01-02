@@ -191,7 +191,8 @@ func TestOwnAccountWritesRecordTheirEvents(t *testing.T) {
 		}{
 			{auth.AuditNoticesRead, func(a Audit) error { return in.MarkNoticesRead(a, u.ID, []string{"cve-1"}, at) }},
 			{auth.AuditMFAEnrollConfirm, func(a Audit) error {
-				return in.EnableTOTP(a, u.ID, e.Token, totpCodeAt(t, e.Secret, at), at)
+				_, err := in.EnableTOTP(a, u.ID, e.Token, totpCodeAt(t, e.Secret, at), at)
+				return err
 			}},
 			{auth.AuditPasswordAccepted, func(a Audit) error { _, _, _, err := in.BeginMFAChallenge(a, u, at); return err }},
 			{auth.AuditMFARemove, func(a Audit) error {

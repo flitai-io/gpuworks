@@ -82,19 +82,32 @@ func readClosedClusterFactsDB(ctx context.Context, db *gorm.DB, expected Cluster
 // instead of holding the HTTP request until the whole grant budget expires.
 var clusterMembershipObserveTimeout = 1500 * time.Millisecond
 
+func (s *Store) buildClusterMembershipClosures(bound ClusterIdentity, live func(context.Context) ([]cluster.Member, error)) (
+	grantKeys func(context.Context, ClusterIdentity, []string) (uint64, ClusterMembershipGrant, error),
+	grantOne func(context.Context, ClusterIdentity, string) (uint64, ClusterMembershipGrant, error),
+	receipts func(context.Context, ClusterIdentity, string, ClusterTransportMember, []MaterialRemoteReceipt) (ClusterMembershipGrant, error),
+) {
+	grantKeys = func(ctx context.Context, expected ClusterIdentity, keys []string) (uint64, ClusterMembershipGrant, error) {
+		return s.observeAndGrantClusterMembership(ctx, bound, live, expected, keys)
+	}
+	grantOne = func(ctx context.Context, expected ClusterIdentity, key string) (uint64, ClusterMembershipGrant, error) {
+		return grantKeys(ctx, expected, []string{key})
+	}
+	receipts = func(ctx context.Context, expected ClusterIdentity, key string, peer ClusterTransportMember, rows []MaterialRemoteReceipt) (ClusterMembershipGrant, error) {
+		return s.observeAndRecordVerifiedMaterialReceipts(ctx, bound, live, expected, key, peer, rows)
+	}
+	return grantKeys, grantOne, receipts
+}
+
 // Only native construction binds the actual transport authority and live Raft
 // accessor. Callers cannot substitute YAML caches or request-supplied topology.
 func (s *Store) bindClusterMembership(bound ClusterIdentity, live func(context.Context) ([]cluster.Member, error)) {
-	grant := func(ctx context.Context, expected ClusterIdentity, keys []string) (uint64, ClusterMembershipGrant, error) {
-		return s.observeAndGrantClusterMembership(ctx, bound, live, expected, keys)
-	}
-	s.grantClusterMembershipKeys = grant
-	s.grantClusterMembership = func(ctx context.Context, expected ClusterIdentity, key string) (uint64, ClusterMembershipGrant, error) {
-		return grant(ctx, expected, []string{key})
-	}
-	s.verifiedMaterialReceipts = func(ctx context.Context, expected ClusterIdentity, key string, peer ClusterTransportMember, rows []MaterialRemoteReceipt) (ClusterMembershipGrant, error) {
-		return s.observeAndRecordVerifiedMaterialReceipts(ctx, bound, live, expected, key, peer, rows)
-	}
+	grantKeys, grantOne, receipts := s.buildClusterMembershipClosures(bound, live)
+	s.clusterMu.Lock()
+	s.grantClusterMembershipKeys = grantKeys
+	s.grantClusterMembership = grantOne
+	s.verifiedMaterialReceipts = receipts
+	s.clusterMu.Unlock()
 }
 
 // observeAndGrantClusterMembership increments every named admission between
@@ -350,13 +363,14 @@ func (s *Store) grantTransportAdmissionsThroughInterruption(ctx context.Context,
 	}
 }
 
-// Only native construction binds this callback. Public callers cannot replace
-// the authority or member key with a request-supplied identity.
-func (s *Store) bindTransportAuthorization(expected ClusterIdentity, key string, apply func(identity.TransportPolicy) (identity.TransportPolicy, error), active func() (identity.TransportPolicy, error)) {
+func (s *Store) buildTransportAuthorizationClosures(expected ClusterIdentity, key string, apply func(identity.TransportPolicy) (identity.TransportPolicy, error), active func() (identity.TransportPolicy, error)) (
+	refresh func(context.Context) error,
+	confirm func(context.Context, string, string) (identity.TransportPolicy, error),
+) {
 	if s.writerGuard != nil && validClusterDigest(key, 32) {
 		s.writerGuard.key.Store(&key)
 	}
-	s.refreshTransportAuthorization = func(ctx context.Context) error {
+	refresh = func(ctx context.Context) error {
 		revision, admissions, err := s.grantTransportAdmissionsThroughInterruption(ctx, expected, key)
 		if err != nil {
 			return err
@@ -374,7 +388,7 @@ func (s *Store) bindTransportAuthorization(expected ClusterIdentity, key string,
 		}
 		return nil
 	}
-	s.confirmTransportAuthorization = func(ctx context.Context, requesterKey, expectedLocalKey string) (identity.TransportPolicy, error) {
+	confirm = func(ctx context.Context, requesterKey, expectedLocalKey string) (identity.TransportPolicy, error) {
 		if active == nil || !validClusterDigest(key, 32) || expectedLocalKey != key {
 			return identity.TransportPolicy{}, errors.New("runtime transport identity does not match the requested member")
 		}
@@ -410,7 +424,17 @@ func (s *Store) bindTransportAuthorization(expected ClusterIdentity, key string,
 		applied.RevokedKeys = slices.Clone(applied.RevokedKeys)
 		return applied, nil
 	}
+	return refresh, confirm
+}
 
+// Only native construction binds this callback. Public callers cannot replace
+// the authority or member key with a request-supplied identity.
+func (s *Store) bindTransportAuthorization(expected ClusterIdentity, key string, apply func(identity.TransportPolicy) (identity.TransportPolicy, error), active func() (identity.TransportPolicy, error)) {
+	refresh, confirm := s.buildTransportAuthorizationClosures(expected, key, apply, active)
+	s.clusterMu.Lock()
+	s.refreshTransportAuthorization = refresh
+	s.confirmTransportAuthorization = confirm
+	s.clusterMu.Unlock()
 }
 
 func transportAuthorizationSnapshot(expected ClusterIdentity, revision uint64, admissions []ClusterAdmission) identity.TransportPolicy {

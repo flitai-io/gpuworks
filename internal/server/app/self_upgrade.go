@@ -78,7 +78,7 @@ func (s *serverSettings) SelfUpgradeBlocker() string {
 	// A member is upgraded with the cluster's ordered upgrade, never by
 	// itself; an automatic check on a cluster only reports (ADR 0120
 	// decision 6.2).
-	if s.clusterMember {
+	if s.isMember() {
 		return "cluster_member"
 	}
 	_, blocker := s.installLayout()

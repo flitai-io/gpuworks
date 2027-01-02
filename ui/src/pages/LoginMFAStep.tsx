@@ -18,6 +18,7 @@ import { responseCode, throttledText } from "./loginErrors";
  * The password is not kept.
  */
 export interface MFAChallenge {
+  nextStep: "mfa" | "mfa_enroll";
   ticket: string;
   methods: string[];
   username: string;
@@ -86,21 +87,38 @@ export default function LoginMFAStep({ challenge, tenant, onLogin, onBack, onExp
     }
   }
 
+  const isRecovery = method === "recovery_code";
+
   return (
     <form ref={formRef} noValidate onSubmit={formSubmit(form, () => formRef.current, submit)} className="flex flex-col gap-4">
-      <p className="text-body text-fg-default">{t("mfa.signIn.description", { username: challenge.username })}</p>
+      <p className="text-body text-fg-default">
+        {t(isRecovery ? "mfa.signIn.recoveryDescription" : "mfa.signIn.description", { username: challenge.username })}
+      </p>
       {challenge.methods.length > 1 && (
         <div className="flex flex-col gap-1.5">
           <span id="login-mfa-method" className="text-body font-medium text-fg-default">{t("mfa.signIn.method")}</span>
-          <RadioGroup aria-labelledby="login-mfa-method" value={method} onValueChange={setMethod} className="w-auto flex-row flex-wrap">
+          <RadioGroup
+            aria-labelledby="login-mfa-method"
+            value={method}
+            onValueChange={(next) => { setMethod(next); setError(""); form.reset({ code: "" }); form.setFocus("code"); }}
+            className="w-auto flex-row flex-wrap"
+          >
             {challenge.methods.map((m, index) => <RadioItem key={m} index={index} value={m} label={methodName(m)} />)}
           </RadioGroup>
         </div>
       )}
-      <FormField control={form.control} name="code" required label={t("mfa.code")}>
+      <FormField control={form.control} name="code" required label={t(isRecovery ? "mfa.recovery.codeLabel" : "mfa.code")}>
         {(binding) => (
-          <Input {...binding} size="lg" inputMode="numeric" autoComplete="one-time-code" spellCheck={false} disabled={loading}
-            onChange={(event) => { binding.onChange(event); setError(""); }} />
+          <Input
+            {...binding}
+            size="lg"
+            inputMode={isRecovery ? "text" : "numeric"}
+            autoComplete={isRecovery ? "off" : "one-time-code"}
+            placeholder={isRecovery ? t("mfa.recovery.codePlaceholder") : undefined}
+            spellCheck={false}
+            disabled={loading}
+            onChange={(event) => { binding.onChange(event); setError(""); }}
+          />
         )}
       </FormField>
       {error && <Notice tone="danger" role="alert" title={error} />}

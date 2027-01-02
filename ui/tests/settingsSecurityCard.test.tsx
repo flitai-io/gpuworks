@@ -20,7 +20,7 @@ const s = locale.settings.security as Record<string, string>;
 
 type Settings = import("../src/api.ts").SecuritySettings;
 const original = { securitySettings: apiModule.api.securitySettings, updateSecuritySettings: apiModule.api.updateSecuritySettings, me: apiModule.api.me };
-const off = { playground_preview_network: false, inference_open_access: false, container_host_access: false };
+const off = { playground_preview_network: false, inference_open_access: false, container_host_access: false, require_mfa_for_privileged: false };
 
 // The GET returns the whole policy and the partial PATCH returns the policy as
 // it now stands, so the stub keeps the server state between saves.
@@ -48,11 +48,12 @@ function renderCard() {
 const toggle = () => screen.getByRole("switch", { name: s.previewNetwork });
 const openAccessToggle = () => screen.getByRole("switch", { name: s.inferenceOpenAccess });
 const hostAccessToggle = () => screen.getByRole("switch", { name: s.containerHostAccess });
+const requireMFAToggle = () => screen.getByRole("switch", { name: s.requireMFAForPrivileged });
 // The switches are the console's own (components/ui/switch): each marks busy on
 // its row and disabled with data-disabled.
 const busy = (el: HTMLElement) => el.closest('[data-slot="switch"]')?.getAttribute("aria-busy") === "true";
 const disabled = (el: HTMLElement) => el.hasAttribute("data-disabled");
-const allToggles = () => [toggle(), openAccessToggle(), hostAccessToggle()];
+const allToggles = () => [toggle(), openAccessToggle(), hostAccessToggle(), requireMFAToggle()];
 const saveButton = () => screen.getByRole("button", { name: locale.settings.common.save });
 
 const savedToasts = () => screen.queryAllByText(s.saved).length;
@@ -80,12 +81,14 @@ test("the switches are off and busy until the policy loads, then show it", async
     assert.ok(busy(el) && disabled(el), "every switch is busy and disabled while the request is in flight");
   }
   assert.equal((saveButton() as HTMLButtonElement).disabled, true, "nothing to save before the policy is known");
-  resolve({ playground_preview_network: true, inference_open_access: true, container_host_access: true });
+  resolve({ playground_preview_network: true, inference_open_access: true, container_host_access: true, require_mfa_for_privileged: true });
   await waitFor(() => assert.equal(toggle().getAttribute("aria-checked"), "true"));
   await waitFor(() => assert.equal(openAccessToggle().getAttribute("aria-checked"), "true"));
+  await waitFor(() => assert.equal(requireMFAToggle().getAttribute("aria-checked"), "true"));
   for (const el of allToggles()) assert.ok(!busy(el) && !disabled(el));
   assert.ok(screen.getByText(s.previewNetworkRisk));
   assert.ok(screen.getByText(s.inferenceOpenAccessRisk));
+  assert.ok(screen.getByText(s.requireMFAForPrivilegedRisk));
   await waitFor(() => assert.equal(hostAccessToggle().getAttribute("aria-checked"), "true"));
   assert.ok(!busy(hostAccessToggle()) && !disabled(hostAccessToggle()));
   assert.ok(screen.getByText(s.containerHostAccessRisk));
@@ -97,8 +100,16 @@ test("each switch states its risk on the page and keeps the limits behind its he
   const user = renderCard();
   await waitFor(() => assert.ok(!disabled(toggle())));
   const marks = screen.getAllByRole("button", { name: locale.common.helpTip.label });
-  assert.equal(marks.length, 4);
-  for (const [i, help] of [s.previewNetworkHelp, s.inferenceOpenAccessHelp, s.containerHostAccessHelp, s.stepUpHelp].entries()) {
+  assert.equal(marks.length, 7);
+  for (const [i, help] of [
+    s.previewNetworkHelp,
+    s.inferenceOpenAccessHelp,
+    s.containerHostAccessHelp,
+    s.requireMFAForPrivilegedHelp,
+    s.stepUpHelp,
+    s.webTermGuardModeHelp,
+    s.webTermGuardAuthHelp,
+  ].entries()) {
     assert.equal(Boolean(screen.queryByText(help)), false);
     await user.hover(marks[i]);
     await waitFor(() => assert.ok(screen.getAllByRole("tooltip").some((tip) => tip.textContent === help)));
@@ -298,4 +309,31 @@ test("changing step_up_mode patches only step_up_mode", async () => {
   assert.equal(api.updates.length, 0);
   await saveAndExpectNewSavedToast(user);
   await waitFor(() => assert.deepEqual(api.updates, [{ step_up_mode: "password" }]));
+});
+
+test("turning mandatory privileged MFA on patches only require_mfa_for_privileged", async () => {
+  const api = stub({ load: async () => ({ ...off }) });
+  const user = renderCard();
+  await waitFor(() => assert.ok(!disabled(requireMFAToggle())));
+  await user.click(requireMFAToggle());
+  assert.equal(requireMFAToggle().getAttribute("aria-checked"), "true");
+  assert.equal(api.updates.length, 0);
+  await saveAndExpectNewSavedToast(user);
+  await waitFor(() => assert.deepEqual(api.updates, [{ require_mfa_for_privileged: true }]));
+});
+
+test("disabling mandatory privileged MFA patches false and a 403 STEP_UP_MFA_NOT_ENROLLED keeps the toggle pending", async () => {
+  const api = stub({ load: async () => ({ ...off, require_mfa_for_privileged: true }) });
+  const user = renderCard();
+  await waitFor(() => assert.equal(requireMFAToggle().getAttribute("aria-checked"), "true"));
+  await user.click(requireMFAToggle());
+  await saveAndExpectNewSavedToast(user);
+  await waitFor(() => assert.deepEqual(api.updates, [{ require_mfa_for_privileged: false }]));
+
+  api.failSaveWith(new APIError("STEP_UP_MFA_NOT_ENROLLED", undefined, "enroll TOTP first", 403));
+  await user.click(requireMFAToggle());
+  await user.click(saveButton());
+  assert.ok(await screen.findByText(/Failed to save/));
+  assert.equal(requireMFAToggle().getAttribute("aria-checked"), "true");
+  assert.equal((saveButton() as HTMLButtonElement).disabled, false);
 });

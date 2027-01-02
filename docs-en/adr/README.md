@@ -1194,6 +1194,14 @@ PD roles scale by count (`PUT /api/v1/deployments/{id}/pd/scale` with `from`/`to
 
 **Status** Accepted, being implemented
 
+## ADR 0160
+
+Extends two-factor sign-in with one-time recovery codes (`MethodRecoveryCode`, 10 50-bit Crockford Base32 codes stored as domain-separated SHA-256 hashes in `mfa_recovery_codes`, atomic single-use redemption, TOTP-gated regeneration, and cascade deletion) and mandatory privileged MFA (`require_mfa_for_privileged` evaluated via `nodes.terminal`/`nodes.access`, sign-in forced enrollment via `mfa_challenges.purpose="enroll"` and `next_step:"mfa_enroll"`, unbind guard `MFA_REQUIRED_BY_POLICY`, anti-lockout and step-up loosening guards, and core `mfa` marker version 2), while clarifying `reset-password` out-of-band recovery and the boundary with ADR 0136 tenant sign-in
+
+[Decision record](0160-mfa-recovery-codes-and-mandatory-enrollment.md) · 2026-12-31
+
+**Status** Accepted
+
 ## ADR 0173
 
 Compute containers are a native platform feature; SSH goes through one gateway; container ports are dialed inside the network namespace
@@ -1513,6 +1521,8 @@ Note: 0012–0014 originally collided with 0004, 0004, and 0006, respectively, a
 <!-- translation-source-sha256: a131ae32ccdaa65253ed1cda31e648f793329f4278629ff8b6a55c729375ce31 ## ADR 0158 -->
 
 <!-- translation-source-sha256: aca0f77d2442e582c7b51916aaf02787cb11508e205803b6bbe4781e7fc3c14b ## ADR 0159 -->
+
+<!-- translation-source-sha256: 8907912a0e6d4eebccfff0d157b4318f59fba466b0ee2b0f6036925dcaf1ee38 ## ADR 0160 -->
 
 <!-- translation-source-sha256: 3418c25753c82600379f653f96e3ff689f9fe48f5d026d7b11ceec29baee4ea2 ## ADR 0173 -->
 

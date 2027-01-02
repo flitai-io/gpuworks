@@ -146,21 +146,22 @@ func prepareEnrollmentServerWithClosure(bundle *enrollmentBundle, st *store.Stor
 
 // EnrollmentAddr is empty until enrollment has been explicitly initialized.
 func (a *App) EnrollmentAddr() string {
-	if a.enrollment == nil {
-		return ""
+	if enr := a.activeEnrollment(); enr != nil {
+		return enr.Addr()
 	}
-	return a.enrollment.Addr()
+	return ""
 }
 
 func (a *App) stopEnrollment() {
-	if a.enrollment == nil {
+	enr := a.activeEnrollment()
+	if enr == nil {
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), enrollmentShutdownTimeout)
 	defer cancel()
-	if err := a.enrollment.Close(ctx); err != nil {
+	if err := enr.Close(ctx); err != nil {
 		a.log.Warn("enrollment HTTPS forced shutdown", "err", err)
 	}
-	_ = a.enrollment.Wait()
-	a.releaseMaterialDigests(a.enrollment)
+	_ = enr.Wait()
+	a.releaseMaterialDigests(enr)
 }

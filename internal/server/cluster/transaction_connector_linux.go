@@ -57,6 +57,11 @@ type transactionSQLConnector struct {
 	freshConnector         func() (driver.Connector, error)
 	connectorIdentityEpoch uint64
 	leadership             *nodeLeadership
+	// swapBarrier, when set, pauses new Connect calls while an in-process single-
+	// member transport hot-swap replaces the underlying dqlite helper, respecting
+	// caller context cancellation and StopDeadline without holding a lock across I/O.
+	swapBarrier *swapBarrier
+	swapGen     *atomic.Uint64
 
 	writer chan struct{}
 	// connectSlots caps concurrent in-flight/abandoned Connector.Connect
@@ -99,9 +104,13 @@ func (c *transactionSQLConnector) Driver() driver.Driver { return c }
 
 func (c *transactionSQLConnector) Open(name string) (driver.Conn, error) {
 	// database/sql opens through Connect; Open has no context to bound.
-	connector, idEpoch := c.currentConnector()
+	var gen uint64
+	if c.swapGen != nil {
+		gen = c.swapGen.Load()
+	}
+	connector, leadership, idEpoch := c.currentConnector()
 	conn, err := connector.Driver().Open(name)
-	return wrapTransactionSQLConnWithLeadership(conn, err, c.leadership, idEpoch, nil)
+	return wrapTransactionSQLConnWithSwap(conn, err, leadership, idEpoch, nil, c.swapGen, gen)
 }
 
 func (c *transactionSQLConnector) acquireWriter(ctx context.Context) (func(), error) {
@@ -213,6 +222,10 @@ func wrapTransactionSQLConn(conn driver.Conn, err error) (driver.Conn, error) {
 }
 
 func wrapTransactionSQLConnWithLeadership(conn driver.Conn, err error, leadership *nodeLeadership, identityEpoch uint64, wire *trackedLeaderConn) (driver.Conn, error) {
+	return wrapTransactionSQLConnWithSwap(conn, err, leadership, identityEpoch, wire, nil, 0)
+}
+
+func wrapTransactionSQLConnWithSwap(conn driver.Conn, err error, leadership *nodeLeadership, identityEpoch uint64, wire *trackedLeaderConn, swapGen *atomic.Uint64, connGen uint64) (driver.Conn, error) {
 	if err != nil {
 		return nil, err
 	}
@@ -225,6 +238,8 @@ func wrapTransactionSQLConnWithLeadership(conn driver.Conn, err error, leadershi
 		leadership:     leadership,
 		identityEpoch:  identityEpoch,
 		wire:           wire,
+		swapGen:        swapGen,
+		connGen:        connGen,
 	}, nil
 }
 
@@ -237,11 +252,16 @@ type transactionSQLConn struct {
 	leadership    *nodeLeadership
 	identityEpoch uint64
 	wire          *trackedLeaderConn
+	swapGen       *atomic.Uint64
+	connGen       uint64
 	invalid       atomic.Bool
 }
 
 func (c *transactionSQLConn) IsValid() bool {
 	if c.invalid.Load() {
+		return false
+	}
+	if c.swapGen != nil && c.swapGen.Load() != c.connGen {
 		return false
 	}
 	if c.wire != nil {

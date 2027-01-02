@@ -1,0 +1,85 @@
+# gpuworks-runner:hggc13.0-skycua<version>-rN (linux/amd64, T-Head PPU HGGC 13.0)
+#
+# Thin pure-Python overlay on top of gpuworks-runner:hggc13.0-vllm0.34.0-r2
+# adding SkyCUA (Accio-org/SkyCUA, Apache-2.0) + Flash Linear Attention 0.6.2
+# + T-Head PPU native PLA FlashQLA / BF16 LoRA / fused RMSNorm optimizations.
+#
+# Build context expects:
+#   - skycua-pkg.tar.gz   pure-Python skycua package + dist-info (pinned commit)
+#   - patch_skycua_ppu.py PPU compatibility & kernel acceleration patch
+#   - serve.sh            common launcher entrypoint
+
+ARG BASE_IMAGE=swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r2
+FROM ${BASE_IMAGE}
+SHELL ["/bin/bash", "-eo", "pipefail", "-c"]
+
+ARG PIP_INDEX_URL=https://pypi.tuna.tsinghua.edu.cn/simple
+ARG PIP_DEFAULT_TIMEOUT=120
+ARG FRAMEWORK_VERSION=13.0
+ARG SKYCUA_VERSION=0.1.0
+ARG SKYCUA_COMMIT=41490cd327296e3fdfae4b166487cea679f2cfa6
+ARG IMAGE_REVISION=r1
+
+## 1. Pure-Python SkyCUA dependencies (keep PPU torch/vllm/vllm-sail/flashinfer/pla untouched)
+RUN pip install --no-cache-dir -i "${PIP_INDEX_URL}" --default-timeout "${PIP_DEFAULT_TIMEOUT}" --no-deps \
+      transformers==5.27.1 \
+      fla-core==0.6.2 \
+      flash-linear-attention==0.6.2 \
+      accelerate==1.16.0 \
+      peft==0.22.0
+
+## 2. SkyCUA serving package + T-Head PPU kernel patches + launcher
+COPY skycua-pkg.tar.gz /tmp/skycua-pkg.tar.gz
+COPY patch_skycua_ppu.py /tmp/patch_skycua_ppu.py
+COPY serve.sh /opt/skycua/serve.sh
+
+RUN <<EOF
+    set -eux
+    SITE=/opt/vllm/.venv/lib/python3.12/site-packages
+    tar -xzf /tmp/skycua-pkg.tar.gz -C "${SITE}"
+    python3 /tmp/patch_skycua_ppu.py "${SITE}"
+    rm -f /tmp/skycua-pkg.tar.gz /tmp/patch_skycua_ppu.py
+    cat <<'BIN' > /opt/vllm/.venv/bin/skycua-serve
+#!/opt/vllm/.venv/bin/python3
+import sys
+from skycua.serving.launch import main
+if __name__ == "__main__":
+    sys.argv[0] = sys.argv[0].removesuffix(".exe")
+    sys.exit(main())
+BIN
+    chmod +x /opt/vllm/.venv/bin/skycua-serve /opt/skycua/serve.sh
+    ln -sf /opt/skycua/serve.sh /usr/local/bin/gpuworks-callable
+    mkdir -p /opt/gpuworks
+    FRAMEWORK_VERSION="${FRAMEWORK_VERSION}" SKYCUA_VERSION="${SKYCUA_VERSION}" \
+      IMAGE_REVISION="${IMAGE_REVISION}" SKYCUA_COMMIT="${SKYCUA_COMMIT}" \
+      python3 - <<'PY' > /opt/gpuworks/image.json
+import json, os, vllm, torch, transformers
+import skycua, skycua.serving.launch, skycua.serving.vllm_unified.engine
+json.dump({
+    "id": f"hggc{os.environ.get('FRAMEWORK_VERSION', '13.0')}-skycua{os.environ.get('SKYCUA_VERSION', '0.1.0')}",
+    "revision": os.environ.get("IMAGE_REVISION", "r1"),
+    "engine": "skycua",
+    "engine_version": os.environ.get("SKYCUA_VERSION", "0.1.0"),
+    "framework": "hggc",
+    "framework_version": os.environ.get("FRAMEWORK_VERSION", "13.0"),
+    "skycua_commit": os.environ.get("SKYCUA_COMMIT", ""),
+    "vllm": vllm.__version__,
+    "torch": torch.__version__,
+    "transformers": transformers.__version__,
+}, open("/dev/stdout", "w"), indent=2, sort_keys=True)
+PY
+EOF
+
+HEALTHCHECK NONE
+LABEL org.opencontainers.image.title="gpuworks-runner" \
+      org.opencontainers.image.vendor="gpuworks" \
+      org.opencontainers.image.source="https://github.com/Accio-org/SkyCUA" \
+      org.opencontainers.image.version="${SKYCUA_VERSION}" \
+      org.opencontainers.image.revision="${IMAGE_REVISION}" \
+      io.gpuworks.image.id="hggc${FRAMEWORK_VERSION}-skycua${SKYCUA_VERSION}" \
+      io.gpuworks.engine="skycua" \
+      io.gpuworks.engine.version="${SKYCUA_VERSION}" \
+      io.gpuworks.framework="hggc" \
+      io.gpuworks.framework.version="${FRAMEWORK_VERSION}"
+
+ENTRYPOINT ["/opt/skycua/serve.sh"]

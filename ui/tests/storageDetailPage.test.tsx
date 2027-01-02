@@ -4,6 +4,8 @@ import { afterEach, test } from "node:test";
 import { i18n, api, chooseMore, confirmDialog, localStorage, modals, moreItems, locale, nodeStatus, renderDetail, restoreApi, rtl, s, stubDetail, where } from "./helpers/storageDetailHarness.tsx";
 import { nfsStorage } from "./helpers/storageFixtures.ts";
 
+const { message } = await import("../src/ui-kit/feedback");
+const { changeStorageActions } = await import("./helpers/storageActions.ts");
 const { cleanup, fireEvent, screen, waitFor, within } = rtl;
 const { APIError, apiResponseError } = await import("../src/apiError.ts");
 afterEach(() => { cleanup(); restoreApi(); });
@@ -197,6 +199,7 @@ test("only an NFS cache has Clear cache, and only NFS types switch into each oth
   assert.ok(await screen.findByText(s.actions.switchFromCacheHelp), "leaving the cache type says the node caches go first");
   await confirmDialog(s.actions.switch);
   await waitFor(() => assert.deepEqual(calls.updateStorage.at(-1), [3, { type: "nfs" }]));
+  assert.ok(await screen.findByText(s.actions.switched.replace("{{name}}", "team-cache").replace("{{type}}", locale.common.storageType.nfs)));
   assert.deepEqual(calls.clearStorageCache, [[3], [3]], "the node caches are cleared again before the switch");
   cleanup();
 
@@ -215,6 +218,27 @@ test("only an NFS cache has Clear cache, and only NFS types switch into each oth
   await screen.findByRole("heading", { name: /default/ });
   assert.ok(!(await moreItems()).some((label) => label.startsWith(s.actions.switchTo.split("{{")[0])));
   assert.ok(screen.queryByRole("button", { name: s.actions.scan }) === null, "a local storage is not scanned");
+});
+
+test("revoking storages.manage during cache clearing refreshes the drawer without switching types", async (t) => {
+  const success = t.mock.method(message, "success");
+  let finishClear: ((result: { removed: number; freed_bytes: number }) => void) | undefined;
+  const calls = stubDetail({ storage: cache, actions: ["storages.read", "storages.manage"] });
+  api.clearStorageCache = (() => new Promise((resolve) => { finishClear = resolve; })) as typeof api.clearStorageCache;
+  renderDetail("/storage/3", false);
+  await screen.findByRole("heading", { name: /team-cache/ });
+  await chooseMore(s.actions.switchTo.replace("{{type}}", locale.common.storageType.nfs));
+  await confirmDialog(s.actions.switch);
+  await waitFor(() => assert.ok(finishClear, "cache clearing started"));
+  await changeStorageActions(["storages.read"]);
+  assert.equal(screen.queryByRole("button", { name: s.actions.switch }), null);
+  const loadsAfterRevocation = calls.storage.length;
+  finishClear!({ removed: 2, freed_bytes: 30 * 1024 ** 3 });
+  await waitFor(() => assert.ok(calls.storage.length > loadsAfterRevocation, "the detail refreshes after caches have been cleared"));
+  assert.equal(calls.updateStorage, undefined, "the type switch stops after permission is revoked");
+  assert.equal(screen.queryByText(s.actions.failed), null);
+  assert.equal(screen.queryByText(/AbortError|This operation was aborted/), null);
+  assert.equal(success.mock.callCount(), 0, "no success toast for an incomplete switch");
 });
 
 test("Scan and import and Edit open their dialogs for this storage", async () => {
@@ -293,6 +317,39 @@ test("a viewer sees the page but none of the admin actions", async () => {
     assert.ok(screen.queryByRole("button", { name: new RegExp(name) }) === null, name);
   }
 });
+test("storages.read keeps the detail and stored model files readable without write actions", async () => {
+  const calls = stubDetail({ storage: archive, actions: ["storages.read"] });
+  renderDetail("/storage/2");
+  await screen.findByRole("heading", { name: /model-archive/ });
+  assert.equal(calls.storage?.length, 1);
+  assert.equal(calls.storageModelFiles?.length, 1);
+  assert.equal(screen.queryByRole("button", { name: s.actions.edit }), null);
+  assert.equal(screen.queryByRole("button", { name: s.actions.scan }), null);
+  assert.equal(screen.queryByRole("tab", { name: s.detail.tab.browse }), null);
+});
+test("revoking storages.manage dismisses a pending cache confirmation", async () => {
+  const calls = stubDetail({ storage: cache, actions: ["storages.read", "storages.manage"] });
+  renderDetail("/storage/3", false);
+  await screen.findByRole("heading", { name: /team-cache/ });
+  await chooseMore(s.actions.clearCache);
+  await screen.findByText(s.actions.clearCacheHelp);
+  await changeStorageActions(["storages.read"]);
+  await waitFor(() => assert.ok(!screen.queryByText(s.actions.clearCacheHelp)));
+  assert.equal(calls.clearStorageCache, undefined);
+  assert.ok(screen.getByRole("heading", { name: /team-cache/ }));
+});
+
+test("revoking storages.manage closes the edit form and retains read-only detail", async () => {
+  stubDetail({ storage: archive, actions: ["storages.read", "storages.manage", "nodes.read"] });
+  const { user } = renderDetail("/storage/2", false);
+  await screen.findByRole("heading", { name: /model-archive/ });
+  await user.click(screen.getByRole("button", { name: s.actions.edit }));
+  assert.ok(await screen.findByRole("dialog", { name: s.form.editTitle.replace("{{name}}", "model-archive") }));
+  await changeStorageActions(["storages.read"]);
+  assert.equal(screen.queryByRole("dialog", { name: s.form.editTitle.replace("{{name}}", "model-archive") }), null);
+  assert.ok(screen.getByRole("heading", { name: /model-archive/ }));
+  assert.equal(screen.queryByRole("button", { name: s.actions.edit }), null);
+});
 
 
 test("cancelling the storage editor returns focus to Edit without saving", async () => {
@@ -315,7 +372,8 @@ test("cancelling the storage editor returns focus to Edit without saving", async
 const wireError = (body: unknown) =>
   apiResponseError(new Response(JSON.stringify(body), { status: 409, headers: { "Content-Type": "application/json" } }), "request failed");
 
-test("leaving an NFS cache stops when its caches cannot all be cleared, and says on which node", async () => {
+test("leaving an NFS cache stops when its caches cannot all be cleared, and says on which node", async (t) => {
+  const success = t.mock.method(message, "success");
   const order: string[] = [];
   const calls = stubDetail({ storage: cache });
   const refusal = await wireError({
@@ -333,14 +391,18 @@ test("leaving an NFS cache stops when its caches cannot all be cleared, and says
   }) as never;
   renderDetail("/storage/3");
   await screen.findByRole("heading", { name: /team-cache/ });
+  const loadsBefore = calls.storage.length;
   await chooseMore(s.actions.switchTo.replace("{{type}}", locale.common.storageType.nfs));
   await confirmDialog(s.actions.switch);
   assert.ok(await screen.findByText(locale.common.apiError.STORAGE_CACHE_CLEAR_FAILED.replace("{{failed}}", "1").replace("{{node}}", "gpu-07")));
   assert.deepEqual(order, ["clear"], "a failed clear must not be followed by the switch");
   assert.equal(calls.updateStorage, undefined);
+  await waitFor(() => assert.ok(calls.storage.length > loadsBefore, "a failed clear refreshes cache state"));
+  assert.equal(success.mock.callCount(), 0, "no success toast for an incomplete switch");
 });
 
-test("a refused switch after a partial clear reloads the storage so the remaining caches show", async () => {
+test("a refused switch after a partial clear reloads the storage so the remaining caches show", async (t) => {
+  const success = t.mock.method(message, "success");
   const calls = stubDetail({ storage: cache });
   const refusal = await wireError({
     code: "STORAGE_CACHE_NOT_EMPTY", error: "node caches still hold entries (entries: 1, nodes: 1, transferring: 1); clear them before switching to nfs",
@@ -354,6 +416,8 @@ test("a refused switch after a partial clear reloads the storage so the remainin
   await confirmDialog(s.actions.switch);
   await screen.findByText(locale.common.apiError.STORAGE_CACHE_NOT_EMPTY.replace("{{entries}}", "1").replace("{{nodes}}", "1").replace("{{transferring}}", "1"));
   await waitFor(() => assert.ok(calls.storage.length > loadsBefore, "the storage is read again after the clear"));
+  assert.ok(screen.getByText(s.actions.failed));
+  assert.equal(success.mock.callCount(), 0, "no success toast for an incomplete switch");
 });
 
 test("a switch refused because node caches remain explains it in the person's language", async () => {

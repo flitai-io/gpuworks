@@ -177,7 +177,10 @@ func admitClusterUpgradeCaller(ctx context.Context, st *Store, expected ClusterI
 // runClusterMigration starts the migration unless one is running, and waits a
 // short while for it. It reports true while the run continues.
 func (s *LegacyJoinedRaftSession) runClusterMigration(ctx context.Context, steps ClusterUpgradeSteps) (bool, error) {
-	run := &s.migration
+	return runClusterMigrationRun(ctx, &s.migration, steps)
+}
+
+func runClusterMigrationRun(ctx context.Context, run *clusterMigrationRun, steps ClusterUpgradeSteps) (bool, error) {
 	run.mu.Lock()
 	if run.done == nil {
 		done := make(chan struct{})

@@ -26,6 +26,9 @@ const (
 	// non-persistent refusal so entries keep the member in the answering class
 	// rather than treating it as dead (ADR 0153 decision 6).
 	RefusalBusinessReadsUnavailable = "business_reads_unavailable"
+	// RefusalStandbyFenced is the code of a 503 while a shadow cluster is in
+	// fenced standby mode awaiting activation.
+	RefusalStandbyFenced = "standby_fenced"
 	// ConnectRetryAfterSeconds is the Retry-After the server gives a refusal
 	// for a state that ends by itself. A cluster upgrade, which lasts
 	// minutes, gives its own (5 s). An agent that gets a refusal code

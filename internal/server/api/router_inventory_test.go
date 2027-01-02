@@ -168,6 +168,7 @@ GET /api/v1/benchmarks/{id}/points/{seq}/timeline [action=benchmarks.read]
 GET /api/v1/benchmarks/{id}/report [action=benchmarks.read]
 GET /api/v1/branding
 GET /api/v1/branding/options [action=settings.read]
+GET /api/v1/cluster/standby [action=server.configure]
 GET /api/v1/community/copies [action=templates.read]
 GET /api/v1/community/plans [action=templates.read]
 GET /api/v1/community/plans/{plan_id} [action=templates.read]
@@ -243,6 +244,7 @@ GET /api/v1/limits [action=limits.read]
 GET /api/v1/logs/context [action=logs.read]
 GET /api/v1/logs/histogram [action=logs.read]
 GET /api/v1/logs/search [action=logs.read]
+GET /api/v1/maintenance/write-freeze [action=server.configure]
 GET /api/v1/mcp/status [action=mcp.call]
 GET /api/v1/metrics/plugins [action=plugins.read]
 GET /api/v1/metrics/query [action=fleet.read]
@@ -396,7 +398,10 @@ POST /api/v1/apikeys/{prefix}/rotate [action=apikeys.manage]
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/login/mfa
+POST /api/v1/auth/login/mfa/totp
+POST /api/v1/auth/login/mfa/totp/enrollment
 POST /api/v1/auth/logout
+POST /api/v1/auth/mfa/recovery-codes/regenerate
 POST /api/v1/auth/mfa/totp
 POST /api/v1/auth/mfa/totp/enrollment
 POST /api/v1/auth/mfa/{method}/remove
@@ -410,6 +415,7 @@ POST /api/v1/benchmarks/models [action=benchmarks.run]
 POST /api/v1/benchmarks/probe [action=benchmarks.run]
 POST /api/v1/benchmarks/tokenizers/import [action=benchmarks.run]
 POST /api/v1/benchmarks/{id}/cancel [action=benchmarks.run]
+POST /api/v1/cluster/standby/activate [action=server.configure]
 POST /api/v1/community/copies/{id}/clone [action=templates.manage]
 POST /api/v1/community/imports [action=templates.manage]
 POST /api/v1/community/imports/preview [action=templates.manage]
@@ -602,6 +608,7 @@ PUT /api/v1/diagnostics/background-policy [action=diagnostics.manage]
 PUT /api/v1/experience/enabled [action=server.configure]
 PUT /api/v1/kube/clusters/{uuid} [action=clusters.manage]
 PUT /api/v1/kube/clusters/{uuid}/pools [action=clusters.manage]
+PUT /api/v1/maintenance/write-freeze [action=server.configure]
 PUT /api/v1/mcp/settings [action=mcp.configure]
 PUT /api/v1/networks/{id} [action=networks.manage]
 PUT /api/v1/networks/{id}/attachments/{attachmentID} [action=networks.manage]

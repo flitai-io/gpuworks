@@ -17,13 +17,13 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
-	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/canonical/go-dqlite/v3/client"
-	"github.com/canonical/go-dqlite/v3/driver"
 
+	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/cluster/storagetier"
 )
 
@@ -32,85 +32,17 @@ import (
 // native database code. After success the caller owns Close; ctx cancellation
 // does not stop the node.
 func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err error) {
-	if err := cfg.validate(); err != nil {
-		return nil, err
-	}
-	if err := ctx.Err(); err != nil {
-		return nil, err
-	}
-	// The child records its identity in this directory and does not create it.
-	if err := os.MkdirAll(cfg.Dir, 0700); err != nil {
-		return nil, err
-	}
-	args := []string{"--dir", cfg.Dir, "--address", cfg.Address}
-	if cfg.ListenTLS != nil {
-		if cfg.TransportPolicyPath == "" {
-			return nil, errors.New("database transport over TLS requires a transport policy file")
-		}
-		tlsDir, err := writeHelperTLS(cfg)
-		if err != nil {
-			return nil, err
-		}
-		socket, err := databaseUnixSocket(cfg.Dir)
-		if err != nil {
-			return nil, fmt.Errorf("database transport directory: %w", err)
-		}
-		// Independent clusters share a bootstrap ID; the native endpoint must be
-		// scoped to storage.
-		args = append(args,
-			"--cert", filepath.Join(tlsDir, "cert.pem"),
-			"--key", filepath.Join(tlsDir, "key.pem"),
-			"--ca", filepath.Join(tlsDir, "ca.pem"),
-			"--policy", cfg.TransportPolicyPath,
-			"--unix", socket)
-	}
-	if len(cfg.Seeds) != 0 {
-		args = append(args, "--seeds", strings.Join(cfg.Seeds, ","))
-	}
-	tier := cfg.storageTier()
-	args = append(args, storageTierArguments(tier)...)
-	process, info, err := startHelperUntilReadyAs(ctx, args, cfg.RunAs, cfg.stallWindow())
+	rt, err := startDatabaseRuntime(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("start dqlite: %w", helperJoinRefusal(err))
+		return nil, err
 	}
 	defer func() {
 		if err != nil {
-			_ = process.stop(0)
+			_ = rt.process.stop(0)
 		}
 	}()
-	if info.Address != cfg.Address {
-		return nil, fmt.Errorf("stored database address %q differs from configured address %q", info.Address, cfg.Address)
-	}
-	shortest, longest := tier.ElectionTimer()
-	slog.Info("database node started", "storage_tier", string(tier), "network_latency_ms", tier.NetworkLatency().Milliseconds(), "election_timer_min_ms", shortest.Milliseconds(), "election_timer_max_ms", longest.Milliseconds())
-	self := client.NodeInfo{ID: info.ID, Address: info.Address, Role: client.Voter}
-	process.leadership.setSelf(info.ID, info.Address)
-	// The child accepts its private socket only from itself, so every
-	// connection from this process uses the member address.
-	dial := func(ctx context.Context, address string) (net.Conn, error) {
-		return dialMember(ctx, cfg.DialTLS, address)
-	}
-	connTracker := newLeaderConnTracker(process.leadership)
-	sqlDial := connTracker.dialFunc(dial)
-	localDial := func(ctx context.Context, address string) (net.Conn, error) {
-		// The driver also dials addresses learned during leader discovery, so
-		// restricting only the initial seed list would not fence scheduling.
-		if address != info.Address {
-			return nil, fmt.Errorf("scheduling database rejects remote address %q", address)
-		}
-		return dial(ctx, address)
-	}
-	// Ordinary requests follow the leader on any recorded member.
-	members := directoryMembers{dir: cfg.Dir, self: self, seeds: append([]string(nil), cfg.Seeds...), leadership: process.leadership}
-	normalLog := newRateLimitedDriverLogFunc("normal", info.ID, info.Address, nil, dqliteDriverLogInterval, nil)
-	localLog := newRateLimitedDriverLogFunc("local", info.ID, info.Address, nil, dqliteDriverLogInterval, nil)
-	leaderLog := newRateLimitedDriverLogFunc("leader", info.ID, info.Address, nil, dqliteDriverLogInterval, nil)
-	normalDriver, err := driver.New(members, driver.WithDialFunc(sqlDial), driver.WithLogFunc(normalLog))
-	if err != nil {
-		return nil, err
-	}
 	openNormalConnector := func() (sqldriver.Connector, error) {
-		return normalDriver.OpenConnector(cfg.Name)
+		return rt.normalDriver.OpenConnector(rt.cfg.Name)
 	}
 	normalConnector, err := openNormalConnector()
 	if err != nil {
@@ -124,17 +56,10 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	if err != nil {
 		return nil, err
 	}
-	localSeeds := client.NewInmemNodeStore()
-	if err := localSeeds.Set(ctx, []client.NodeInfo{self}); err != nil {
-		return nil, err
+	openLocalConnector := func() (sqldriver.Connector, error) {
+		return rt.localDriver.OpenConnector(rt.cfg.Name)
 	}
-	localDriver, err := driver.New(localSeeds, driver.WithDialFunc(func(ctx context.Context, address string) (net.Conn, error) {
-		return dialQuorumSQLSocket(ctx, address, localDial)
-	}), driver.WithLogFunc(localLog))
-	if err != nil {
-		return nil, err
-	}
-	localConnector, err := localDriver.OpenConnector(cfg.Name)
+	localConnector, err := openLocalConnector()
 	if err != nil {
 		return nil, err
 	}
@@ -149,64 +74,84 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 	// never poisons cluster-wide pools.
 	clusterStop := &StopDeadline{}
 	localStop := &StopDeadline{cluster: clusterStop}
-	normal := openTransactionSQLWithLeadership(normalConnector, openNormalConnector, true, clusterStop, process.leadership)
+	barrier := &swapBarrier{}
+	swapGen := &atomic.Uint64{}
+	normal, normalConn := openTransactionSQLOwned(normalConnector, openNormalConnector, true, clusterStop, rt.process.leadership, barrier, swapGen)
 	normal.SetMaxOpenConns(4)
 	// Pure reads use their own connection pool without writer admission so
 	// read-only requests never queue behind a stalled or saturated writer.
-	read := openTransactionSQLWithLeadership(readConnector, openNormalConnector, false, clusterStop, process.leadership)
+	read, readConn := openTransactionSQLOwned(readConnector, openNormalConnector, false, clusterStop, rt.process.leadership, barrier, swapGen)
 	read.SetMaxOpenConns(8)
 	// The local-only scheduling pool deliberately has no writer admission.
-	local := openTransactionSQLWithStop(localConnector, false, localStop)
+	local, localConn := openTransactionSQLOwned(localConnector, openLocalConnector, false, localStop, nil, barrier, swapGen)
 	local.SetMaxOpenConns(1)
 	// readyz's business read has connections of its own, so it never waits
 	// behind statements of the business pool (ADR 0109 decision 14). One
 	// reads; the second is for a read abandoned past its bound that has
 	// not returned yet.
-	readiness := openTransactionSQLWithLeadership(readinessConnector, openNormalConnector, false, clusterStop, process.leadership)
+	readiness, readinessConn := openTransactionSQLOwned(readinessConnector, openNormalConnector, false, clusterStop, rt.process.leadership, barrier, swapGen)
 	readiness.SetMaxOpenConns(2)
-	queryCtx, stopQuery := context.WithCancel(context.Background())
-	queried := make(chan struct{})
-	catchUpDone := make(chan struct{})
+	hs := &databaseHotSwap{
+		swapBarrier:   barrier,
+		swapGen:       swapGen,
+		normalConn:    normalConn,
+		readConn:      readConn,
+		readinessConn: readinessConn,
+		localConn:     localConn,
+		clusterStop:   clusterStop,
+		localStop:     localStop,
+	}
+	hs.rt.Store(rt)
 	var db *Database
-	db = &Database{SQL: normal, Read: read, Scheduling: local, Readiness: readiness, ID: info.ID, Address: info.Address, leadership: process.leadership, stop: func() error {
+	db = &Database{SQL: normal, Read: read, Scheduling: local, Readiness: readiness, ID: rt.self.ID, Address: rt.self.Address, leadership: rt.process.leadership, hotSwap: hs, stop: func() error {
+		var cur *databaseRuntime
+		var owner *identity.RuntimeTransportPolicy
+		for {
+			hs.mu.Lock()
+			if done := hs.swapDone; done != nil {
+				hs.mu.Unlock()
+				<-done
+				continue
+			}
+			cur = hs.current()
+			owner = hs.policyOwner
+			hs.policyOwner = nil
+			hs.mu.Unlock()
+			break
+		}
 		databaseHelperPIDs.Delete(db)
 		// A leader hands over before its process stops: the process
 		// itself only steps down when interrupted (GWKS-765).
-		process.leadership.awaitAnnounced()
-		handOverLeadership(info.ID, handoverBound(tier), func(ctx context.Context) (leadershipNode, error) {
-			c, err := client.New(ctx, info.Address, client.WithDialFunc(dial))
+		cur.process.leadership.awaitAnnounced()
+		handOverLeadership(cur.self.ID, handoverBound(cur.tier), func(ctx context.Context) (leadershipNode, error) {
+			c, err := client.New(ctx, cur.self.Address, client.WithDialFunc(cur.dial))
 			if err != nil {
 				return nil, err
 			}
-			return localLeadershipNode{c: c, self: info.ID}, nil
+			return localLeadershipNode{c: c, self: cur.self.ID}, nil
 		}, nil)
-		stopQuery()
-		<-queried
-		<-catchUpDone
-		return stopDatabaseNode(process, cfg.stopWait())
+		cur.stopPollers()
+		stopErr := stopDatabaseNode(cur.process, cur.cfg.stopWait())
+		if owner != nil {
+			stopErr = errors.Join(stopErr, owner.Close())
+		}
+		return stopErr
 	}}
-	if process.cmd != nil && process.cmd.Process != nil {
-		databaseHelperPIDs.Store(db, process.cmd.Process.Pid)
+	db.hotLeadership.Store(rt.process.leadership)
+	if rt.process.cmd != nil && rt.process.cmd.Process != nil {
+		databaseHelperPIDs.Store(db, rt.process.cmd.Process.Pid)
 	}
-	go func() {
-		defer close(queried)
-		queryNodeLeader(queryCtx, self, localDial, process.leadership)
-	}()
-	go func() {
-		defer close(catchUpDone)
-		queryNodeCatchUp(queryCtx, self, members, localDial, dial, process.leadership)
-	}()
+	rt.startPollers()
 	defer func() {
 		if err != nil {
-			stopQuery()
-			<-queried
-			<-catchUpDone
+			rt.stopPollers()
 			_ = read.Close()
 			_ = readiness.Close()
 		}
 	}()
 	openLeader := func(ctx context.Context) (*client.Client, error) {
-		return client.FindLeader(ctx, members, client.WithDialFunc(dial), client.WithLogFunc(leaderLog))
+		cur := hs.current()
+		return client.FindLeader(ctx, cur.members, client.WithDialFunc(cur.dial), client.WithLogFunc(cur.leaderLog))
 	}
 	leaderCallSem := make(chan struct{}, maxInflightConnects)
 	db.leader = func(ctx context.Context) (Member, error) {
@@ -251,7 +196,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 		// Ordinary SQL already works through the other members while the child
 		// is still asking the leader to admit it. The child keeps its join
 		// marker until that request has succeeded.
-		return waitJoined(ctx, cfg.Dir)
+		return waitJoined(ctx, hs.current().cfg.Dir)
 	}
 	db.transfer = func(ctx context.Context, id uint64) error {
 		_, err := boundLeaderClientCall(ctx, clusterStop, leaderCallSem, func(search context.Context) (struct{}, error) {
@@ -262,7 +207,7 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 			defer c.Close()
 			err = c.Transfer(search, id)
 			if err == nil {
-				process.leadership.requestLeaderQuery()
+				hs.current().process.leadership.requestLeaderQuery()
 			}
 			return struct{}{}, err
 		})
@@ -296,7 +241,8 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 		return membershipChangeRefusal(c.Assign(ctx, id, nodeRole))
 	}
 	db.answers = func(ctx context.Context, address string) error {
-		c, err := client.New(ctx, address, client.WithDialFunc(dial))
+		cur := hs.current()
+		c, err := client.New(ctx, address, client.WithDialFunc(cur.dial))
 		if err != nil {
 			return err
 		}
@@ -305,7 +251,8 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 		return err
 	}
 	db.weigh = func(ctx context.Context, address string, weight uint64) error {
-		c, err := client.New(ctx, address, client.WithDialFunc(dial))
+		cur := hs.current()
+		c, err := client.New(ctx, address, client.WithDialFunc(cur.dial))
 		if err != nil {
 			return err
 		}
@@ -313,17 +260,21 @@ func StartDatabase(ctx context.Context, cfg DatabaseConfig) (_ *Database, err er
 		return c.Weight(ctx, weight)
 	}
 	db.presented = func(ctx context.Context) (*x509.Certificate, error) {
-		return presentedMemberCertificate(ctx, cfg.DialTLS, info.Address)
+		cur := hs.current()
+		return presentedMemberCertificate(ctx, cur.cfg.DialTLS, cur.self.Address)
 	}
-	bindDatabaseQuorumReader(db, dial, func(ctx context.Context) (*sql.DB, func() error, error) {
-		connector, err := localDriver.OpenConnector(cfg.Name)
+	bindDatabaseQuorumReader(db, func(ctx context.Context, address string) (net.Conn, error) {
+		return hs.current().dial(ctx, address)
+	}, func(ctx context.Context) (*sql.DB, func() error, error) {
+		cur := hs.current()
+		connector, err := cur.localDriver.OpenConnector(cur.cfg.Name)
 		if err != nil {
 			return nil, nil, err
 		}
 		return openQuorumSQL(ctx, connector)
 	})
 	// From here an exit of the child takes this process down with it.
-	process.guard()
+	rt.process.guard()
 	return db, nil
 }
 

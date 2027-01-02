@@ -49,7 +49,7 @@ func (a *App) generationWatch() *clustergeneration.Watch {
 		return nil
 	}
 	if runtime, ok := a.ha.(*memberRuntime); ok {
-		return runtime.clusterGeneration
+		return runtime.activeClusterGeneration()
 	}
 	return nil
 }

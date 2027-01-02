@@ -283,7 +283,7 @@ func (h *Hub) RunServerDialReconnect(ctx context.Context, interval time.Duration
 	h.reconnect = map[string]reconnectState{}
 	h.reconnectMu.Unlock()
 	var handoverUntil time.Time
-	if h.clusterMember {
+	if h.clusterMember.Load() {
 		handoverUntil = h.now().Add(time.Duration(serverDialHandoverWindow.Load()))
 	}
 	ok := h.reconnectServerDialFrom(ctx, nodes, handoverUntil)

@@ -128,6 +128,18 @@ func (s *Service) ReleaseDigests(receiver *Receiver) {
 	cache.Close()
 }
 
+// ReleaseService stops receiver's digest cache and clears the installed
+// holders pointer when it still names receiver (inverse of InstallService).
+func (s *Service) ReleaseService(receiver *Receiver) {
+	if s == nil || receiver == nil {
+		return
+	}
+	s.ReleaseDigests(receiver)
+	if receiver.holders != nil {
+		s.Holders.CompareAndSwap(receiver.holders, nil)
+	}
+}
+
 // CurrentDigests is the cache the proof and the health answer use.
 // A business generation reads the closed member's pointer, lent to it
 // (memberMaterialPointers): the cache belongs to the closed member's

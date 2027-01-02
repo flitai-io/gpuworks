@@ -203,6 +203,15 @@ func (s *Session) Resize(rows, cols uint16) error {
 	return s.pty.resize(rows, cols)
 }
 
+// ReadsSecret reports whether a program in the session is reading a hidden
+// line, such as a password.
+func (s *Session) ReadsSecret() (bool, error) {
+	if s == nil || s.pty == nil || s.pty.master == nil {
+		return false, nil
+	}
+	return s.pty.readsSecret()
+}
+
 // ExitCode blocks until the leader has been reaped and returns its exit status.
 func (s *Session) ExitCode() int32 {
 	<-s.waited

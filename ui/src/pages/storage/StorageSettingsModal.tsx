@@ -12,7 +12,7 @@ import { storageErrorText } from "../../storageDisplay";
 
 const GIB = 1024 ** 3;
 
-function SettingsForm({ isAdmin, onBusyChange }: { isAdmin: boolean; onBusyChange: (busy: boolean) => void }) {
+function SettingsForm({ canManage, onBusyChange }: { canManage: boolean; onBusyChange: (busy: boolean) => void }) {
   const { t } = useTranslation("storage");
   const settings = usePolling(api.storageSettings, 0);
   const [name, setName] = useState("");
@@ -21,14 +21,15 @@ function SettingsForm({ isAdmin, onBusyChange }: { isAdmin: boolean; onBusyChang
   const [error, setError] = useState<string | null>(null);
   const loaded = settings.data;
   useEffect(() => {
+    setError(null);
     if (!loaded) return;
     setName(loaded.control_plane_name);
     // Zero means "the default": the smaller of 10% of each disk and 50 GiB.
     setReserveGiB(loaded.reserve_free_bytes ? Math.round((loaded.reserve_free_bytes / GIB) * 10) / 10 : null);
-  }, [loaded]);
+  }, [loaded, canManage]);
   useEffect(() => () => onBusyChange(false), [onBusyChange]);
   const save = async () => {
-    if (saving) return;
+    if (!canManage || saving) return;
     setSaving(true);
     onBusyChange(true);
     setError(null);
@@ -57,20 +58,20 @@ function SettingsForm({ isAdmin, onBusyChange }: { isAdmin: boolean; onBusyChang
   if (!loaded) return <div className="flex justify-center p-4"><Spinner label={t("settings.loading")} /></div>;
   return (
     <div className="flex flex-col gap-3">
-      {error && <Notice tone="danger" title={t("settings.saveFailed")}>{error}</Notice>}
+      {canManage && error && <Notice tone="danger" title={t("settings.saveFailed")}>{error}</Notice>}
       <form className="flex flex-col gap-4" onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <div className="flex flex-col gap-1.5">
           <label htmlFor="storage-cp-name" className="text-body font-medium text-fg-default">{t("settings.controlPlaneName")}</label>
-          <Input id="storage-cp-name" value={name} disabled={!isAdmin} onChange={(e) => setName(e.target.value)} />
+          <Input id="storage-cp-name" value={name} disabled={!canManage} onChange={(e) => setName(e.target.value)} />
           <span className="text-label text-fg-muted">{t("settings.controlPlaneNameHelp")}</span>
         </div>
         <div className="flex flex-col gap-1.5">
           <label htmlFor="storage-reserve" className="text-body font-medium text-fg-default">{t("settings.reserve")}</label>
-          <NumberInput id="storage-reserve" min={0} value={reserveGiB} disabled={!isAdmin} onChange={setReserveGiB} placeholder={t("settings.reserveDefault")} unit="GiB" style={{ width: 260 }} />
+          <NumberInput id="storage-reserve" min={0} value={reserveGiB} disabled={!canManage} onChange={setReserveGiB} placeholder={t("settings.reserveDefault")} unit="GiB" style={{ width: 260 }} />
           <span className="text-label text-fg-muted">{t("settings.reserveHelp")}</span>
         </div>
         <span className="text-label text-fg-muted">{t("settings.controlPlaneId", { id: loaded.control_plane_id })}</span>
-        {isAdmin && <div><Button variant="primary" type="submit" loading={saving}>{t("settings.save")}</Button></div>}
+        {canManage && <div><Button variant="primary" type="submit" loading={saving}>{t("settings.save")}</Button></div>}
       </form>
     </div>
   );
@@ -78,9 +79,9 @@ function SettingsForm({ isAdmin, onBusyChange }: { isAdmin: boolean; onBusyChang
 
 /**
  * Platform-wide storage settings: the name other gpuworks see for this
- * installation, and the free space kept on node disks. Admins edit; others read.
+ * installation, and the free space kept on node disks. Editing requires storages.manage.
  */
-export default function StorageSettingsModal({ open, isAdmin, onClose }: { open: boolean; isAdmin: boolean; onClose: () => void }) {
+export default function StorageSettingsModal({ open, canManage, onClose }: { open: boolean; canManage: boolean; onClose: () => void }) {
   const { t } = useTranslation("storage");
   const { t: tCommon } = useTranslation("common");
   const [busy, setBusy] = useState(false);
@@ -88,7 +89,7 @@ export default function StorageSettingsModal({ open, isAdmin, onClose }: { open:
     <Dialog open={open} onOpenChange={(next) => { if (!next && !busy) onClose(); }}>
       <DialogContent closeButtonLabel={tCommon("actions.close")} closeButtonDisabled={busy} style={{ width: "min(520px, calc(100vw - 32px))" }} className="flex max-w-none flex-col gap-4">
         <DialogHeader><DialogTitle>{t("settings.title")}</DialogTitle></DialogHeader>
-        {open && <SettingsForm isAdmin={isAdmin} onBusyChange={setBusy} />}
+        {open && <SettingsForm canManage={canManage} onBusyChange={setBusy} />}
       </DialogContent>
     </Dialog>
   );

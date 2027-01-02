@@ -6,11 +6,13 @@ import "@xterm/xterm/css/xterm.css";
 import {
   openTerminalSocket,
   terminalPreflight,
+  type TerminalGuardChallenge,
   type TerminalInfo,
   type TerminalSocket,
   type TerminalTarget,
 } from "../terminal";
 import { requestStepUp } from "../stepUp";
+import TerminalGuardDialog from "./TerminalGuardDialog";
 import { useTranslation } from "react-i18next";
 import { apiErrorText, productMessageText } from "../apiError";
 import { terminalPreflightReason } from "../terminalMessages";
@@ -57,6 +59,10 @@ export default function NodeTerminal({ nodeUUID = "", hostname, target = "host",
   const [info, setInfo] = useState<TerminalInfo | null>(null);
   const [containerRuntime, setContainerRuntime] = useState("");
   const [attempt, setAttempt] = useState(0);
+  const [guardChallenge, setGuardChallenge] = useState<TerminalGuardChallenge | null>(null);
+  const [guardError, setGuardError] = useState("");
+  const [guardSubmitting, setGuardSubmitting] = useState(false);
+  const [guardNotice, setGuardNotice] = useState("");
 
   useEffect(() => {
     const node = holder.current;
@@ -99,7 +105,7 @@ export default function NodeTerminal({ nodeUUID = "", hostname, target = "host",
           ended = true;
           lockInput();
           const msg = pre.reason_code
-            ? productMessageText(tCommon, { code: pre.reason_code, params: { target, max_mode: pre.max_mode ?? "off" }, message: pre.reason })
+            ? productMessageText(tCommon, { code: pre.reason_code, params: { target, max_mode: pre.max_mode ?? "off", retry_after: pre.retry_after }, message: pre.reason })
             : (terminalPreflightReason(pre.reason, t) || t("terminalView.cannotOpen"));
           setStatus({ kind: "error", message: msg });
           return;
@@ -108,7 +114,7 @@ export default function NodeTerminal({ nodeUUID = "", hostname, target = "host",
           ended = true;
           lockInput();
           const msg = pre.host_reason_code
-            ? productMessageText(tCommon, { code: pre.host_reason_code, params: { target: "host", max_mode: pre.max_mode ?? "container", fix: pre.host_fix ?? "gpuworks-agent web-terminal --enable-host 30m" }, message: pre.host_reason ?? "" })
+            ? productMessageText(tCommon, { code: pre.host_reason_code, params: { target: "host", max_mode: pre.max_mode ?? "container", fix: pre.host_fix ?? "gpuworks-agent web-terminal --enable-host 30m", retry_after: pre.retry_after }, message: pre.host_reason ?? "" })
             : (terminalPreflightReason(pre.host_reason ?? "", t) || t("terminalView.cannotOpen"));
           setStatus({ kind: "error", message: msg });
           return;
@@ -172,6 +178,8 @@ export default function NodeTerminal({ nodeUUID = "", hostname, target = "host",
             if (disposed) return;
             ended = true;
             lockInput();
+            setGuardChallenge(null);
+            setGuardSubmitting(false);
             setStatus({ kind: "exited", code, reason, cause: cause ? productMessageText(tCommon, cause) : undefined });
             term.write(`\r\n\x1b[33m[${t("terminalView.sessionEnded")}] code=${code}${reason ? ` (${reason})` : ""}\x1b[0m\r\n`);
           },
@@ -179,11 +187,40 @@ export default function NodeTerminal({ nodeUUID = "", hostname, target = "host",
             if (disposed) return;
             ended = true;
             lockInput();
+            setGuardChallenge(null);
+            setGuardSubmitting(false);
             setStatus({ kind: "error", message });
+          },
+          onGuardChallenge: (challenge) => {
+            if (disposed || ended) return;
+            term.options.disableStdin = true;
+            setGuardError("");
+            setGuardSubmitting(false);
+            setGuardChallenge(challenge);
+          },
+          onGuardResolved: (resolution) => {
+            if (disposed) return;
+            setGuardSubmitting(false);
+            if (resolution.status === "rejected") {
+              setGuardError(resolution.error ? productMessageText(tCommon, resolution.error) : t("terminalView.guard.verifyFailed"));
+              return;
+            }
+            setGuardChallenge(null);
+            setGuardError("");
+            if (!ended) {
+              term.options.disableStdin = false;
+              term.focus();
+            }
+          },
+          onGuardNotice: (cause) => {
+            if (disposed) return;
+            setGuardNotice(productMessageText(tCommon, cause));
           },
           onClose: () => {
             if (disposed) return;
             lockInput();
+            setGuardChallenge(null);
+            setGuardSubmitting(false);
             if (ended) return;
             ended = true;
             // A close no exit message announced: the connection to the
@@ -275,8 +312,31 @@ export default function NodeTerminal({ nodeUUID = "", hostname, target = "host",
       {target === "container" && containerRuntime === "udocker" && status.kind !== "error" && (
         <Notice tone="info" role="alert" className="rounded-none" title={t("terminalView.runveilShell")} />
       )}
+      {guardNotice && status.kind === "open" && (
+        <Notice
+          tone="warning"
+          role="alert"
+          className="rounded-none"
+          title={guardNotice}
+          action={<Button size="sm" variant="tertiary" onClick={() => setGuardNotice("")}>{tCommon("actions.close")}</Button>}
+        />
+      )}
 
       <div className="node-terminal-surface" ref={holder} />
+      <TerminalGuardDialog
+        challenge={guardChallenge}
+        error={guardError}
+        submitting={guardSubmitting}
+        onVerify={(id, creds) => {
+          setGuardError("");
+          setGuardSubmitting(true);
+          sockRef.current?.verifyGuard(id, creds);
+        }}
+        onCancel={(id) => {
+          setGuardSubmitting(true);
+          sockRef.current?.cancelGuard(id);
+        }}
+      />
     </div>
   );
 }

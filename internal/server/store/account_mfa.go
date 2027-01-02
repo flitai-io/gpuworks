@@ -41,6 +41,12 @@ var (
 	// ErrLocalAdminMFAReset: a local administrator's factors are reset only
 	// offline, by reset-password, like their password.
 	ErrLocalAdminMFAReset = errors.New("a local administrator's second factors are not reset by another administrator")
+	// ErrMFARequiredByPolicy: the platform security policy requires a primary
+	// second factor on this account, so removing the last one is refused.
+	ErrMFARequiredByPolicy = errors.New("the platform security policy requires a second factor on this account")
+	// ErrMFAMethodNotRemovable: backup recovery codes are managed alongside
+	// the primary second factor and cannot be removed directly.
+	ErrMFAMethodNotRemovable = errors.New("recovery codes cannot be removed independently")
 )
 
 // mfaMethodStore is what the store does for one method: verify checks code
@@ -54,7 +60,8 @@ type mfaMethodStore struct {
 // mfaMethodStores has an entry for each of mfa.Methods
 // (TestEveryMFAMethodHasAStore).
 var mfaMethodStores = map[mfa.Method]mfaMethodStore{
-	mfa.MethodTOTP: {verify: verifyTOTPFactor, deleteMaterial: deleteTOTPMaterial},
+	mfa.MethodTOTP:         {verify: verifyTOTPFactor, deleteMaterial: deleteTOTPMaterial},
+	mfa.MethodRecoveryCode: {verify: verifyRecoveryCodeFactor, deleteMaterial: deleteRecoveryCodeMaterial},
 }
 
 // MFAMethods returns the methods of the factors of the tenant's account id,
@@ -140,14 +147,66 @@ func (t *TenantStore) verifyMFATx(tx *gorm.DB, userID uint, method mfa.Method, c
 }
 
 // RemoveMFA removes the account's own factor of method with a current code
-// of it (VerifyMFA's errors otherwise).
+// of it (VerifyMFA's errors otherwise). Recovery codes cannot be removed
+// independently (ErrMFAMethodNotRemovable); when the last primary factor is
+// removed, any recovery codes are removed in the same transaction.
 func (t *TenantStore) RemoveMFA(a Audit, userID uint, method mfa.Method, code string, now time.Time) error {
+	return t.RemoveMFAWithPolicy(a, userID, method, code, now, false)
+}
+
+// RemoveMFAWithPolicy behaves like RemoveMFA, and when privileged is true
+// atomically checks SecurityPolicy.RequireMFAForPrivileged inside the write
+// transaction before removing the account's last primary factor (returning
+// ErrMFARequiredByPolicy without burning the verification code).
+func (t *TenantStore) RemoveMFAWithPolicy(a Audit, userID uint, method mfa.Method, code string, now time.Time, privileged bool) error {
+	if method == mfa.MethodRecoveryCode {
+		return ErrMFAMethodNotRemovable
+	}
 	return t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		if _, ok := mfaMethodStores[method]; !ok || !mfa.Known(method) {
+			return ErrMFAMethodUnknown
+		}
+		existing, err := t.factorOf(tx, userID, method)
+		if err != nil {
+			return err
+		}
+		var backups []MFAFactor
+		if mfa.IsPrimary(method) {
+			var all []MFAFactor
+			if err := t.mfaFactors(tx).Where("user_id = ?", userID).Find(&all).Error; err != nil {
+				return err
+			}
+			otherPrimary := false
+			for _, row := range all {
+				if row.ID == existing.ID {
+					continue
+				}
+				if mfa.IsPrimary(mfa.Method(row.Method)) {
+					otherPrimary = true
+				} else if mfa.Method(row.Method) == mfa.MethodRecoveryCode {
+					backups = append(backups, row)
+				}
+			}
+			if !otherPrimary {
+				if privileged {
+					policy, err := readSecurityPolicyTx(tx)
+					if err != nil {
+						return err
+					}
+					if policy.RequireMFAForPrivileged {
+						return ErrMFARequiredByPolicy
+					}
+				}
+			} else {
+				backups = nil
+			}
+		}
 		f, err := t.verifyMFATx(tx, userID, method, code, now)
 		if err != nil {
 			return err
 		}
-		if err := t.deleteFactorsTx(tx, []MFAFactor{*f}); err != nil {
+		toDelete := append([]MFAFactor{*f}, backups...)
+		if err := t.deleteFactorsTx(tx, toDelete); err != nil {
 			return err
 		}
 		return t.recordAccount(tx, rec, userID)
@@ -181,6 +240,9 @@ func (t *TenantStore) ResetUserMFA(a Audit, actor, id uint) (*User, error) {
 			return nil
 		}
 		if err := t.sessions(tx).Where("user_id = ?", u.ID).Delete(&ManagementSession{}).Error; err != nil {
+			return err
+		}
+		if err := t.endMFAChallengesTx(tx, u.ID); err != nil {
 			return err
 		}
 		rec.afterCommit(func() { t.s.publishManagementSession(strconv.FormatUint(uint64(u.ID), 10), "mfa-reset") })

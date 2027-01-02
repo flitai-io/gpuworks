@@ -117,7 +117,7 @@ type Hub struct {
 	// plane, so a data lane whose session and lane both reached it directly
 	// is checked too (relay_liveness.go, ADR 0110 decision 10.8). A single
 	// server leaves it false.
-	clusterMember bool
+	clusterMember atomic.Bool
 	// recent keeps Reconnecting's answers briefly (session_wait.go).
 	recent reconnectingAnswers
 	// offline holds the offline writes of sessions that left the table and
@@ -152,10 +152,10 @@ func (h *Hub) SetRuntimeAssetLoader(loader func(packageDigest, modelID, file str
 // one and closed when it goes silent, whichever way the session's control
 // connection came (ADR 0110 decision 10.8). Call before the first agent
 // connects.
-func (h *Hub) SetClusterMember() { h.clusterMember = true }
+func (h *Hub) SetClusterMember() { h.clusterMember.Store(true) }
 
 // ClusterMember reports whether SetClusterMember was called.
-func (h *Hub) ClusterMember() bool { return h.clusterMember }
+func (h *Hub) ClusterMember() bool { return h.clusterMember.Load() }
 
 // SetUsageCounters wires the usage report's in-process counters. Call before
 // the first agent connects.
@@ -582,7 +582,7 @@ func (h *Hub) deregister(s *Session) {
 // serverHello builds the hello the server sends back to the agent.
 func (h *Hub) serverHello() proto.Hello {
 	caps := []string{proto.CapTelemetryStream, proto.CapInstanceCardRebind, proto.CapLogtailEnd}
-	if h.clusterMember {
+	if h.clusterMember.Load() {
 		caps = append(caps, proto.CapCtrlLiveness)
 	}
 	return proto.Hello{

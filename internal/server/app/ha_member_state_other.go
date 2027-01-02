@@ -2,6 +2,8 @@
 
 package app
 
-// memberState is empty without the replicated database: every server is a
-// single node.
+// memberState is empty without the replicated database.
 type memberState struct{}
+
+func (*memberState) setListenersClosing(bool) {}
+func (*memberState) waitLiveListeners()       {}

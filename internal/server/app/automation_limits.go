@@ -5,12 +5,11 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/automation"
 	"gpuworks.ai/gpuworks/internal/server/featuregate"
 	"gpuworks.ai/gpuworks/internal/server/planning"
+	"gpuworks.ai/gpuworks/internal/server/standbyfence"
 	"gpuworks.ai/gpuworks/internal/server/store"
 )
 
-// automationLimits backs the automation's view of the server's limit
-// (automation.Limits) with the module that limits the server and the
-// store; it is used only when a module limits the server.
+// automationLimits backs automation.Limits with the platform limiter and store.
 type automationLimits struct {
 	platform api.PlatformLimiter
 	store    *store.Store
@@ -34,10 +33,10 @@ func (l automationLimits) ScheduledReplicasGrow(deploymentID uint, role string, 
 	return planning.ScheduledReplicasGrow(dep, role, replicas), nil
 }
 
-// platformLimiter is the module that limits the server, nil without one.
+// platformLimiter is the module that limits the server, wrapped with standby fencing.
 func (a *App) platformLimiter() api.PlatformLimiter {
-	if a.ext == nil {
-		return nil
+	if a.ext != nil {
+		return standbyfence.WrapPlatformLimiter(a.ext.platform, a.standby)
 	}
-	return a.ext.platform
+	return standbyfence.WrapPlatformLimiter(nil, a.standby)
 }

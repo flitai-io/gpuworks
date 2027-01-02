@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
@@ -20,7 +21,9 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/cluster/identity"
 	"gpuworks.ai/gpuworks/internal/server/enrollment"
+	"gpuworks.ai/gpuworks/internal/server/liveexpand"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/testenv/testport"
 )
 
 func TestDqliteAdminSessionAndCertificateRenewalHandlersRecordAudit(t *testing.T) {
@@ -29,7 +32,7 @@ func TestDqliteAdminSessionAndCertificateRenewalHandlersRecordAudit(t *testing.T
 		if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
 			t.Fatal(err)
 		}
-		h := adminSessionHandler(st, "member-1", nil, slog.New(slog.DiscardHandler))
+		h := adminSessionHandler(st, func() string { return "member-1" }, nil, nil, slog.New(slog.DiscardHandler))
 		before := len(memberAuditEvents(t, st))
 		req := httptest.NewRequest(http.MethodPost, "/admin-session", strings.NewReader(`{"user":"admin","actor":"root"}`))
 		rec := httptest.NewRecorder()
@@ -140,6 +143,74 @@ func TestDqliteAdminSessionAndCertificateRenewalHandlersRecordAudit(t *testing.T
 			ev.Action != auth.ActionServerConfigure.Name() || derefStr(ev.ObjectKind) != "cluster_member" ||
 			derefStr(ev.ObjectID) != fp || derefStr(ev.ObjectName) != addr || ev.Result != store.AuditResultOK {
 			t.Errorf("certificate-renewal audit = %+v", ev)
+		}
+	})
+
+	t.Run("live-expand adopt and promote handlers", func(t *testing.T) {
+		st := openAuditedMemberStore(t, "dqlite-live-expand-audit")
+		var adopted, active bool
+		dbAddr := testport.Address(t)
+		enrollAddr := testport.Address(t)
+		auditFn := func(ctx context.Context, action, obj string, err error) {
+			if err == nil {
+				st.AppendClusterMemberAudit(ctx, "admin-session.sock", obj, action)
+			}
+		}
+		hooks := liveexpand.NewOrchestrator(
+			liveexpand.AdoptDeps{
+				Capabilities: func(context.Context) liveexpand.Capabilities {
+					return liveexpand.Capabilities{OnlineExpand: true, HasClusterIdentity: adopted, RuntimeActive: active, DatabaseAddress: dbAddr}
+				},
+				Adopt: func(context.Context, liveexpand.AdoptRequest, string) (liveexpand.AdoptResult, error) {
+					adopted = true
+					return liveexpand.AdoptResult{ClusterID: "cid-audit-1", CAFingerprint: "pin-1", MemberID: 1, Address: dbAddr}, nil
+				},
+				Activate: func() error { active = true; return nil },
+				Audit:    auditFn,
+			},
+			liveexpand.PromoteDeps{
+				Promote: func(context.Context) (int, error) { return 3, nil },
+				Audit:   auditFn,
+			},
+		)
+		r := chi.NewRouter()
+		liveexpand.RegisterHandlers(r, hooks)
+
+		// Failed promote before adopt must leave 0 audit events.
+		before := len(memberAuditEvents(t, st))
+		rec := httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/expand/promote", strings.NewReader(`{}`)))
+		if rec.Code != http.StatusConflict {
+			t.Fatalf("pre-adopt promote = %d %s, want 409", rec.Code, rec.Body)
+		}
+		if got := len(memberAuditEvents(t, st)) - before; got != 0 {
+			t.Fatalf("failed promote emitted %d audit events, want 0", got)
+		}
+
+		// Successful POST /expand/adopt records 1 audit event.
+		adoptBody, _ := json.Marshal(liveexpand.AdoptRequest{Listen: enrollAddr, PublicURL: "https://" + enrollAddr, DatabaseAddress: dbAddr})
+		rec = httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/expand/adopt", strings.NewReader(string(adoptBody))))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("adopt = %d %s", rec.Code, rec.Body)
+		}
+		rows := memberAuditEvents(t, st)[before:]
+		if len(rows) != 1 || rows[0].ActorKind != store.AuditActorClusterMember || rows[0].ActorName != "admin-session.sock" ||
+			rows[0].Action != auth.ActionServerConfigure.Name() || derefStr(rows[0].ObjectKind) != "cluster_member" || derefStr(rows[0].ObjectID) != "cid-audit-1" {
+			t.Fatalf("adopt audit rows = %+v", rows)
+		}
+
+		// Successful POST /expand/promote records 1 audit event.
+		beforePromote := len(memberAuditEvents(t, st))
+		rec = httptest.NewRecorder()
+		r.ServeHTTP(rec, httptest.NewRequest(http.MethodPost, "/expand/promote", strings.NewReader(`{}`)))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("promote = %d %s", rec.Code, rec.Body)
+		}
+		pRows := memberAuditEvents(t, st)[beforePromote:]
+		if len(pRows) != 1 || pRows[0].ActorKind != store.AuditActorClusterMember || pRows[0].ActorName != "admin-session.sock" ||
+			pRows[0].Action != auth.ActionServerConfigure.Name() || derefStr(pRows[0].ObjectKind) != "cluster_member" || derefStr(pRows[0].ObjectID) != dbAddr {
+			t.Fatalf("promote audit rows = %+v", pRows)
 		}
 	})
 }

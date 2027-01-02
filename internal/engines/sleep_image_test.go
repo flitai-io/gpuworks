@@ -43,3 +43,26 @@ func TestSleepAllocatorMissingOnlyForThePublishedPPURunner(t *testing.T) {
 		}
 	}
 }
+
+func TestHygonWakeKnownBroken(t *testing.T) {
+	const bad = "gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r4"
+	const digest = "sha256:f7126ace70e3cf628f398668903a34ad0678268c964947e9b72943f35c66ad57"
+	const id = "sha256:615cf5a56b94a5c38a39bba8e950544cc4f0a4531795c529a99e66bc59fc3cfb"
+	for _, tc := range []struct {
+		image, imageID string
+		want           bool
+	}{
+		{bad, "", true},
+		{"mirror.example:5000/" + bad, "", true},
+		{"custom/runner@" + digest, "", true},
+		{"renamed:local", id, true},
+		{"quay.io/other/gpuworks-runner:dtk26.04-vllm0.21.0-r4", "", false},
+		{"gpuworks/gpuworks-runner:dtk26.04-vllm0.21.0-r5", "", false},
+		{bad + "-rebuilt", "", false},
+		{"gpuworks/gpuworks-runner:hggc13.0-vllm0.34.0-r1", "", false},
+	} {
+		if got := HygonWakeKnownBroken(tc.image, tc.imageID); got != tc.want {
+			t.Errorf("HygonWakeKnownBroken(%q, %q) = %v, want %v", tc.image, tc.imageID, got, tc.want)
+		}
+	}
+}

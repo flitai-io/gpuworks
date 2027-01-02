@@ -78,48 +78,79 @@ func (t *TenantStore) BeginTOTPEnrollment(id uint, now time.Time) (*TOTPEnrollme
 // id with a current code of its secret: ErrMFAEnrollmentInvalid for a token
 // not issued to this account or expired, ErrMFACodeInvalid for a wrong code,
 // ErrMFAAlreadyEnrolled when the account got a TOTP factor since. The code
-// counts as used.
-func (t *TenantStore) EnableTOTP(a Audit, id uint, token, code string, now time.Time) error {
+// counts as used. In the same transaction, one-time recovery codes are issued
+// and returned once (ADR 0160).
+func (t *TenantStore) EnableTOTP(a Audit, id uint, token, code string, now time.Time) ([]string, error) {
+	sealed, step, err := t.validateTOTPEnrollment(id, token, code, now)
+	if err != nil {
+		return nil, err
+	}
+	var recoveryCodes []string
+	err = t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
+		u, codes, err := t.enableTOTPTx(tx, id, sealed, step, now)
+		if err != nil {
+			return err
+		}
+		recoveryCodes = codes
+		return rec.ok(UserAuditObject(u))
+	})
+	if err != nil {
+		return nil, err
+	}
+	return recoveryCodes, nil
+}
+
+// validateTOTPEnrollment decrypts and verifies token and code for id at now,
+// returning the sealed secret and accepted TOTP step without touching the DB.
+func (t *TenantStore) validateTOTPEnrollment(id uint, token, code string, now time.Time) (string, int64, error) {
 	box := t.s.secretbox
 	if box == nil {
-		return ErrMFAUnavailable
+		return "", 0, ErrMFAUnavailable
 	}
 	raw, err := box.Decrypt(token)
 	if err != nil {
-		return ErrMFAEnrollmentInvalid
+		return "", 0, ErrMFAEnrollmentInvalid
 	}
 	var e totpEnrollmentToken
 	if json.Unmarshal(raw, &e) != nil || e.Purpose != totpEnrollmentPurpose || e.Tenant != t.id || e.User != id || !now.Before(e.ExpiresAt) {
-		return ErrMFAEnrollmentInvalid
+		return "", 0, ErrMFAEnrollmentInvalid
 	}
 	step, ok := mfa.MatchTOTP(e.Secret, code, now, 0)
 	if !ok {
-		return ErrMFACodeInvalid
+		return "", 0, ErrMFACodeInvalid
 	}
 	sealed, err := box.Encrypt([]byte(e.Secret))
 	if err != nil {
-		return err
+		return "", 0, err
 	}
-	return t.s.auditedTx(context.Background(), a, txOn(t.db()), func(tx *gorm.DB, rec *auditTx) error {
-		var u User
-		if err := t.users(tx).First(&u, id).Error; err != nil {
-			return sessionLookupError(err)
-		}
-		if _, err := t.factorOf(tx, u.ID, mfa.MethodTOTP); err == nil {
-			return ErrMFAAlreadyEnrolled
-		} else if !errors.Is(err, ErrMFANotEnrolled) {
-			return err
-		}
-		at := now.UTC()
-		f := MFAFactor{TenantID: t.id, UserID: u.ID, Method: string(mfa.MethodTOTP), CreatedAt: at, LastUsedAt: &at}
-		if err := t.mark(tx).Create(&f).Error; err != nil {
-			return err
-		}
-		if err := t.mark(tx).Create(&TOTPFactor{FactorID: f.ID, TenantID: t.id, Secret: sealed, LastStep: step}).Error; err != nil {
-			return err
-		}
-		return rec.ok(UserAuditObject(&u))
-	})
+	return sealed, step, nil
+}
+
+// enableTOTPTx inserts the TOTP factor and issues fresh one-time recovery
+// codes inside tx.
+func (t *TenantStore) enableTOTPTx(tx *gorm.DB, id uint, sealed string, step int64, now time.Time) (*User, []string, error) {
+	var u User
+	if err := t.users(tx).First(&u, id).Error; err != nil {
+		return nil, nil, sessionLookupError(err)
+	}
+	if _, err := t.factorOf(tx, u.ID, mfa.MethodTOTP); err == nil {
+		return nil, nil, ErrMFAAlreadyEnrolled
+	} else if !errors.Is(err, ErrMFANotEnrolled) {
+		return nil, nil, err
+	}
+	at := now.UTC()
+	f := MFAFactor{TenantID: t.id, UserID: u.ID, Method: string(mfa.MethodTOTP), CreatedAt: at, LastUsedAt: &at}
+	if err := t.mark(tx).Create(&f).Error; err != nil {
+		return nil, nil, err
+	}
+	if err := t.mark(tx).Create(&TOTPFactor{FactorID: f.ID, TenantID: t.id, Secret: sealed, LastStep: step}).Error; err != nil {
+		return nil, nil, err
+	}
+	codes, err := t.issueRecoveryCodesTx(tx, u.ID, at)
+	if err != nil {
+		return nil, nil, err
+	}
+	return &u, codes, nil
 }
 
 // verifyTOTPFactor checks code against the TOTP factor f. The accepted

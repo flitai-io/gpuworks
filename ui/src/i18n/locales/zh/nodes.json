@@ -605,7 +605,36 @@
       "containerUnsupported": "此节点的代理不支持容器终端。",
       "runveilUnavailable": "此节点的代理无法使用 runveil 容器 Shell。"
     },
-    "connectionLost": "与控制面的连接已断开，终端会话已结束。重新连接会打开新的 Shell。"
+    "connectionLost": "与控制面的连接已断开，终端会话已结束。重新连接会打开新的 Shell。",
+    "guard": {
+      "title": "确认高危命令",
+      "description": "已在执行前暂停。验证身份后放行本次命令，或取消清空。",
+      "confirm": "验证并执行",
+      "cancel": "取消命令",
+      "verifyFailed": "身份验证未通过",
+      "missingTOTP": "请先在「账户 → 两步验证」绑定验证器后再执行。",
+      "missingPassword": "当前账号未设本地密码，请设置密码或调整鉴权方式。",
+      "reasons": {
+        "reverse_shell": "反弹 Shell",
+        "crypto_miner": "挖矿特征",
+        "privilege_escalation": "提权或逃逸",
+        "encoded_execution": "编码解码执行",
+        "remote_download_exec": "远程下载执行",
+        "pipe_to_interpreter": "管道注入解释器",
+        "persistence_change": "持久化改动",
+        "credential_access": "敏感凭据访问",
+        "system_account_write": "修改系统账户",
+        "tunnel_or_pivot": "内网隧道跳板",
+        "network_scan": "内网扫描",
+        "temp_dir_exec": "临时目录执行",
+        "command_obfuscation": "命令混淆",
+        "log_tampering": "日志清除",
+        "defense_evasion": "关闭安全防护",
+        "download_then_exec": "下载后执行",
+        "suspicious_paste": "可疑大段粘贴",
+        "anomalous_command": "异常命令模式"
+      }
+    }
   },
   "labels": {
     "title": "节点标签",

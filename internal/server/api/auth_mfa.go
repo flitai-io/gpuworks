@@ -21,15 +21,17 @@ import (
 
 // The codes of the second factors.
 const (
-	ErrorMFAChallengeInvalid  = messages.ErrorMFAChallengeInvalid
-	ErrorMFACodeInvalid       = messages.ErrorMFACodeInvalid
-	ErrorMFAMethodUnknown     = messages.ErrorMFAMethodUnknown
-	ErrorMFAAlreadyEnrolled   = messages.ErrorMFAAlreadyEnrolled
-	ErrorMFANotEnrolled       = messages.ErrorMFANotEnrolled
-	ErrorMFAEnrollmentInvalid = messages.ErrorMFAEnrollmentInvalid
-	ErrorMFAUnavailable       = messages.ErrorMFAUnavailable
-	ErrorOwnMFAReset          = messages.ErrorOwnMFAReset
-	ErrorLocalAdminMFAReset   = messages.ErrorLocalAdminMFAReset
+	ErrorMFAChallengeInvalid   = messages.ErrorMFAChallengeInvalid
+	ErrorMFACodeInvalid        = messages.ErrorMFACodeInvalid
+	ErrorMFAMethodUnknown      = messages.ErrorMFAMethodUnknown
+	ErrorMFAAlreadyEnrolled    = messages.ErrorMFAAlreadyEnrolled
+	ErrorMFANotEnrolled        = messages.ErrorMFANotEnrolled
+	ErrorMFAEnrollmentInvalid  = messages.ErrorMFAEnrollmentInvalid
+	ErrorMFAUnavailable        = messages.ErrorMFAUnavailable
+	ErrorOwnMFAReset           = messages.ErrorOwnMFAReset
+	ErrorLocalAdminMFAReset    = messages.ErrorLocalAdminMFAReset
+	ErrorMFARequiredByPolicy   = messages.ErrorMFARequiredByPolicy
+	ErrorMFAMethodNotRemovable = messages.ErrorMFAMethodNotRemovable
 )
 
 // defaultMFAIssuer names the server in an authenticator app when the
@@ -42,10 +44,13 @@ const defaultMFAIssuer = "GPUWorks"
 // a login session.
 func (a *apiHandlers) mfaRoutes(r chi.Router) {
 	r.Post("/auth/login/mfa", a.loginMFA)
+	r.Post("/auth/login/mfa/totp/enrollment", a.loginMFABeginTOTPEnrollment)
+	r.Post("/auth/login/mfa/totp", a.loginMFAEnableTOTP)
 	own := r.With(a.managementAuth, sessionOnly)
 	own.Get("/auth/mfa", a.mfaStatus)
 	own.Post("/auth/mfa/totp/enrollment", a.beginTOTPEnrollment)
 	own.Post("/auth/mfa/totp", a.enableTOTP)
+	own.Post("/auth/mfa/recovery-codes/regenerate", a.regenerateRecoveryCodes)
 	own.Post("/auth/mfa/{method}/remove", a.removeMFA)
 	own.Post("/auth/step-up", a.verifyStepUp)
 	own.Post("/users/{id}/mfa/reset", a.resetUserMFA)
@@ -70,7 +75,7 @@ func (a *apiHandlers) beginSecondStep(w http.ResponseWriter, r *http.Request, te
 	by := a.signInAudit(r, u, auth.AuditPasswordAccepted)
 	ticket, expires, methods, err := tenant.BeginMFAChallenge(by, u, a.clock())
 	if err == nil && ticket == "" {
-		return false
+		return a.beginForcedMFAEnrollment(w, r, tenant, u, by, finish)
 	}
 	finish(store.CheckUnchecked, time.Now().UTC())
 	if err != nil {
@@ -167,6 +172,10 @@ func writeMFAError(w http.ResponseWriter, method mfa.Method, err error) bool {
 		writeProductError(w, http.StatusConflict, ErrorMFAAlreadyEnrolled, "the account already has a second factor of this method", params)
 	case errors.Is(err, store.ErrMFANotEnrolled):
 		writeProductError(w, http.StatusConflict, ErrorMFANotEnrolled, "the account has no second factor of this method", params)
+	case errors.Is(err, store.ErrMFARequiredByPolicy):
+		writeProductError(w, http.StatusConflict, ErrorMFARequiredByPolicy, "the platform security policy requires a second factor on this account", params)
+	case errors.Is(err, store.ErrMFAMethodNotRemovable):
+		writeProductError(w, http.StatusConflict, ErrorMFAMethodNotRemovable, "recovery codes are managed with your authenticator app and cannot be removed on their own", params)
 	case errors.Is(err, store.ErrMFAEnrollmentInvalid):
 		writeProductError(w, http.StatusBadRequest, ErrorMFAEnrollmentInvalid, "the enrollment expired; start it again", params)
 	case errors.Is(err, store.ErrMFAUnavailable):
@@ -183,29 +192,87 @@ func writeMFAError(w http.ResponseWriter, method mfa.Method, err error) bool {
 // mfaStatus answers the caller's second factors: every method the server
 // supports, with the caller's factor of it and the actions open.
 func (a *apiHandlers) mfaStatus(w http.ResponseWriter, r *http.Request) {
+	a.writeMFAStatus(w, r, nil)
+}
+
+func (a *apiHandlers) writeMFAStatus(w http.ResponseWriter, r *http.Request, recoveryCodes []string) {
 	claims, ok := a.claimsFromRequest(r)
 	if !ok {
 		writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "authentication required", nil)
 		return
 	}
-	factors, err := a.callerTenant(r).MFAFactors(claims.UserID)
+	tenant := a.callerTenant(r)
+	factors, err := tenant.MFAFactors(claims.UserID)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
 		return
 	}
+	remaining, err := tenant.RecoveryCodesRemaining(claims.UserID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	required, err := a.mfaRequiredByPolicy(claims)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err)
+		return
+	}
+	status := mfaStatusDTO(factors, remaining, required)
+	status.RecoveryCodes = recoveryCodes
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, mfaStatusDTO(factors))
+	writeJSON(w, http.StatusOK, status)
 }
 
-func mfaStatusDTO(factors []store.MFAFactor) dto.MFAStatus {
-	out := dto.MFAStatus{Methods: []dto.MFAMethodStatus{}}
+func mfaStatusDTO(factors []store.MFAFactor, remainingCodes int, requiredByPolicy bool) dto.MFAStatus {
+	primaryCount := 0
+	for _, f := range factors {
+		if mfa.IsPrimary(mfa.Method(f.Method)) {
+			primaryCount++
+		}
+	}
+	out := dto.MFAStatus{
+		Methods:          []dto.MFAMethodStatus{},
+		RequiredByPolicy: requiredByPolicy,
+	}
 	for _, m := range mfa.Methods() {
-		s := dto.MFAMethodStatus{Method: string(m), CanEnroll: true}
-		for _, f := range factors {
-			if mfa.Method(f.Method) == m {
-				at := f.CreatedAt
-				s = dto.MFAMethodStatus{Method: string(m), Enrolled: true, EnrolledAt: &at, LastUsedAt: f.LastUsedAt, CanRemove: true}
+		var factor *store.MFAFactor
+		for i := range factors {
+			if mfa.Method(factors[i].Method) == m {
+				factor = &factors[i]
 				break
+			}
+		}
+		if m == mfa.MethodRecoveryCode {
+			s := dto.MFAMethodStatus{
+				Method:        string(m),
+				CanEnroll:     false,
+				CanRemove:     false,
+				CanRegenerate: primaryCount > 0,
+			}
+			if factor != nil {
+				at := factor.CreatedAt
+				rem := remainingCodes
+				s.Enrolled = true
+				s.EnrolledAt = &at
+				s.LastUsedAt = factor.LastUsedAt
+				s.RemainingCodes = &rem
+			}
+			out.Methods = append(out.Methods, s)
+			continue
+		}
+		s := dto.MFAMethodStatus{Method: string(m), CanEnroll: true}
+		if factor != nil {
+			at := factor.CreatedAt
+			canRemove := true
+			if mfa.IsPrimary(m) && requiredByPolicy && primaryCount <= 1 {
+				canRemove = false
+			}
+			s = dto.MFAMethodStatus{
+				Method:     string(m),
+				Enrolled:   true,
+				EnrolledAt: &at,
+				LastUsedAt: factor.LastUsedAt,
+				CanRemove:  canRemove,
 			}
 		}
 		out.Methods = append(out.Methods, s)
@@ -313,7 +380,7 @@ func (a *apiHandlers) enableTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	tenant := a.callerTenant(r)
-	err := tenant.EnableTOTP(a.audit(r), claims.UserID, req.Token, req.Code, a.clock().UTC())
+	recoveryCodes, err := tenant.EnableTOTP(a.audit(r), claims.UserID, req.Token, req.Code, a.clock().UTC())
 	done(err)
 	if writeMFAError(w, mfa.MethodTOTP, err) {
 		return
@@ -323,7 +390,7 @@ func (a *apiHandlers) enableTOTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	a.logOwnMFAChange(r, claims, "mfa_enroll", mfa.MethodTOTP)
-	a.mfaStatus(w, r)
+	a.writeMFAStatus(w, r, recoveryCodes)
 }
 
 // removeMFA removes the caller's factor of the path's method with a current
@@ -348,11 +415,39 @@ func (a *apiHandlers) removeMFA(w http.ResponseWriter, r *http.Request) {
 		writeMFAError(w, method, store.ErrMFAMethodUnknown)
 		return
 	}
+	if method == mfa.MethodRecoveryCode {
+		writeMFAError(w, method, store.ErrMFAMethodNotRemovable)
+		return
+	}
+	if mfa.IsPrimary(method) {
+		required, err := a.mfaRequiredByPolicy(claims)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		if required {
+			factors, err := a.callerTenant(r).MFAFactors(claims.UserID)
+			if err != nil {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+			primaryCount := 0
+			for _, f := range factors {
+				if mfa.IsPrimary(mfa.Method(f.Method)) {
+					primaryCount++
+				}
+			}
+			if primaryCount == 1 {
+				writeMFAError(w, method, store.ErrMFARequiredByPolicy)
+				return
+			}
+		}
+	}
 	done, ok := a.checkCurrentPassword(w, r, claims, req.CurrentPassword)
 	if !ok {
 		return
 	}
-	err := a.callerTenant(r).RemoveMFA(a.audit(r), claims.UserID, method, req.Code, a.clock().UTC())
+	err := a.callerTenant(r).RemoveMFAWithPolicy(a.audit(r), claims.UserID, method, req.Code, a.clock().UTC(), auth.RequiresPrivilegedMFA(claims))
 	done(err)
 	if writeMFAError(w, method, err) {
 		return

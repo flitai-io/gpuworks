@@ -35,6 +35,24 @@ export interface TerminalPreflight {
   container_runtime?: string;
   /** Capability bit required for the selected runtime's attach semantics. */
   container_capability?: string;
+  guard_mode?: "enforce" | "observe" | "off";
+  guard_auth_mode?: "auto" | "password" | "totp" | "password_and_totp";
+  retry_after?: number;
+}
+
+export interface TerminalGuardChallenge {
+  challenge_id: string;
+  preview: string;
+  reasons: string[];
+  score: number;
+  methods: string[];
+  missing_factor?: string;
+}
+
+export interface TerminalGuardResolution {
+  challenge_id: string;
+  status: "approved" | "cancelled" | "rejected";
+  error?: ProductMessage;
 }
 
 export interface TerminalInfo {
@@ -95,12 +113,17 @@ export interface TerminalSocketOptions {
   onExit?: (code: number, reason: string, cause?: ProductMessage) => void;
   onError?: (message: string) => void;
   onClose?: (wasClean: boolean) => void;
+  onGuardChallenge?: (challenge: TerminalGuardChallenge) => void;
+  onGuardResolved?: (resolution: TerminalGuardResolution) => void;
+  onGuardNotice?: (cause: ProductMessage) => void;
   keepalive?: { intervalMs: number; pongMs?: number; idleMs?: number };
 }
 
 export interface TerminalSocket {
   send: (data: string) => void;
   resize: (rows: number, cols: number) => void;
+  verifyGuard: (challengeID: string, creds: { password?: string; totpCode?: string }) => void;
+  cancelGuard: (challengeID: string) => void;
   close: () => void;
   readonly connected: boolean;
 }
@@ -286,6 +309,27 @@ export function openTerminalSocket(o: TerminalSocketOptions): TerminalSocket {
         keepaliveStopped = true;
         clearTimers();
         o.onError?.(String(msg.message ?? "Terminal error"));
+      } else if (msg.type === "guard_challenge") {
+        o.onGuardChallenge?.({
+          challenge_id: String(msg.challenge_id ?? ""),
+          preview: String(msg.preview ?? ""),
+          reasons: Array.isArray(msg.reasons) ? msg.reasons.map(String) : [],
+          score: Number(msg.score ?? 0),
+          methods: Array.isArray(msg.methods) ? msg.methods.map(String) : [],
+          missing_factor: msg.missing_factor ? String(msg.missing_factor) : undefined,
+        });
+      } else if (msg.type === "guard_resolved") {
+        const err = msg.error as ProductMessage | undefined;
+        o.onGuardResolved?.({
+          challenge_id: String(msg.challenge_id ?? ""),
+          status: (msg.status as TerminalGuardResolution["status"]) ?? "cancelled",
+          error: err && typeof err.code === "string" ? err : undefined,
+        });
+      } else if (msg.type === "guard_notice") {
+        const cause = msg.cause as ProductMessage | undefined;
+        if (cause && typeof cause.code === "string") {
+          o.onGuardNotice?.(cause);
+        }
       }
       return;
     }
@@ -328,6 +372,27 @@ export function openTerminalSocket(o: TerminalSocketOptions): TerminalSocket {
         } catch {
           dropDead();
         }
+      }
+    },
+    verifyGuard(challengeID: string, creds: { password?: string; totpCode?: string }) {
+      if (closeNotified || ws.readyState !== WS_OPEN) return;
+      try {
+        ws.send(JSON.stringify({
+          type: "guard_verify",
+          challenge_id: challengeID,
+          password: creds.password ?? "",
+          totp_code: creds.totpCode ?? "",
+        }));
+      } catch {
+        dropDead();
+      }
+    },
+    cancelGuard(challengeID: string) {
+      if (closeNotified || ws.readyState !== WS_OPEN) return;
+      try {
+        ws.send(JSON.stringify({ type: "guard_cancel", challenge_id: challengeID }));
+      } catch {
+        dropDead();
       }
     },
     close() {

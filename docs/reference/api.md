@@ -132,8 +132,10 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 
 | Method | Path | 说明 | 鉴权 |
 |---|---|---|---|
-| POST | `/api/v1/auth/login` | 用户名密码登录，创建持久化会话；返回绑定会话的 JWT 并写不透明 Cookie。账号绑定了[两步验证](#两步验证)时不建会话，返回下一步与登录票据 | 无 |
-| POST | `/api/v1/auth/login/mfa` | 两步验证的第二步：`{ticket, method?, code, tenant?}`，成功时与一步登录的成功响应相同 | 无 |
+| POST | `/api/v1/auth/login` | 用户名密码登录，创建持久化会话；返回绑定会话的 JWT 并写不透明 Cookie。账号绑定了[两步验证](#两步验证)或受高敏感权限强制策略约束而尚未绑定时不建会话，返回下一步与登录票据 | 无 |
+| POST | `/api/v1/auth/login/mfa` | 两步验证的第二步：`{ticket, method?, code, tenant?}`（支持 `totp` 与一次性 `recovery_code`），成功时与一步登录的成功响应相同 | 无 |
+| POST | `/api/v1/auth/login/mfa/totp/enrollment` | 登录期强制绑定 TOTP 的起点：`{ticket, tenant?}`（需 `next_step: "mfa_enroll"` 票据），返回新密钥、`otpauth://` URI 与绑定令牌；此时什么都不保存 | 无（登录票据） |
+| POST | `/api/v1/auth/login/mfa/totp` | 完成登录期强制 TOTP 绑定：`{ticket, token, code, tenant?}`，写入 TOTP 因子、生成一次性恢复码并建立会话，返回 `{token, user, recovery_codes}` | 无（登录票据） |
 | POST | `/api/v1/auth/logout` | 撤销所提交凭证对应的会话并清除 Cookie；重复退出幂等 | 无 |
 | GET | `/api/v1/auth/me` | 返回当前用户与实时权限；不延长空闲期限 | 管理会话或平台 API Token |
 | POST | `/api/v1/auth/activity` | 报告真实操作并延长空闲期限；无请求体，成功返回 204 | 管理会话 |
@@ -141,7 +143,8 @@ JSON 字段按 [API 规范](api-conventions.md) 使用 snake_case，例如 `node
 | POST | `/api/v1/auth/step-up` | 为当前登录会话完成高危操作二次身份确认（`{password?, totp_code?}`，与登录共用限流）；通过后在本会话内授予 5 分钟有效窗口，返回 `{verified_until, ttl_seconds, mode}`；需 TOTP 但未绑定返回 403 `STEP_UP_MFA_NOT_ENROLLED` | 管理会话 |
 | GET | `/api/v1/auth/mfa` | 当前账号的两步验证：server 支持的每种方法，各带是否已绑定、绑定与最近使用时刻和可做的动作 | 管理会话 |
 | POST | `/api/v1/auth/mfa/totp/enrollment` | 开始绑定身份验证器应用（TOTP）：返回新密钥、`otpauth://` URI 与绑定票据；此时什么都不保存 | 管理会话 |
-| POST | `/api/v1/auth/mfa/totp` | 完成 TOTP 绑定：`{token, code, current_password}` | 管理会话 |
+| POST | `/api/v1/auth/mfa/totp` | 完成 TOTP 绑定：`{token, code, current_password}`，响应附带一次性 `recovery_codes` | 管理会话 |
+| POST | `/api/v1/auth/mfa/recovery-codes/regenerate` | 重新生成一次性恢复码：`{code, current_password}`（需 TOTP 验证码），旧码全部作废并返回新 `recovery_codes` | 管理会话 |
 | POST | `/api/v1/auth/mfa/{method}/remove` | 解绑当前账号某种方法：`{code, current_password}` | 管理会话 |
 | GET | `/api/v1/auth/sign-in-options` | 登录页的登录方式：`{local_password, password_form, entries:[{source,label,icon,url}], refusal?, return_path?, notice?, tenant?}`；`?tenant=<slug>` 是租户登录页 `/t/<slug>/login` 的方式 | 无 |
 | GET | `/api/v1/auth/sign-in/start?source=<来源>` | 通过身份连接器登录的起点：设浏览器绑定 Cookie，302 到连接器的起始路由 | 无 |
@@ -186,35 +189,49 @@ Cookie 设置为 `HttpOnly`、`SameSite=Lax`，其中保存的是不透明会话
 
 ### 两步验证
 
-账号可以绑定第二因素（[ADR 0143](../adr/0143-multi-factor-sign-in.md)）。server 支持的方法是一份清单，今天只有 `totp`（身份验证器应用，RFC 6238：SHA-1、6 位、30 秒，前后各容一个步长）；控制台按 server 下发的方法渲染，不自己判断。两步验证只作用于用户名密码登录，经身份连接器登录的二次验证由身份源负责。
+账号可以绑定第二因素（[ADR 0143](../adr/0143-multi-factor-sign-in.md)、[ADR 0160](../adr/0160-mfa-recovery-codes-and-mandatory-enrollment.md)）。server 支持的方法是一份清单，包含 `totp`（身份验证器应用，RFC 6238：SHA-1、6 位、30 秒，前后各容一个步长）与 `recovery_code`（启用 TOTP 时自动生成的 10 枚一次性恢复码，格式 `XXXXX-XXXXX`，单次核销）；控制台按 server 下发的方法渲染，不自己判断。两步验证只作用于用户名密码登录，经身份连接器登录的二次验证由身份源负责。
 
 **登录。** 绑定了第二因素的账号，`POST /api/v1/auth/login` 密码正确后不建会话、不写 Cookie，返回 HTTP 200：
 
 ```json
-{"next_step": "mfa", "methods": ["totp"], "ticket": "<ticket>", "expires_at": "2026-12-13T08:05:00Z"}
+{"next_step": "mfa", "methods": ["totp", "recovery_code"], "ticket": "<ticket>", "expires_at": "2026-12-13T08:05:00Z"}
 ```
+
+当所有恢复码已用尽时，`methods` 自动省略 `recovery_code`。
 
 这是登录的下一步，不是失败，所以不带错误码。客户端在 `expires_at` 之前调 `POST /api/v1/auth/login/mfa`：
 
 | 请求字段 | 类型与要求 | 含义 |
 |---|---|---|
 | `ticket` | 字符串，必填 | 第一步返回的登录票据 |
-| `code` | 字符串，必填 | 所选方法的当前验证码；空格与连字符忽略 |
+| `code` | 字符串，必填 | 所选方法的当前验证码或一次性恢复码；空格与连字符忽略 |
 | `method` | 字符串，可选 | `methods` 之一；不给或为 `""` 时是账号的第一种方法 |
 | `tenant` | 字符串，可选 | 第一步所用的租户 slug，默认租户不给 |
 
-成功返回与一步登录相同的响应（`token`、`user` 与 Cookie）。票据 5 分钟有效、只能用一次，server 只存它的哈希；每张票据最多试 5 次错误的验证码，第 5 次之后作废；账号的密码被修改或重置时，它未完成的票据一并作废。票据未知、过期、已用或已作废返回 `401 MFA_CHALLENGE_INVALID`，需从密码重新登录；验证码错误返回 `401 MFA_CODE_INVALID{method}`。每个验证码只接受一次，同一个码不能用于两次登录。
+成功返回与一步登录相同的响应（`token`、`user` 与 Cookie）。票据 5 分钟有效、只能用一次，server 只存它的哈希；每张票据最多试 5 次错误的验证码，第 5 次之后作废；账号的密码被修改或重置时，它未完成的票据一并作废。票据未知、过期、已用、用途不匹配或已作废返回 `401 MFA_CHALLENGE_INVALID`，需从密码重新登录；验证码或恢复码错误（或该恢复码已用过）返回 `401 MFA_CODE_INVALID{method}`。每个 TOTP 验证码与每枚恢复码均只接受一次，并发提交同一恢复码至多成功一次。
 
-限流：第一步密码正确但还差第二步时不清零该账号的失败计数，第二步的错误验证码与错误密码一样计入登录失败（同一个 `429 LOGIN_THROTTLED`）。
+**登录期强制绑定。** 当安全设置 `require_mfa_for_privileged` 为 `true`、账号拥有高敏感权限（`nodes.terminal` 或 `nodes.access`）且尚未绑定 TOTP 时，`POST /api/v1/auth/login` 密码正确后同样不建会话、不写 Cookie，返回 HTTP 200：
 
-**绑定与解绑。** 以下路由只接受登录会话（平台 API 令牌返回 `403 PLATFORM_TOKEN_NOT_ALLOWED`），做与登录相同的来源检查，需要当前密码的请求与修改密码共用登录限流：密码正确而验证码错误也计入登录失败，只有绑定或解绑成功才清零失败计数，修改密码同样只在改成功时清零。
+```json
+{"next_step": "mfa_enroll", "methods": ["totp"], "ticket": "<ticket>", "expires_at": "2026-12-13T08:10:00Z"}
+```
 
-- `GET /api/v1/auth/mfa` 返回 `{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false}]}`：server 支持的每种方法一项，`can_enroll`、`can_remove` 是此刻可做的动作。
+该票据有效期 10 分钟，仅可用于登录期强制绑定路由（不能提交给 `POST /api/v1/auth/login/mfa`）：
+
+- `POST /api/v1/auth/login/mfa/totp/enrollment` 带 `{ticket, tenant?}` 返回 `{secret, otpauth_uri, token, expires_at, digits, period_seconds}`；此时什么都不保存。
+- `POST /api/v1/auth/login/mfa/totp` 带 `{ticket, token, code, tenant?}` 完成绑定、生成 10 枚一次性恢复码并建立会话，返回 `{token, user, recovery_codes}` 并写会话 Cookie。错误码计入该票据的 5 次上限与登录限流。
+
+限流：第一步密码正确但还差第二步或强制绑定时不清零该账号的失败计数，第二步或强制绑定的错误验证码与错误密码一样计入登录失败（同一个 `429 LOGIN_THROTTLED`）。
+
+**绑定、恢复码管理与解绑。** 以下路由只接受登录会话（平台 API 令牌返回 `403 PLATFORM_TOKEN_NOT_ALLOWED`），做与登录相同的来源检查，需要当前密码的请求与修改密码共用登录限流：密码正确而验证码错误也计入登录失败，只有绑定、重新生成或解绑成功才清零失败计数，修改密码同样只在改成功时清零。
+
+- `GET /api/v1/auth/mfa` 返回 `{"methods":[{"method":"totp","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":true,"can_remove":false},{"method":"recovery_code","enrolled":false,"enrolled_at":null,"last_used_at":null,"can_enroll":false,"can_remove":false}]}`：server 支持的每种方法一项，`required_by_policy`（为 `true` 时输出）标识该账号当前是否受平台强制策略约束，`can_enroll`、`can_remove`、`can_regenerate`（为 `true` 时输出）是此刻可做的动作，已生成恢复码时另带 `remaining_codes`（剩余可用枚数）；明文恢复码绝不经 GET 返回。
 - `POST /api/v1/auth/mfa/totp/enrollment`（无请求体）返回 `{secret, otpauth_uri, token, expires_at, digits, period_seconds}`。把 `otpauth_uri` 显示为二维码给身份验证器应用扫描，或手动输入 `secret`。此时什么都不保存；`token` 10 分钟内有效。已绑定时返回 `409 MFA_ALREADY_ENROLLED`。
-- `POST /api/v1/auth/mfa/totp` 带 `{token, code, current_password}` 完成绑定，返回与 `GET /api/v1/auth/mfa` 相同的结构。当前密码错误返回 `400 CURRENT_PASSWORD_INVALID`，验证码错误返回 `400 MFA_CODE_INVALID`，`token` 过期或不是本账号的返回 `400 MFA_ENROLLMENT_INVALID`（重新开始绑定）。已有的会话不受影响。
-- `POST /api/v1/auth/mfa/{method}/remove` 带 `{code, current_password}` 解绑，返回与 `GET /api/v1/auth/mfa` 相同的结构。未知方法返回 `400 MFA_METHOD_UNKNOWN`，没绑定返回 `409 MFA_NOT_ENROLLED`。
+- `POST /api/v1/auth/mfa/totp` 带 `{token, code, current_password}` 完成绑定，返回与 `GET /api/v1/auth/mfa` 相同的结构并一次性附带新生成的 10 枚 `recovery_codes`。当前密码错误返回 `400 CURRENT_PASSWORD_INVALID`，验证码错误返回 `400 MFA_CODE_INVALID`，`token` 过期或不是本账号的返回 `400 MFA_ENROLLMENT_INVALID`（重新开始绑定）。已有的会话不受影响。
+- `POST /api/v1/auth/mfa/recovery-codes/regenerate` 带 `{code, current_password}`（`code` 须为当前 TOTP 验证码，不接受恢复码），作废全部旧恢复码并生成 10 枚新码，返回与 `GET /api/v1/auth/mfa` 相同的结构并一次性附带新 `recovery_codes`。未绑定 TOTP 返回 `409 MFA_NOT_ENROLLED`。
+- `POST /api/v1/auth/mfa/{method}/remove` 带 `{code, current_password}` 解绑，返回与 `GET /api/v1/auth/mfa` 相同的结构。未知方法返回 `400 MFA_METHOD_UNKNOWN`，没绑定返回 `409 MFA_NOT_ENROLLED`，尝试单独移除 `recovery_code` 返回 `409 MFA_METHOD_NOT_REMOVABLE`，受 `require_mfa_for_privileged` 策略约束的账号尝试解绑最后一个主因素返回 `409 MFA_REQUIRED_BY_POLICY`。解绑最后一个主因素时一并清除全部恢复码。
 
-server 没有主密钥、无法加密第二因素时，这些路由返回 `503 MFA_UNAVAILABLE`。丢失设备的恢复见下文[账号](#accounts账号与外部身份)的 `POST /api/v1/users/{id}/mfa/reset`，本地管理员用 `gpuworks reset-password`（它同时清除该账号的全部第二因素）。
+server 没有主密钥、无法加密第二因素时，这些路由返回 `503 MFA_UNAVAILABLE`。丢失设备且恢复码也不可用时的恢复见下文[账号](#accounts账号与外部身份)的 `POST /api/v1/users/{id}/mfa/reset`，本地管理员用 `gpuworks reset-password`（它同时清除该账号的全部第二因素与恢复码）。
 
 ### 通过身份连接器登录
 
@@ -2558,8 +2575,8 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | POST | `/api/v1/updates/server/upload` | 同上，但请求体是上传的发布压缩包（上限 512 MiB）；`console_upgrade: off` 时 403 `CONSOLE_UPGRADE_DISABLED_BY_SERVER_CONFIG`；`console_upgrade: signed_only`（默认）时要求归档包含有效官方签名 `RELEASE.sig`，缺签名 403 `CONSOLE_UPGRADE_SIGNATURE_REQUIRED`，验签失败 400 `CONSOLE_UPGRADE_SIGNATURE_INVALID`；不是可用的发布包时 400 `SERVER_UPGRADE_ARCHIVE_INVALID`；包里的版本不支持所需的控制台升级协议时 400 `SERVER_UPGRADE_CONSOLE_PROTOCOL_TOO_OLD`（`release`、`required`：控制台升级之前的版本不会确认或回滚自己的启动，要求 1；主库是单成员副本库时要求 2，因为新版本要在第一次启动时补全副本库快照），提示改用 `gpuworks upgrade --archive` | JWT(admin) |
 | GET | `/api/v1/settings` | 全部设置项当前值（不含 `telemetry_export` 与 `branding`，它们只经各自的专用接口读写；也不含调度围栏的三个内部键）。某项存的值读不出（不是 JSON，或不是该键的类型、超出该键的取值范围；来自旧版本、恢复的备份或直接改库）时，该键的值换成 `{"error":{"code":"SETTING_JSON_INVALID","params":{"setting":"<键>"},"message":"…"}}`，其余设置照常列出；经 `PUT` 写入合法值即修复（`security` 经 `PATCH /api/v1/security/settings`） | JWT |
 | PUT | `/api/v1/settings/{key}` | 修改单个设置项。调度围栏使用的三个内部键 `scheduling.generation`、`scheduling.owner`、`scheduling.confirmation` 不能经此接口写入，回 403（其他 `scheduling.*` 键不受影响）；`telemetry_export`、`branding`、`security` 回 400 `SETTING_HAS_OWN_ROUTE`（`security` 走 `PATCH /api/v1/security/settings`，整体替换会静默清掉请求体没提到的开关）。`deployment`（待调度超时、实例启动超时、事件保留）只有管理员可改（否则 403 `ADMINISTRATOR_REQUIRED`）：请求体叠加在当前值上，只改其中出现的键，叠加后越界回 400 `FIELD_INVALID` 且不写入；读不出当前值时不写入，与数据库的连接断开回 503、其他数据库错误回 500。请求体必须是一个 JSON 值（空请求体也拒绝）；服务器自己读取的键还要是该键的类型：`orphan_cleanup`、`mcp.enabled` 为 JSON 布尔值，`storage_policy` 为对象且 `reserve_free_bytes` 不为负，`container_resources` 为对象且 `cpu_per_card_millis`、`memory_per_card_bytes` 为不为负的整数，`control_plane` 为带 `id` 的对象，`usage_report_last_day` 为字符串，`official_catalogs` 为对象，`benchmark_queue` 为对象且 `max_wait_s` 为 60 到 604800 的整数。不满足时回 400 `SETTING_JSON_INVALID`（`params.setting` 是该键）且不写入；合法值去掉空白后存储 | JWT(admin) |
-| GET | `/api/v1/security/settings` | 安全开关与 `server.yaml` 机器级上限：`playground_preview_network`、`inference_open_access`、`container_host_access`（受 `allow_container_host_access` 约束，默认 `false`）、`step_up_mode`（高危操作二次确认策略：`off`/`password`/`totp`/`password_and_totp`，默认 `off`），另只读返回 `allow_container_host_access`、`webterm_max_mode`、`console_upgrade`；设置读取失败时接口返回 500 `SECURITY_SETTINGS_UNAVAILABLE`，不返回伪造的默认值 | JWT |
-| PATCH | `/api/v1/security/settings` | 修改上述开关，只改 body 里出现的字段；当 `server.yaml` 中 `allow_container_host_access` 为 `false` 时尝试把 `container_host_access` 设为 `true` 返回 403 `CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`；开启或放宽安全开关/降低 `step_up_mode` 强度时受二次确认策略约束（403 `STEP_UP_REQUIRED`，经 `POST /api/v1/auth/step-up` 验证后 5 分钟内放行）；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略 | admin |
+| GET | `/api/v1/security/settings` | 安全开关与 `server.yaml` 机器级上限：`playground_preview_network`、`inference_open_access`、`container_host_access`（受 `allow_container_host_access` 约束，默认 `false`）、`require_mfa_for_privileged`（高敏感权限账号强制启用两步验证，默认 `false`，覆盖 `nodes.terminal` 与 `nodes.access`）、`step_up_mode`（高危操作二次确认策略：`off`/`password`/`totp`/`password_and_totp`，默认 `off`）、`webterm_guard_mode`（Web 终端命令风控：`enforce`/`observe`/`off`，默认 `enforce`）、`webterm_guard_auth_mode`（风控挂起命令时的验证方式：`auto`/`password`/`totp`/`password_and_totp`，默认 `auto`），另只读返回 `allow_container_host_access`、`webterm_max_mode`、`console_upgrade`；设置读取失败时接口返回 500 `SECURITY_SETTINGS_UNAVAILABLE`，不返回伪造的默认值 | JWT |
+| PATCH | `/api/v1/security/settings` | 修改上述开关，只改 body 里出现的字段；当 `server.yaml` 中 `allow_container_host_access` 为 `false` 时尝试把 `container_host_access` 设为 `true` 返回 403 `CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`；将 `require_mfa_for_privileged` 从 `false` 改为 `true` 要求调用方本人已绑定 TOTP（否则返回 403 `STEP_UP_MFA_NOT_ENROLLED`）；开启或放宽安全开关（含关闭 `require_mfa_for_privileged`）或降低 `step_up_mode`、`webterm_guard_mode`、`webterm_guard_auth_mode` 强度时受二次确认策略约束（403 `STEP_UP_REQUIRED`，经 `POST /api/v1/auth/step-up` 验证后 5 分钟内放行）；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略 | admin |
 | GET | `/api/v1/branding` | 品牌外观：`product_name`、`console_title`、`login_description`、`logo`、`logo_dark`（均为 base64 `data:` URL，PNG/JPEG/WebP/SVG）、`theme_color`（主题色）、`theme_mode`（默认外观），七个字段总是出现。空串使用默认值，深色模式下 `logo_dark` 为空时沿用 `logo`。客户端按界面语言渲染默认文案。响应可原样作为 PATCH 请求体。登录页也使用这些设置，浏览器中的个人外观选择优先。响应带 `ETag`，请求带 `If-None-Match` 且内容未变时返回 304，不带正文。读取失败时返回 503 `BRANDING_UNAVAILABLE`（不带原因） | 无 |
 | GET | `/api/v1/branding/options` | 品牌外观的可选项：数组 `theme_colors`（主题色）和 `theme_modes`（默认外观），第一项为默认值。外观选项依次为 `light`（浅色）、`dark`（深色）、`system`（跟随系统） | JWT |
 | PATCH | `/api/v1/branding` | 修改品牌外观。未提供的字段保持不变，唯一例外是更换或清空 `logo` 时若未提供 `logo_dark`，会同时清空旧深色图。原样回传 `logo` 时保留旧深色图。空串恢复该项默认。文字去掉首尾空白后 `product_name` 最多 32 字、`console_title` 最多 64 字、`login_description` 最多 200 字（只有它允许换行），不得含控制字符；`logo` 和 `logo_dark` 解码后各最多 128 KiB。新增或更换 PNG、JPEG、WebP 图片时，文件头识别出的类型须与声明一致。新增或更换 SVG 时，文件须是根元素为 `svg` 的有效 XML，否则返回 400 `BRANDING_SVG_INVALID`（`field`）；含 `script`、`foreignObject`、`iframe`、`object`、`embed`、`meta` 或其他 XHTML 元素、`on` 开头的事件属性、`javascript:` 地址、`xml-stylesheet` 等处理指令，或 `DOCTYPE` 中有不超过 256 字节的纯文本实体以外的声明时，返回 400 `BRANDING_SVG_UNSAFE`（`field`、`found` 为找到的内容）。已存图片可原样回传。合并后若 `logo` 为空却指定非空 `logo_dark`，返回 400 `FIELD_INVALID`（`field` 为 `logo_dark`），整个修改不生效。`theme_color`、`theme_mode` 分别从 `GET /api/v1/branding/options` 返回的 `theme_colors`、`theme_modes` 中选择。写入 `sky`、`light` 分别等同于将对应字段置为空串。不合法时 400 `FIELD_INVALID`（`field`、`detail`）且不写入；读不出已存的值时不写入，与数据库的连接断开回 503、其他数据库错误回 500；返回保存后的完整值 | admin |
@@ -2601,6 +2618,10 @@ RunPod 需要开放端口或补平台公钥时，先返回 409 `INSTANCE_RESTART
 | PUT | `/api/v1/access-address` | 重新执行 7 步核对，不通过回 409 与逐项结果且不保存；通过后在同一事务内保存 `access_address` 并改写 Kubernetes/Slurm 条目地址（`https` 条目永不降为 `http`），触发 agent 自动收敛 | JWT(admin) |
 | DELETE | `/api/v1/access-address` | 清除平台访问地址设置（204）；agent 与条目保留各自当前地址 | JWT(admin) |
 | POST | `/api/v1/access-address/retry` | 批量重试已退回（`reverted`）节点的访问地址收敛：接受 `{node_uuids}` 或 `{filter:"reverted",expected_total}`，逐节点返回结果码 | JWT(admin) |
+| GET | `/api/v1/cluster/standby` | 读取控制面待机围栏状态（`fenced`、`reason`、`updated_at`、`updated_by`）；蓝绿影子集群启动待机围栏时 `fenced=true` | JWT(admin) |
+| POST | `/api/v1/cluster/standby/activate` | 在线解除控制面待机围栏（0 重启）：放开 `/api/v1/readyz`、`/api/v1/agent/connect`、`/v1/*` 推理与控制面后台循环，重置 agent 重连观察窗口；已处于激活状态时幂等返回当前状态不写库 | JWT(admin) |
+| GET | `/api/v1/maintenance/write-freeze` | 读取控制面维护只读冻结状态（`frozen`、`reason`、`updated_at`、`updated_by`） | JWT(admin) |
+| PUT | `/api/v1/maintenance/write-freeze` | 开启或解除控制面维护只读冻结（请求体必填布尔 `frozen`，可选 `reason`）：冻结期间拒绝所有控制面写操作，同时保持 `/v1/*` 推理、已连 agent 与 `/api/v1/readyz` 在线；目标状态未变化时幂等返回不写库 | JWT(admin) |
 
 同步组创建和改名的名称按 trim 后精确文本唯一（区分大小写，最多 64 个 UTF-8 字节）。重复名为 400 `PULL_SETTING_INVALID`，`params.field=name`、`params.reason=name_duplicate`。校验错误提供稳定 `reason` 和参数（如 `max`），英文 `detail` 保留供旧客户端和诊断；界面按 `reason` 本地化。
 
@@ -3151,6 +3172,8 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/benchmarks/{id}/report` | `benchmarks.read` | 租户 | 成员 |
 | PATCH | `/api/v1/branding` | `settings.manage` | 平台 | 管理员 |
 | GET | `/api/v1/branding/options` | `settings.read` | 平台 | 成员 |
+| GET | `/api/v1/cluster/standby` | `server.configure` | 平台 | 管理员 |
+| POST | `/api/v1/cluster/standby/activate` | `server.configure` | 平台 | 管理员 |
 | GET | `/api/v1/community/copies` | `templates.read` | 目录 | 成员 |
 | DELETE | `/api/v1/community/copies/{id}` | `templates.manage` | 平台 | 管理员 |
 | POST | `/api/v1/community/copies/{id}/clone` | `templates.manage` | 平台 | 管理员 |
@@ -3325,6 +3348,8 @@ Playground 与 `/v1` 网关的边界、外部模型命名 `external:<config-id>:
 | GET | `/api/v1/logs/context` | `logs.read` | 租户 | 成员 |
 | GET | `/api/v1/logs/histogram` | `logs.read` | 租户 | 成员 |
 | GET | `/api/v1/logs/search` | `logs.read` | 租户 | 成员 |
+| GET | `/api/v1/maintenance/write-freeze` | `server.configure` | 平台 | 管理员 |
+| PUT | `/api/v1/maintenance/write-freeze` | `server.configure` | 平台 | 管理员 |
 | POST | `/api/v1/mcp` | `mcp.call` | 租户 | 成员 |
 | PUT | `/api/v1/mcp/settings` | `mcp.configure` | 平台 | 管理员 |
 | GET | `/api/v1/mcp/status` | `mcp.call` | 租户 | 成员 |

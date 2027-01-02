@@ -1,4 +1,3 @@
-import { Link } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -11,6 +10,7 @@ import StorageCapacity from "./StorageCapacity";
 import StorageControlPlanes from "./StorageControlPlanes";
 import StorageTags from "./StorageTags";
 import { nodeRowName } from "../../nodeDisplay";
+import { StorageResourceLink } from "./storageLinks";
 
 function Path({ value, fallback }: { value?: string; fallback: string }) {
   return value ? <code className="font-mono">{value}</code> : <span className="text-fg-muted">{fallback}</span>;
@@ -118,7 +118,7 @@ export default function StorageOverviewTab({ storage, onShowNodes }: { storage: 
       )}
       <DetailSection title={t("overview.deployments")}>
         {storage.deployment_ids.length > 0
-          ? <span className="inline-flex flex-wrap gap-2">{storage.deployment_ids.map((id) => <Link key={id} to={`/deployments?deployment=${id}`}>#{id}</Link>)}</span>
+          ? <span className="inline-flex flex-wrap gap-2">{storage.deployment_ids.map((id) => <StorageResourceLink action="deployments.read" key={id} to={`/deployments?deployment=${id}`}>#{id}</StorageResourceLink>)}</span>
           : <span className="text-fg-muted">{t("overview.noDeployments")}</span>}
       </DetailSection>
     </>

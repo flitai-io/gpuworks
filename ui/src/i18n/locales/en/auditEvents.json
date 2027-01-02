@@ -23,6 +23,7 @@
     "auth": {
       "mfa_enroll_confirm": "Turn on own two-factor authentication",
       "mfa_enroll_start": "Start setting up own two-factor authentication",
+      "mfa_recovery_codes_regenerate": "Regenerate own two-factor recovery codes",
       "mfa_remove": "Remove own two-factor authentication",
       "step_up": "Step-up identity verification",
       "mfa_sign_in": "Complete two-factor sign-in",

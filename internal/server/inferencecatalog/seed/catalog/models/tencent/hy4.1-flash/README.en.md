@@ -24,11 +24,16 @@ All T-Head PPU-ZW810E specs consume the official [`Tencent-Hunyuan/Hy4.1-flash-I
 | `w4a8-vllm-ascend-910b-tp8-dfly21` | **8 × Ascend 910B (64 GiB)** | W4A8 + HBM INT8 Engram · BF16 KV **1.47M** · DFly2.1 (`K=5`) | **8-card Ascend 910B low latency + 1.40× 1M native BF16 KV**: **112.5 tok/s** JSON (`3.10×`), **90.8 tok/s** math, **125.7 tok/s** GSM8K peak (**140.9** at `K=7`), **12/12** GSM8K-12, **5/5** NIAH 4K–128K |
 | `w4a8-vllm-ascend-910b-tp4-dfly21` | **4 × Ascend 910B (64 GiB)** | W4A8 + CPU INT8 Engram · BF16 KV **1.42M** · DFly2.1 (`K=5`) | **4-card Ascend 910B half-node + 1.35× 1M native BF16 KV**: **91.7 tok/s** JSON, **76.7 tok/s** math, **12/12** GSM8K-12, **289.6 tok/s** at C=32; deploy `replicas=2` on 8 cards |
 | `w4a8-vllm-ascend-910b-tp8-throughput` | **8 × Ascend 910B (64 GiB)** | W4A8 + HBM INT8 Engram · BF16 KV **1.46M** · No-DFly | **8-card Ascend 910B high concurrency**: **481.0 tok/s** steady at C=32, **684.8 tok/s** steady at C=64, **1,173.3 tok/s** steady aggregate at C=128 |
+| `int4-vllm-mthreads-s4000-tp8-dfly21` | **8 × MTT S4000 (48 GiB)** | Official INT4 W4A16 + CPU Engram · BF16 KV **~730K** · DFly2.1 (`K=3`) | **8-card MTT S4000 low latency**: C=1 Count **37.8** / JSON **32.4** / math **32.1** / code **28.5 tok/s**, **171.9 tok/s** at C=32, **93%** GSM8K-100 |
+| `int4-vllm-mthreads-s4000-tp8-128k` | **8 × MTT S4000 (48 GiB)** | Official INT4 W4A16 + CPU Engram · BF16 KV **~968K** · 128K No-DFly | **8-card MTT S4000 128K long context & batch**: **1,183–1,279 tok/s** cold prefill, **63.6×** 93.7K warm hit, **327.0 tok/s** at C=128, **94%** GSM8K-100, **5/5** NIAH 4K–124K |
+| `int4-vllm-mthreads-s4000-tp4-dfly21` | **4 × MTT S4000 (48 GiB)** | Official INT4 W4A16 + CPU Engram · BF16 KV **~354K** · Same-switch P2P · DFly2.1 (`K=3`) | **Half-node / 8-card 2-replica low latency**: single-replica math **29.5** / JSON **29.0 tok/s**; `replicas=2` (DP2×TP4, zero cross-switch) delivers **110.0 tok/s** at C=8 (`15.9`/req) and **241.8 tok/s** at C=64 |
+| `int4-vllm-mthreads-s4000-tp4-throughput` | **4 × MTT S4000 (48 GiB)** | Official INT4 W4A16 + CPU Engram · BF16 KV **~364K** · Same-switch P2P · No-DFly | **Half-node / 8-card 2-replica peak throughput**: single-replica **187.0 tok/s** at C=64; `replicas=2` reaches **369.3 tok/s** at C=128 and **450.0 tok/s** at C=256 (**21.2×** over baseline) |
 | `maya-xs-nvidia` | **1 × NVIDIA ≥ 12 GiB** (V100, RTX 20 / 30 / 40 / 50, A100, H100, ...) | Maya-XS ~2-bit GGUF · Engram read from disk · DFly2.1 decided at first start · 64K context (256K from 16 GiB) | One consumer card; the experts that do not fit in VRAM run from host memory, see below |
 | `maya-xs-8gb-nvidia` | **1 × NVIDIA ≥ 8 GiB** (RTX 3060 Ti / 3070 / 4060, ...) | Maya-XS-8GB ~2-bit GGUF · Engram read from disk · no speculation · 32K context | **Smallest card**: about 16 tok/s single-stream decode on an RTX 3060 Ti |
 
 ## What the template does for you
 
+- **Moore Threads MTT S4000 (`mp_22`) Native MUSA Kernels + Sparse MLA Fix + Zero-MCCL Comm**: All four MTT S4000 specs consume the official unmodified `Tencent-Hunyuan/Hy4.1-flash-INT4` checkpoint (`200.61 GiB`, with 63.5B Engram offloaded to host RAM via `--engram-config '{"cpu_offload":true}'`) on top of the public `musa5.2.0-s4000-vllm-omni0.31.0-r1` runner image, compiling the bundled 95 KiB source archive `hy41-flash-mtt-s4000.tar.gz` once into persistent cache `/root/.cache/hy41-s4000` (~23 s cold build, cached across restarts). It fixes the upstream `FlashMLASparseImpl` Hopper `H=128` head-padding bug (6× faster cold prefill, +33.3% C=128 throughput, DFly GSM8K-100 recovered from 89% to 93%), adds native `v8` MUSA kernels (`2row` MoE for `M>=2`, 0.02–0.20 GiB MUSA Graph capture), enables zero-extra-KV DFly2.1 aliasing with FP8 `lm_head`, uses 3-tier `SHM-v3` + `A1_HYBRID` zero-MCCL communication on 8 cards, and sets `QWEN4_SHM_CUTOFF_ELEMS=0` on 4-card specs for pure same-switch 4-GPU one-shot P2P AllReduce (`26.62 µs`).
 - **Ascend 910B MSE-W4A8 + Group-16 INT8 Engram + Custom 910B Triton Kernels**: Ascend 910B specs consume [`gpuworks/Hy4.1-flash-w4a8-Ascend`](https://www.modelscope.cn/models/gpuworks/Hy4.1-flash-w4a8-Ascend) (156.67 GiB, 2.81× smaller than BF16) on top of `cann9.3-910b-vllm0.35.0.dev2-r2` (SWR & quay.io) with a deterministic 23 KiB runtime patch (`hy41-flash-ascend-910b.tar.gz`). It fixes two upstream CANN 9.3 clamped-SwiGLU MoE / shared-expert correctness issues, fuses clamped SwiGLU+quant (`2.24×–3.84×`), HBM INT8 Engram gather, non-recompiling fused Engram hashing, iHC pre/post, MLA softmax-sink, paged KV gather/write, UB-safe int32 sparse expansion, TND varlen `npu_fusion_attention`, and Batched DFly 2.1 LM Head while reserving `1.42M–1.47M` native BF16 KV tokens on both 4-card and 8-card 910B nodes.
 - **Hygon K100_AI (`gfx928`) Grouped INT8-MFMA W4A8 MoE + Zero-Workspace Online Flash Sparse MLA**: Because `gfx928` lacks `gfx936`-only DeepGEMM HIP-C/ASM and `flash_mla_cuda` binaries, K100_AI specs reuse the shared 150.28 GB W4A8 checkpoint and `dtk26.04-sglang0.5.23-r5` image with the deterministic 116 KiB `hy41-flash-k100.tar.gz` patch: enables `gfx928` 132 B/tok scaled INT8 index-K cache, replaces stock Triton MoE with a custom Grouped INT8-MFMA W4A8 MoE kernel (lock-free 1-launch bucketing, coalesced INT8 activation loads, in-register INT4 nibble unpacking into `gfx928` INT8 MFMA), and adds zero-workspace Online Flash Sparse MLA Prefill & Split-K Decode/Verify kernels supporting BF16 and 256-entry L1-LUT FP8 KV with native `attn_sink` and `topk_length` early stop.
 - **Hygon BW W4A8 + Per-Row FP8 Engram + 256-entry L1 LUT Split-K Sparse MLA**: Hygon BW specs pull [`gpuworks/Hy4.1-flash-Channel-INT4-w4a8`](https://modelscope.cn/models/gpuworks/Hy4.1-flash-Channel-INT4-w4a8) (150.28 GB: per-channel W4A8 INT8 routed MoE, per-row FP8 E4M3 Engram, BF16 ViT & DFly2.1) on top of `gpuworks/gpuworks-runner:dtk26.04-sglang0.5.23-r5` with a 111 KiB deterministic runtime patch (HIP-C W4A8 repack, Split-K Sparse MLA + L1 LUT FP8 dequant, EP local-expert pre-filter, `HY4_ENGRAM_CPU_OFFLOAD=1`, `--scheduler-recv-interval 10`, and `GLOO_SOCKET_IFNAME=lo`).
@@ -193,6 +198,50 @@ Single-node **Ascend 910B2** (64 GiB HBM2e/card, HCCS, aarch64, CANN 9.3.0, vLLM
 
 - On `w4a8-vllm-ascend-910b-tp8-dfly21`, keeping `num_speculative_tokens=5` delivers the best balance across math, code, concurrency, and graph memory (`3.07 GiB`); increasing it to `7` lifts JSON single-stream to **117.0 tok/s** and GSM8K peak to **140.9 tok/s** (`12/12` GSM8K-12).
 - On 8-card 910B nodes needing higher DFly2.1 concurrency, deploy `w4a8-vllm-ascend-910b-tp4-dfly21` with `replicas=2` (~579 tok/s steady DFly throughput + 2 × 1.41M native BF16 KV pools).
+
+## Measured on Moore Threads MTT S4000 (2026-12-31 — 2027-01-01)
+
+Single-node **8 × Moore Threads MTT S4000** (`mp_22`, 48 GiB GDDR6/card, 4+4 MPB PCIe switch topology, MUSA 5.2.0, vLLM 0.31.0 `musa5.2.0-s4000-vllm-omni0.31.0-r1` + `hy41-flash-mtt-s4000.tar.gz`, official unmodified `Tencent-Hunyuan/Hy4.1-flash-INT4`, deterministic `temperature=0.0`). Ensure sufficient host RAM for CPU-offloaded 63.5B Engram tables (~118 GiB per replica; ≥ 384 GiB recommended for 2-replica DP2×TP4 on 8 cards).
+
+**Multi-topology decode and concurrency throughput (short prompts, 256t/req, tok/s)**
+
+| Workload / Metric | 8 × TP8 + DFly `K=3` | 8 × TP8 No-DFly 128K | 4 × Same-Switch + DFly `K=3` | 4 × Same-Switch No-DFly | 8 × DP2×TP4 + DFly | 8 × DP2×TP4 No-DFly |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Weight VRAM / card | **14.23 GiB** | **14.63 GiB** | **25.01 GiB** | **25.08 GiB** | 25.01 GiB | 25.08 GiB |
+| Native BF16 KV pool | **~730K** | **~968K** | **~354K** | **~364K** | **~707K** | **~729K** |
+| C=1 Count 1..20 (tok/s) | **37.80** (**44.45** at `K=5`) | 18.2 | **35.63** | 17.1 | — | — |
+| C=1 JSON / Math-Think (512t) | **32.37 / 32.10** | 18.2 | **28.99 / 29.52** | 17.1 | — | — |
+| C=1 Code / Chinese (512t) | **28.45 / 26.62** | 18.2 | **27.57 / 22.65** | 17.1 | — | — |
+| C=8 aggregate (256t/req) | **94.1** (`13.35`/req) | 86.7 | 74.3 | 73.9 | **110.0** (**15.87**/req) | 94.2 |
+| C=16 aggregate (256t/req) | **129.8** (`9.19`/req) | 136.4 | 100.2 | 111.9 | **144.2** (`10.31`/req) | **148.2** |
+| C=32 aggregate (256t/req) | **171.9** (`6.05`/req) | 179.5 | 123.3 | 139.3 | **199.0** (`7.11`/req) | **225.6** |
+| C=64 aggregate (256t/req) | — | 252.3 | — | **187.0** | **241.8** | **279.0** |
+| C=128 / C=256 aggregate | — | **327.0** / — | — | — | — | **369.3 / 450.0** |
+
+**Structured fixed-length matrix (unique prompts, zero prefix-cache hit, `ignore_eos=true`)**
+
+| Profile | Input | Output | Clients | Mean TTFT (ms) | P50 TTFT (ms) | Mean TPOT (ms) | P50 E2E (ms) | Output TPS | Total TPS | RPS |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 8 × TP8 + DFly `K=3` | 1,385 | 512 | 1 | 1,739.6 | 1,739.6 | 37.61 | 20,956.1 | 24.43 | 90.51 | 0.048 |
+| 8 × TP8 + DFly `K=3` | 1,385 | 512 | 8 | 7,007.1 | 8,168.4 | 93.43 | 54,946.6 | 73.37 | 271.85 | 0.143 |
+| 8 × TP8 + DFly `K=3` | 1,384 | 512 | 32 | 20,483.3 | 21,012.2 | 234.31 | 140,777.6 | 114.47 | 423.88 | 0.224 |
+| 8 × TP8 + DFly `K=3` | 5,555 | 256 | 1 | 5,406.6 | 5,406.6 | 29.20 | 12,851.3 | 19.92 | 452.14 | 0.078 |
+| 8 × TP8 + DFly `K=3` | 5,555 | 256 | 16 | 43,173.1 | 42,336.0 | 238.29 | 103,884.1 | 38.71 | 878.67 | 0.151 |
+| 8 × TP8 No-DFly 128K | 1,382 | 512 | 1 | 1,716.9 | 1,716.9 | 55.27 | 29,960.5 | 17.09 | 63.21 | 0.033 |
+| 8 × TP8 No-DFly 128K | 1,384 | 512 | 16 | 11,486.5 | 13,042.8 | 120.84 | 73,270.3 | 111.68 | 413.57 | 0.218 |
+| 8 × TP8 No-DFly 128K | 1,336 | 512 | 64 | 32,775.2 | 34,825.0 | 319.83 | 196,405.0 | 166.32 | 600.29 | 0.325 |
+| 8 × TP8 No-DFly 128K | 5,359 | 256 | 1 | 4,355.1 | 4,355.1 | 58.93 | 19,383.2 | 13.21 | 289.67 | 0.052 |
+| 8 × TP8 No-DFly 128K | 5,557 | 256 | 32 | 72,156.6 | 72,083.5 | 415.31 | 178,224.2 | 45.69 | 1,037.57 | 0.178 |
+| 8 × TP8 No-DFly 128K | 46,918 | 256 | 1 | 38,331.3 | 38,331.3 | 59.89 | 53,603.6 | 4.78 | 880.02 | 0.019 |
+| 8 × TP8 No-DFly 128K | 43,726 | 256 | 4 | 91,283.9 | 92,118.5 | 273.20 | 160,971.7 | 6.34 | 1,089.41 | 0.025 |
+
+**Long-context prefill and quality checks**
+
+- **Cold prefill & warm prefix cache (8 × TP8 No-DFly 128K)**: cold prefill at `5.9K / 23.5K / 46.9K / 93.7K` reaches **1,240.3 / 1,279.0 / 1,245.8 / 1,182.8 tok/s**; warm prefix-cache hits accelerate `23.5K` by **31.51×** (`581.9 ms`) and `93.7K` by **63.58×** (`1,245.3 ms`).
+- **OpenAI GSM8K-100 (`temperature=0`)**: TP8 No-DFly **94 / 100 (94.0%)**, TP8 + DFly2.1 `K=3` **93 / 100 (93.0%)**.
+- **NIAH**: TP8 No-DFly 128K **4K / 16K / 32K / 64K / 124K (122,796 tokens) = 5/5 PASS**; TP8 + DFly2.1 `K=3` **4K / 16K / 32K / 56K = 4/4 PASS**.
+- **Vision, tools, and reasoning**: ViT + MRoPE image understanding, `hy_v4` tool calling, and `hy_v4` reasoning separation all pass.
+- **4-GPU placement tip**: On 8-card 4+4 PCIe switch hosts, place each 4-card replica on four cards behind the same switch (e.g., GPUs 0–3 and GPUs 4–7) and set `replicas=2` for zero cross-switch DP2×TP4 scaling.
 
 ## Consumer GPUs (Project Maya)
 

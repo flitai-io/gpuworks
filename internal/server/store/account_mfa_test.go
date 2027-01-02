@@ -40,7 +40,7 @@ func enableTOTP(t *testing.T, st *Store, id uint, now time.Time) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), id, e.Token, totpCodeAt(t, e.Secret, now), now); err != nil {
+	if _, err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), id, e.Token, totpCodeAt(t, e.Secret, now), now); err != nil {
 		t.Fatal(err)
 	}
 	return e.Secret
@@ -104,22 +104,26 @@ func TestTOTPEnrollmentStoresTheSealedSecretOnlyWithACode(t *testing.T) {
 		"code of long ago":  {bob.ID, e.Token, totpCodeAt(t, e.Secret, now.Add(-2*time.Minute)), now, ErrMFACodeInvalid},
 		"not a code at all": {bob.ID, e.Token, "", now, ErrMFACodeInvalid},
 	} {
-		if err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), tc.id, tc.token, tc.code, tc.at); !errors.Is(err, tc.want) {
+		if _, err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), tc.id, tc.token, tc.code, tc.at); !errors.Is(err, tc.want) {
 			t.Errorf("%s: %v, want %v", name, err, tc.want)
 		}
 	}
 	// Another tenant's handle refuses a token of this tenant.
-	if err := st.InTenant(TenantID(2)).EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), bob.ID, e.Token, totpCodeAt(t, e.Secret, now), now); !errors.Is(err, ErrMFAEnrollmentInvalid) {
+	if _, err := st.InTenant(TenantID(2)).EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), bob.ID, e.Token, totpCodeAt(t, e.Secret, now), now); !errors.Is(err, ErrMFAEnrollmentInvalid) {
 		t.Fatalf("another tenant's enable = %v", err)
 	}
 	if got := methodsOf(t, st, bob.ID); got != "[]" {
 		t.Fatalf("a refused enrollment added %s", got)
 	}
 
-	if err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), bob.ID, e.Token, totpCodeAt(t, e.Secret, now), now); err != nil {
+	codes, err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), bob.ID, e.Token, totpCodeAt(t, e.Secret, now), now)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if got := methodsOf(t, st, bob.ID); got != "[totp]" {
+	if len(codes) != mfa.RecoveryCodeCount {
+		t.Fatalf("recovery codes issued = %d, want %d", len(codes), mfa.RecoveryCodeCount)
+	}
+	if got := methodsOf(t, st, bob.ID); got != "[totp recovery_code]" {
 		t.Fatalf("methods after enable = %s", got)
 	}
 	var stored TOTPFactor
@@ -130,7 +134,7 @@ func TestTOTPEnrollmentStoresTheSealedSecretOnlyWithACode(t *testing.T) {
 		t.Fatalf("stored %+v: want the secret sealed and the code's step used", stored)
 	}
 	// The same token again, or a new enrollment, finds the factor there.
-	if err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), bob.ID, e.Token, totpCodeAt(t, e.Secret, now.Add(30*time.Second)), now.Add(30*time.Second)); !errors.Is(err, ErrMFAAlreadyEnrolled) {
+	if _, err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), bob.ID, e.Token, totpCodeAt(t, e.Secret, now.Add(30*time.Second)), now.Add(30*time.Second)); !errors.Is(err, ErrMFAAlreadyEnrolled) {
 		t.Fatalf("a second enable = %v", err)
 	}
 	if _, err := tenant.BeginTOTPEnrollment(bob.ID, now); !errors.Is(err, ErrMFAAlreadyEnrolled) {
@@ -151,7 +155,7 @@ func TestMFANeedsTheSecretbox(t *testing.T) {
 	if _, err := tenant.BeginTOTPEnrollment(1, now); !errors.Is(err, ErrMFAUnavailable) {
 		t.Fatalf("enrollment = %v", err)
 	}
-	if err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), 1, "x", "123456", now); !errors.Is(err, ErrMFAUnavailable) {
+	if _, err := tenant.EnableTOTP(SystemAudit(AuditSourceSeed, "tests.prepare"), 1, "x", "123456", now); !errors.Is(err, ErrMFAUnavailable) {
 		t.Fatalf("enable = %v", err)
 	}
 	if err := tenant.VerifyMFA(1, mfa.MethodTOTP, totpCodeAt(t, secret, now.Add(time.Minute)), now.Add(time.Minute)); !errors.Is(err, ErrMFAUnavailable) {
@@ -212,7 +216,7 @@ func TestRemoveMFANeedsACurrentCode(t *testing.T) {
 	if err := tenant.RemoveMFA(SystemAudit(AuditSourceSeed, "tests.prepare"), 1, mfa.MethodTOTP, "000000", later); !errors.Is(err, ErrMFACodeInvalid) {
 		t.Fatalf("a wrong code = %v", err)
 	}
-	if got := methodsOf(t, st, 1); got != "[totp]" {
+	if got := methodsOf(t, st, 1); got != "[totp recovery_code]" {
 		t.Fatalf("a refused removal left %s", got)
 	}
 	if err := tenant.RemoveMFA(SystemAudit(AuditSourceSeed, "tests.prepare"), 1, mfa.MethodTOTP, totpCodeAt(t, secret, later), later); err != nil {
@@ -226,7 +230,7 @@ func TestRemoveMFANeedsACurrentCode(t *testing.T) {
 
 func assertNoMFARows(t *testing.T, st *Store) {
 	t.Helper()
-	for _, table := range []string{"mfa_factors", "mfa_totp_factors"} {
+	for _, table := range []string{"mfa_factors", "mfa_totp_factors", "mfa_recovery_codes"} {
 		var n int64
 		if err := st.DB().Table(table).Count(&n).Error; err != nil || n != 0 {
 			t.Fatalf("%s rows = %d, %v; want none", table, n, err)
@@ -279,7 +283,7 @@ func TestRecoverUserPasswordRemovesTheSecondFactors(t *testing.T) {
 	if err := st.SetUserPassword(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2027"); err != nil {
 		t.Fatal(err)
 	}
-	if got := methodsOf(t, st, 1); got != "[totp]" {
+	if got := methodsOf(t, st, 1); got != "[totp recovery_code]" {
 		t.Fatalf("a password change left %s", got)
 	}
 	if err := st.RecoverUserPassword(SystemAudit(AuditSourceSeed, "tests.prepare"), "admin", "gpuworks-test-password-2026"); err != nil {
@@ -294,7 +298,7 @@ func TestMFAMethodsOfUsers(t *testing.T) {
 	bob := insertUser(t, st, "bob", "user", false)
 	enableTOTP(t, st, bob.ID, time.Now().UTC())
 	got, err := st.InTenant(DefaultTenantID).MFAMethodsOfUsers([]uint{1, bob.ID})
-	if err != nil || fmt.Sprint(got) != fmt.Sprintf("map[%d:[totp]]", bob.ID) {
+	if err != nil || fmt.Sprint(got) != fmt.Sprintf("map[%d:[totp recovery_code]]", bob.ID) {
 		t.Fatalf("methods = %v, %v", got, err)
 	}
 	if got, err := st.InTenant(DefaultTenantID).MFAMethodsOfUsers(nil); err != nil || len(got) != 0 {
@@ -319,7 +323,7 @@ func TestMFAChallengeFinishesASignInOnce(t *testing.T) {
 	secret := enableTOTP(t, st, 1, now.Add(-time.Minute))
 
 	raw, expires, methods, err := tenant.BeginMFAChallenge(SystemAudit(AuditSourceSeed, "tests.prepare"), admin, now)
-	if err != nil || raw == "" || !expires.Equal(now.Add(MFAChallengeTTL)) || fmt.Sprint(methods) != "[totp]" {
+	if err != nil || raw == "" || !expires.Equal(now.Add(MFAChallengeTTL)) || fmt.Sprint(methods) != "[totp recovery_code]" {
 		t.Fatalf("begin = %q %v %v %v", raw, expires, methods, err)
 	}
 	var stored MFAChallenge

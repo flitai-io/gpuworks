@@ -4,7 +4,9 @@ package store
 
 import (
 	"context"
+	"errors"
 	"sync"
+	"sync/atomic"
 
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 )
@@ -19,8 +21,14 @@ import (
 var singleMemberDatabases sync.Map
 
 type singleMemberDatabase struct {
-	db      *cluster.Database
-	raftDir string
+	db                      *cluster.Database
+	raftDir                 string
+	hasClusterIdentity      atomic.Bool
+	promoted                atomic.Bool
+	migration               *clusterMigrationRun
+	postMigrateMu           sync.RWMutex
+	upgradePostMigrate      func(context.Context, *Store) error
+	upgradePostMigrateCheck func(context.Context, *Store) error
 }
 
 // ErrClusterUpgradeSingleMember refuses an upgrade step that changes the
@@ -34,6 +42,7 @@ var ErrClusterUpgradeSingleMember = refuseClusterUpgrade("this member runs as a 
 // single member. It reads through the same functions and changes nothing.
 type SingleMemberObservation struct {
 	st      *Store
+	single  *singleMemberDatabase
 	db      *cluster.Database
 	raftDir string
 	sets    []MigrationSet
@@ -47,8 +56,11 @@ func (s *Store) SingleMemberObservation(sets []MigrationSet) (*SingleMemberObser
 	if !ok {
 		return nil, false
 	}
-	single := value.(singleMemberDatabase)
-	return &SingleMemberObservation{st: s, db: single.db, raftDir: single.raftDir, sets: append([]MigrationSet(nil), sets...)}, true
+	single := value.(*singleMemberDatabase)
+	if !single.hasClusterIdentity.Load() {
+		return nil, false
+	}
+	return &SingleMemberObservation{st: s, single: single, db: single.db, raftDir: single.raftDir, sets: append([]MigrationSet(nil), sets...)}, true
 }
 
 // DatabaseCatchUp reports whether this single member's database process has
@@ -71,7 +83,7 @@ func (o *SingleMemberObservation) ReadLocalQuorumFactsForCluster(ctx context.Con
 	if err := observedClusterIdentity(o.db, expected); err != nil {
 		return false, MaintenancePhaseState{}, nil, cluster.QuorumProof{}, err
 	}
-	return readLocalQuorumFacts(ctx, o.db, o.db.Address, o.raftDir, requesterKey, o.st.keepsAudit())
+	return readLocalQuorumFacts(ctx, o.db, o.db.CurrentAddress(), o.raftDir, requesterKey, o.st.keepsAudit())
 }
 
 // ReadQuorumDiscoveryForCluster reads the members' public dial hints.
@@ -79,29 +91,96 @@ func (o *SingleMemberObservation) ReadQuorumDiscoveryForCluster(ctx context.Cont
 	return readQuorumDiscovery(ctx, o.db, expected, requesterKey, o.st.keepsAudit())
 }
 
-// ClusterUpgrade answers the upgrade status for an admitted member and
-// refuses every step that changes the cluster with
-// ErrClusterUpgradeSingleMember, returning the status with the refusal.
+// ClusterUpgrade answers the upgrade status for an admitted member. Before
+// live multi-member promotion it refuses every step that changes the cluster
+// with ErrClusterUpgradeSingleMember; once promoted to a multi-member cluster
+// it executes the same leader-gated upgrade steps as an established member.
 func (o *SingleMemberObservation) ClusterUpgrade(ctx context.Context, expected ClusterIdentity, requesterKey, action string) (status ClusterUpgradeStatus, leader, migrating bool, err error) {
 	current, err := o.db.Leader(ctx)
 	if err != nil {
 		return status, false, false, err
 	}
 	leader = current.ID == o.db.ID
-	if _, err := admitClusterUpgradeCaller(ctx, o.st, expected, requesterKey); err != nil {
+	callerAddr, err := admitClusterUpgradeCaller(ctx, o.st, expected, requesterKey)
+	if err != nil {
 		return status, leader, false, err
 	}
-	status, err = o.st.ClusterUpgradeFor(o.sets).Status(ctx)
-	if err == nil && action != "status" {
-		err = ErrClusterUpgradeSingleMember
+	steps := o.st.ClusterUpgradeFor(o.sets)
+	if o.single != nil {
+		o.single.postMigrateMu.RLock()
+		apply, check := o.single.upgradePostMigrate, o.single.upgradePostMigrateCheck
+		o.single.postMigrateMu.RUnlock()
+		steps = steps.WithPostMigrate(apply, check)
 	}
-	return status, leader, false, err
+	if o.single == nil || !o.single.promoted.Load() {
+		status, err = steps.Status(ctx)
+		if err == nil && action != "status" {
+			err = ErrClusterUpgradeSingleMember
+		}
+		return status, leader, false, err
+	}
+	if action == "status" {
+		o.single.migration.mu.Lock()
+		migrating = o.single.migration.done != nil
+		o.single.migration.mu.Unlock()
+	}
+	if action == "lead" {
+		wasLeader := leader
+		status, leader, err = leadClusterUpgradeStep(ctx, steps.Status, leader, func(ctx context.Context) error {
+			return TakeDatabaseLeadership(ctx, o.db)
+		})
+		if err == nil && !wasLeader && leader {
+			_ = o.st.AppendClusterUpgradeAudit(ctx, callerAddr, expected.ClusterID)
+		}
+		return status, leader, false, err
+	}
+	if action != "status" && !leader {
+		status, err = steps.Status(ctx)
+		if err == nil {
+			err = refuseClusterUpgrade("this member is not the database leader")
+		}
+		return status, leader, false, err
+	}
+	var before ClusterUpgradeStatus
+	if action != "status" {
+		before, _ = steps.Status(ctx)
+	}
+	changed := false
+	switch action {
+	case "status":
+		status, err = steps.Status(ctx)
+	case "begin":
+		status, err = steps.Begin(ctx)
+		changed = err == nil && before.Phase.Phase != MaintenanceUpgrading && status.Phase.Phase == MaintenanceUpgrading
+	case "finish":
+		status, err = steps.Finish(ctx)
+		changed = err == nil && before.Phase.Phase != MaintenanceServing && status.Phase.Phase == MaintenanceServing
+	case "abort":
+		status, err = steps.Abort(ctx)
+		changed = err == nil && before.Phase.Phase != MaintenanceServing && status.Phase.Phase == MaintenanceServing
+	case "migrate":
+		migrating, err = runClusterMigrationRun(ctx, o.single.migration, steps)
+		if observed, statusErr := steps.Status(ctx); statusErr == nil {
+			status = observed
+		} else if err == nil && !migrating {
+			err = statusErr
+		}
+		changed = err == nil && !migrating && (status.Applied != before.Applied || status.AppliedExtensions != before.AppliedExtensions)
+	default:
+		err = errors.New("unknown cluster upgrade step")
+	}
+	if changed {
+		_ = o.st.AppendClusterUpgradeAudit(ctx, callerAddr, expected.ClusterID)
+	}
+	return status, leader, migrating, err
 }
 
 // bindSingleMemberDatabase records the handle of a database this store
-// opened with a cluster identity, until the store closes it.
-func bindSingleMemberDatabase(st *Store, db *cluster.Database, raftDir string) {
-	singleMemberDatabases.Store(st.storeState, singleMemberDatabase{db: db, raftDir: raftDir})
+// opened as a single member, until the store closes it.
+func bindSingleMemberDatabase(st *Store, db *cluster.Database, raftDir string, hasClusterIdentity bool) {
+	entry := &singleMemberDatabase{db: db, raftDir: raftDir, migration: &clusterMigrationRun{}}
+	entry.hasClusterIdentity.Store(hasClusterIdentity)
+	singleMemberDatabases.Store(st.storeState, entry)
 	closeDatabase := st.closeBackend
 	st.closeBackend = func() error {
 		singleMemberDatabases.Delete(st.storeState)

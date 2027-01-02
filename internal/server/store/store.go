@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -149,6 +150,7 @@ type storeState struct {
 	// backend is the database these connections belong to; the zero value
 	// is SQLite (runtime_backend.go).
 	backend                       RuntimeBackend
+	clusterMu                     sync.RWMutex
 	refreshTransportAuthorization func(context.Context) error
 	transportAdmissionsObserver   atomic.Pointer[func(ClusterIdentity, []ClusterAdmission)]
 	confirmTransportAuthorization transportAuthorizationConfirmation
@@ -181,7 +183,7 @@ type storeState struct {
 	// of the membership; nil on a store without one.
 	membershipNode *cluster.MembershipNode
 
-	businessWriteBarrier *businessWriteBarrier
+	businessWriteBarrier atomic.Pointer[businessWriteBarrier]
 	inferenceMembership  func(context.Context) error
 	// maintenanceToken is process-local and shared with Store copies. It is not a replicated ledger.
 	maintenanceToken *maintenanceToken

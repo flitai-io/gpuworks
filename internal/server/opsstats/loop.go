@@ -224,10 +224,17 @@ func (s *Service) Retain(ctx context.Context) {
 // Close closes stats.db once the loop has made its last flush, after one
 // more for the requests the gateway finished while it closed.
 func (s *Service) Close() {
+	s.CloseWithFlush(true)
+}
+
+// CloseWithFlush closes stats.db and the usage spool, performing a final
+// metering writer flush only when finalFlush is true (false when shutting down
+// a standby-fenced server that never activated business writes).
+func (s *Service) CloseWithFlush(finalFlush bool) {
 	if s == nil || s.stats == nil {
 		return
 	}
-	if s.tokens != nil {
+	if finalFlush && s.tokens != nil {
 		s.FinalFlush()
 	}
 	if s.spool != nil {

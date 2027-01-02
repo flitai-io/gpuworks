@@ -25,6 +25,16 @@ type SecuritySettings struct {
 	// StepUpMode is the platform step-up authentication policy for high-risk
 	// operations ("off", "password", "totp", or "password_and_totp").
 	StepUpMode string `json:"step_up_mode"`
+	// WebTermGuardMode controls live command risk guard in web terminals
+	// ("enforce", "observe", or "off"). Defaults to "enforce".
+	WebTermGuardMode string `json:"webterm_guard_mode"`
+	// WebTermGuardAuthMode selects which factors verify a held risky command
+	// ("auto", "password", "totp", or "password_and_totp"). Defaults to "auto".
+	WebTermGuardAuthMode string `json:"webterm_guard_auth_mode"`
+	// RequireMFAForPrivileged requires accounts holding high-sensitivity
+	// platform permissions (nodes.terminal, nodes.access) to enroll a second
+	// factor; unenrolled accounts must enroll on sign-in (ADR 0160).
+	RequireMFAForPrivileged bool `json:"require_mfa_for_privileged"`
 }
 
 // StepUpVerifyResponse is returned by POST /api/v1/auth/step-up when the

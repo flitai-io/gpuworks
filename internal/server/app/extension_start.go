@@ -21,6 +21,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/pushstate"
 	"gpuworks.ai/gpuworks/internal/server/serverconfig"
+	"gpuworks.ai/gpuworks/internal/server/standbyfence"
 	"gpuworks.ai/gpuworks/internal/server/store"
 	"gpuworks.ai/gpuworks/internal/version"
 )
@@ -160,20 +161,27 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 	set.closed = true
 	set.plugins = pluginAdmin{plugins.bridge}
 	set.routes = newPluginRoutes(plugins.bridge).Dynamic()
-	if released, err := a.store.ReleaseUnownedHolds(); err != nil {
-		return fmt.Errorf("release scheduling holds no extension owns: %w", err)
-	} else if len(released) > 0 {
-		a.log.Info("released nodes held by an extension this server does not run", "nodes", len(released))
+	if deps.Extensions, err = set.apiDeps(); err != nil {
+		return err
+	}
+	if a.standby, err = standbyfence.Wire(a.replicated, a.store, string(store.SettingStandbyFence), string(store.SettingWriteFreeze), a.log, deps, a.hub.NoteObservationStart); err != nil {
+		return err
+	}
+	if !a.standby.Fenced() {
+		if released, err := a.store.ReleaseUnownedHolds(); err != nil {
+			return fmt.Errorf("release scheduling holds no extension owns: %w", err)
+		} else if len(released) > 0 {
+			a.log.Info("released nodes held by an extension this server does not run", "nodes", len(released))
+		}
 	}
 	if set.holders > 0 {
-		held, released, err := a.store.ApplySchedulingHolds()
-		if err != nil {
-			return fmt.Errorf("apply extension scheduling holds: %w", err)
+		if !a.standby.Fenced() {
+			held, released, err := a.store.ApplySchedulingHolds()
+			if err != nil {
+				return fmt.Errorf("apply extension scheduling holds: %w", err)
+			}
+			a.log.Info("applied extension scheduling holds", "held", len(held), "released", len(released))
 		}
-		a.log.Info("applied extension scheduling holds", "held", len(held), "released", len(released))
-		// A pass writes the holds into the replicated store.
-		// Each term begins with a pass over the whole fleet: the holds were
-		// last applied by whichever member led before.
 		holds := set.holds
 		set.services = append(set.services, leaderterm.Leader("extension_scheduling_holds",
 			leaderterm.Resumes("the holds in the store: each term begins with a pass over the whole fleet"),
@@ -181,9 +189,6 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 				holds.Request()
 				holds.Run(ctx)
 			}))
-	}
-	if deps.Extensions, err = set.apiDeps(); err != nil {
-		return err
 	}
 	if b := a.storageHeadroomBannerSource(); b != nil {
 		deps.Extensions.Banners = append(deps.Extensions.Banners, b)
@@ -211,7 +216,7 @@ func startExtensions(cfg Config, a *App, master string, deps *api.Deps) (err err
 		deps.Extensions.SignInOnPage, deps.Extensions.Accounts, deps.Extensions.Finish = set.accounts.OnPage, red, &set.finish
 	}
 	a.ext = set
-	if limiter := set.platform; limiter != nil {
+	if limiter := deps.Extensions.Platform; limiter != nil {
 		// A node that joins is growth (ADR 0131): under a limit that refuses
 		// growth, the first connection of a node that never joined is
 		// refused with the limit's code; joined nodes keep reconnecting.
@@ -287,13 +292,10 @@ func newSignInRedeemer(st *store.Store, master string) (signInRedeemer, error) {
 func (r signInRedeemer) RedeemSignInTicket(ticket, source, handle string) (*store.User, error) {
 	return r.st.RedeemSignInTicket(ticket, source, handle)
 }
-
 func (r signInRedeemer) DiscardSignInTicket(ticket string) error {
 	return r.st.DiscardSignInTicket(ticket)
 }
-
 func (r signInRedeemer) BindingKey() []byte { return r.key }
-
 func (r signInRedeemer) RefusalKey() []byte { return r.refusal }
 
 // tenantLimit is pushed state's tenant capacity as the store judges a

@@ -29,25 +29,35 @@ type businessWriteBarrier struct {
 
 // InstallBusinessWriteBarrier enables the joined-store gate in its closed
 // state. Stores without an installed barrier keep the single-member behavior.
-// Install before exposing the Store to concurrent business callers.
 func (s *Store) InstallBusinessWriteBarrier(eligible func(context.Context) error) error {
+	return s.installBusinessWriteBarrier(eligible, false)
+}
+
+// InstallOpenBusinessWriteBarrier atomically installs an already-open business
+// write barrier on a live running store (used when activating single-member
+// trust-root closure during online cluster expansion without transiently
+// closing in-flight business writes).
+func (s *Store) InstallOpenBusinessWriteBarrier(eligible func(context.Context) error) error {
+	return s.installBusinessWriteBarrier(eligible, true)
+}
+
+func (s *Store) installBusinessWriteBarrier(eligible func(context.Context) error, open bool) error {
 	if eligible == nil {
 		return errors.New("business write eligibility is required")
 	}
 	idle := make(chan struct{})
 	close(idle)
-	b := &businessWriteBarrier{idle: idle, eligible: eligible}
-	if s.businessWriteBarrier != nil {
+	b := &businessWriteBarrier{open: open, idle: idle, eligible: eligible}
+	if !s.businessWriteBarrier.CompareAndSwap(nil, b) {
 		return errors.New("business write barrier is already installed")
 	}
-	s.businessWriteBarrier = b
 	return nil
 }
 
 // OpenBusinessWrites admits new business transactions after the caller has
 // established owner eligibility. A close still draining cannot be reopened.
 func (s *Store) OpenBusinessWrites() error {
-	b := s.businessWriteBarrier
+	b := s.businessWriteBarrier.Load()
 	if b == nil {
 		return nil
 	}
@@ -83,7 +93,7 @@ func (s *Store) SuspendBusinessWrites() {
 }
 
 func (s *Store) suspendBusinessWrites() <-chan struct{} {
-	b := s.businessWriteBarrier
+	b := s.businessWriteBarrier.Load()
 	if b == nil {
 		return nil
 	}
@@ -112,7 +122,7 @@ type BusinessWriteSuspension struct {
 // its business generation through a proof-expiry grace window
 // (docs/adr/0109-member-serving-state.md, decision 9).
 func (s *Store) SuspendBusinessWritesForReopen() BusinessWriteSuspension {
-	b := s.businessWriteBarrier
+	b := s.businessWriteBarrier.Load()
 	if b == nil {
 		return BusinessWriteSuspension{}
 	}
@@ -131,7 +141,7 @@ func (s *Store) SuspendBusinessWritesForReopen() BusinessWriteSuspension {
 // generation, which admitted them while its proof was valid. Opening for
 // another generation still goes through OpenBusinessWrites and its drain.
 func (s *Store) ReopenBusinessWrites(suspension BusinessWriteSuspension) error {
-	b := s.businessWriteBarrier
+	b := s.businessWriteBarrier.Load()
 	if b == nil || !suspension.barrier {
 		return nil
 	}
@@ -245,7 +255,7 @@ func (s *Store) withBusinessWritePoolTx(ctx context.Context, db *gorm.DB, fn fun
 	}
 	ctx, endWork := s.bindMaintenanceWork(ctx, MaintenanceWorkTransaction)
 	defer endWork()
-	b := s.businessWriteBarrier
+	b := s.businessWriteBarrier.Load()
 	if b != nil {
 		release, err := b.acquire()
 		if err != nil {

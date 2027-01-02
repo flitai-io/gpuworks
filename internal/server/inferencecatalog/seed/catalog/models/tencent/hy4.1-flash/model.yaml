@@ -2150,3 +2150,424 @@ specs:
     metrics:
       endpoint: /metrics
       inherit: vllm
+
+# Eight Moore Threads MTT S4000 (48 GiB GDDR6/card, mp_22, 4+4 MPB PCIe switch)
+# running official Tencent-Hunyuan/Hy4.1-flash-INT4 (200.61 GiB) with host-UVA
+# Engram, native mp_22 fused extension (W4A16 1row/2row MoE, sliced-head FlashMLA,
+# 2D M-RoPE, 1-kernel iHC, INT8 dot8 IndexPool), zero-MCCL fast collectives
+# (SHM-v3 + A1), and DFly2.1 speculative decoding (K=3) in FULL MUSA Graph.
+- name: int4-vllm-mthreads-s4000-tp8-dfly21
+  display_name_zh_cn: MTT S4000 · INT4 · 8 卡 · DFly2.1 低延迟
+  display_name_en: MTT S4000 · INT4 · 8 GPUs · DFly2.1 low latency
+  scenario: latency
+  engine: vllm
+  image: quay.io/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
+  weights:
+    quantization: int4
+    sources:
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+    - huggingface:
+        repo_id: tencent/Hy4.1-flash-INT4
+        revision: 511b3709fccd1889fbc2f5abb8b957fbdbaf1872
+  weight_bytes: 215403528059
+  gpus:
+    vendor: mthreads
+    name: (^|[^A-Za-z0-9])MTT[ _-]?S4000([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  start_timeout_sec: 2400
+  dirs:
+  - name: hy41-ext-cache
+    mount_path: /root/.cache/hy41-s4000
+    limit_bytes: 2147483648
+  assets:
+  - file: assets/hy41-flash-mtt-s4000.tar.gz
+    sha256: 397e9b6f366d461fb6231db80bd7aa202bd312fcc91476b9642d50152c28ab19
+    size_bytes: 97287
+    unpack_to: /opt/gpuworks/hy41-flash-mtt-s4000
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/hy41-flash-mtt-s4000/prepare_s4000_ext.py
+    if grep -q '^TracerPid:[[:space:]]*[1-9]' /proc/self/status 2>/dev/null; then
+      export QWEN4_SHM_ALLREDUCE=0 QWEN4_A1_HYBRID=0
+    fi
+  env:
+    PYTHONPATH: /opt/gpuworks/hy41-flash-mtt-s4000/overlay
+    HY41_S4000_CACHE_DIR: /root/.cache/hy41-s4000
+    HY41_S4000_EXT_SO: /root/.cache/hy41-s4000/_hy41_s4000_ext.so
+    HY41_S4000_COMM_DIR: /opt/gpuworks/qwen4-bf16
+    QWEN4_S4000_KERNELS_DIR: /opt/gpuworks/qwen4-bf16/kernels
+    HY41_ENABLE_FAST_COMM: '1'
+    QWEN4_SHM_ALLREDUCE: '1'
+    QWEN4_A1_HYBRID: '1'
+    QWEN4_SHM_CUTOFF_ELEMS: '12288'
+    QWEN4_A1_MAX_ELEMS: '589824'
+    HY41_ENABLE_PYNCCL: '0'
+    HY41_FUSED_IHC: '1'
+    HY41_FUSE_LINEAR: '1'
+    VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS: '0'
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    OMP_NUM_THREADS: '4'
+  args:
+  - --tensor-parallel-size
+  - '${TP_SIZE}'
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '65536'
+  - --max-num-seqs
+  - '128'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.84'
+  - --engram-config
+  - '{"cpu_offload":true}'
+  - --enable-prefix-caching
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hy_v4
+  - --reasoning-parser
+  - hy_v4
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3,"enable_adaptive_verification":false}'
+  - --compilation-config
+  - '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,3,4,5,6,7,8,10,12,14,16,18,20,24,28,32,36,40,48,56,64,72,80,96,112,128,160,192]}'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 8:
+              return reject("this recipe requires exactly 8 MTT S4000 GPUs on one node")
+          if gpu.min_memory_gib < 44:
+              return reject("each card requires at least 48 GiB VRAM (MTT S4000)")
+          return accept(
+              gpu_memory_mib_per_device=38912,
+              prefer=90,
+              variables={"GPU_COUNT": 8, "TP_SIZE": 8},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+
+# Eight MTT S4000 without speculative decoding for 128K long context, ~968K
+# native BF16 KV pool, high-throughput prefix caching, and up to C=128 concurrency.
+- name: int4-vllm-mthreads-s4000-tp8-128k
+  display_name_zh_cn: MTT S4000 · INT4 · 8 卡 · 128K 长上下文
+  display_name_en: MTT S4000 · INT4 · 8 GPUs · 128K long context
+  scenario: balanced
+  engine: vllm
+  image: quay.io/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
+  weights:
+    quantization: int4
+    sources:
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+    - huggingface:
+        repo_id: tencent/Hy4.1-flash-INT4
+        revision: 511b3709fccd1889fbc2f5abb8b957fbdbaf1872
+  weight_bytes: 215403528059
+  gpus:
+    vendor: mthreads
+    name: (^|[^A-Za-z0-9])MTT[ _-]?S4000([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  start_timeout_sec: 2400
+  dirs:
+  - name: hy41-ext-cache
+    mount_path: /root/.cache/hy41-s4000
+    limit_bytes: 2147483648
+  assets:
+  - file: assets/hy41-flash-mtt-s4000.tar.gz
+    sha256: 397e9b6f366d461fb6231db80bd7aa202bd312fcc91476b9642d50152c28ab19
+    size_bytes: 97287
+    unpack_to: /opt/gpuworks/hy41-flash-mtt-s4000
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/hy41-flash-mtt-s4000/prepare_s4000_ext.py
+    if grep -q '^TracerPid:[[:space:]]*[1-9]' /proc/self/status 2>/dev/null; then
+      export QWEN4_SHM_ALLREDUCE=0 QWEN4_A1_HYBRID=0
+    fi
+  env:
+    PYTHONPATH: /opt/gpuworks/hy41-flash-mtt-s4000/overlay
+    HY41_S4000_CACHE_DIR: /root/.cache/hy41-s4000
+    HY41_S4000_EXT_SO: /root/.cache/hy41-s4000/_hy41_s4000_ext.so
+    HY41_S4000_COMM_DIR: /opt/gpuworks/qwen4-bf16
+    QWEN4_S4000_KERNELS_DIR: /opt/gpuworks/qwen4-bf16/kernels
+    HY41_ENABLE_FAST_COMM: '1'
+    QWEN4_SHM_ALLREDUCE: '1'
+    QWEN4_A1_HYBRID: '1'
+    QWEN4_SHM_CUTOFF_ELEMS: '12288'
+    QWEN4_A1_MAX_ELEMS: '589824'
+    HY41_ENABLE_PYNCCL: '0'
+    HY41_FUSED_IHC: '1'
+    HY41_FUSE_LINEAR: '1'
+    VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS: '0'
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    OMP_NUM_THREADS: '4'
+  args:
+  - --tensor-parallel-size
+  - '${TP_SIZE}'
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '131072'
+  - --max-num-seqs
+  - '256'
+  - --max-num-batched-tokens
+  - '8192'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --engram-config
+  - '{"cpu_offload":true}'
+  - --enable-prefix-caching
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hy_v4
+  - --reasoning-parser
+  - hy_v4
+  - --compilation-config
+  - '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4,8,16,24,32,48,64,96,128,160,192]}'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 8:
+              return reject("this recipe requires exactly 8 MTT S4000 GPUs on one node")
+          if gpu.min_memory_gib < 44:
+              return reject("each card requires at least 48 GiB VRAM (MTT S4000)")
+          return accept(
+              gpu_memory_mib_per_device=40960,
+              prefer=80,
+              variables={"GPU_COUNT": 8, "TP_SIZE": 8},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+
+# Four same-switch MTT S4000 (half-node TP4) using pure 4-GPU one-shot P2P
+# AllReduce (QWEN4_SHM_CUTOFF_ELEMS=0) + DFly2.1 K=3. Deploying replicas=2 on an
+# 8-card 4+4 MPB switch host yields DP2 x TP4 with zero cross-switch traffic.
+- name: int4-vllm-mthreads-s4000-tp4-dfly21
+  display_name_zh_cn: MTT S4000 · INT4 · 4 卡 · DFly2.1 同 Switch P2P
+  display_name_en: MTT S4000 · INT4 · 4 GPUs · DFly2.1 same-switch P2P
+  scenario: latency
+  engine: vllm
+  image: quay.io/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
+  weights:
+    quantization: int4
+    sources:
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+    - huggingface:
+        repo_id: tencent/Hy4.1-flash-INT4
+        revision: 511b3709fccd1889fbc2f5abb8b957fbdbaf1872
+  weight_bytes: 215403528059
+  gpus:
+    vendor: mthreads
+    name: (^|[^A-Za-z0-9])MTT[ _-]?S4000([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  start_timeout_sec: 2400
+  dirs:
+  - name: hy41-ext-cache
+    mount_path: /root/.cache/hy41-s4000
+    limit_bytes: 2147483648
+  assets:
+  - file: assets/hy41-flash-mtt-s4000.tar.gz
+    sha256: 397e9b6f366d461fb6231db80bd7aa202bd312fcc91476b9642d50152c28ab19
+    size_bytes: 97287
+    unpack_to: /opt/gpuworks/hy41-flash-mtt-s4000
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/hy41-flash-mtt-s4000/prepare_s4000_ext.py
+    if grep -q '^TracerPid:[[:space:]]*[1-9]' /proc/self/status 2>/dev/null; then
+      export QWEN4_SHM_ALLREDUCE=0 QWEN4_A1_HYBRID=0
+    fi
+  env:
+    PYTHONPATH: /opt/gpuworks/hy41-flash-mtt-s4000/overlay
+    HY41_S4000_CACHE_DIR: /root/.cache/hy41-s4000
+    HY41_S4000_EXT_SO: /root/.cache/hy41-s4000/_hy41_s4000_ext.so
+    HY41_S4000_COMM_DIR: /opt/gpuworks/qwen4-bf16
+    QWEN4_S4000_KERNELS_DIR: /opt/gpuworks/qwen4-bf16/kernels
+    HY41_ENABLE_FAST_COMM: '1'
+    QWEN4_SHM_ALLREDUCE: '1'
+    QWEN4_A1_HYBRID: '1'
+    QWEN4_SHM_CUTOFF_ELEMS: '0'
+    QWEN4_A1_MAX_ELEMS: '589824'
+    HY41_ENABLE_PYNCCL: '0'
+    HY41_FUSED_IHC: '1'
+    HY41_FUSE_LINEAR: '1'
+    VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS: '0'
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    OMP_NUM_THREADS: '4'
+  args:
+  - --tensor-parallel-size
+  - '${TP_SIZE}'
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '65536'
+  - --max-num-seqs
+  - '128'
+  - --max-num-batched-tokens
+  - '4096'
+  - --gpu-memory-utilization
+  - '0.84'
+  - --engram-config
+  - '{"cpu_offload":true}'
+  - --enable-prefix-caching
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hy_v4
+  - --reasoning-parser
+  - hy_v4
+  - --speculative-config
+  - '{"method":"mtp","num_speculative_tokens":3,"enable_adaptive_verification":false}'
+  - --compilation-config
+  - '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,3,4,5,6,7,8,10,12,14,16,18,20,24,28,32,36,40,48,56,64,72,80,96,112,128,160,192]}'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 4:
+              return reject("this recipe requires 4 same-switch MTT S4000 GPUs (deploy replicas=2 on an 8-card host for DP2 x TP4)")
+          if gpu.min_memory_gib < 44:
+              return reject("each card requires at least 48 GiB VRAM (MTT S4000)")
+          return accept(
+              gpu_memory_mib_per_device=38912,
+              prefer=85,
+              variables={"GPU_COUNT": 4, "TP_SIZE": 4},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm
+
+# Four same-switch MTT S4000 (half-node TP4) without speculative decoding for
+# maximum batch throughput. Deploying replicas=2 on an 8-card host (DP2 x TP4)
+# reaches 450.0 tok/s aggregate at C=256 with zero cross-switch PCIe traffic.
+- name: int4-vllm-mthreads-s4000-tp4-throughput
+  display_name_zh_cn: MTT S4000 · INT4 · 4 卡 · 高吞吐（8 卡可双副本）
+  display_name_en: MTT S4000 · INT4 · 4 GPUs · high throughput (2x on 8 GPUs)
+  scenario: throughput
+  engine: vllm
+  image: quay.io/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:musa5.2.0-s4000-vllm-omni0.31.0-r1@sha256:81d4a5d4e381afc2239e81c0f23527c822acdd9333f5faa7129981ac2d0386d1
+  weights:
+    quantization: int4
+    sources:
+    - modelscope:
+        repo_id: Tencent-Hunyuan/Hy4.1-flash-INT4
+        revision: 12e42c7617bb392c74dfbabe5178c8d9f8e4bd88
+    - huggingface:
+        repo_id: tencent/Hy4.1-flash-INT4
+        revision: 511b3709fccd1889fbc2f5abb8b957fbdbaf1872
+  weight_bytes: 215403528059
+  gpus:
+    vendor: mthreads
+    name: (^|[^A-Za-z0-9])MTT[ _-]?S4000([^A-Za-z0-9]|$)
+  shm_bytes: 68719476736
+  start_timeout_sec: 2400
+  dirs:
+  - name: hy41-ext-cache
+    mount_path: /root/.cache/hy41-s4000
+    limit_bytes: 2147483648
+  assets:
+  - file: assets/hy41-flash-mtt-s4000.tar.gz
+    sha256: 397e9b6f366d461fb6231db80bd7aa202bd312fcc91476b9642d50152c28ab19
+    size_bytes: 97287
+    unpack_to: /opt/gpuworks/hy41-flash-mtt-s4000
+  pre_start_script: |
+    set -eu
+    python3 /opt/gpuworks/hy41-flash-mtt-s4000/prepare_s4000_ext.py
+    if grep -q '^TracerPid:[[:space:]]*[1-9]' /proc/self/status 2>/dev/null; then
+      export QWEN4_SHM_ALLREDUCE=0 QWEN4_A1_HYBRID=0
+    fi
+  env:
+    PYTHONPATH: /opt/gpuworks/hy41-flash-mtt-s4000/overlay
+    HY41_S4000_CACHE_DIR: /root/.cache/hy41-s4000
+    HY41_S4000_EXT_SO: /root/.cache/hy41-s4000/_hy41_s4000_ext.so
+    HY41_S4000_COMM_DIR: /opt/gpuworks/qwen4-bf16
+    QWEN4_S4000_KERNELS_DIR: /opt/gpuworks/qwen4-bf16/kernels
+    HY41_ENABLE_FAST_COMM: '1'
+    QWEN4_SHM_ALLREDUCE: '1'
+    QWEN4_A1_HYBRID: '1'
+    QWEN4_SHM_CUTOFF_ELEMS: '0'
+    QWEN4_A1_MAX_ELEMS: '589824'
+    HY41_ENABLE_PYNCCL: '0'
+    HY41_FUSED_IHC: '1'
+    HY41_FUSE_LINEAR: '1'
+    VLLM_MEMORY_PROFILER_ESTIMATE_CUDAGRAPHS: '0'
+    VLLM_USE_V2_MODEL_RUNNER: '1'
+    OMP_NUM_THREADS: '4'
+  args:
+  - --tensor-parallel-size
+  - '${TP_SIZE}'
+  - --dtype
+  - bfloat16
+  - --max-model-len
+  - '65536'
+  - --max-num-seqs
+  - '128'
+  - --max-num-batched-tokens
+  - '8192'
+  - --gpu-memory-utilization
+  - '0.90'
+  - --engram-config
+  - '{"cpu_offload":true}'
+  - --enable-prefix-caching
+  - --enable-auto-tool-choice
+  - --tool-call-parser
+  - hy_v4
+  - --reasoning-parser
+  - hy_v4
+  - --compilation-config
+  - '{"mode":0,"cudagraph_mode":"FULL_DECODE_ONLY","cudagraph_capture_sizes":[1,2,4,8,16,24,32,48,64,96,128,160,192]}'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 4:
+              return reject("this recipe requires 4 same-switch MTT S4000 GPUs (deploy replicas=2 on an 8-card host for DP2 x TP4)")
+          if gpu.min_memory_gib < 44:
+              return reject("each card requires at least 48 GiB VRAM (MTT S4000)")
+          return accept(
+              gpu_memory_mib_per_device=40960,
+              prefer=75,
+              variables={"GPU_COUNT": 4, "TP_SIZE": 4},
+          )
+  api:
+    health_endpoint: /health
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+    metrics:
+      endpoint: /metrics
+      inherit: vllm

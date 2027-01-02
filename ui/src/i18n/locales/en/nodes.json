@@ -605,7 +605,36 @@
       "containerUnsupported": "this node's agent does not support container terminals",
       "runveilUnavailable": "runveil container shell is unavailable on this agent"
     },
-    "connectionLost": "The connection to the control plane was lost, so the terminal session ended. Reconnecting opens a new shell."
+    "connectionLost": "The connection to the control plane was lost, so the terminal session ended. Reconnecting opens a new shell.",
+    "guard": {
+      "title": "Confirm risky command",
+      "description": "Execution is paused before Enter. Verify to run once, or cancel.",
+      "confirm": "Verify and run",
+      "cancel": "Cancel command",
+      "verifyFailed": "Verification failed",
+      "missingTOTP": "Enroll two-factor authentication (TOTP) in Account settings first.",
+      "missingPassword": "Set a local password or ask an admin to change the guard auth mode.",
+      "reasons": {
+        "reverse_shell": "Reverse shell",
+        "crypto_miner": "Crypto miner",
+        "privilege_escalation": "Privilege escalation",
+        "encoded_execution": "Encoded execution",
+        "remote_download_exec": "Download & execute",
+        "pipe_to_interpreter": "Pipe to shell",
+        "persistence_change": "Persistence change",
+        "credential_access": "Credential access",
+        "system_account_write": "System account write",
+        "tunnel_or_pivot": "Network tunnel",
+        "network_scan": "Network scan",
+        "temp_dir_exec": "Temp path execution",
+        "command_obfuscation": "Obfuscated command",
+        "log_tampering": "Log tampering",
+        "defense_evasion": "Defense evasion",
+        "download_then_exec": "Download then exec",
+        "suspicious_paste": "Suspicious paste",
+        "anomalous_command": "Anomalous pattern"
+      }
+    }
   },
   "labels": {
     "title": "Node labels",

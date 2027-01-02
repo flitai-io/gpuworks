@@ -1,5 +1,6 @@
 import { useTranslation } from "react-i18next";
 import { usePolling } from "../../api";
+import { APIError } from "../../apiError";
 import { schedulingApi } from "../../schedulingApi";
 import { Badge } from "../../components/ui/badge";
 import { Button } from "../../components/ui/button";
@@ -22,10 +23,14 @@ function NodeDetail({ uuid }: { uuid: string }) {
   const board = usePolling(() => schedulingApi.board({ node: uuid }), 10000, [uuid]);
   const node = board.data?.nodes.items.find(item => item.uuid === uuid);
   const retry = <Button size="sm" onClick={() => void board.refetch()}>{t("page.retry")}</Button>;
+  if (board.error instanceof APIError && board.error.status === 404) {
+    return <Notice tone="warning" title={t("drawer.notFound")}/>;
+  }
   if (!node) {
-    if (board.error || board.data) return <Notice tone="danger" title={t("drawer.loadFailed")} action={retry}>
-      {board.error?.message ?? t("drawer.notFound")}
+    if (board.error) return <Notice tone="danger" title={t("drawer.loadFailed")} action={retry}>
+      {board.error.message}
     </Notice>;
+    if (board.data) return <Notice tone="warning" title={t("drawer.notFound")}/>;
     return <Spinner label={t("drawer.loading")}/>;
   }
   return <>

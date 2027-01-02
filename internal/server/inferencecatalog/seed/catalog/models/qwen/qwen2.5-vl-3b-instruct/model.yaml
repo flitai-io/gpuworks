@@ -32,6 +32,8 @@ specs:
   args:
   - --dtype
   - bfloat16
+  - --max-model-len
+  - '32768'
   placement:
     language: starlark
     resolver: "def resolve(gpu):\n    if gpu.min_memory_gib < 32: return reject(\"\

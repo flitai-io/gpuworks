@@ -143,12 +143,12 @@ func (c *singleMemberTrustClosure) reopen(expectedEpoch uint64, st *store.Store,
 
 // installSingleMemberTrustClosure installs the single-member trust-root
 // closure state and opens the store's business write barrier in its initial
-// open state (GWKS-1160).
+// open state (GWKS-1160). Safe to call on a live running store during online
+// expansion (uses InstallOpenBusinessWriteBarrier + atomic pointer publish).
 func (a *App) installSingleMemberTrustClosure() error {
 	c := &singleMemberTrustClosure{}
-	a.singleMemberTrust = c
 	a.store.OnWriterRefused(func() { a.invalidateCandidateMaterialEligibility(closeWriterRefused) })
-	if err := a.store.InstallBusinessWriteBarrier(func(context.Context) error {
+	if err := a.store.InstallOpenBusinessWriteBarrier(func(context.Context) error {
 		if !c.eligible() {
 			return store.ErrBusinessWritesClosed
 		}
@@ -156,7 +156,8 @@ func (a *App) installSingleMemberTrustClosure() error {
 	}); err != nil {
 		return err
 	}
-	return a.store.OpenBusinessWrites()
+	a.singleMemberTrust.Store(c)
+	return nil
 }
 
 // singleMemberTrustClosesOn reports whether cause closes business in the
@@ -175,19 +176,22 @@ func singleMemberTrustClosesOn(cause admissionCloseCause) bool {
 }
 
 func (a *App) singleMemberTrustClosed() bool {
-	return a != nil && a.singleMemberTrust.isClosed()
+	return a != nil && a.singleMemberTrust.Load().isClosed()
 }
 
 func (a *App) singleMemberTrustEpoch() uint64 {
 	if a == nil {
 		return 0
 	}
-	return a.singleMemberTrust.epoch()
+	return a.singleMemberTrust.Load().epoch()
 }
 
 func (a *App) reopenSingleMemberTrust(expectedEpoch uint64) bool {
-	if a == nil || a.singleMemberTrust == nil {
+	if a == nil {
 		return false
 	}
-	return a.singleMemberTrust.reopen(expectedEpoch, a.store, a.log)
+	if c := a.singleMemberTrust.Load(); c != nil {
+		return c.reopen(expectedEpoch, a.store, a.log)
+	}
+	return false
 }

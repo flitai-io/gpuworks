@@ -62,12 +62,6 @@ func closeAll(lns []*trackingListener) {
 	}
 }
 
-func closeConns(lns []*trackingListener) {
-	for _, ln := range lns {
-		ln.closeConns()
-	}
-}
-
 // exposeOrigin is the local address a public tunnel forwards to. Loopback
 // serves every function, so it is preferred over the first address.
 func exposeOrigin(lns []*trackingListener) string {

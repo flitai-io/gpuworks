@@ -320,6 +320,17 @@ type BenchmarkExecutions interface {
 	Cancel(id uint) error
 }
 
+// StandbyControl manages shadow-cluster standby fencing and maintenance
+// write-freeze state without requiring a process restart.
+type StandbyControl interface {
+	Fenced() bool
+	Frozen() bool
+	StandbyStatus() dto.StandbyFenceStatus
+	ActivateStandby(ctx context.Context, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.StandbyFenceStatus, error)
+	WriteFreezeStatus() dto.WriteFreezeStatus
+	SetWriteFreeze(ctx context.Context, frozen bool, reason, by string, write func(ctx context.Context, key, raw string, committed func()) error) (dto.WriteFreezeStatus, error)
+}
+
 // HealthHooks are what /healthz and /api/v1/healthz read besides the store.
 type HealthHooks struct {
 	// SessionCount is the agent connections this process holds (the hub).
@@ -341,6 +352,9 @@ type HealthHooks struct {
 	// leading is false, /api/v1/events refuses before opening with 503
 	// CLUSTER_LEADER_CHANGING. Nil on a single server.
 	WatchLeaderStream func() (lost <-chan struct{}, leading bool)
+	// Standby exposes standby shadow-cluster fencing and maintenance
+	// write-freeze state and live transitions; nil when unwired in tests.
+	Standby StandbyControl
 }
 
 // PeerSyncHooks groups explicitly sourced model/image operations

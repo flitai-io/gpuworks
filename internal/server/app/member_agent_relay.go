@@ -13,6 +13,7 @@ import (
 	"github.com/coder/websocket"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api"
 	"gpuworks.ai/gpuworks/internal/server/cluster"
 	"gpuworks.ai/gpuworks/internal/server/hub"
 	"gpuworks.ai/gpuworks/internal/wsconn"
@@ -80,6 +81,10 @@ func agentControlConnect(r *http.Request) bool {
 func (f *memberForward) serveAgentConnect(w http.ResponseWriter, r *http.Request) bool {
 	if !agentConnect(r) {
 		return false
+	}
+	if f.standbyFenced != nil && f.standbyFenced() {
+		api.WriteStandbyFenced(w)
+		return true
 	}
 	if f.sessionsUnheld() {
 		f.refusals.refuse(w, r, refusalNoKnownLeader)

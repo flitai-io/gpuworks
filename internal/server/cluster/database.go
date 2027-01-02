@@ -116,6 +116,8 @@ type Database struct {
 	Readiness *sql.DB
 	// leadership is what the node says about its leader (NodeLeader).
 	leadership              *nodeLeadership
+	hotLeadership           atomic.Pointer[nodeLeadership]
+	metaMu                  sync.RWMutex
 	ID                      uint64
 	Address                 string
 	leader                  func(context.Context) (Member, error)
@@ -137,6 +139,7 @@ type Database struct {
 	transportClusterID      string
 	transportCAFingerprint  string
 	transportKeyFingerprint string
+	hotSwap                 any //nolint:unused // populated and read under linux && dqlite build tags
 }
 
 // PresentedCertificate is the member certificate this member's database
@@ -152,7 +155,39 @@ func (d *Database) PresentedCertificate(ctx context.Context) (*x509.Certificate,
 }
 
 // TransportMemberKey is the public-key identity actually loaded by the authorized transport.
-func (d *Database) TransportMemberKey() string { return d.transportKeyFingerprint }
+func (d *Database) TransportMemberKey() string {
+	if d == nil {
+		return ""
+	}
+	d.metaMu.RLock()
+	defer d.metaMu.RUnlock()
+	return d.transportKeyFingerprint
+}
+
+func (d *Database) activeLeadership() *nodeLeadership {
+	if d == nil {
+		return nil
+	}
+	if current := d.hotLeadership.Load(); current != nil {
+		return current
+	}
+	return d.leadership
+}
+
+// CurrentAddress returns the database member's current network address safely
+// across concurrent transport hot-swaps.
+func (d *Database) CurrentAddress() string {
+	return d.currentAddress()
+}
+
+func (d *Database) currentAddress() string {
+	if d == nil {
+		return ""
+	}
+	d.metaMu.RLock()
+	defer d.metaMu.RUnlock()
+	return d.Address
+}
 
 func (d *Database) Leader(ctx context.Context) (Member, error) { return d.leader(ctx) }
 
@@ -163,7 +198,7 @@ func (d *Database) NodeLeader() NodeLeader {
 	if d == nil {
 		return NodeLeader{Known: true, CaughtUp: true}
 	}
-	return d.leadership.state()
+	return d.activeLeadership().state()
 }
 
 // WatchNodeLeader returns the current NodeLeader snapshot and a channel that
@@ -173,7 +208,7 @@ func (d *Database) WatchNodeLeader() (NodeLeader, <-chan struct{}) {
 	if d == nil {
 		return NodeLeader{Known: true, CaughtUp: true}, nil
 	}
-	return d.leadership.stateAndWatch()
+	return d.activeLeadership().stateAndWatch()
 }
 
 // LocalLeadership reports whether this member's own database node currently
@@ -184,14 +219,14 @@ func (d *Database) LocalLeadership() LocalLeadership {
 	if d == nil {
 		return LocalLeadership{}
 	}
-	return d.leadership.localState()
+	return d.activeLeadership().localState()
 }
 func (d *Database) Members(ctx context.Context) ([]Member, error) { return d.members(ctx) }
 
 // Transfer asks the leader to hand the leadership to id, as an upgrade or a
 // membership change does; the new leader learns that it was asked for.
 func (d *Database) Transfer(ctx context.Context, id uint64) error {
-	d.leadership.requested(ctx, d.ID, id)
+	d.activeLeadership().requested(ctx, d.ID, id)
 	return d.transfer(ctx, id)
 }
 
@@ -302,19 +337,31 @@ func (c DatabaseConfig) validate() error {
 // (keys added or revoked, no revocation lifted) on an
 // explicitly authorized transport. It does not grant Raft membership/readiness.
 func (d *Database) ApplyTransportPolicySnapshot(snapshot identity.TransportPolicy) (identity.TransportPolicy, error) {
-	if d == nil || d.transportPolicy == nil {
+	if d == nil {
 		return identity.TransportPolicy{}, errors.New("database does not own a runtime transport policy")
 	}
-	return d.transportPolicy.Apply(snapshot)
+	d.metaMu.RLock()
+	policy := d.transportPolicy
+	d.metaMu.RUnlock()
+	if policy == nil {
+		return identity.TransportPolicy{}, errors.New("database does not own a runtime transport policy")
+	}
+	return policy.Apply(snapshot)
 }
 
 // TransportPolicySnapshot returns the policy actually activated by this owner,
 // never a fresh file read that could mistake uncertain publication for activation.
 func (d *Database) TransportPolicySnapshot() (identity.TransportPolicy, error) {
-	if d == nil || d.transportPolicy == nil {
+	if d == nil {
 		return identity.TransportPolicy{}, errors.New("database does not own a runtime transport policy")
 	}
-	return d.transportPolicy.Snapshot()
+	d.metaMu.RLock()
+	policy := d.transportPolicy
+	d.metaMu.RUnlock()
+	if policy == nil {
+		return identity.TransportPolicy{}, errors.New("database does not own a runtime transport policy")
+	}
+	return policy.Snapshot()
 }
 
 // OpenDatabase starts the database and waits for ordinary SQL access. A failed

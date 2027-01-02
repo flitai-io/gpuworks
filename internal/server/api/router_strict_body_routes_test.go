@@ -39,6 +39,7 @@ var writeRoutesThatDoNotReadTheProbe = map[string]probeAnswer{
 	"POST /api/v1/benchmarks/probe":                             {503, "BENCHMARK_AGENT_RPC_UNAVAILABLE", reasonRefusedFirst},
 	"POST /api/v1/benchmarks/tokenizers/import":                 {503, "BENCHMARK_ARTIFACT_DIR_UNAVAILABLE", reasonRefusedFirst},
 	"POST /api/v1/benchmarks/{id}/cancel":                       {404, "NOT_FOUND", reasonRefusedFirst},
+	"POST /api/v1/cluster/standby/activate":                     {200, "", reasonNoBody},
 	"POST /api/v1/community/copies/{id}/clone":                  {400, "IDEMPOTENCY_KEY_REQUIRED", reasonRefusedFirst},
 	"POST /api/v1/community/imports":                            {403, "COMMUNITY_OFFLINE", reasonRefusedFirst},
 	"POST /api/v1/community/imports/resolve-link":               {403, "COMMUNITY_OFFLINE", reasonRefusedFirst},

@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "../../components/ui/dialog";
 import { useTranslation } from "react-i18next";
 import { Button } from "../../components/ui/button";
@@ -16,7 +16,7 @@ import { storageDeleteConfirmText } from "./StorageDeleteButton";
 import type { useStorageRunner } from "./useStorageRunner";
 
 /**
- * The things an admin can do to one storage. The header keeps the switch and
+ * Actions for storages.manage. The header keeps the switch and
  * the two everyday actions (scan, edit); the rarer ones (default, type,
  * cache, delete) sit in a "more" menu, each confirmed in a dialog.
  */
@@ -29,6 +29,17 @@ export default function StorageDetailActions({ storage, runner, onEdit, onScan, 
 }) {
   const { t } = useTranslation("storage");
   const { busy, run, reload } = runner;
+  const lifetime = useRef<AbortController | null>(null);
+  const confirmation = useRef<ReturnType<typeof confirmModal> | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    lifetime.current = controller;
+    return () => {
+      controller.abort();
+      // The feedback host outlives the actions when storages.manage is revoked.
+      confirmation.current?.destroy();
+    };
+  }, []);
   const shared = storageTypeInfo(storage.type).shared;
   const { cache, switchTo } = storageTypeInfo(storage.type);
   const [pending, setPending] = useState<{ id: number; from: string; to: StorageType } | null>(null);
@@ -36,8 +47,9 @@ export default function StorageDetailActions({ storage, runner, onEdit, onScan, 
   const switchButton = useRef<HTMLButtonElement>(null);
   const otherLabel = switchTo ? storageTypeLabel(t, switchTo) : "";
 
-  const askConfirm = (title: string, content: string, okText: string, onOk: () => Promise<unknown>, danger = false) =>
-    confirmModal({ title, content, okText, cancelText: t("actions.cancel"), okButtonProps: { danger }, onOk });
+  const askConfirm = (title: string, content: string, okText: string, onOk: () => Promise<unknown>, danger = false) => {
+    confirmation.current = confirmModal({ title, content, okText, cancelText: t("actions.cancel"), okButtonProps: { danger }, onOk });
+  };
   const deleteText = storageDeleteConfirmText(t, storage);
   const stateLabel = t(storage.enabled ? "actions.enabled" : "actions.disabled");
   const moreBusy = busy === "default" || busy === "type" || busy === "cache" || busy === "delete";
@@ -135,16 +147,20 @@ export default function StorageDetailActions({ storage, runner, onEdit, onScan, 
             <Button ref={switchButton} loading={busy === "type"} onClick={async () => {
               if (busy === "type") return;
               await run("type", async () => {
-                if (!cache) return api.updateStorage(pending.id, { type: pending.to });
-                // Leaving nfs_cache removes the node caches first. Refresh even on partial failure.
                 try {
-                  await api.clearStorageCache(storage.id);
+                  if (cache) {
+                    await api.clearStorageCache(storage.id);
+                    // The cache changed. Let the drawer refresh even if we lost permission to continue.
+                    if (lifetime.current?.signal.aborted) return;
+                  }
                   await api.updateStorage(pending.id, { type: pending.to });
                 } catch (e) {
-                  reload();
+                  // Either step can fail after some node caches have been removed.
+                  if (cache) reload();
                   throw e;
                 }
-              }, t("actions.switched", { name: storage.name, type: otherLabel }));
+                message.success(t("actions.switched", { name: storage.name, type: otherLabel }));
+              });
               setPending(null);
             }}>{t("actions.switch")}</Button>
           </DialogFooter>

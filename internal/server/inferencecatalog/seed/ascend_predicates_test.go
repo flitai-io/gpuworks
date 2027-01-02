@@ -95,6 +95,7 @@ func TestInheritedA3SpecsMatchTheir910BOriginal(t *testing.T) {
 		t.Fatal(err)
 	}
 	intentionalArgDifferences := map[string]string{
+		"qwen/qwen2.5-vl-3b-instruct/bf16-vllm-ascend-a3-60815434":          "Only 910B caps the default at 32768 after video profiling left no KV memory on a 32 GiB card",
 		"qwen/qwen3-vl-8b-instruct/bf16-vllm-ascend-a3-4eac0a8b":            "TP1 needs the measured 196608-token cap",
 		"google/gemma-4-26b-a4b-it/bf16-vllm-ascend-a3-d8ff96c2":            "A3 graph capture fails; eager mode passed text and image chat",
 		"zai-org/glm-4.5v/bf16-sglang-ascend-a3-36013872":                   "A3 graph capture stalls across ranks; eager mode passed image chat",

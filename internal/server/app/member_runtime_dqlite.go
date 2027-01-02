@@ -5,8 +5,6 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
-	"gpuworks.ai/gpuworks/internal/server/materials"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -18,6 +16,8 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/clustergeneration"
 	"gpuworks.ai/gpuworks/internal/server/enrollment"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/packages"
+	"gpuworks.ai/gpuworks/internal/server/liveexpand"
+	"gpuworks.ai/gpuworks/internal/server/materials"
 	"gpuworks.ai/gpuworks/internal/server/requestdrain"
 	"gpuworks.ai/gpuworks/internal/server/restorehold"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -119,8 +119,13 @@ type memberRuntime struct {
 	// build and askBuild are test overrides for the member build reported over
 	// /_cluster/build and the peer query used before pre-business launch
 	// configuration normalization (ADR 0151 decision 6).
-	build    atomic.Pointer[string]
-	askBuild func(context.Context, store.ClusterTransportMember) (enrollment.ClusterBuildResponse, error)
+	build      atomic.Pointer[string]
+	askBuild   func(context.Context, store.ClusterTransportMember) (enrollment.ClusterBuildResponse, error)
+	signer     *auth.TokenSigner
+	catalog    *packages.Store
+	liveStops  liveexpand.StopStack
+	liveBundle atomic.Pointer[enrollmentBundle]
+	liveGen    atomic.Pointer[clustergeneration.Watch]
 }
 
 func (r *memberRuntime) ownBuild() string {
@@ -146,7 +151,7 @@ func (r *memberRuntime) setBuild(b string) {
 // startCertificateRenewal runs the member's certificate renewer on st until
 // ctx ends (docs/adr/0119). wait runs it.
 func (r *memberRuntime) startCertificateRenewal(ctx context.Context, a *App, wait *sync.WaitGroup) {
-	renewer := newMemberCertificateRenewer(r.bundle, a.store, a.cfg, a.log)
+	renewer := newMemberCertificateRenewer(r.activeBundle(), a.store, a.cfg, a.log)
 	if renewer == nil || r.certificates == nil {
 		return
 	}
@@ -162,7 +167,7 @@ func (r *memberRuntime) certificateExpiresAt() time.Time {
 			return renewer.expiresAt()
 		}
 	}
-	if leaf := r.bundle.leaf(); leaf != nil {
+	if leaf := r.activeBundle().leaf(); leaf != nil {
 		return leaf.NotAfter
 	}
 	return time.Time{}
@@ -194,15 +199,15 @@ func newSingleMemberRuntime(cfg Config, bundle *enrollmentBundle) (*memberRuntim
 	if err != nil {
 		return nil, err
 	}
-	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict), headroom: newMemberStorageHeadroom(cfg.DataDir, cfg.DBPath), clusterGeneration: newMemberGenerationWatch(bundle, nil), inferenceRole: new(inferenceRoleObservation)}, nil
+	return &memberRuntime{bundle: bundle, holdScheduling: hold, refusals: newBusinessRefusals(), upgradeHold: newClusterUpgradeHold(nil), certificates: new(atomic.Pointer[memberCertificateRenewer]), route: &memberRoute{}, clock: new(memberClockVerdict), reach: new(memberReachVerdict), headroom: newMemberStorageHeadroom(cfg.DataDir, cfg.DBPath), clusterGeneration: newMemberGenerationWatch(bundle, nil), inferenceRole: new(inferenceRoleObservation)}, nil
 }
 
 func (r *memberRuntime) generation() bool { return r.borrowed }
 
-func (r *memberRuntime) clusterMember() bool { return r.borrowed || r.bundle != nil }
+func (r *memberRuntime) clusterMember() bool { return r.borrowed || r.activeBundle() != nil }
 
 func (r *memberRuntime) assemble(a *App, signer *auth.TokenSigner, catalog *packages.Store) error {
-	r.business = a
+	r.business, r.signer, r.catalog = a, signer, catalog
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	err := verifyEnrollmentState(ctx, a.store, r.bundle)
 	cancel()
@@ -285,6 +290,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 	if a := r.business; a != nil && a.store != nil && a.hub != nil {
 		r.forward = newMemberForward(a.log, r.refusals, a.store.ObservedActionLeader, a.hub.SessionCount, a.hub.DropSessions)
 		r.forward.trust = a.proxyTrust
+		r.forward.standbyFenced = a.standby.Fenced
 		r.lendMemberState(r.forward)
 		// The reader runs with the member route (ServeMemberSessions). A
 		// server with no noted route identity or no enrollment bundle never
@@ -353,7 +359,7 @@ func (r *memberRuntime) handler(next http.Handler) http.Handler {
 // is set up only when this holds.
 func (r *memberRuntime) routesMemberSessions(st *store.Store) bool {
 	_, noted := st.ClusterSessionRoute()
-	return noted && r.bundle != nil
+	return noted && r.activeBundle() != nil
 }
 
 // lendMemberState hands a forwarder what the member process owns rather than
@@ -376,62 +382,69 @@ func (r *memberRuntime) lendMemberState(f *memberForward) {
 // start runs what a single member keeps beside business. A generation is
 // never run: its closed member owns these loops.
 func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) (func(), error) {
-	stopSessions, err := a.routeClusterMemberSessions(ctx, a.memberSessions())
+	stopLoops, err := r.startMemberLoops(ctx, a, failed)
 	if err != nil {
 		return nil, err
 	}
-	closeSessions := func() {
-		if stopSessions == nil {
-			return
-		}
-		if err := stopSessions(); err != nil {
-			a.log.Warn("member session route did not close cleanly", "err", err)
+	var adminSock adminSessionServer
+	if a.cfg.DataDir != "" && (a.activeEnrollment() != nil || a.store.SingleMemberDatabaseState().Present) {
+		var sockErr error
+		adminSock, sockErr = startAdminSessionServerWithExpand(ctx, a.cfg.DataDir, a.store, a.memberAdminLabel, r.clusterMember, r.managementClosure, a.liveExpandHooks(ctx, r, failed), a.log)
+		if sockErr != nil {
+			stopLoops()
+			return nil, sockErr
 		}
 	}
-	var adminSock *adminSessionServer
-	if a.enrollment != nil {
-		if err := a.enrollment.Start(ctx); err != nil {
-			closeSessions()
+	stopHeadroom := r.startStorageHeadroom(ctx, a)
+	return func() {
+		if adminSock != nil {
+			_ = adminSock.Close()
+		}
+		r.liveStops.StopAll()
+		stopHeadroom()
+		stopLoops()
+	}, nil
+}
+
+func (r *memberRuntime) startMemberLoops(ctx context.Context, a *App, failed chan<- error) (func(), error) {
+	enr := a.activeEnrollment()
+	if enr != nil {
+		if err := enr.Start(ctx); err != nil {
 			return nil, err
 		}
-		memberLabel := a.cfg.DataDir
-		if route, ok := a.store.ClusterSessionRoute(); ok && route.ID != 0 {
-			memberLabel = fmt.Sprintf("%d", route.ID)
+	}
+	stopSessions, err := a.routeClusterMemberSessions(ctx, a.memberSessions())
+	if err != nil {
+		if enr != nil {
+			_ = enr.Close(context.Background())
 		}
-		var sockErr error
-		adminSock, sockErr = startAdminSessionServer(a.cfg.DataDir, a.store, memberLabel, r.managementClosure, a.log)
-		if sockErr != nil {
-			a.stopEnrollment()
-			closeSessions()
-			return nil, sockErr
+		return nil, err
+	}
+	closeSessions := func() {
+		if stopSessions != nil {
+			if err := stopSessions(); err != nil {
+				a.log.Warn("member session route did not close cleanly", "err", err)
+			}
 		}
 	}
 	var control sync.WaitGroup
 	if bf := a.buildMemberIDBackfiller(); bf != nil {
-		// Synchronous first round before control loops and material replication
-		// start so initial grants see our MemberID (ADR 0137 decision 19).
 		bf.RunFirstRound(ctx)
 		control.Go(func() { bf.Run(ctx) })
 	}
 	if a.store.TransportAuthorizationEnabled() {
 		a.store.SetTransportAdmissionsObserver(newPeerOriginsPersister(a.cfg.DataDir, a.log))
 		refresh := a.store.RefreshTransportAuthorization
-		if a.singleMemberTrust != nil {
+		if a.singleMemberTrust.Load() != nil {
 			refresh = a.closedTransportAuthorizationRefresh(refresh)
 		}
-		control.Go(func() {
-			runTransportAuthorization(ctx, refresh, a.log, time.Second, 5*time.Second)
-		})
+		control.Go(func() { runTransportAuthorization(ctx, refresh, a.log, time.Second, 5*time.Second) })
 	}
-	if a.enrollment != nil {
+	if enr != nil {
 		r.startCertificateRenewal(ctx, a, &control)
-	}
-	if a.enrollment != nil {
-		// The enrollment owner tracks every material iteration and bounds its
-		// shutdown. Waiting here could block forever in a filesystem sync.
 		go a.runMaterialReplication(ctx, time.Minute)
 		go func() {
-			err := a.enrollment.Wait()
+			err := enr.Wait()
 			if ctx.Err() != nil {
 				return
 			}
@@ -448,12 +461,9 @@ func (r *memberRuntime) start(ctx context.Context, a *App, failed chan<- error) 
 	if r.routesMemberSessions(a.store) {
 		stopStall = r.startStallHandover(ctx, a)
 	}
-	stopHeadroom := r.startStorageHeadroom(ctx, a)
 	return func() {
-		stopHeadroom()
 		stopStall()
 		control.Wait()
-		_ = adminSock.Close()
 		closeSessions()
 		a.stopEnrollment()
 	}, nil
@@ -494,10 +504,10 @@ func (a *App) withdrawMember(timeout time.Duration) error {
 	if err != nil {
 		return memberStopError(a.log, "withdraw_business_generation", a.closedBusinessDrainStep(), "withdraw joined business generation", err)
 	}
-	if a.enrollment != nil && a.enrollment.materialRequests != nil {
+	if enr := a.activeEnrollment(); enr != nil && enr.materialRequests != nil {
 		ctx, cancel := context.WithTimeout(context.Background(), timeout)
 		defer cancel()
-		if err := a.enrollment.materialRequests.Withdraw(ctx); err != nil {
+		if err := enr.materialRequests.Withdraw(ctx); err != nil {
 			// A forced listener close does not wait for a handler that ignores
 			// cancellation. Keep Store and its runtime lease for a later retry.
 			return memberStopError(a.log, "withdraw_material_requests", "", "withdraw material requests", err)
