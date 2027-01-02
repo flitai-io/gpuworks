@@ -24,6 +24,7 @@ var PresetList = []Preset{
 	{Name: "siliconflow", BaseURL: "https://api.siliconflow.cn/v1", Model: "deepseek-ai/DeepSeek-V3"},
 	{Name: "openrouter", BaseURL: "https://openrouter.ai/api/v1", Model: "deepseek/deepseek-chat"},
 	{Name: "poe", BaseURL: "https://api.poe.com/v1", Model: "GPT-5", ImageInput: true},
+	{Name: "aiapi-network", BaseURL: "https://api.aiapi.network/v1", Model: "glm-5.3-flash"},
 	{Name: PresetCustom},
 }
 

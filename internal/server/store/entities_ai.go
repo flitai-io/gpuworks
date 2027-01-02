@@ -21,7 +21,7 @@ import "time"
 type AIConfig struct {
 	ID        uint   `gorm:"primaryKey"`
 	Name      string `gorm:"size:64"`
-	Preset    string `gorm:"size:32"`  // deepseek|bailian|siliconflow|openrouter|custom
+	Preset    string `gorm:"size:32"`  // deepseek|bailian|siliconflow|openrouter|poe|aiapi-network|custom
 	BaseURL   string `gorm:"size:255"` // e.g. https://api.deepseek.com/v1
 	APIKey    string `gorm:"size:512"` // enc:v1:<base64>; legacy plaintext is migrated on read
 	Model     string `gorm:"size:64"`
