@@ -74,7 +74,8 @@ type SecurityPolicy struct {
 
 // AtLeast returns the policy in effect under server.yaml's floors: a stored
 // command guard mode below guardMin reads as guardMin, and high-risk actions
-// ask for the factors of verificationMin as well as the stored ones. The
+// and held commands ask for the factors of verificationMin as well as the
+// stored ones. The
 // result is for judging and showing, never for storing.
 func (p SecurityPolicy) AtLeast(guardMin, verificationMin string) SecurityPolicy {
 	if WebTermGuardModeLoosened(guardMin, p.EffectiveWebTermGuardMode()) {
@@ -83,6 +84,10 @@ func (p SecurityPolicy) AtLeast(guardMin, verificationMin string) SecurityPolicy
 	password, totp := HighRiskVerificationRequires(p.EffectiveHighRiskVerificationMode())
 	minPassword, minTOTP := HighRiskVerificationRequires(verificationMin)
 	p.HighRiskActionVerificationMode = highRiskVerificationMode(password || minPassword, totp || minTOTP)
+	if auth := p.EffectiveWebTermGuardAuthMode(); auth != WebTermGuardAuthModeAuto {
+		password, totp := HighRiskVerificationRequires(auth)
+		p.WebTermGuardAuthMode = highRiskVerificationMode(password || minPassword, totp || minTOTP)
+	}
 	return p
 }
 
@@ -182,11 +187,12 @@ func ValidWebTermGuardAuthMode(mode string) bool {
 	}
 }
 
-// WebTermGuardAuthModeLoosened reports whether changing from cur to next drops
-// an explicit authentication requirement.
-func WebTermGuardAuthModeLoosened(cur, next string) bool {
+// WebTermGuardAuthModeLoosened reports whether setting next drops a factor
+// that held commands ask for now. Auto asks for those of high-risk actions.
+func (p SecurityPolicy) WebTermGuardAuthModeLoosened(next string) bool {
+	cur := p.EffectiveWebTermGuardAuthMode()
 	if cur == WebTermGuardAuthModeAuto {
-		return false
+		return next != WebTermGuardAuthModeAuto && HighRiskVerificationLoosened(p.EffectiveHighRiskVerificationMode(), next)
 	}
 	if next == WebTermGuardAuthModeAuto {
 		return true

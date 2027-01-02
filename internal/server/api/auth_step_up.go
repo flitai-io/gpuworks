@@ -211,7 +211,7 @@ func (a *apiHandlers) verifyStepUp(w http.ResponseWriter, r *http.Request) {
 		}
 		if !hasPassword {
 			writeProductError(w, http.StatusForbidden, messages.ErrorStepUpPasswordNotSet,
-				"step-up authentication requires a local password, which is not set on this account; set a local password or ask an administrator to adjust high_risk_action_verification_mode",
+				"step-up authentication requires a local password, which is not set on this account; set a local password or ask an administrator to change high_risk_action_verification_mode in the console, or high_risk_action_verification_min_mode in server.yaml",
 				map[string]any{"action": "step_up"})
 			return
 		}
@@ -312,7 +312,7 @@ func (a *apiHandlers) requireStepUpSince(w http.ResponseWriter, r *http.Request,
 		}
 		if !hasPassword {
 			writeProductError(w, http.StatusForbidden, messages.ErrorStepUpPasswordNotSet,
-				"step-up policy requires a local password, which is not set on this account; set a local password or ask an administrator to adjust high_risk_action_verification_mode before performing "+action,
+				"step-up policy requires a local password, which is not set on this account; set a local password or ask an administrator to change high_risk_action_verification_mode in the console, or high_risk_action_verification_min_mode in server.yaml before performing "+action,
 				map[string]any{"action": action})
 			return false
 		}

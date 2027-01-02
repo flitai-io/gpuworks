@@ -180,7 +180,7 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 		(req.ContainerHostAccess != nil && *req.ContainerHostAccess && !policy.ContainerHostAccess) ||
 		(req.HighRiskActionVerificationMode != nil && store.HighRiskVerificationLoosened(policy.EffectiveHighRiskVerificationMode(), *req.HighRiskActionVerificationMode)) ||
 		(req.WebTermGuardMode != nil && store.WebTermGuardModeLoosened(policy.EffectiveWebTermGuardMode(), *req.WebTermGuardMode)) ||
-		(req.WebTermGuardAuthMode != nil && store.WebTermGuardAuthModeLoosened(policy.EffectiveWebTermGuardAuthMode(), *req.WebTermGuardAuthMode)) ||
+		(req.WebTermGuardAuthMode != nil && policy.AtLeast(guardMin, verificationMin).WebTermGuardAuthModeLoosened(*req.WebTermGuardAuthMode)) ||
 		(req.RequireMFAForPrivileged != nil && !*req.RequireMFAForPrivileged && policy.RequireMFAForPrivileged)
 	if loosening && !a.requireStepUp(w, r, "security_settings") {
 		return

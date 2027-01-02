@@ -130,3 +130,27 @@ func TestSecurityPolicyKeepsTheStoredVerificationKey(t *testing.T) {
 		t.Fatalf("policy = %+v, %v", policy, err)
 	}
 }
+
+// Choosing how held commands are verified does not get around the factors
+// that high-risk actions ask for.
+func TestGuardAuthModeKeepsVerificationFactors(t *testing.T) {
+	for _, tc := range []struct{ stored, min, want string }{
+		{"auto", "totp", "auto"}, {"password", "totp", "password_and_totp"}, {"password", "off", "password"}, {"totp", "totp", "totp"},
+	} {
+		if got := (SecurityPolicy{WebTermGuardAuthMode: tc.stored}).AtLeast(WebTermGuardModeEnforce, tc.min).EffectiveWebTermGuardAuthMode(); got != tc.want {
+			t.Errorf("auth mode %q under %q = %q, want %q", tc.stored, tc.min, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		auth, verification, next string
+		want                     bool
+	}{
+		{"auto", "totp", "password", true}, {"auto", "totp", "totp", false}, {"auto", "totp", "auto", false},
+		{"auto", "off", "password", false}, {"password", "off", "auto", true}, {"password_and_totp", "off", "totp", true}, {"password", "off", "password_and_totp", false},
+	} {
+		p := SecurityPolicy{WebTermGuardAuthMode: tc.auth, HighRiskActionVerificationMode: tc.verification}
+		if got := p.WebTermGuardAuthModeLoosened(tc.next); got != tc.want {
+			t.Errorf("%q with verification %q to %q loosened = %v, want %v", tc.auth, tc.verification, tc.next, got, tc.want)
+		}
+	}
+}
