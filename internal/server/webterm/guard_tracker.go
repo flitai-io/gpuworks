@@ -30,8 +30,12 @@ type cooldownEntry struct {
 }
 
 type fanoutEntry struct {
-	nodes   map[string]time.Time
-	touched time.Time
+	nodes map[string]time.Time
+	// wideSince is when the user first asked for more nodes than
+	// fanoutStepUpNodes, zero while they are at or below it. A verification
+	// after it covers the rest of the burst.
+	wideSince time.Time
+	touched   time.Time
 }
 
 // AdmissionCheck describes whether a user may open a terminal on nodeUUID now.
@@ -41,9 +45,9 @@ type AdmissionCheck struct {
 	BlockedUntil time.Time
 	// ReasonCode is "cooldown" or "fanout" when BlockedUntil is set.
 	ReasonCode string
-	// RequireFreshStepUp is true when cross-node fan-out exceeded the soft
-	// threshold, forcing a fresh verification even if a recent step-up exists.
-	RequireFreshStepUp bool
+	// StepUpSince, when non-zero, means cross-node fan-out exceeded the soft
+	// threshold at that time: a step-up verified before it does not count.
+	StepUpSince time.Time
 	// DistinctNodes is how many distinct host nodes this user opened recently.
 	DistinctNodes int
 }
@@ -77,8 +81,9 @@ func (t *Tracker) clock() time.Time {
 	return time.Now().UTC()
 }
 
-// CheckAdmission checks cooldowns and (for host targets) cross-node fan-out
-// without mutating fan-out state. Safe for preflight calls.
+// CheckAdmission checks cooldowns and (for host targets) cross-node fan-out.
+// It counts nodeUUID without recording it as opened, so a preflight may call it;
+// it only notes when the soft threshold was first exceeded.
 func (t *Tracker) CheckAdmission(userID uint, nodeUUID string, isHost bool) AdmissionCheck {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -105,8 +110,13 @@ func (t *Tracker) CheckAdmission(userID uint, nodeUUID string, isHost bool) Admi
 	if count > fanoutHardMaxNodes {
 		res.BlockedUntil = now.Add(backoffLadder[0])
 		res.ReasonCode = "fanout"
-	} else if count > fanoutStepUpNodes {
-		res.RequireFreshStepUp = true
+	} else if fe := t.fanouts[userID]; count > fanoutStepUpNodes {
+		if fe.wideSince.IsZero() {
+			fe.wideSince = now
+		}
+		res.StepUpSince = fe.wideSince
+	} else if fe != nil && len(fe.nodes) < fanoutStepUpNodes {
+		fe.wideSince = time.Time{} // the burst is over
 	}
 	return res
 }

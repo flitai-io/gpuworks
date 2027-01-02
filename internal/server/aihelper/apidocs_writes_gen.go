@@ -111,7 +111,7 @@ var writeRouteDocs = map[string]string{
 
 	"PATCH /api/v1/nodes/{}/name": "修改节点显示名。传入字符串 `name`，用 `{\"name\":\"\"}` 清除显示名。缺少 `name` 或值为 `null` 时返回 400 `FIELD_INVALID`，保留原名",
 
-	"PATCH /api/v1/security/settings": "修改上述开关，只改 body 里出现的字段；当 `server.yaml` 中 `allow_container_host_access` 为 `false` 时尝试把 `container_host_access` 设为 `true` 返回 403 `CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`；开启或放宽安全开关/降低 `step_up_mode` 强度时受二次确认策略约束（403 `STEP_UP_REQUIRED`，经 `POST /api/v1/auth/step-up` 验证后 5 分钟内放行）；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略",
+	"PATCH /api/v1/security/settings": "修改上述开关，只改 body 里出现的字段；当 `server.yaml` 中 `allow_container_host_access` 为 `false` 时尝试把 `container_host_access` 设为 `true` 返回 403 `CONTAINER_HOST_ACCESS_LOCKED_BY_SERVER_CONFIG`；开启或放宽安全开关/降低 `step_up_mode`、`webterm_guard_mode`、`webterm_guard_auth_mode` 强度时受二次确认策略约束（403 `STEP_UP_REQUIRED`，经 `POST /api/v1/auth/step-up` 验证后 5 分钟内放行）；读取现有策略失败时返回 500 `SECURITY_SETTINGS_UNAVAILABLE` 且不写入；成功响应为已提交的策略",
 
 	"PATCH /api/v1/storages/settings": "修改上述设置",
 

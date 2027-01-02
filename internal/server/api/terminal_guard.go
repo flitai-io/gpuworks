@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -22,9 +24,14 @@ const (
 	// guardMaxChallengeFailures ends the session and starts cooldown after
 	// repeated failed password/TOTP attempts inside one live terminal.
 	guardMaxChallengeFailures = 3
-	// guardMaxUnresolvedProbes ends the session when an operator triggers
-	// repeated risky commands and cancels without verifying (automated probing).
+	// guardMaxUnresolvedProbes ends the session when this many risky commands
+	// are cancelled without verifying within guardProbeWindow (automated
+	// probing). Cancelling now and then over a long session is ordinary.
 	guardMaxUnresolvedProbes = 3
+	guardProbeWindow         = 5 * time.Minute
+	// guardModeTTL is how long a session uses the guard mode it read: every
+	// keystroke is a message, and the policy is a database row.
+	guardModeTTL = 2 * time.Second
 )
 
 func (a *apiHandlers) webTermGuard() *webterm.Guard {
@@ -99,7 +106,7 @@ func (a *apiHandlers) checkWebTermGuardAdmission(w http.ResponseWriter, r *http.
 	if guard == nil {
 		return true
 	}
-	isHost := target == protoTargetHost
+	isHost := target == proto.TermTargetHost
 	chk := guard.Tracker().CheckAdmission(claims.UserID, nodeUUID, isHost)
 	now := a.stepUpNow()
 	if !chk.BlockedUntil.IsZero() && now.Before(chk.BlockedUntil) {
@@ -116,38 +123,28 @@ func (a *apiHandlers) checkWebTermGuardAdmission(w http.ResponseWriter, r *http.
 		}
 		return false
 	}
-	if chk.RequireFreshStepUp && isHost {
-		// Opening more than 4 distinct host nodes in 5 minutes clears any cached
-		// step-up window and forces a fresh verification if a factor is configured.
-		policy := a.d.Store.SecurityPolicy()
-		if policy.EffectiveStepUpMode() != store.StepUpModeOff {
-			a.stepUp.clear(claims.SessionID)
-			if !a.requireStepUp(w, r, "host_terminal_fanout") {
-				return false
-			}
-		}
-	}
-	return true
+	// With step-up on, more than 4 distinct host nodes in 5 minutes needs a
+	// verification made after the burst began; with it off there is none to ask.
+	return chk.StepUpSince.IsZero() || a.requireStepUpSince(w, r, "host_terminal_fanout", chk.StepUpSince)
 }
-
-const protoTargetHost = "host"
 
 // applyWebTermGuardPreflight annotates GET /api/v1/nodes/{uuid}/terminal/settings
 // with active cooldown or fan-out blocks so the UI can display the exact reason.
-func (a *apiHandlers) applyWebTermGuardPreflight(r *http.Request, nodeUUID string, out map[string]any) {
+// It returns AdmissionCheck.StepUpSince for the step-up half of the preflight.
+func (a *apiHandlers) applyWebTermGuardPreflight(r *http.Request, nodeUUID string, out map[string]any) time.Time {
 	mode, authMode := a.effectiveWebTermGuardPolicy()
 	out["guard_mode"] = mode
 	out["guard_auth_mode"] = authMode
 	if mode != store.WebTermGuardModeEnforce {
-		return
+		return time.Time{}
 	}
 	claims, ok := a.claimsFromRequest(r)
 	if !ok {
-		return
+		return time.Time{}
 	}
 	guard := a.webTermGuard()
 	if guard == nil {
-		return
+		return time.Time{}
 	}
 	now := a.stepUpNow()
 	chk := guard.Tracker().CheckAdmission(claims.UserID, nodeUUID, true)
@@ -166,6 +163,7 @@ func (a *apiHandlers) applyWebTermGuardPreflight(r *http.Request, nodeUUID strin
 			out["reason"] = fmt.Sprintf("web terminal is temporarily paused by command security guard; try again in %d seconds", retryAfter)
 		}
 	}
+	return chk.StepUpSince
 }
 
 type terminalGuardBridge struct {
@@ -179,7 +177,11 @@ type terminalGuardBridge struct {
 
 	mu             sync.Mutex
 	failedAttempts int
-	cancelCount    int
+	cancels        []time.Time // within guardProbeWindow
+
+	// Used by the input pump alone.
+	modeRead   string
+	modeReadAt time.Time
 }
 
 func (a *apiHandlers) newTerminalGuardBridge(r *http.Request, claims auth.Claims, req webterm.Request, sess *webterm.Session) *terminalGuardBridge {
@@ -198,9 +200,14 @@ func (a *apiHandlers) newTerminalGuardBridge(r *http.Request, claims auth.Claims
 	}
 }
 
+// mode returns the guard mode, read at most once per guardModeTTL.
 func (b *terminalGuardBridge) mode() string {
-	mode, _ := b.a.effectiveWebTermGuardPolicy()
-	return mode
+	now := time.Now().UTC()
+	if b.modeRead == "" || now.Sub(b.modeReadAt) >= guardModeTTL {
+		b.modeRead, _ = b.a.effectiveWebTermGuardPolicy()
+		b.modeReadAt = now
+	}
+	return b.modeRead
 }
 
 func (b *terminalGuardBridge) setEcho(enabled bool) {
@@ -262,8 +269,8 @@ func (b *terminalGuardBridge) verifyChallenge(challengeID, password, totpCode st
 		}, false
 	}
 
-	needPassword := containsString(methods, "password")
-	needTOTP := containsString(methods, "totp")
+	needPassword := slices.Contains(methods, "password")
+	needTOTP := slices.Contains(methods, "totp")
 
 	if needPassword || needTOTP {
 		now := b.a.stepUpNow()
@@ -285,7 +292,7 @@ func (b *terminalGuardBridge) verifyChallenge(challengeID, password, totpCode st
 			if _, err := tenant.AuthenticateUser(b.claims.Username, password); err != nil {
 				if errors.Is(err, store.ErrNotFound) {
 					outcome = store.CheckRefused
-					return nil, &dto.ProductMessage{Code: ErrorCurrentPasswordInvalid, Message: "the current password is wrong"}, b.recordChallengeFailure()
+					return nil, &dto.ProductMessage{Code: ErrorCurrentPasswordInvalid, Message: "the current password is wrong"}, b.recordChallengeFailure(pending.Assessment)
 				}
 				return nil, &dto.ProductMessage{Code: ErrorAuthenticationRequired, Message: "unable to verify password"}, false
 			}
@@ -305,7 +312,7 @@ func (b *terminalGuardBridge) verifyChallenge(challengeID, password, totpCode st
 						Code:    ErrorMFACodeInvalid,
 						Message: "the second factor code is wrong",
 						Params:  map[string]any{"method": string(mfa.MethodTOTP)},
-					}, b.recordChallengeFailure()
+					}, b.recordChallengeFailure(pending.Assessment)
 				default:
 					return nil, &dto.ProductMessage{Code: ErrorMFAUnavailable, Message: "unable to verify second factor"}, false
 				}
@@ -320,7 +327,7 @@ func (b *terminalGuardBridge) verifyChallenge(challengeID, password, totpCode st
 	}
 	b.mu.Lock()
 	b.failedAttempts = 0
-	b.cancelCount = 0
+	b.cancels = nil
 	b.mu.Unlock()
 	if assessment != nil {
 		b.auditGuardEvent(b.r.Context(), "approved", *assessment)
@@ -328,28 +335,38 @@ func (b *terminalGuardBridge) verifyChallenge(challengeID, password, totpCode st
 	return release, nil, false
 }
 
-func (b *terminalGuardBridge) cancelChallenge(challengeID string) ([]byte, bool) {
+// cancelChallenge drops the held command. It returns the bytes that clear the
+// prompt and, when cancelling has become probing, the assessment to end the
+// session with.
+func (b *terminalGuardBridge) cancelChallenge(challengeID string) ([]byte, *webterm.Assessment) {
+	pending := b.state.Pending()
 	clearBytes, ok := b.state.CancelPending(challengeID)
-	if !ok {
-		return nil, false
+	if !ok || pending == nil {
+		return nil, nil
 	}
+	now := b.a.stepUpNow()
 	b.mu.Lock()
-	b.cancelCount++
-	escalate := b.cancelCount >= guardMaxUnresolvedProbes
-	b.mu.Unlock()
-	return clearBytes, escalate
+	defer b.mu.Unlock()
+	b.cancels = slices.DeleteFunc(b.cancels, func(at time.Time) bool { return now.Sub(at) > guardProbeWindow })
+	b.cancels = append(b.cancels, now)
+	if len(b.cancels) >= guardMaxUnresolvedProbes {
+		return clearBytes, &pending.Assessment
+	}
+	return clearBytes, nil
 }
 
-func (b *terminalGuardBridge) recordChallengeFailure() bool {
+// recordChallengeFailure audits one wrong password or code and reports whether
+// the session has had too many.
+func (b *terminalGuardBridge) recordChallengeFailure(a webterm.Assessment) bool {
+	b.auditGuardEvent(b.r.Context(), "rejected", a)
 	b.mu.Lock()
+	defer b.mu.Unlock()
 	b.failedAttempts++
-	exceeded := b.failedAttempts >= guardMaxChallengeFailures
-	b.mu.Unlock()
-	return exceeded
+	return b.failedAttempts >= guardMaxChallengeFailures
 }
 
 // terminateForGuard records exponential backoff, clears cached step-up on the
-// login session, logs a redacted audit row, and returns the exit ProductMessage.
+// login session, logs an audit row, and returns the exit ProductMessage.
 func (b *terminalGuardBridge) terminateForGuard(severe bool, assessment *webterm.Assessment) *dto.ProductMessage {
 	dur, _ := b.tracker.RecordViolation(b.claims.UserID, b.req.NodeUUID, severe)
 	b.a.stepUp.clear(b.claims.SessionID)
@@ -364,6 +381,8 @@ func (b *terminalGuardBridge) terminateForGuard(severe bool, assessment *webterm
 	}
 }
 
+// auditGuardEvent records what the guard decided and why, never the command:
+// a command line can hold a password or token no redaction recognizes.
 func (b *terminalGuardBridge) auditGuardEvent(ctx context.Context, outcome string, a webterm.Assessment) {
 	if b.a.d.Log != nil {
 		b.a.d.Log.Warn("webterm guard event",
@@ -373,7 +392,6 @@ func (b *terminalGuardBridge) auditGuardEvent(ctx context.Context, outcome strin
 			"node", b.req.NodeUUID,
 			"score", a.Score,
 			"reasons", strings.Join(a.Reasons, ","),
-			"preview", a.Preview,
 		)
 	}
 	if b.a.d.Store == nil {
@@ -383,9 +401,11 @@ func (b *terminalGuardBridge) auditGuardEvent(ctx context.Context, outcome strin
 	entry.Action = "nodes.terminal.guard." + outcome
 	result := store.AuditResultOK
 	code := ""
-	if outcome == "terminated" {
-		result = store.AuditResultRefused
-		code = messages.ErrorTerminalTerminatedByGuard
+	switch outcome {
+	case "terminated":
+		result, code = store.AuditResultRefused, messages.ErrorTerminalTerminatedByGuard
+	case "rejected":
+		result, code = store.AuditResultRefused, messages.ErrorStepUpRequired
 	}
 	_ = b.a.d.Store.AppendAudit(ctx, entry, store.TerminalSessionAuditObject(&store.TerminalSession{ID: b.sess.ID}), result, code)
 }
@@ -408,13 +428,4 @@ func ceilSeconds(d time.Duration) int64 {
 		return 1
 	}
 	return s
-}
-
-func containsString(list []string, target string) bool {
-	for _, v := range list {
-		if v == target {
-			return true
-		}
-	}
-	return false
 }

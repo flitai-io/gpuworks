@@ -17,6 +17,19 @@ import (
 type streamWriter struct {
 	mu sync.Mutex
 	w  io.Writer
+	// secret is whether the peer was last told that a hidden line is being read.
+	secret bool
+}
+
+// reportSecretLocked tells the peer when a program starts or stops reading a
+// hidden line. The caller holds mu.
+func (sw *streamWriter) reportSecretLocked(sess *Session) {
+	secret, err := sess.ReadsSecret()
+	if err != nil || secret == sw.secret {
+		return
+	}
+	sw.secret = secret
+	_ = proto.WriteTermFrame(sw.w, proto.TermEcho, proto.EncodeEcho(!secret))
 }
 
 func (sw *streamWriter) frame(typ byte, payload []byte) error {
@@ -75,21 +88,19 @@ func Serve(rw io.ReadWriter, spec Spec) error {
 	}
 
 	// Output pump. Ends when the pty reports EOF, which happens once the shell
-	// has exited and the last slave fd is gone. Also reports changes in local
-	// echo mode (e.g. password prompts) so server-side input guard never inspects
-	// passwords.
+	// has exited and the last slave fd is gone. Also reports when a program
+	// starts or stops reading a hidden line (a password), which the server's
+	// input guard must not inspect.
 	outDone := make(chan struct{})
 	go func() {
 		defer close(outDone)
 		buf := make([]byte, 32*1024)
-		lastEcho := true
 		for {
 			n, readErr := sess.Read(buf)
 			if n > 0 {
-				if echo, err := sess.EchoEnabled(); err == nil && echo != lastEcho {
-					lastEcho = echo
-					_ = sw.frame(proto.TermEcho, proto.EncodeEcho(echo))
-				}
+				sw.mu.Lock()
+				sw.reportSecretLocked(sess)
+				sw.mu.Unlock()
 				if err := sw.data(buf[:n]); err != nil {
 					return // peer is gone; the deferred Close tears down the pty
 				}
@@ -104,7 +115,21 @@ func Serve(rw io.ReadWriter, spec Spec) error {
 	// because the shell exited, and pumpInput would still be blocked reading a
 	// stream the peer has not closed, so Serve would never report the exit.
 	inDone := make(chan error, 1)
-	go func() { inDone <- pumpInput(rw, sess, spec.writeInput) }()
+	go func() {
+		inDone <- pumpInput(rw, sess, func(sess *Session, p []byte) (int, error) {
+			// A program may prompt first and hide the line after, with no more
+			// output to notice it by. Output in flight reports it itself, and
+			// input (a Ctrl+C above all) must not wait behind that.
+			if sw.mu.TryLock() {
+				sw.reportSecretLocked(sess)
+				sw.mu.Unlock()
+			}
+			if spec.writeInput != nil {
+				return spec.writeInput(sess, p)
+			}
+			return sess.Write(p)
+		})
+	}()
 
 	select {
 	case reason := <-spec.Cancel:

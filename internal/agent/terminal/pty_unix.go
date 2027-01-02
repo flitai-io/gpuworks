@@ -38,8 +38,8 @@ func (p *pty) resize(rows, cols uint16) error { return ptyio.SetSize(p.master, r
 // winsize reads the current window size back. Only tests need this.
 func (p *pty) winsize() (rows, cols uint16, err error) { return ptyio.Size(p.master) }
 
-// echoEnabled reports whether the pty currently echoes input.
-func (p *pty) echoEnabled() (bool, error) { return ptyio.EchoEnabled(p.master) }
+// readsSecret reports whether a program on the pty is reading a hidden line.
+func (p *pty) readsSecret() (bool, error) { return ptyio.ReadsSecret(p.master) }
 
 // closeSlave releases the parent's copy of the slave fd. It must happen once
 // the child has inherited it, otherwise the master never sees EOF: the kernel

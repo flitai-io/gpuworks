@@ -321,7 +321,11 @@ func pumpClientToAgent(ctx context.Context, c *websocket.Conn, tw *termWriter, s
 				sess.Touch()
 				release, errMsg, shouldTerminate := guard.verifyChallenge(msg.ChallengeID, msg.Password, msg.TOTPCode)
 				if shouldTerminate {
-					cause := guard.terminateForGuard(false, nil)
+					var held *webterm.Assessment
+					if p := guard.state.Pending(); p != nil {
+						held = &p.Assessment
+					}
+					cause := guard.terminateForGuard(false, held)
 					writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: cause})
 					return webterm.ReasonGuardTerminated
 				}
@@ -340,9 +344,9 @@ func pumpClientToAgent(ctx context.Context, c *websocket.Conn, tw *termWriter, s
 				if guard == nil {
 					continue
 				}
-				clearBytes, escalate := guard.cancelChallenge(msg.ChallengeID)
-				if escalate {
-					cause := guard.terminateForGuard(false, nil)
+				clearBytes, probing := guard.cancelChallenge(msg.ChallengeID)
+				if probing != nil {
+					cause := guard.terminateForGuard(false, probing)
 					writeTermServerMsg(ctx, c, termServerMsg{Type: "exit", Code: intPtr32(-1), Cause: cause})
 					return webterm.ReasonGuardTerminated
 				}

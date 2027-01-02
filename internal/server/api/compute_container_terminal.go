@@ -46,6 +46,9 @@ func (a *apiHandlers) computeContainerTerminal(w http.ResponseWriter, r *http.Re
 	if !a.terminalNodeOnline(w, node.UUID) {
 		return
 	}
+	if !a.checkWebTermGuardAdmission(w, r, id.claims, node.UUID, proto.TermTargetContainer) {
+		return
+	}
 	object := store.ComputeContainerAuditObject(cc)
 	req := webterm.Request{
 		UserID: id.claims.UserID, Username: id.claims.Username,
