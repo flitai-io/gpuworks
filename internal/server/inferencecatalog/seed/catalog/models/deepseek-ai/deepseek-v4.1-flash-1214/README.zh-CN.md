@@ -17,7 +17,7 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80GB × 8 | vLLM 0.35，**高吞吐**：DP8 + EP8，Engram 表在 `/dev/shm` 里只放一份（`shm_bytes` 224 GiB），每卡约 58 GiB 权重，显存比例 0.95，8 卡共约 7,670 万 token 的 KV；适合 256 路以上、不在意首 token 的负载 |
 | `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16，两台、每台 8 卡 | vLLM 0.35：节点内 TP8、两台之间 PP2，前 14 层在第一台、后 26 层在第二台；Engram 表放主机内存，每卡 KV 4 GiB，128K 上下文，最多 64 个并发序列；见下文 |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell（96 GB）× 4 | SGLang 1.0 nightly（`nightly-dev-20261214-42783e2d`，镜像 `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`）：EP4，Engram 表放主机内存（`--engram-config {"placement":"cpu"}`），128K 上下文，最多 64 个并发请求 |
-| `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell（96 GB）× 4，单机 | NVIDIA Hyperflare 0.7.5（`cuda13.2-flare0.7.5-r1`）+ Local Inference Lab 的 1214 `gb202` 签名运行包：TP4，64 个请求槽，DSpark 投机解码（最多 7 个草稿 token），1M 上下文，文本与图片；Engram 表放主机内存（服务约占 260 GiB）。单路写代码约 747 tok/s，64 路约 4,300 tok/s，冷预填约 45,000 tok/s；速度取决于卡间通信，见下文 |
+| `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell（96 GB）× 4，单机 | NVIDIA Hyperflare 0.8.0（`ghcr.io/local-inference-lab/flare:0.8.0`）+ Local Inference Lab 的 1214 `gb202` 签名运行包：TP4，64 个请求槽，DSpark 投机解码（最多 7 个草稿 token），1M 上下文，文本与图片；Engram 表放主机内存（服务约占 260 GiB）。 |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark（GB10，128 GB 统一内存）× 1 | ds4-dfm-rs（`b9a630f0`，镜像 `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`）+ Baekpica 的 1214 VQ GGUF：路由专家 VQ 编码、其余 Q4_K，带原生 MTP 头，113.6 GB 常驻；Engram 表从 NVMe 读取；带视觉塔，可输入图片。单路服务。权重约 317.6 GB，Hugging Face 与 ModelScope（`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`）两个来源 |
 | `vq-ds4-nvidia-gb10-single-relaxed` | DGX Spark（GB10）× 1 | 同上，镜像 `b9a630f0-r2`，设置 `DS41_RELAX_P=0.05`：temperature 0 时，目标模型给出概率 ≥ 5% 的草稿 token 也接受。写代码快约 25%，HumanEval 低 1–2 个点（有损）；temperature > 0 的请求不受影响 |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | Pico v2 spark-max Wave 12 引擎（126 个会话槽、640 行宽步，本档输出逐位精确）+ Mia's AI Lab 1214 配方的前端（1214 编码、图像输入、Anthropic `/v1/messages`），1M 上下文；权重按 rank 预转换，见下文 |
@@ -331,7 +331,9 @@ GPUWorks 单机 Docker 部署，8 张 gfx928，驱动 `6.3.30-V1.4.1a`，DTK 26.
 
 ## RTX PRO 6000 × 4 · Hyperflare
 
-档位 `fp4-flare-nvidia-rtx-pro-6000-tp4`：用 NVIDIA Hyperflare（`flare` 0.7.5）运行 Local Inference Lab 为 4 张 RTX PRO 6000 发布的 1214 签名运行包（Hugging Face `local-inference-lab/DeepSeek-V4.1-Flash-1214-FLARE` 的 `gb202` 分支，固定到提交 `9248bf34`，约 516.9 GB）。
+档位 `fp4-flare-nvidia-rtx-pro-6000-tp4`：用 NVIDIA Hyperflare（`flare` 0.8.0）运行 Local Inference Lab 为 4 张 RTX PRO 6000 发布的 1214 签名运行包（Hugging Face `local-inference-lab/DeepSeek-V4.1-Flash-1214-FLARE` 的 `gb202` 分支，固定到提交 `78f84331`，约 516.8 GB）。
+
+请核对权重来源为 Hugging Face，版本为 `78f84331`。ModelScope 的同名默认分支只有说明和配置文件。完整运行包包含 `weights/` 和 `deployments/gb202-tp4/`。下方性能和显存数据来自旧版 `9248bf34` 与 Flare 0.7.5。
 
 部署前提：
 
@@ -385,7 +387,7 @@ GPUWorks 单机 Docker 部署，8 张 gfx928，驱动 `6.3.30-V1.4.1a`，DTK 26.
 
 - 准确率：GSM8K 前 200 题，关思考 196 题正确，开思考 197 题正确。
 - 功能：并行工具调用与结果回填、图片输入、JSON Schema 结构化输出、20.8 万 token 内查找指定内容均通过。
-- Flare 0.7.8 与 0.7.5 对比，单路和各并发点的差别在多次测试的波动范围内；0.7.8 去掉了 `--mtp-adaptive-verification-alpha` 等参数，本档沿用 0.7.5。
+- 新版使用 `--deployment gb202-tp4` 和 `--scheduler-policy balanced`，移除了旧版的验证预算和 alpha 参数。
 
 ## DGX Spark（GB10）× 4 · Hyperflare
 

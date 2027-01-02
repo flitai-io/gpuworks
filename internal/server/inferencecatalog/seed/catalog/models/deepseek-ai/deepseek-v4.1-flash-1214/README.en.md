@@ -17,7 +17,7 @@ The weights are the original mixed FP8/FP4 checkpoint, 48 shards, 510.3 GB. The 
 | `fp4-vllm-nvidia-a100-dp8-ep` | A100 / A800 80 GB × 8 | vLLM 0.35, **throughput**: DP8 + EP8, one copy of the Engram tables in `/dev/shm` (`shm_bytes` 224 GiB), about 58 GiB of weights per GPU, memory share 0.95, about 76.7 million tokens of KV over the eight GPUs; for more than 256 concurrent requests where time to first token matters less |
 | `fp4-vllm-nvidia-a100-40g-2node-tp8pp2` | A100 40GB × 16, two nodes of 8 | vLLM 0.35: TP8 inside a node and PP2 across the two, layers 0–13 on the first node and 14–39 on the second; Engram tables in host memory, 4 GiB of KV per GPU, 128K context, up to 64 concurrent sequences; see below |
 | `fp4-sglang-nvidia-rtx-pro-6000-tp4-engram-host` | RTX PRO 6000 Blackwell (96 GB) × 4 | SGLang 1.0 nightly (`nightly-dev-20261214-42783e2d`, image `gpuworks/gpuworks-runner:cuda13.4-sglang1.0.0.dsv41.1214.20261214-r1`): EP4, Engram tables in host memory (`--engram-config {"placement":"cpu"}`), 128K context, up to 64 concurrent requests |
-| `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell (96 GB) × 4, one node | NVIDIA Hyperflare 0.7.5 (`cuda13.2-flare0.7.5-r1`) + Local Inference Lab's signed 1214 `gb202` runtime core: TP4, 64 request slots, DSpark speculative decoding (up to 7 draft tokens), 1M context, text and images; Engram tables in host memory (the server uses about 260 GiB). About 747 tok/s for one coding request, 4,300 tok/s at 64, and 45,000 tok/s cold prefill; speed depends on GPU-to-GPU communication, see below |
+| `fp4-flare-nvidia-rtx-pro-6000-tp4` | RTX PRO 6000 Blackwell (96 GB) × 4, one node | NVIDIA Hyperflare 0.8.0 (`ghcr.io/local-inference-lab/flare:0.8.0`) + Local Inference Lab's signed 1214 `gb202` runtime core: TP4, 64 request slots, DSpark speculative decoding (up to 7 draft tokens), 1M context, text and images; Engram tables in host memory (the server uses about 260 GiB). |
 | `vq-ds4-nvidia-gb10-single` | DGX Spark (GB10, 128 GB unified memory) × 1 | ds4-dfm-rs (`b9a630f0`, image `gpuworks/ds4-dfm-rs-dsv41:b9a630f0-r1`) with Baekpica's 1214 VQ GGUF: VQ-coded routed experts, Q4_K elsewhere, native MTP head, 113.6 GB resident; Engram tables read from NVMe; vision tower included for image input. Serves one sequence at a time. About 317.6 GB of weights from Hugging Face or ModelScope (`gpuworks/DeepSeek-V4.1-Flash-1214-VQ-GGUF`) |
 | `vq-ds4-nvidia-gb10-single-relaxed` | DGX Spark (GB10) × 1 | Same, image `b9a630f0-r2` with `DS41_RELAX_P=0.05`: at temperature 0 a draft token the target gives probability ≥ 5% is accepted too. About 25% faster on code, HumanEval 1–2 points lower (lossy); requests with temperature > 0 are not affected |
 | `fp8-pico-nvidia-gb10-tp4` | DGX Spark (GB10) × 4, one GPU per node, **RoCE switch** | Pico v2 spark-max Wave 12 engine (126 session slots, 640-row wide steps; outputs are bit-exact in this recipe) behind the front end of Mia's AI Lab 1214 recipe (1214 encoding, image input, Anthropic `/v1/messages`), 1M context; per-rank pre-converted weights, see below |
@@ -331,7 +331,9 @@ The first few long requests right after the deployment starts are noticeably slo
 
 ## RTX PRO 6000 × 4 · Hyperflare
 
-Profile `fp4-flare-nvidia-rtx-pro-6000-tp4` runs Local Inference Lab's signed 1214 runtime core for four RTX PRO 6000 (Hugging Face `local-inference-lab/DeepSeek-V4.1-Flash-1214-FLARE`, branch `gb202`, pinned to commit `9248bf34`, about 516.9 GB) on NVIDIA Hyperflare (`flare` 0.7.5).
+Profile `fp4-flare-nvidia-rtx-pro-6000-tp4` runs Local Inference Lab's signed 1214 runtime core for four RTX PRO 6000 (Hugging Face `local-inference-lab/DeepSeek-V4.1-Flash-1214-FLARE`, branch `gb202`, pinned to commit `78f84331`, about 516.8 GB) on NVIDIA Hyperflare (`flare` 0.8.0).
+
+Use Hugging Face revision `78f84331`. The default ModelScope branch contains only metadata and documentation. The full bundle includes `weights/` and `deployments/gb202-tp4/`. The performance and memory figures below were measured with `9248bf34` and Flare 0.7.5.
 
 Requirements:
 
@@ -385,7 +387,7 @@ Prompts arriving together share this rate: sixteen 32K prompts at once ran at 45
 
 - Accuracy: first 200 GSM8K questions, 196 correct with thinking off and 197 with thinking on.
 - Features: parallel tool calls with results fed back, image input, JSON Schema output, and finding a given string inside 208K tokens all passed.
-- Flare 0.7.8 and 0.7.5 differ by no more than run-to-run variation at every concurrency; 0.7.8 drops `--mtp-adaptive-verification-alpha` and related flags, so this profile stays on 0.7.5.
+- The updated profile selects `--deployment gb202-tp4` and `--scheduler-policy balanced` and drops the legacy verification budget and alpha flags.
 
 ## DGX Spark (GB10) × 4 · Hyperflare
 
