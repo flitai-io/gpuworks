@@ -686,3 +686,38 @@ test("managed create keeps credentials in headers including an explicit empty ac
   }
   assert.deepEqual(headers.map(h => h.get("X-Accepted-Risks")), ["", "a,z"]);
 });
+
+test("template import confirmation dialog scrolls inside a block dialog-body and pins footer actions outside it", async t => {
+  const multiRiskReview = {
+    ...review,
+    risks: [
+      { id: "r1", level: "high" as const, code: "pre_start_script", field_path: "spec.pre_start_script", value: "set -e\npython3 patch.py" },
+      { id: "r2", level: "high" as const, code: "assets", field_path: "spec.assets", value: "assets/pkg.tar.gz -> /opt/app" },
+      { id: "r3", level: "high" as const, code: "trust_remote_code", field_path: "spec.args", value: "--trust-remote-code" },
+    ],
+  };
+  t.mock.method(api.community, "preview", async () => multiRiskReview);
+  const user = page("/community/import", "admin");
+  choose();
+  await user.click(await screen.findByRole("button", { name: "仅导入模板" }));
+  const dialog = await screen.findByRole("dialog");
+  const scrollBody = dialog.querySelector('[data-slot="dialog-body"]') as HTMLElement | null;
+  assert.ok(scrollBody, "ActionDialog must render a dedicated dialog-body scroll container");
+  assert.equal(scrollBody.classList.contains("overflow-y-auto"), true);
+  assert.equal(scrollBody.classList.contains("min-h-0"), true);
+  assert.equal(scrollBody.classList.contains("flex-1"), true);
+  assert.equal(scrollBody.classList.contains("grid"), false, "scroll container must not be a CSS grid, or overflow-hidden DetailList children collapse to 0 min-height");
+  assert.equal(scrollBody.firstElementChild?.classList.contains("grid"), true, "children stay laid out in an unconstrained inner grid");
+  await waitFor(() => assert.ok(document.activeElement === scrollBody, "initial focus moves to dialog-body"));
+
+  const confirm = button("确认导入");
+  assert.equal(scrollBody.contains(confirm), false, "confirmation footer stays pinned outside the scroll body");
+  assert.equal(confirm.disabled, true);
+  const boxes = screen.getAllByRole("checkbox");
+  assert.equal(boxes.length, 3);
+  for (const box of boxes) {
+    assert.equal(scrollBody.contains(box), true);
+    await user.click(box);
+  }
+  assert.equal(confirm.disabled, false);
+});

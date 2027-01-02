@@ -85,7 +85,8 @@ export default function DeployWeightSourceModal({
         style={{ width: "min(520px, calc(100vw - 2rem))", maxWidth: "calc(100vw - 2rem)" }}
       >
         <DialogHeader><DialogTitle>{hasMatches ? t("weightSourceModal.confirmTitle") : t("action.selectWeightSource")}</DialogTitle></DialogHeader>
-        <div className="relative grid min-h-0 grid-cols-1 gap-4 overflow-y-auto">
+        <div data-slot="dialog-body" className="relative min-h-0 flex-1 overflow-y-auto">
+          <div className="grid grid-cols-1 gap-4">
       {hasMatches ? (
         <>
           <p>{t(localOnly ? "weightSourceModal.localDescription" : "weightSourceModal.confirmDescription")}</p>
@@ -117,6 +118,7 @@ export default function DeployWeightSourceModal({
           {!localOnly && sourceSelect}
         </>
       )}
+          </div>
         </div>
         <DialogFooter>
           <Button variant="tertiary" disabled={loading} onClick={onCancel}>{t("shared.cancel")}</Button>
