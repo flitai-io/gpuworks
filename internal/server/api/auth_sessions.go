@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/auth"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -37,6 +38,13 @@ func (a *apiHandlers) startSession(w http.ResponseWriter, r *http.Request, u *st
 		a.writeManagementAuthError(w, err)
 		return
 	}
+	a.finishSessionResponse(w, r, u, action, credential, session, nil)
+}
+
+// finishSessionResponse signs the session-bound JWT, sets the opaque session
+// cookie, and writes the typed dto.LoginResponse for an already-committed
+// management session.
+func (a *apiHandlers) finishSessionResponse(w http.ResponseWriter, r *http.Request, u *store.User, action, credential string, session *store.ManagementSession, recoveryCodes []string) {
 	// A refusal of an earlier sign-in through an identity source has
 	// nothing left to say once a session exists.
 	a.clearSignInRefusal(w, r)
@@ -53,9 +61,11 @@ func (a *apiHandlers) startSession(w http.ResponseWriter, r *http.Request, u *st
 	noteCredential(w, auth.SessionRef(session.TokenHash), true)
 	a.usageCounters().Inc(usagereport.KindLogin, "ok")
 	w.Header().Set("Cache-Control", "no-store")
-	writeJSON(w, http.StatusOK, map[string]any{"token": token, "user": map[string]any{
-		"id": u.ID, "username": u.Username, "role": u.Role,
-	}})
+	writeJSON(w, http.StatusOK, dto.LoginResponse{
+		Token:         token,
+		User:          dto.LoginUserSummary{ID: u.ID, Username: u.Username, Role: u.Role},
+		RecoveryCodes: recoveryCodes,
+	})
 }
 
 func (a *apiHandlers) logout(w http.ResponseWriter, r *http.Request) {

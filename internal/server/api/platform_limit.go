@@ -101,9 +101,11 @@ var platformRecoveryRoutes = map[string]bool{
 	"GET /api/v1/entry-proof": true,
 	"GET /api/v1/healthz":     true,
 	"POST /api/v1/auth/login": true,
-	// The second step of a password sign-in is signing in.
-	"POST /api/v1/auth/login/mfa": true,
-	"POST /api/v1/auth/logout":    true,
+	// The second step of a password sign-in (and forced MFA enrollment) is signing in.
+	"POST /api/v1/auth/login/mfa":                 true,
+	"POST /api/v1/auth/login/mfa/totp/enrollment": true,
+	"POST /api/v1/auth/login/mfa/totp":            true,
+	"POST /api/v1/auth/logout":                    true,
 	// Signing in through an identity connector (ADR 0085) is signing in.
 	"GET /api/v1/auth/sign-in-options": true,
 	"GET /api/v1/auth/sign-in/start":   true,

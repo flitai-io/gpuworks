@@ -254,6 +254,8 @@ recovery HEAD /*
 recovery POST /api/v1/auth/activity
 recovery POST /api/v1/auth/login
 recovery POST /api/v1/auth/login/mfa
+recovery POST /api/v1/auth/login/mfa/totp
+recovery POST /api/v1/auth/login/mfa/totp/enrollment
 recovery POST /api/v1/auth/logout
 recovery POST /api/v1/auth/password
 recovery POST /api/v1/auth/step-up

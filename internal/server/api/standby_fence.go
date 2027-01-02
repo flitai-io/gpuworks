@@ -38,11 +38,13 @@ var standbyBlockedNodeRoutes = map[string]bool{
 // control plane is standby-fenced or maintenance write-frozen so an operator
 // can sign in to inspect state and activate/unfreeze.
 var standbyAuthRoutes = map[string]bool{
-	"POST /api/v1/auth/login":     true,
-	"POST /api/v1/auth/login/mfa": true,
-	"POST /api/v1/auth/logout":    true,
-	"POST /api/v1/auth/activity":  true,
-	"POST /api/v1/auth/step-up":   true,
+	"POST /api/v1/auth/login":                     true,
+	"POST /api/v1/auth/login/mfa":                 true,
+	"POST /api/v1/auth/login/mfa/totp/enrollment": true,
+	"POST /api/v1/auth/login/mfa/totp":            true,
+	"POST /api/v1/auth/logout":                    true,
+	"POST /api/v1/auth/activity":                  true,
+	"POST /api/v1/auth/step-up":                   true,
 }
 
 func (a *apiHandlers) standbyFenced() bool {

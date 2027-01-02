@@ -28,6 +28,7 @@ export default function SecurityCard() {
   const [stepUpMode, setStepUpMode] = useState<SecuritySettings["step_up_mode"]>();
   const [guardMode, setGuardMode] = useState<SecuritySettings["webterm_guard_mode"]>();
   const [guardAuthMode, setGuardAuthMode] = useState<SecuritySettings["webterm_guard_auth_mode"]>();
+  const [requireMFA, setRequireMFA] = useState<boolean>();
   // The policy as last read from (or written to) the server. Comparing against
   // it keeps a save to the switches the administrator actually moved, so the
   // partial PATCH never carries a stale value for the other one.
@@ -44,6 +45,7 @@ export default function SecurityCard() {
       setStepUpMode(settings.step_up_mode ?? "off");
       setGuardMode(settings.webterm_guard_mode ?? "enforce");
       setGuardAuthMode(settings.webterm_guard_auth_mode ?? "auto");
+      setRequireMFA(settings.require_mfa_for_privileged ?? false);
       setStored(settings);
       setLoadError("");
     })
@@ -80,6 +82,9 @@ export default function SecurityCard() {
     if (guardAuthMode !== undefined && guardAuthMode !== (stored.webterm_guard_auth_mode ?? "auto")) {
       pending.webterm_guard_auth_mode = guardAuthMode;
     }
+    if (requireMFA !== undefined && requireMFA !== (stored.require_mfa_for_privileged ?? false)) {
+      pending.require_mfa_for_privileged = requireMFA;
+    }
   }
   const dirty = Object.keys(pending).length > 0;
 
@@ -94,6 +99,7 @@ export default function SecurityCard() {
       setStepUpMode(saved.step_up_mode ?? "off");
       setGuardMode(saved.webterm_guard_mode ?? "enforce");
       setGuardAuthMode(saved.webterm_guard_auth_mode ?? "auto");
+      setRequireMFA(saved.require_mfa_for_privileged ?? false);
       setStored(saved);
       message.success(t("security.saved"));
     } catch (error) {
@@ -109,6 +115,7 @@ export default function SecurityCard() {
     { id: "security-preview-network", label: t("security.previewNetwork"), risk: t("security.previewNetworkRisk"), help: t("security.previewNetworkHelp"), checked: previewNetwork, onChange: setPreviewNetwork, locked: false, lockedHint: "" },
     { id: "security-inference-open-access", label: t("security.inferenceOpenAccess"), risk: t("security.inferenceOpenAccessRisk"), help: t("security.inferenceOpenAccessHelp"), checked: openAccess, onChange: setOpenAccess, locked: false, lockedHint: "" },
     { id: "security-container-host-access", label: t("security.containerHostAccess"), risk: t("security.containerHostAccessRisk"), help: t("security.containerHostAccessHelp"), checked: hostAccess, onChange: setHostAccess, locked: hostAccessLocked, lockedHint: t("security.containerHostAccessLockedByServerConfig") },
+    { id: "security-require-mfa-privileged", label: t("security.requireMFAForPrivileged"), risk: t("security.requireMFAForPrivilegedRisk"), help: t("security.requireMFAForPrivilegedHelp"), checked: requireMFA, onChange: setRequireMFA, locked: false, lockedHint: "" },
   ];
   const stepUpOptions = [
     { value: "off", label: t("security.stepUpOff") },

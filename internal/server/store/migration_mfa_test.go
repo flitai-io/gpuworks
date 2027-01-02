@@ -40,7 +40,7 @@ func mfaFactorsDB(t *testing.T) (*gorm.DB, string) {
 func mfaSchema(t *testing.T, db *gorm.DB) string {
 	t.Helper()
 	var rows []string
-	if err := db.Raw(`SELECT name || ': ' || sql FROM sqlite_schema WHERE tbl_name IN ('mfa_factors', 'mfa_totp_factors', 'mfa_challenges') AND sql IS NOT NULL ORDER BY name`).Scan(&rows).Error; err != nil {
+	if err := db.Raw(`SELECT name || ': ' || sql FROM sqlite_schema WHERE tbl_name IN ('mfa_factors', 'mfa_totp_factors', 'mfa_recovery_codes', 'mfa_challenges') AND sql IS NOT NULL ORDER BY name`).Scan(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
 	return strings.Join(rows, "\n")
@@ -165,8 +165,17 @@ func TestTheMFAMarkerIsWrittenAndReadByThisBuild(t *testing.T) {
 	if err := db.Where("name = ?", MFAMarker).Find(&rows).Error; err != nil {
 		t.Fatal(err)
 	}
+	if len(rows) != 1 || rows[0].Version != 1 {
+		t.Fatalf("mfa marker after migration 319 = %+v, want version 1", rows)
+	}
+	if err := migrateDB(db, []migration{migrationByName(t, "mfa_recovery_codes_and_enrollment")}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Where("name = ?", MFAMarker).Find(&rows).Error; err != nil {
+		t.Fatal(err)
+	}
 	if len(rows) != 1 || rows[0].Version != MFAMarkerVersion {
-		t.Fatalf("mfa marker after the migration = %+v, want version %d", rows, MFAMarkerVersion)
+		t.Fatalf("mfa marker after migration 358 = %+v, want version %d", rows, MFAMarkerVersion)
 	}
 	if got, ok := compat.CoreMarkers()[MFAMarker]; !ok || got != MFAMarkerVersion {
 		t.Fatalf("compat reads %s at %d (listed %v), the store writes %d", MFAMarker, got, ok, MFAMarkerVersion)
@@ -179,5 +188,77 @@ func TestTheMFAMarkerIsWrittenAndReadByThisBuild(t *testing.T) {
 	delete(known, MFAMarker)
 	if err := extapi.CheckMarkers(stored, known); extapi.CodeOf(err) != extapi.ErrorStateTooNew {
 		t.Fatalf("a build that does not know the mfa marker = %v, want %s", err, extapi.ErrorStateTooNew)
+	}
+	// A v1 build (knowing mfa@1 before migration 358) must also refuse mfa@2.
+	v1Known := compat.CoreMarkers()
+	v1Known[MFAMarker] = 1
+	if err := extapi.CheckMarkers(stored, v1Known); extapi.CodeOf(err) != extapi.ErrorStateTooNew {
+		t.Fatalf("a v1 build opening an mfa@2 database = %v, want %s", err, extapi.ErrorStateTooNew)
+	}
+}
+
+// Migration 358 creates mfa_recovery_codes with tenant CHECK + composite unique
+// index, adds purpose defaulting to 'verify' on existing mfa_challenges rows,
+// is idempotent, and rolls back cleanly on failure.
+func TestMFARecoveryMigration358SchemaIdempotencyAndRollback(t *testing.T) {
+	db, _ := mfaFactorsDB(t)
+	m319 := migrationByName(t, "mfa")
+	m358 := migrationByName(t, "mfa_recovery_codes_and_enrollment")
+	if m358.Version != 358 {
+		t.Fatalf("mfa_recovery_codes_and_enrollment version = %d, want 358", m358.Version)
+	}
+	if err := migrateDB(db, []migration{m319}); err != nil {
+		t.Fatal(err)
+	}
+	// Seed a pre-358 challenge row to verify the DEFAULT 'verify' column addition.
+	if err := db.Exec(`INSERT INTO mfa_challenges (tenant_id, user_id, token_hash, attempts, created_at, expires_at) VALUES (1, 7, 'pre358hash', 0, '2026-01-01', '2026-01-02')`).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// Failure inside migration 358 rolls back the new table, column, and marker bump.
+	failing := m358
+	failing.Apply = func(tx *gorm.DB) error {
+		if err := m358.Apply(tx); err != nil {
+			return err
+		}
+		return fmt.Errorf("injected 358 failure")
+	}
+	if err := migrateDB(db, []migration{failing}); err == nil {
+		t.Fatal("injected 358 failure did not fail")
+	}
+	if db.Migrator().HasTable("mfa_recovery_codes") {
+		t.Fatal("mfa_recovery_codes survived rollback")
+	}
+	if db.Migrator().HasColumn("mfa_challenges", "purpose") {
+		t.Fatal("mfa_challenges.purpose survived rollback")
+	}
+
+	// Apply migration 358 cleanly and verify DDL, CHECK, default purpose, and idempotency.
+	if err := migrateDB(db, []migration{m358}); err != nil {
+		t.Fatal(err)
+	}
+	schema := mfaSchema(t, db)
+	for _, want := range []string{
+		"mfa_recovery_codes: CREATE TABLE `mfa_recovery_codes`",
+		"CONSTRAINT `chk_mfa_recovery_codes_tenant_id` CHECK (tenant_id > 0)",
+		"idx_mfa_recovery_codes_tenant_factor_hash: CREATE UNIQUE INDEX `idx_mfa_recovery_codes_tenant_factor_hash` ON `mfa_recovery_codes`(`tenant_id`,`factor_id`,`code_hash`)",
+		"`purpose` text NOT NULL DEFAULT 'verify'",
+	} {
+		if !strings.Contains(schema, want) {
+			t.Errorf("schema missing %q:\n%s", want, schema)
+		}
+	}
+	var purpose string
+	if err := db.Raw(`SELECT purpose FROM mfa_challenges WHERE token_hash = 'pre358hash'`).Scan(&purpose).Error; err != nil || purpose != MFAChallengePurposeVerify {
+		t.Fatalf("pre-358 challenge purpose = %q err=%v, want %q", purpose, err, MFAChallengePurposeVerify)
+	}
+	if err := db.Exec(`INSERT INTO mfa_recovery_codes (factor_id, tenant_id, code_hash) VALUES (1, 0, 'badhash')`).Error; err == nil || !strings.Contains(err.Error(), "CHECK constraint failed") {
+		t.Fatalf("recovery code without tenant = %v, want CHECK refusal", err)
+	}
+	if err := db.Transaction(addMFARecoveryCodesAndEnrollment); err != nil {
+		t.Fatalf("second run of migration 358: %v", err)
+	}
+	if got := mfaSchema(t, db); got != schema {
+		t.Fatalf("schema changed on second run:\n%s\nwant\n%s", got, schema)
 	}
 }

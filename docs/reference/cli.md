@@ -37,7 +37,7 @@ gpuworks restarted (systemd)
 | | [`uninstall`](#gpuworks-uninstall) | 卸载控制面，可选清理配置与数据 | 运维，迁移或下线 |
 | | [`expose`](#gpuworks-expose) | 给控制台发布一个公网入口 | 运维，控制面在 NAT 后面时 |
 | | [`migrate`](#gpuworks-migrate) | 对指定 SQLite 执行迁移和内置目录 seed 后退出 | 运维/开发，离线检查或预迁移数据库 |
-| | [`reset-password`](#gpuworks-reset-password) | 重置管理员账户密码 | 运维，忘记密码时 |
+| | [`reset-password`](#gpuworks-reset-password) | 重置用户密码并清除其两步验证与恢复码 | 运维，忘记密码或丢失验证器时 |
 | | [`plugin`](#gpuworks-plugin) | 校验、安装、列出、启停、卸载插件包，查看推送状态，导入信任与包索引，降级前检查兼容性，离线校正插件时钟与释放限制表 | 运维，server 停止时也能用；启停、卸载、时钟校正与清除表要求 server 已停止 |
 | | `version` | 打印版本 | 任何人 |
 | | `edition` | 打印构建版本类别（社区版为 `community`）；`version` 的输出不含它 | 任何人；排查时确认装的是哪种构建 |
@@ -324,7 +324,7 @@ SQLite 主库的清单读的是一份私有副本，不碰安装目录里的库�
 
 - 不给 `--data` 时依次取：二进制同目录 `server.yaml` 的 `data_dir`、默认安装（`/opt/gpuworks/server/server.yaml`，macOS 上 `~/gpuworks/server/server.yaml`）的 `data_dir`、`./data`，与当前工作目录无关地找到安装的数据库。
 - 数据库文件必须已存在：不存在时报出所用路径及其来源并退出，不会新建空库。
-- 同时清除该用户的全部[两步验证](api.md#两步验证)方法（丢了身份验证器时的恢复途径），之后只用新密码登录，需要时重新绑定。
+- 同时清除该用户的全部[两步验证](api.md#两步验证)方法、一次性恢复码与未完成的登录票据（丢了身份验证器与恢复码时的恢复途径），之后用新密码登录（开启高敏感权限强制两步验证时，登录后会引导重新绑定新验证器）。
 - 用户是管理员时同时恢复它的本地管理员兜底（`users.local_admin`，见[可安装扩展](../dev/extensions.md#本地管理员兜底)），即使所有插件都掉线也能登录并管理插件；普通用户的标记不变。
 - 成功后，若数据库旁的 `initial-credentials` 记录的正是该用户，尝试删除它（其中的密码已失效）；删除失败只打告警，不影响重置结果。
 - SQLite 主库：以操作员身份运行、不需要 `sudo`；数据库权限不足时按其自身的权限错误失败。副本库见[副本库上的维护命令](#副本库上的维护命令)：要停服，并以 `sudo` 或服务账户执行。

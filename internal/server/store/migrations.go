@@ -1499,6 +1499,7 @@ var migrations = []migration{
 	{Version: 355, Name: "api_key_secret_version", Apply: addAPIKeySecretVersion},
 	{Version: 356, Name: "instance_drain_deadlines", Apply: addInstanceDrainDeadlines},
 	{Version: 357, Name: "pd_gpu_reservations", Apply: addPDGPUReservations},
+	{Version: 358, Name: "mfa_recovery_codes_and_enrollment", Apply: addMFARecoveryCodesAndEnrollment},
 }
 
 // modelFileNetworkColumns are the columns migrations 76 and 77 added to

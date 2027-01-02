@@ -130,6 +130,22 @@ type TOTPFactor struct {
 
 func (TOTPFactor) TableName() string { return "mfa_totp_factors" }
 
+// MFARecoveryCode is one single-use recovery code belonging to a factor of
+// method recovery_code (ADR 0160): only the SHA-256 hash of the normalized
+// code is stored, and UsedAt is set atomically on first acceptance so each
+// code works at most once. It is deleted with its factor.
+//
+// Ownership: tenant.
+type MFARecoveryCode struct {
+	ID       uint     `gorm:"primaryKey"`
+	FactorID uint     `gorm:"not null;uniqueIndex:idx_mfa_recovery_codes_tenant_factor_hash,priority:2"`
+	TenantID TenantID `gorm:"not null;check:tenant_id > 0;uniqueIndex:idx_mfa_recovery_codes_tenant_factor_hash,priority:1"`
+	CodeHash string   `gorm:"size:64;not null;uniqueIndex:idx_mfa_recovery_codes_tenant_factor_hash,priority:3"`
+	UsedAt   *time.Time
+}
+
+func (MFARecoveryCode) TableName() string { return "mfa_recovery_codes" }
+
 // MFAChallenge is a password sign-in waiting for its second factor (ADR
 // 0143 decision 4): the password was right and the account has factors, so
 // no session exists yet. The client holds the ticket, a random secret of
@@ -145,6 +161,9 @@ type MFAChallenge struct {
 	UserID   uint     `gorm:"not null"`
 	// TokenHash is HashToken of the ticket.
 	TokenHash string `gorm:"size:64;not null;uniqueIndex:idx_mfa_challenges_tenant_token,priority:2"`
+	// Purpose distinguishes a second-factor verification challenge ("verify")
+	// from a forced-enrollment challenge ("enroll", ADR 0160).
+	Purpose   string `gorm:"size:16;not null;default:verify"`
 	Attempts  int    `gorm:"not null;default:0"`
 	CreatedAt time.Time
 	ExpiresAt time.Time `gorm:"not null"`

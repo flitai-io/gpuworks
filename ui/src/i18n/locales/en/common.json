@@ -458,6 +458,8 @@
     "MFA_UNAVAILABLE": "Two-factor authentication is unavailable on this server.",
     "OWN_MFA_RESET": "You cannot reset your own two-factor authentication here. Disable it from your account menu.",
     "LOCAL_ADMIN_MFA_RESET": "Two-factor authentication of a local administrator cannot be reset here.",
+    "MFA_REQUIRED_BY_POLICY": "Platform security policy requires two-factor authentication on this account, so it cannot be disabled.",
+    "MFA_METHOD_NOT_REMOVABLE": "Recovery codes are managed with your authenticator app and cannot be removed independently.",
     "MANAGEMENT_ORIGIN_REJECTED": "Management request origin rejected. If using a reverse proxy, ask your administrator to check the server log and trusted_origins.",
     "AUTHENTICATION_REQUIRED": "Authentication is required.",
     "ADMINISTRATOR_REQUIRED": "Administrator permissions are required.",

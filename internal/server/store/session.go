@@ -32,7 +32,7 @@ func (s *Store) CreateManagementSession(ctx context.Context, a Audit, user *User
 	if raw == "" {
 		return "", nil, errors.New("could not generate management session credential")
 	}
-	var session ManagementSession
+	var session *ManagementSession
 	// The session is made in its account's tenant and records it, so its
 	// later reads find the account there (ADR 0094 decision 4).
 	t := s.InTenant(user.TenantID)
@@ -42,32 +42,51 @@ func (s *Store) CreateManagementSession(ctx context.Context, a Audit, user *User
 			return sessionLookupError(err)
 		}
 		now := time.Now().UTC()
-		// The tenant and the account as they are now: disabled or locked
-		// since the sign-in checked them, they get no session (ADR 0100
-		// decision 7).
-		if err := tenantRefusalTx(tx, current.TenantID); err != nil {
+		created, err := createSessionForUserTx(tx, t, &current, raw, now, idleTTL, maxTTL)
+		if err != nil {
 			return err
 		}
-		if err := AccountRefusalWithLock(&current, AccountUseManagementSession, now); err != nil {
-			return err
-		}
-		if err := sweepExpiredSessions(tx, now); err != nil {
-			return err
-		}
-		session = ManagementSession{TokenHash: HashToken(raw), TenantID: current.TenantID, UserID: current.ID, CreatedAt: now, ExpiresAt: now.Add(idleTTL), AbsoluteExpiresAt: now.Add(maxTTL)}
-		if session.ExpiresAt.After(session.AbsoluteExpiresAt) {
-			session.ExpiresAt = session.AbsoluteExpiresAt
-		}
-		if err := t.mark(tx).Create(&session).Error; err != nil {
-			return err
-		}
+		session = created
 		rec.audit.CredentialRef = auth.SessionRef(session.TokenHash)
 		return rec.ok(UserAuditObject(&current))
 	})
 	if err != nil {
 		return "", nil, err
 	}
-	return raw, &session, nil
+	return raw, session, nil
+}
+
+// createSessionForUserTx checks tenant and account usability at now, sweeps
+// expired sessions, and inserts a new ManagementSession for current inside tx.
+func createSessionForUserTx(tx *gorm.DB, t *TenantStore, current *User, raw string, now time.Time, idleTTL, maxTTL time.Duration) (*ManagementSession, error) {
+	now = now.UTC()
+	// The tenant and the account as they are now: disabled or locked
+	// since the sign-in checked them, they get no session (ADR 0100
+	// decision 7).
+	if err := tenantRefusalTx(tx, current.TenantID); err != nil {
+		return nil, err
+	}
+	if err := AccountRefusalWithLock(current, AccountUseManagementSession, now); err != nil {
+		return nil, err
+	}
+	if err := sweepExpiredSessions(tx, now); err != nil {
+		return nil, err
+	}
+	session := ManagementSession{
+		TokenHash:         HashToken(raw),
+		TenantID:          current.TenantID,
+		UserID:            current.ID,
+		CreatedAt:         now,
+		ExpiresAt:         now.Add(idleTTL),
+		AbsoluteExpiresAt: now.Add(maxTTL),
+	}
+	if session.ExpiresAt.After(session.AbsoluteExpiresAt) {
+		session.ExpiresAt = session.AbsoluteExpiresAt
+	}
+	if err := t.mark(tx).Create(&session).Error; err != nil {
+		return nil, err
+	}
+	return &session, nil
 }
 
 // UserByUsernameContext reads one account in t by username on ctx.

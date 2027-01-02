@@ -16,15 +16,16 @@ import (
 // several things an audit must tell apart. They name events only: the action
 // still decides who is allowed.
 var auditRouteNames = map[string]string{
-	"PUT /api/v1/apikeys/{prefix}/name":     auth.AuditAPIKeyRename,
-	"POST /api/v1/apikeys/{prefix}/enable":  auth.AuditAPIKeyEnable,
-	"POST /api/v1/apikeys/{prefix}/rotate":  auth.AuditAPIKeyRotate,
-	"POST /api/v1/auth/password":            auth.AuditPassword,
-	"POST /api/v1/auth/mfa/totp/enrollment": auth.AuditMFAEnrollStart,
-	"POST /api/v1/auth/mfa/totp":            auth.AuditMFAEnrollConfirm,
-	"POST /api/v1/auth/mfa/{method}/remove": auth.AuditMFARemove,
-	"POST /api/v1/auth/step-up":             auth.AuditStepUp,
-	"POST /api/v1/notices/read":             auth.AuditNoticesRead,
+	"PUT /api/v1/apikeys/{prefix}/name":               auth.AuditAPIKeyRename,
+	"POST /api/v1/apikeys/{prefix}/enable":            auth.AuditAPIKeyEnable,
+	"POST /api/v1/apikeys/{prefix}/rotate":            auth.AuditAPIKeyRotate,
+	"POST /api/v1/auth/password":                      auth.AuditPassword,
+	"POST /api/v1/auth/mfa/totp/enrollment":           auth.AuditMFAEnrollStart,
+	"POST /api/v1/auth/mfa/totp":                      auth.AuditMFAEnrollConfirm,
+	"POST /api/v1/auth/mfa/recovery-codes/regenerate": auth.AuditMFARecoveryCodesRegenerate,
+	"POST /api/v1/auth/mfa/{method}/remove":           auth.AuditMFARemove,
+	"POST /api/v1/auth/step-up":                       auth.AuditStepUp,
+	"POST /api/v1/notices/read":                       auth.AuditNoticesRead,
 
 	"POST /api/v1/users":                                auth.AuditUserCreate,
 	"POST /api/v1/users/{id}/disable":                   auth.AuditUserDisable,

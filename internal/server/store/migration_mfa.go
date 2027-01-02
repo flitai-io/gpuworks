@@ -14,7 +14,7 @@ import "gorm.io/gorm"
 // the two equal.
 const (
 	MFAMarker        = "mfa"
-	MFAMarkerVersion = 1
+	MFAMarkerVersion = 2
 )
 
 // The tables as migration 319 creates them, written out so their DDL is the
@@ -29,6 +29,11 @@ var mfaTablesV319 = []string{
 	"CREATE UNIQUE INDEX `idx_mfa_challenges_tenant_token` ON `mfa_challenges`(`tenant_id`,`token_hash`)",
 }
 
+var mfaRecoveryTablesV358 = []string{
+	"CREATE TABLE `mfa_recovery_codes` (`id` integer PRIMARY KEY AUTOINCREMENT,`factor_id` integer NOT NULL,`tenant_id` integer NOT NULL,`code_hash` text NOT NULL,`used_at` datetime,CONSTRAINT `chk_mfa_recovery_codes_tenant_id` CHECK (tenant_id > 0))",
+	"CREATE UNIQUE INDEX `idx_mfa_recovery_codes_tenant_factor_hash` ON `mfa_recovery_codes`(`tenant_id`,`factor_id`,`code_hash`)",
+}
+
 // addMFA creates the second factors of a password sign-in (ADR 0143
 // decisions 2 to 4): mfa_factors, one row per factor; mfa_totp_factors, what
 // a TOTP factor keeps; and mfa_challenges, the sign-ins waiting for their
@@ -41,6 +46,27 @@ func addMFA(db *gorm.DB) error {
 			if err := db.Exec(stmt).Error; err != nil {
 				return err
 			}
+		}
+	}
+	return writeCoreMarker(db, MFAMarker, 1)
+}
+
+// addMFARecoveryCodesAndEnrollment adds one-time recovery codes
+// (mfa_recovery_codes) and the purpose column on mfa_challenges so forced
+// enrollment tickets cannot be exchanged on verification routes (ADR 0160).
+// Raises MFAMarker to version 2 so older builds refuse the database rather
+// than misinterpreting enroll challenges or recovery codes.
+func addMFARecoveryCodesAndEnrollment(db *gorm.DB) error {
+	if !db.Migrator().HasTable("mfa_recovery_codes") {
+		for _, stmt := range mfaRecoveryTablesV358 {
+			if err := db.Exec(stmt).Error; err != nil {
+				return err
+			}
+		}
+	}
+	if db.Migrator().HasTable("mfa_challenges") && !db.Migrator().HasColumn("mfa_challenges", "purpose") {
+		if err := db.Exec("ALTER TABLE `mfa_challenges` ADD COLUMN `purpose` text NOT NULL DEFAULT 'verify'").Error; err != nil {
+			return err
 		}
 	}
 	return writeCoreMarker(db, MFAMarker, MFAMarkerVersion)

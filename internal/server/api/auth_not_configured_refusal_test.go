@@ -23,6 +23,8 @@ func TestSignInWithoutAuthIsARefusalBeforeWork(t *testing.T) {
 		{"sign-in without a signer", "POST /api/v1/auth/login", "/api/v1/auth/login", `{"username":"admin","password":"gpuworks-test-password-2026"}`, Deps{Store: st}},
 		{"sign-out without a store", "POST /api/v1/auth/logout", "/api/v1/auth/logout", "", Deps{}},
 		{"second step without a signer", "POST /api/v1/auth/login/mfa", "/api/v1/auth/login/mfa", `{"ticket":"t","method":"totp","code":"123456"}`, Deps{Store: st}},
+		{"forced enroll start without a signer", "POST /api/v1/auth/login/mfa/totp/enrollment", "/api/v1/auth/login/mfa/totp/enrollment", `{"ticket":"t"}`, Deps{Store: st}},
+		{"forced enroll confirm without a signer", "POST /api/v1/auth/login/mfa/totp", "/api/v1/auth/login/mfa/totp", `{"ticket":"t","token":"k","code":"123456"}`, Deps{Store: st}},
 	} {
 		watch := watchLedgers(t)
 		req := httptest.NewRequest(http.MethodPost, tc.path, strings.NewReader(tc.body))

@@ -398,7 +398,10 @@ POST /api/v1/apikeys/{prefix}/rotate [action=apikeys.manage]
 POST /api/v1/auth/activity
 POST /api/v1/auth/login
 POST /api/v1/auth/login/mfa
+POST /api/v1/auth/login/mfa/totp
+POST /api/v1/auth/login/mfa/totp/enrollment
 POST /api/v1/auth/logout
+POST /api/v1/auth/mfa/recovery-codes/regenerate
 POST /api/v1/auth/mfa/totp
 POST /api/v1/auth/mfa/totp/enrollment
 POST /api/v1/auth/mfa/{method}/remove

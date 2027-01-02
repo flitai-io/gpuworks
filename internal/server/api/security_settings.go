@@ -30,6 +30,7 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 		StepUpMode               *string `json:"step_up_mode"`
 		WebTermGuardMode         *string `json:"webterm_guard_mode"`
 		WebTermGuardAuthMode     *string `json:"webterm_guard_auth_mode"`
+		RequireMFAForPrivileged  *bool   `json:"require_mfa_for_privileged"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
@@ -139,12 +140,31 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 			}
 		}
 	}
+	if req.RequireMFAForPrivileged != nil && *req.RequireMFAForPrivileged && !policy.RequireMFAForPrivileged {
+		claims, ok := a.claimsFromRequest(r)
+		if !ok || claims.UserID == 0 {
+			writeProductError(w, http.StatusUnauthorized, ErrorAuthenticationRequired, "an administrator account is required to require two-factor authentication", nil)
+			return
+		}
+		enrolled, err := a.userHasTOTP(r, claims)
+		if err != nil {
+			writeErr(w, http.StatusInternalServerError, err)
+			return
+		}
+		if !enrolled {
+			writeProductError(w, http.StatusForbidden, messages.ErrorStepUpMFANotEnrolled,
+				"enroll two-factor authentication (TOTP) under Account → Two-factor authentication before requiring MFA for privileged accounts",
+				map[string]any{"action": "security_settings"})
+			return
+		}
+	}
 	loosening := (req.PlaygroundPreviewNetwork != nil && *req.PlaygroundPreviewNetwork && !policy.PlaygroundPreviewNetwork) ||
 		(req.InferenceOpenAccess != nil && *req.InferenceOpenAccess && !policy.InferenceOpenAccess) ||
 		(req.ContainerHostAccess != nil && *req.ContainerHostAccess && !policy.ContainerHostAccess) ||
 		(req.StepUpMode != nil && store.StepUpModeLoosened(policy.EffectiveStepUpMode(), *req.StepUpMode)) ||
 		(req.WebTermGuardMode != nil && store.WebTermGuardModeLoosened(policy.EffectiveWebTermGuardMode(), *req.WebTermGuardMode)) ||
-		(req.WebTermGuardAuthMode != nil && store.WebTermGuardAuthModeLoosened(policy.EffectiveWebTermGuardAuthMode(), *req.WebTermGuardAuthMode))
+		(req.WebTermGuardAuthMode != nil && store.WebTermGuardAuthModeLoosened(policy.EffectiveWebTermGuardAuthMode(), *req.WebTermGuardAuthMode)) ||
+		(req.RequireMFAForPrivileged != nil && !*req.RequireMFAForPrivileged && policy.RequireMFAForPrivileged)
 	if loosening && !a.requireStepUp(w, r, "security_settings") {
 		return
 	}
@@ -165,6 +185,9 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 	}
 	if req.ContainerHostAccess != nil {
 		policy.ContainerHostAccess = *req.ContainerHostAccess
+	}
+	if req.RequireMFAForPrivileged != nil {
+		policy.RequireMFAForPrivileged = *req.RequireMFAForPrivileged
 	}
 	if err := a.d.Store.SetSecurityPolicyAudited(r.Context(), a.audit(r), policy); err != nil {
 		writeErr(w, http.StatusInternalServerError, err)
@@ -188,6 +211,7 @@ func (a *apiHandlers) writeSecuritySettings(w http.ResponseWriter, policy store.
 		StepUpMode:               policy.EffectiveStepUpMode(),
 		WebTermGuardMode:         policy.EffectiveWebTermGuardMode(),
 		WebTermGuardAuthMode:     policy.EffectiveWebTermGuardAuthMode(),
+		RequireMFAForPrivileged:  policy.RequireMFAForPrivileged,
 	})
 }
 

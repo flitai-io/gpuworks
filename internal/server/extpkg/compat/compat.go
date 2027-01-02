@@ -45,7 +45,7 @@ var coreMarkers = knownCoreMarkers()
 const (
 	tenancyMarkerVersion       = 2
 	accountStatesMarkerVersion = 2
-	mfaMarkerVersion           = 1
+	mfaMarkerVersion           = 2
 	meteringMarkerVersion      = 1
 	auditMarkerVersion         = 1
 )

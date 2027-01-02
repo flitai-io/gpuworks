@@ -44,6 +44,14 @@ func TestSecondFactorsWithoutTheKeyAreRefusalsBeforeWork(t *testing.T) {
 	if step.Code != http.StatusOK || json.Unmarshal(step.Body.Bytes(), &next) != nil || next.Ticket == "" {
 		t.Fatalf("password sign-in = %d %s", step.Code, step.Body)
 	}
+	enrollTarget, err := rig.st.InTenant(store.DefaultTenantID).CreateLocalUser(store.SystemAudit(store.AuditSourceSeed, fixtureAction), "enroll-refusal", "", "enroll-refusal-password-2026")
+	if err != nil {
+		t.Fatal(err)
+	}
+	enrollTicket, _, err := rig.st.InTenant(store.DefaultTenantID).BeginMFAEnrollmentChallenge(store.SystemAudit(store.AuditSourceSeed, fixtureAction), enrollTarget, rig.now)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if err := rig.st.SetSecurityPolicy(store.SecurityPolicy{StepUpMode: store.StepUpModeTOTP}); err != nil {
 		t.Fatalf("set step_up_mode=totp: %v", err)
@@ -58,12 +66,21 @@ func TestSecondFactorsWithoutTheKeyAreRefusalsBeforeWork(t *testing.T) {
 		{"finish an enrollment", "POST /api/v1/auth/mfa/totp", "/api/v1/auth/mfa/totp",
 			jsonBody(map[string]string{"token": e.Token, "code": rig.code(t, e.Secret, 1), "current_password": testPassword}), true,
 			"the server cannot seal second factors"},
+		{"regenerate recovery codes", "POST /api/v1/auth/mfa/recovery-codes/regenerate", "/api/v1/auth/mfa/recovery-codes/regenerate",
+			jsonBody(map[string]string{"code": rig.code(t, e.Secret, 1), "current_password": testPassword}), true,
+			"the server cannot seal second factors"},
 		{"remove a factor", "POST /api/v1/auth/mfa/{method}/remove", "/api/v1/auth/mfa/totp/remove",
 			jsonBody(map[string]string{"code": rig.code(t, e.Secret, 1), "current_password": testPassword}), true,
 			"the server cannot seal second factors"},
 		{"a sign-in's second step", "POST /api/v1/auth/login/mfa", "/api/v1/auth/login/mfa",
 			jsonBody(map[string]string{"ticket": next.Ticket, "method": "totp", "code": rig.code(t, e.Secret, 1)}), false,
 			"the server cannot check second factors"},
+		{"forced enroll start", "POST /api/v1/auth/login/mfa/totp/enrollment", "/api/v1/auth/login/mfa/totp/enrollment",
+			jsonBody(map[string]string{"ticket": enrollTicket}), false,
+			"the server cannot seal second factors"},
+		{"forced enroll confirm", "POST /api/v1/auth/login/mfa/totp", "/api/v1/auth/login/mfa/totp",
+			jsonBody(map[string]string{"ticket": enrollTicket, "token": e.Token, "code": rig.code(t, e.Secret, 1)}), false,
+			"the server cannot seal second factors"},
 		{"step-up verification", "POST /api/v1/auth/step-up", "/api/v1/auth/step-up",
 			jsonBody(map[string]string{"totp_code": rig.code(t, e.Secret, 1)}), true,
 			"the server cannot check second factors"},

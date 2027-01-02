@@ -47,7 +47,7 @@ The events of signing in and out are filed in the account's tenant. Their object
 | Action | When |
 |---|---|
 | `auth.sign_in` | A sign-in with a password or through an identity source opened a session |
-| `auth.password_accepted` | The password was right and a second factor is still needed; there is no session yet, so there is no `credential_ref` |
+| `auth.password_accepted` | The password was right and a second factor or forced sign-in enrollment is still needed; there is no session yet, so there is no `credential_ref` |
 | `auth.mfa_sign_in` | A sign-in completed with a second factor opened a session |
 | `auth.sign_out` | A sign-out ended a session. Nothing is recorded when the session was already gone |
 
@@ -65,12 +65,13 @@ The actor and the object are both the account, and the event is filed in its ten
 | Action | When |
 |---|---|
 | `auth.password` | The user changed their own password, which ends every session of the account (no sign-out is recorded for them) |
-| `auth.mfa_enroll_start` | The user started to add an authenticator app: the answer gives the new secret and nothing in the database has changed yet. The event is appended before the answer, within at most 2 seconds; when it cannot be stored, the answer stays the same and the event is counted as lost |
-| `auth.mfa_enroll_confirm` | The user finished adding it with a code |
+| `auth.mfa_enroll_start` | The user started to add an authenticator app (self-service or forced during sign-in): the answer gives the new secret and nothing in the database has changed yet. The event is appended before the answer, within at most 2 seconds; when it cannot be stored, the answer stays the same and the event is counted as lost |
+| `auth.mfa_enroll_confirm` | The user finished adding it with a code (during forced sign-in enrollment, also opens the session and carries the new `credential_ref`) |
+| `auth.mfa_recovery_codes_regenerate` | The user regenerated one-time recovery codes with their password and TOTP code |
 | `auth.mfa_remove` | The user removed their second factor |
 | `auth.notices_read` | The user marked notices as read. Nothing is recorded when all of them were read before |
 
-The old and the new password, the secret and the address of the authenticator app, the enrollment token, the sign-in ticket and the codes are not written to any column. When such a request is refused or fails, it is recorded as described [above](#被拒绝与失败的请求), without an object.
+The old and the new password, the secret and the address of the authenticator app, the enrollment token, the sign-in ticket, the verification codes, and the recovery codes are not written to any column. When such a request is refused or fails, it is recorded as described [above](#被拒绝与失败的请求), without an object.
 
 ## What administrators change of accounts
 
@@ -293,9 +294,9 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 012f1a8e190da9a1ef9611c685ddddc4faf9fe7e5dc6fea58dfda39bb87f88bd ## Refused and failed requests -->
 
-<!-- translation-source-sha256: 1b3bae376bde9d77543e65634bd0d0ee8cf9a6e207c3c31a9d509d515a6d8981 ## Signing in and out -->
+<!-- translation-source-sha256: b31f3794b7074819aa3f59138698aebe857c7c86916db8e8dd7014c68fd2ea05 ## Signing in and out -->
 
-<!-- translation-source-sha256: 6007dd12469639c5f5836e1aaf26f0d9f0e21cfd31d838dc2c54f672f8936db0 ## What users change of their own account -->
+<!-- translation-source-sha256: 27c9f69e59780b0fba0a2bc6348939b11e6f367705cb8de8a48835da20b8fa9b ## What users change of their own account -->
 
 <!-- translation-source-sha256: d4e6adc8c4b9d93e991a244c85e72738a8c93e98ff90ddb53553faf0174894ea ## What administrators change of accounts -->
 

@@ -258,3 +258,164 @@ test("clearing either credential shows its required message before first submiss
     assert.equal(Boolean(screen.queryByText(auth[error])), false);
   }
 });
+
+test("switching to recovery_code changes input mode and label and submits method recovery_code", async () => {
+  const sent: Sent[] = [];
+  serve({
+    "/api/v1/auth/login": { body: { ...challenge, methods: ["totp", "recovery_code"] } },
+    "/api/v1/auth/login/mfa": { body: { token: "t", user: { id: 1 } } },
+  }, sent);
+  let signedIn = 0;
+  render(form(() => { signedIn++; }));
+  const user = userEvent.setup({ delay: null });
+  await enterPassword(user);
+  await findCode();
+  await user.click(screen.getByRole("radio", { name: auth.mfa.methods.recovery_code }));
+  const recoveryBox = await screen.findByLabelText(auth.mfa.recovery.codeLabel, stripRequired) as HTMLInputElement;
+  assert.equal(recoveryBox.getAttribute("inputmode"), "text");
+  assert.equal(recoveryBox.getAttribute("autocomplete"), "off");
+  assert.equal(recoveryBox.getAttribute("placeholder"), auth.mfa.recovery.codePlaceholder);
+  await user.type(recoveryBox, "ABCDE-FGHIJ");
+  await user.click(screen.getByRole("button", { name: auth.mfa.signIn.submit }));
+  await waitFor(() => assert.equal(signedIn, 1));
+  assert.deepEqual(sent[1], {
+    url: "/api/v1/auth/login/mfa",
+    body: { ticket: "tkt-1", method: "recovery_code", code: "ABCDE-FGHIJ" },
+  });
+});
+
+test("next_step mfa_enroll guides forced TOTP enrollment and shows recovery codes before entering", async () => {
+  const sent: Sent[] = [];
+  const enrollChallenge = { next_step: "mfa_enroll", methods: ["totp"], ticket: "enroll-tkt-1", expires_at: "2026-12-13T10:10:00Z" };
+  const enrollSecret = {
+    secret: "JBSWY3DPEHPK3PXP",
+    otpauth_uri: "otpauth://totp/gpuworks:admin?secret=JBSWY3DPEHPK3PXP",
+    token: "etok-1",
+    expires_at: "2026-12-13T10:10:00Z",
+    digits: 6,
+    period_seconds: 30,
+  };
+  serve({
+    "/api/v1/auth/login": { body: enrollChallenge },
+    "/api/v1/auth/login/mfa/totp/enrollment": { body: enrollSecret },
+    "/api/v1/auth/login/mfa/totp": { body: { token: "t", user: { id: 1 }, recovery_codes: ["REC01-AAAAA", "REC02-BBBBB"] } },
+  }, sent);
+  let signedIn = 0;
+  render(form(() => { signedIn++; }));
+  const user = userEvent.setup({ delay: null });
+  await enterPassword(user, "admin", "pw-secret");
+  assert.ok(await screen.findByText(auth.mfa.enrollStep.title));
+  assert.ok(await screen.findByRole("img", { name: auth.mfa.qrLabel }));
+  assert.equal(screen.getByTestId("mfa-secret").textContent, enrollSecret.secret);
+  assert.equal(signedIn, 0, "no session exists before confirming enrollment");
+  await user.type(codeBox(), "123456");
+  await user.click(screen.getByRole("button", { name: auth.mfa.enrollStep.submit }));
+  const panel = await screen.findByTestId("mfa-recovery-codes");
+  assert.ok(panel.textContent?.includes("REC01-AAAAA"));
+  assert.ok(panel.textContent?.includes("REC02-BBBBB"));
+  assert.equal(signedIn, 0, "user reviews recovery codes before entering console");
+  await user.click(screen.getByRole("button", { name: auth.mfa.enrollStep.enterConsole }));
+  await waitFor(() => assert.equal(signedIn, 1));
+  assert.deepEqual(sent[1], { url: "/api/v1/auth/login/mfa/totp/enrollment", body: { ticket: "enroll-tkt-1" } });
+  assert.deepEqual(sent[2], { url: "/api/v1/auth/login/mfa/totp", body: { ticket: "enroll-tkt-1", token: "etok-1", code: "123456" } });
+});
+
+test("mfa_enroll forwards tenant, handles errors and restart, and preserves recovery codes across language switches", async () => {
+  const sent: Sent[] = [];
+  const enrollChallenge = { next_step: "mfa_enroll", methods: ["totp"], ticket: "enroll-tkt-2", expires_at: "2026-12-13T10:10:00Z" };
+  const secret1 = { secret: "JBSWY3DPEHPK3PXP", otpauth_uri: "otpauth://totp/gpuworks:admin?secret=JBSWY3DPEHPK3PXP", token: "etok-1", expires_at: "2026-12-13T10:10:00Z", digits: 6, period_seconds: 30 };
+  const secret2 = { ...secret1, secret: "NEWSECRETKEY2222", token: "etok-2" };
+  serve({
+    "/api/v1/auth/login": { body: enrollChallenge },
+    "/api/v1/auth/login/mfa/totp/enrollment": [
+      { status: 503, body: { code: "MFA_UNAVAILABLE" } },
+      { body: secret1 },
+      { body: secret2 },
+    ],
+    "/api/v1/auth/login/mfa/totp": [
+      { status: 400, body: { code: "MFA_CODE_INVALID" } },
+      { status: 429, body: { code: "LOGIN_THROTTLED" }, headers: { "Retry-After": "15" } },
+      { status: 400, body: { code: "MFA_ENROLLMENT_INVALID" } },
+      { body: { token: "t", user: { id: 1 }, recovery_codes: ["KEEP1-AAAAA", "KEEP2-BBBBB"] } },
+    ],
+  }, sent);
+  let signedIn = 0;
+  const { rerender } = render(form(() => { signedIn++; }, "acme"));
+  const user = userEvent.setup({ delay: null });
+  await enterPassword(user, "admin", "pw-secret");
+
+  // Start error -> Retry loads secret1 with tenant forwarded.
+  assert.ok(await screen.findByText(apiError.MFA_UNAVAILABLE));
+  await user.click(screen.getByRole("button", { name: "Retry" }));
+  await waitFor(() => assert.equal(screen.getByTestId("mfa-secret").textContent, secret1.secret));
+  assert.deepEqual(sent[1], { url: "/api/v1/auth/login/mfa/totp/enrollment", body: { ticket: "enroll-tkt-2", tenant: "acme" } });
+
+  // Wrong code clears box and stays on setup.
+  await user.type(codeBox(), "000000");
+  await user.click(screen.getByRole("button", { name: auth.mfa.enrollStep.submit }));
+  assert.ok(await screen.findByText(apiError.MFA_CODE_INVALID));
+  assert.equal(codeBox().value, "");
+
+  // 429 shows throttled retry wait.
+  await user.type(codeBox(), "111111");
+  await user.click(screen.getByRole("button", { name: auth.mfa.enrollStep.submit }));
+  assert.ok(await screen.findByText(auth.throttledRetry.replace("{{seconds}}", "15")));
+
+  // MFA_ENROLLMENT_INVALID shows Restart button; clicking it fetches secret2 and clears input.
+  await user.click(screen.getByRole("button", { name: auth.mfa.enrollStep.submit }));
+  assert.ok(await screen.findByText(apiError.MFA_ENROLLMENT_INVALID));
+  await user.click(screen.getByRole("button", { name: auth.mfa.restart }));
+  await waitFor(() => assert.equal(screen.getByTestId("mfa-secret").textContent, secret2.secret));
+  assert.equal(codeBox().value, "");
+
+  // Confirm with secret2 succeeds and shows recovery codes.
+  await user.type(codeBox(), "654321");
+  await user.click(screen.getByRole("button", { name: auth.mfa.enrollStep.submit }));
+  const panel = await screen.findByTestId("mfa-recovery-codes");
+  assert.ok(panel.textContent?.includes("KEEP1-AAAAA"));
+  const startCallsBefore = sent.filter((s) => s.url === "/api/v1/auth/login/mfa/totp/enrollment").length;
+
+  // Parent re-render + language switch while viewing recovery codes MUST NOT re-fetch enrollment or drop codes.
+  await i18n.changeLanguage("zh");
+  rerender(form(() => { signedIn++; }, "acme"));
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(sent.filter((s) => s.url === "/api/v1/auth/login/mfa/totp/enrollment").length, startCallsBefore);
+  assert.ok(screen.getByTestId("mfa-recovery-codes").textContent?.includes("KEEP1-AAAAA"));
+  await i18n.changeLanguage("en");
+  await user.click(screen.getByRole("button", { name: auth.mfa.enrollStep.enterConsole }));
+  await waitFor(() => assert.equal(signedIn, 1));
+});
+
+test("mfa_enroll returns to password step on MFA_ALREADY_ENROLLED, MFA_CHALLENGE_INVALID, and Back", async () => {
+  const enrollChallenge = { next_step: "mfa_enroll", methods: ["totp"], ticket: "enroll-tkt-3", expires_at: "2026-12-13T10:10:00Z" };
+  const secret1 = { secret: "JBSWY3DPEHPK3PXP", otpauth_uri: "otpauth://totp/gpuworks:admin?secret=JBSWY3DPEHPK3PXP", token: "etok-1", expires_at: "2026-12-13T10:10:00Z", digits: 6, period_seconds: 30 };
+
+  // Confirm returns MFA_ALREADY_ENROLLED -> returns to password login with error message.
+  serve({
+    "/api/v1/auth/login": { body: enrollChallenge },
+    "/api/v1/auth/login/mfa/totp/enrollment": { body: secret1 },
+    "/api/v1/auth/login/mfa/totp": { status: 409, body: { code: "MFA_ALREADY_ENROLLED" } },
+  }, []);
+  render(form());
+  const user = userEvent.setup({ delay: null });
+  await enterPassword(user, "admin", "pw-secret");
+  await screen.findByTestId("mfa-secret");
+  await user.type(codeBox(), "123456");
+  await user.click(screen.getByRole("button", { name: auth.mfa.enrollStep.submit }));
+  assert.ok(await screen.findByText(apiError.MFA_ALREADY_ENROLLED));
+  assert.ok(screen.getByLabelText(auth.password));
+  cleanup();
+
+  // Back button returns to password step without signing in.
+  serve({
+    "/api/v1/auth/login": { body: enrollChallenge },
+    "/api/v1/auth/login/mfa/totp/enrollment": { body: secret1 },
+  }, []);
+  let signedIn = 0;
+  render(form(() => { signedIn++; }));
+  await enterPassword(user, "admin", "pw-secret");
+  await screen.findByTestId("mfa-secret");
+  await user.click(screen.getByRole("button", { name: auth.mfa.signIn.back }));
+  assert.ok(await screen.findByLabelText(auth.password));
+  assert.equal(signedIn, 0);
+});

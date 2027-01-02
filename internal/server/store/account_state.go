@@ -238,7 +238,13 @@ func (t *TenantStore) disableUserTx(tx *gorm.DB, u *User) (accountChange, error)
 	}
 	u.DisabledAt = &now
 	sessions, err := t.endSessionsTx(tx, u)
-	return accountChange{changed: true, wrote: true, event: "user-disabled", sessions: sessions, keys: true, state: AccountStateOf(u, now).State}, err
+	if err != nil {
+		return accountChange{}, err
+	}
+	if err := t.endMFAChallengesTx(tx, u.ID); err != nil {
+		return accountChange{}, err
+	}
+	return accountChange{changed: true, wrote: true, event: "user-disabled", sessions: sessions, keys: true, state: AccountStateOf(u, now).State}, nil
 }
 
 // enableUserTx enables u, read in tx; an enabled account is left as it is.
@@ -282,7 +288,13 @@ func (t *TenantStore) lockUserTx(tx *gorm.DB, u *User, reason string, until *tim
 	}
 	u.LockedAt, u.LockedUntil, u.LockReason = &since, until, &reason
 	sessions, err := t.endSessionsTx(tx, u)
-	return accountChange{changed: true, wrote: !same || len(sessions) > 0, event: "user-locked", sessions: sessions, state: AccountStateOf(u, now).State}, err
+	if err != nil {
+		return accountChange{}, err
+	}
+	if err := t.endMFAChallengesTx(tx, u.ID); err != nil {
+		return accountChange{}, err
+	}
+	return accountChange{changed: true, wrote: !same || len(sessions) > 0, event: "user-locked", sessions: sessions, state: AccountStateOf(u, now).State}, nil
 }
 
 // connectorMayChangeLock refuses, with ErrAdminLockInForce, a connector's
