@@ -311,9 +311,9 @@ func TestLocalRankIndependentlyRegisteredKeepsOrdinaryPeerPaths(t *testing.T) {
 		t.Fatal(err)
 	}
 	for existing, want := range map[string]string{"custom/rank0": "custom/rank0", "/models/split/rank0": relModelPath(model)} {
-		got, derived, err := peerModelTarget(st, model, existing)
-		if err != nil || derived || got != want {
-			t.Fatalf("target for %q = %q, derived=%v err=%v, want %q", existing, got, derived, err, want)
+		got, err := modelCopyPolicy(st, model, existing)
+		if err != nil || got.peerOnly || got.path != want {
+			t.Fatalf("policy for %q = %+v, err=%v, want path %q", existing, got, err, want)
 		}
 	}
 }
@@ -443,7 +443,7 @@ func TestLocalRankRetriesLostSessionAfterCooldown(t *testing.T) {
 
 func TestLocalRankRetryErrorCodes(t *testing.T) {
 	retry := func(code string) bool {
-		return retryLocalRankCopy(&store.ModelFile{State: proto.MFDownloadRequired, Acquisition: proto.ModelAcquirePeer, TransferErrorCode: code})
+		return copyPolicy{peerOnly: true}.retries(&store.ModelFile{State: proto.MFDownloadRequired, Acquisition: proto.ModelAcquirePeer, TransferErrorCode: code})
 	}
 	for _, code := range []string{messages.ErrorPeerTransferInterrupted, messages.ErrorPeerDirectConnectFailed, proto.ErrorPeerReceiveInterrupted, messages.ErrorNodeOffline, messages.ErrorPeerTransferFailed} {
 		if !retry(code) {

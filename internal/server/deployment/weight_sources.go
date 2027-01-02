@@ -11,7 +11,6 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
-	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
 
 // TemplateWeightMatchesModel decides whether a registered model can serve a
@@ -46,36 +45,6 @@ func TemplateWeightMatchesModel(source weightSource, model *store.Model) bool {
 		strings.EqualFold(strings.TrimSpace(model.SourceID), strings.TrimSpace(source.RepoID)) &&
 		modelArtifactSatisfiesSubfolder(model.ArtifactSubfolder, source.Subfolder) &&
 		(!deploy.RankScopedSubfolder(source.Subfolder) || !revisionConflicts(source, model))
-}
-
-// revisionConflicts reports whether model is at a known revision other than
-// the one source names. An unknown revision on either side (a copy scanned
-// from a storage, a source that names none) conflicts with nothing, as in
-// ADR 0018.
-func revisionConflicts(source weightSource, model *store.Model) bool {
-	want := SourceRevision(source.Provider, strings.TrimSpace(source.Revision))
-	have := SourceRevision(model.Source, strings.TrimSpace(model.Revision))
-	return want != "" && have != "" && !sameRevision(want, have)
-}
-
-// Only full commit markers have the unambiguous representation the agent
-// reports in DirInspection.RankRevision. Keep symbolic names case-sensitive.
-func isRankCommit(rev string) bool {
-	return len(rev) == 40 && modelrepo.IsCommitRevision(rev)
-}
-
-func sameRevision(a, b string) bool {
-	return a == b || isRankCommit(a) && isRankCommit(b) && strings.EqualFold(a, b)
-}
-
-// A local copy can record the commit an upstream branch resolved to. Without
-// asking the provider there is no evidence that the branch conflicts with
-// that commit. Two different known commits, or two distinct names, conflict.
-func localRevisionConflict(provider, a, b string) bool {
-	if a == "" || b == "" || a == "local" || b == "local" {
-		return false
-	}
-	return modelrepo.IsCommitRevision(a) == modelrepo.IsCommitRevision(b) && !sameRevision(SourceRevision(provider, a), SourceRevision(provider, b))
 }
 
 // TemplateWeightOffersModel reports directly reusable artifacts. A rank-scoped

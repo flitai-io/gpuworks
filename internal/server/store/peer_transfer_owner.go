@@ -268,15 +268,6 @@ func modelSourceAccountEnded(current *ModelFile, st proto.ModelFileStatus) bool 
 		st.TransferID != "" && st.TransferID == current.TransferID && proto.IsPeerSourceErrorCode(current.TransferErrorCode)
 }
 
-// A target can report before its event cancels the source RPC. A derived
-// rank retries automatically, so that RPC must not undo an explicit refusal
-// or cancellation. Only an interruption or fallback yields to the source
-// (proto.PeerTargetReportYieldsToSource). Check at write time.
-func beforeLocalRankRefusal(q *gorm.DB) *gorm.DB {
-	return q.Where("((state <> ? OR transfer_error_code IN ?) AND transfer_error_code <> ?) OR NOT EXISTS (SELECT 1 FROM local_rank_links WHERE rank_model_id = model_files.model_id)",
-		proto.MFFailed, []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed}, messages.ErrorPeerTransferCanceled)
-}
-
 // An interrupted receiver adds nothing to a source's own account (ADR 0127
 // decision 5). For a derived rank keep a known server outcome in
 // download_required across delayed progress and interruption reports.

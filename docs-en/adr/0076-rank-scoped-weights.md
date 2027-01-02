@@ -39,7 +39,7 @@ Template weight sources already support `subfolder`, and the model artifact iden
 
 ## 2026-12-30 · Local directories containing a complete DSW group
 
-Quick registration for a repository expands the declared subfolder at rank zero. The deployment still binds every rank. For a user who has registered the full local directory, the same repository ID may identify that one registration. Existing directories work without a new registration. This exception covers a complete, direct `rank0` … `rankN` DSW group. It retains revision checks when the revision is known.
+For a user who has registered the full local directory, the same repository ID may identify that one registration. Existing directories work without a new registration. This exception covers a complete, direct `rank0` … `rankN` DSW group. It retains revision checks when the revision is known.
 
 Evaluation is read-only. At creation the server inspects each source through the existing agent RPC and checks the expected ranks and sizes before committing the artifacts, their `LocalRankLink` rows and the deployment together. The links belong to the platform like the source files. The list and draft expose the original registration. The snapshot records the root ID and disk bytes on each internal rank binding. Old snapshots retain their previous encoding.
 
@@ -57,4 +57,4 @@ Shards of a registered local directory have no public download or individual man
 
 <!-- translation-source-sha256: 51b2a5d895c9416cd8e91f7889cc681552830bffc6ab8aaea293a4e28f20d19b ## Consequences -->
 
-<!-- translation-source-sha256: 2ddbe751db43e600a8539117e446b53b1a19a6e8af7a74e37cac8d2f95c1e521 ## 2026-12-30 · Local directories containing a complete DSW group -->
+<!-- translation-source-sha256: a846cda3187787821ca152f0b1964c6597e15caaf152e3f85274d22d24d3c8f3 ## 2026-12-30 · Local directories containing a complete DSW group -->

@@ -196,7 +196,7 @@ func TestWeightSourceProbeRankedRegistration(t *testing.T) {
 					chosen = source
 				}
 			}
-			if chosen.Subfolder != tc.pattern || chosen.RegistrationSubfolder != tc.folder || chosen.Revision != "main" || chosen.RepoID != "acme/quants" {
+			if chosen.Subfolder != tc.pattern || chosen.Revision != "main" || chosen.RepoID != "acme/quants" {
 				t.Fatalf("source declaration: %+v", chosen)
 			}
 			query := map[string]string{"provider": tc.provider, "repo_id": "acme/quants", "revision": "main", "subfolder": tc.folder}
@@ -211,7 +211,7 @@ func TestWeightSourceProbeRankedRegistration(t *testing.T) {
 			if rec := probe(); rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &answer) != nil || !answer.Proceed || answer.Present || indexes.Load() != 1 {
 				t.Fatalf("probe = %d %s, index reads=%d", rec.Code, rec.Body, indexes.Load())
 			}
-			body := fmt.Sprintf(`{"source":%q,"source_id":%q,"revision":%q,"artifact_subfolder":%q}`, chosen.Provider, chosen.RepoID, chosen.Revision, chosen.RegistrationSubfolder)
+			body := fmt.Sprintf(`{"source":%q,"source_id":%q,"revision":%q,"artifact_subfolder":%q}`, chosen.Provider, chosen.RepoID, chosen.Revision, chosen.Subfolder)
 			rec := rig.do(rig.session, http.MethodPost, "/api/v1/models/quick-register", body)
 			var model dto.Model
 			if rec.Code != http.StatusCreated || json.Unmarshal(rec.Body.Bytes(), &model) != nil || model.ID == 0 ||

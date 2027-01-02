@@ -130,11 +130,11 @@ func (c *Controller) releaseTerminalModelSync(key string) {
 		c.syncs.mu.Unlock()
 		return
 	}
-	if run.localRank && mf.State == proto.MFFailed && mf.TransferSourceNodeID != 0 {
+	if run.policy.peerOnly && mf.State == proto.MFFailed && mf.TransferSourceNodeID != 0 {
 		// While the run still blocks admission, cool the pair just as a
 		// source-side failure would. Canceling the RPC skips that path.
 		c.syncs.mu.Unlock()
-		c.peerCool.coolModel(mf.TransferSourceNodeID, mf.NodeID, c.now(), run.localRank, mf.TransferErrorCode)
+		c.peerCool.coolFor(mf.TransferSourceNodeID, mf.NodeID, c.now(), run.policy.retryDelay(mf.TransferErrorCode))
 		c.clearModelSync(key, run)
 		return
 	}

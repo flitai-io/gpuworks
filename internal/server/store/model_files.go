@@ -163,7 +163,7 @@ func (s *Store) ModelFilesForNode(nodeID uint) ([]ModelFile, error) {
 // ModelFilesInStorage lists a storage's rows.
 func (s *Store) ModelFilesInStorage(storageID uint) ([]ModelFile, error) {
 	var mfs []ModelFile
-	err := s.db.Where("storage_id = ? AND id NOT IN (SELECT rank_file_id FROM local_rank_links)", storageID).Order("id asc").Find(&mfs).Error
+	err := s.db.Where("storage_id = ?", storageID).Where("NOT " + borrowedRankFile).Order("id asc").Find(&mfs).Error
 	return mfs, err
 }
 

@@ -66,17 +66,14 @@ func (a *apiHandlers) evictModelNode(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	// Both removal and retired-node recovery require an explicitly named
 	// storage and a peer copy. Neither may act on a borrowed source.
-	var rankRoot uint
-	if model.Source == "local" && model.ArtifactSubfolder != "" {
-		rankRoot, err = a.d.Store.LocalRankRootID(model.ID)
-		if err != nil {
-			writeStoreErr(w, r, err)
-			return
-		}
-		if rankRoot != 0 && (mf == nil || mf.Acquisition != proto.ModelAcquirePeer || storageID == 0) {
-			writeErr(w, http.StatusNotFound, store.ErrNotFound)
-			return
-		}
+	rankRoot, err := a.d.Store.LocalRankRoot(model)
+	if err != nil {
+		writeStoreErr(w, r, err)
+		return
+	}
+	if rankRoot != 0 && (mf == nil || mf.Acquisition != proto.ModelAcquirePeer || storageID == 0) {
+		writeErr(w, http.StatusNotFound, store.ErrNotFound)
+		return
 	}
 	// Recovery confirms the committed removal with its own cache_* evidence.
 	if q.Has("retired_node") || hasCacheDisposition(q) {

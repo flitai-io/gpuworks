@@ -189,7 +189,7 @@ func (s *Store) LocalModelDirectoryActions(storageID, nodeID uint, dirs []string
 		Path    string
 		Derived bool
 	}
-	if err := db.Model(&ModelFile{}).Select("id, path, EXISTS (SELECT 1 FROM local_rank_links WHERE rank_model_id = model_files.model_id) AS derived").
+	if err := db.Model(&ModelFile{}).Select("id, path, "+fileOfLocalRank+" AS derived").
 		Where("storage_id = ? AND node_id = ? AND path IN ?", storageID, nodeID, paths).Order("id asc").Scan(&rows).Error; err != nil {
 		return nil, err
 	}

@@ -116,7 +116,7 @@ func testLocalRankDirectory(t *testing.T, n int) {
 		t.Helper()
 		var choices dto.TemplateWeightModels
 		readRankResource(t, api, fmt.Sprintf("inference-templates/weight-models?template_id=%d&spec_source=upstream&spec_name=local-ranked", template.ID), http.StatusOK, &choices)
-		if len(choices.Models) != 1 || choices.Models[0].ID != model.ID || len(choices.Sources) != 1 || choices.Sources[0].ReuseModelID != 0 || choices.Sources[0].RegistrationSubfolder != "rank0" {
+		if len(choices.Models) != 1 || choices.Models[0].ID != model.ID || len(choices.Sources) != 1 || choices.Sources[0].ReuseModelID != 0 {
 			t.Fatalf("choices: %+v", choices)
 		}
 		for _, suffix := range []string{"", "?page=1&page_size=10"} {

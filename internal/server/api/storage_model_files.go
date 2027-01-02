@@ -70,13 +70,11 @@ func (a *apiHandlers) storageModelFiles(w http.ResponseWriter, r *http.Request) 
 				writeStoreErr(w, r, err)
 				return
 			}
-			if model != nil && model.Source == "local" && model.ArtifactSubfolder != "" {
-				root, err := a.d.Store.LocalRankRootID(model.ID)
-				if err != nil {
+			if model != nil {
+				if registrations[model.ID], err = a.d.Store.LocalRankRoot(model); err != nil {
 					writeStoreErr(w, r, err)
 					return
 				}
-				registrations[model.ID] = root
 			}
 			models[mf.ModelID] = model
 		}

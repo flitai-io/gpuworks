@@ -19,7 +19,7 @@ type StorageModelReferences struct {
 // borrowed directories nor individual peer shards are complete registrations.
 func storageModelIDs(db *gorm.DB, storageID uint) *gorm.DB {
 	return db.Model(&ModelFile{}).
-		Where("storage_id = ? AND model_id NOT IN (SELECT rank_model_id FROM local_rank_links)", storageID).
+		Where("storage_id = ?", storageID).Where("NOT " + fileOfLocalRank).
 		Distinct("model_id")
 }
 
@@ -85,7 +85,7 @@ func storageDirectUsers(db *gorm.DB, storageID uint) (StorageUserIDs, error) {
 		Joins("JOIN model_files ON model_files.id = instance_model_files.model_file_id").
 		Where("model_files.storage_id = ?", storageID).
 		Select("instances.deployment_id, instances.uuid")
-	linked := localRankStorageUsers(db, storageID).Select("deployments.id AS deployment_id, '' AS uuid")
+	linked := localRankUsers(db).Where("source.storage_id = ?", storageID).Select("deployments.id AS deployment_id, '' AS uuid")
 	if err := acrossTenants(db).db.Raw("? UNION ? ORDER BY deployment_id, uuid", mounted, linked).Scan(&readers).Error; err != nil {
 		return users, err
 	}
@@ -104,17 +104,8 @@ func storageDirectUsers(db *gorm.DB, storageID uint) (StorageUserIDs, error) {
 
 func deploymentsUsingStorage(db *gorm.DB, storageID uint, readers []uint) ([]uint, error) {
 	var linked []uint
-	if err := localRankStorageUsers(db, storageID).Distinct("deployments.id").Pluck("deployments.id", &linked).Error; err != nil {
+	if err := localRankUsers(db).Where("source.storage_id = ?", storageID).Distinct("deployments.id").Pluck("deployments.id", &linked).Error; err != nil {
 		return nil, err
 	}
 	return includeStoragePins(db, storageID, append(linked, readers...))
-}
-
-// Sources of ranks running elsewhere can be in use even with no live
-// instance on this storage.
-func localRankStorageUsers(db *gorm.DB, storageID uint) *gorm.DB {
-	return acrossTenants(db).db.Model(&Deployment{}).
-		Joins("JOIN local_rank_links l ON l.rank_model_id = deployments.model_id").
-		Joins("JOIN model_files f ON f.id = l.source_file_id").
-		Where("f.storage_id = ?", storageID)
 }

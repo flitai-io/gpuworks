@@ -113,11 +113,21 @@ type RankWeight struct {
 	LocalBytes  int64 `json:"local_bytes,omitempty"`
 }
 
+// Local reports whether the rank reads a subdirectory of a directory the
+// user registered, rather than an artifact of a public repository.
+func (w RankWeight) Local() bool { return w.LocalRootID != 0 }
+
+// PendingLocal reports whether the rank's artifact is not registered yet: an
+// evaluation plans it under its root's id, which answers where its files
+// are. Only a create gives it an id of its own, so no stored snapshot holds a
+// pending rank.
+func (w RankWeight) PendingLocal() bool { return w.Local() && w.StoreModelID == w.LocalRootID }
+
 // UserModelID projects an execution artifact back to the user's local
 // registration. Existing snapshots and public ranks keep their own model.
 func (s CatalogSelection) UserModelID(executionID uint) uint {
 	for _, w := range s.RankWeights {
-		if w.Rank == 0 && w.StoreModelID == executionID && w.LocalRootID != 0 {
+		if w.Rank == 0 && w.StoreModelID == executionID && w.Local() {
 			return w.LocalRootID
 		}
 	}
@@ -128,7 +138,7 @@ func (s CatalogSelection) UserModelID(executionID uint) uint {
 // template sees the same model root as for a downloaded artifact.
 func (s CatalogSelection) LocalRankDirectory(rank int) string {
 	for _, weight := range s.RankWeights {
-		if weight.Rank == rank && weight.LocalRootID != 0 {
+		if weight.Rank == rank && weight.Local() {
 			return weight.Subfolder
 		}
 	}

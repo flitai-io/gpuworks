@@ -42,7 +42,7 @@ func explainDiskRefusal(st storageAdmissionReader, in Input, req scheduler.Reque
 			// An aggregate that also budgets unidentified components cannot be
 			// attributed to this model's directory or registration action.
 			if modelDiskNeed(st, model, in.Node, src.Location.Storage.ID, primaryBytes) == req.DiskNeedBytes {
-				pending := model.ID == in.localRootID
+				pending := in.weight.PendingLocal()
 				if target := acquisitionTarget(st, in, src, snap.DiskAvailBytes); target != "" || pending {
 					params["storage"], params["storage_id"], params["storage_type"] = src.Location.Storage.Name, src.Location.Storage.ID, src.Location.Storage.Type
 					if !pending {
@@ -64,7 +64,7 @@ func explainDiskRefusal(st storageAdmissionReader, in Input, req scheduler.Reque
 
 func acquisitionTarget(st storageAdmissionReader, in Input, src store.ModelSource, available int64) string {
 	node, model := in.Node, in.storageModel()
-	if model.ID == in.localRootID {
+	if in.weight.PendingLocal() {
 		return "" // A pending local artifact has no generation-specific directory yet.
 	}
 	eff, applies, err := st.EffectiveStorageForNode(&src.Location.Storage, node)
@@ -91,7 +91,7 @@ func acquisitionTarget(st storageAdmissionReader, in Input, src store.ModelSourc
 		return ""
 	}
 	rel := store.ModelArtifactPath(model)
-	if in.localRootID != 0 {
+	if in.weight.Local() {
 		rel = store.LocalRankCopyPath(rel, model.ID)
 	}
 	if file := src.Location.File; file != nil && strings.TrimSpace(file.Path) != "" {

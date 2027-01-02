@@ -298,27 +298,13 @@ func (s *Store) deleteModelsInTx(tx *gorm.DB, ids []uint, withIdleDeployments bo
 	if len(ids) == 0 {
 		return out, gone, nil
 	}
-	// Read ownership with the public names. An ordinary batch needs no
-	// additional statements, regardless of the number of models.
-	var models []struct {
-		ID             uint
-		Name, SourceID string
-		RankModelID    uint
-	}
-	if err := visibleModels(tx).Model(&Model{}).
-		Select("DISTINCT models.id, models.name, models.source_id, ranks.rank_model_id").
-		Joins("LEFT JOIN model_files AS source ON source.model_id = models.id").
-		Joins("LEFT JOIN local_rank_links AS ranks ON ranks.source_file_id = source.id").
-		Where("models.id IN ?", ids).Scan(&models).Error; err != nil {
+	models, owners, err := visibleModelsWithRanks(tx, ids)
+	if err != nil {
 		return nil, nil, err
 	}
 	names := make(map[uint]string, len(models))
-	owners := make(map[uint]uint)
 	for _, m := range models {
 		names[m.ID] = cmp.Or(m.Name, m.SourceID, fmt.Sprintf("#%d", m.ID))
-		if m.RankModelID != 0 {
-			owners[m.RankModelID] = m.ID
-		}
 	}
 	refs, err := modelReferences(tx, ids, owners)
 	if err != nil {

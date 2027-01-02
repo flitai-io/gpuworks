@@ -12,9 +12,9 @@ type modelSyncRun struct {
 	cancel     context.CancelFunc
 	// automatic marks a copy whose source the controller chose itself.
 	automatic bool
-	// A derived local rank only has peers. A receiver can end its copy
-	// before the source RPC returns, so either path must cool the pair.
-	localRank bool
+	// policy is the copy's. A receiver can end a peer-only copy before the
+	// source RPC returns, so either path must cool the pair.
+	policy copyPolicy
 	// canceled is set by an operator's cancel before it cancels the copy: the
 	// copy's own error is then that cancel, not a failure to fall back from,
 	// and cancelModelSync records the outcome.

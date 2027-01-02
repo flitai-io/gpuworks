@@ -223,36 +223,6 @@ func (s *Store) nodeRefusals(tx *gorm.DB, ids []uint, opt nodeDeleteOptions) (ma
 	return refusals, byNode, nil
 }
 
-// Deleting a source node also retires its derived copies. Attribute a
-// refusal to that node so an unrelated node can still be deleted.
-func (s *Store) rankSourceNodeRefusals(tx *gorm.DB, nodes []uint) (map[uint]error, error) {
-	var sources []struct{ NodeID, RankModelID uint }
-	// Only a linked source retires its whole registration. Include ranks
-	// borrowed from other copies of that same registration as well.
-	removed := nodeRowsOf(tx, nodes).Model(&ModelFile{}).Select("node_id, model_id").
-		Where("EXISTS (SELECT 1 FROM local_rank_links WHERE source_file_id = model_files.id)")
-	if err := localRankLinks(tx).Select("DISTINCT removed.node_id, rank_model_id").
-		Joins("JOIN (?) AS removed ON removed.model_id = source.model_id", removed).
-		Scan(&sources).Error; err != nil {
-		return nil, err
-	}
-	ids := make([]uint, len(sources))
-	for i, source := range sources {
-		ids[i] = source.RankModelID
-	}
-	busy, err := s.rankRemovalRefusals(tx, sortedUnique(ids))
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[uint]error)
-	for _, source := range sources {
-		if reason := busy[source.RankModelID]; reason != nil && out[source.NodeID] != ErrCacheDeletionPending {
-			out[source.NodeID] = reason
-		}
-	}
-	return out, nil
-}
-
 // nodeKeyedRows are the platform rows that hang off a node by node_id and
 // go with it: its storage selection, reports and pending operations (so no
 // orphan can trigger later cache work), model

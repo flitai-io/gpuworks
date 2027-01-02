@@ -5,86 +5,8 @@ import (
 	"fmt"
 	"testing"
 
-	"gorm.io/gorm"
-
 	"gpuworks.ai/gpuworks/internal/proto"
 )
-
-// The first schema 358 stored the source's model ID twice. Simulate an
-// installation which has already applied that version and has live links.
-func TestLocalRankSourceMigrationPreservesBindings(t *testing.T) {
-	f, root, source := rankSourceFixture(t)
-	st := f.st
-	dep, err := createRankDeployment(st, "bound", rankTemplateSpec(root, *source))
-	if err != nil {
-		t.Fatal(err)
-	}
-	db := st.DB()
-	col := func(want bool) {
-		t.Helper()
-		has, err := tableHasColumn(db, "local_rank_links", "root_model_id")
-		if err != nil || has != want {
-			t.Fatalf("stored root column=%t, want %t: %v", has, want, err)
-		}
-	}
-	col(false)
-	v := migrationByName(t, "local_rank_link_source_ownership")
-	if err := db.Exec("DELETE FROM schema_migrations WHERE version = ?", v.Version).Error; err != nil {
-		t.Fatal(err)
-	}
-	for _, sql := range []string{
-		"ALTER TABLE local_rank_links ADD COLUMN root_model_id integer NOT NULL DEFAULT 0",
-		"UPDATE local_rank_links SET root_model_id = (SELECT model_id FROM model_files WHERE id = source_file_id)",
-		"CREATE INDEX idx_local_rank_links_root_model_id ON local_rank_links(root_model_id)",
-	} {
-		if err := db.Exec(sql).Error; err != nil {
-			t.Fatal(err)
-		}
-	}
-	marker := func(want int64) {
-		t.Helper()
-		var n int64
-		if err := db.Model(&SchemaMigration{}).Where("version = ? AND name = ?", v.Version, v.Name).Count(&n).Error; err != nil || n != want {
-			t.Fatalf("migration markers=%d, want %d: %v", n, want, err)
-		}
-	}
-	failure := errors.New("stop after dropping the column")
-	err = applyMigration(db, migration{Version: v.Version, Name: v.Name, Apply: func(tx *gorm.DB) error {
-		if err := v.Apply(tx); err != nil {
-			return err
-		}
-		return failure
-	}})
-	if !errors.Is(err, failure) || !db.Migrator().HasIndex(&LocalRankLink{}, "idx_local_rank_links_root_model_id") {
-		t.Fatalf("rollback: %v", err)
-	}
-	col(true)
-	marker(0)
-	for range 2 {
-		if err := migrateDB(db, []migration{v}); err != nil {
-			t.Fatal(err)
-		}
-		col(false)
-		marker(1)
-	}
-	if !db.Migrator().HasIndex(&LocalRankLink{}, "idx_local_rank_source") || !db.Migrator().HasIndex(&LocalRankLink{}, "RankModelID") {
-		t.Fatal("lost file or model lookup index")
-	}
-	if id, err := st.LocalRankRootID(dep.ModelID); err != nil || id != root.ID {
-		t.Fatalf("migrated owner=%d: %v", id, err)
-	}
-	requireLocalRankCount(t, st, root, 2)
-	if err := st.DeleteModelFileRow(source.ID); !errors.Is(err, ErrStateChanged) {
-		t.Fatalf("removed active source: %v", err)
-	}
-	if err := st.DeleteDeployment(dep.ID); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.DeleteModelFileRow(source.ID); err != nil {
-		t.Fatal(err)
-	}
-	requireLocalRankCount(t, st, root, 0)
-}
 
 func TestLocalRegistrationPathsKeepTheSameShardProtections(t *testing.T) {
 	for _, audited := range []bool{false, true} {

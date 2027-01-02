@@ -133,7 +133,7 @@ export interface TemplateWeightModels {
   /** Every model serving at least one source, newest first, each once. */
   models: ModelListItem[];
   /** The spec's sources in order; reuse_model_id is the model a choice of that source reuses. */
-  sources: Array<WeightSource & { reuse_model_id?: number; registration_subfolder?: string }>;
+  sources: Array<WeightSource & { reuse_model_id?: number }>;
 }
 
 /** GET /inference-templates/weight-source-probe: the server's answer on registering and deploying from one declared source. */

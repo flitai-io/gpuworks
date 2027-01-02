@@ -37,24 +37,6 @@ func (c *Controller) trySyncModelFromPeer(ctx context.Context, dstNode *store.No
 	return handled
 }
 
-// An agent may have replaced the requested relative path with its absolute
-// location. A derived local rank must resume in this generation's cache and
-// has no public download source. A separately registered subfolder keeps the
-// ordinary peer path contract.
-func peerModelTarget(st *store.Store, model *store.Model, existing string) (path string, localRank bool, err error) {
-	defaultPath := relModelPath(model)
-	if model.Source == "local" && model.ArtifactSubfolder != "" {
-		rootID, err := st.LocalRankRootID(model.ID)
-		if err != nil {
-			return "", false, err
-		}
-		if rootID != 0 {
-			return store.LocalRankCopyPath(defaultPath, model.ID), true, nil
-		}
-	}
-	return peerSyncTargetPath(existing, defaultPath), false, nil
-}
-
 // syncModelWithin is trySyncModelFromPeer for a deployment limited to some
 // storages (store.SourceRules.Pinned): a shared storage outside them is not
 // copied from. Nil or empty allows every storage. The error is a download
@@ -82,16 +64,16 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 	if (dstMF.State == proto.MFSyncing || retry) && c.syncs.current(key) != nil {
 		return true, nil
 	}
-	targetPath, localRank, err := peerModelTarget(c.store, model, dstMF.Path)
+	policy, err := modelCopyPolicy(c.store, model, dstMF.Path)
 	if err != nil {
 		return true, err
 	}
-	if localRank && dstMF.Acquisition == proto.ModelAcquireRegistered {
+	if policy.peerOnly && dstMF.Acquisition == proto.ModelAcquireRegistered {
 		return true, nil // A missing source directory cannot become a cache.
 	}
 	sourceID := dstMF.TransferSourceNodeID
 	if retry {
-		if !localRank || !retryLocalRankCopy(dstMF) {
+		if !policy.retries(dstMF) {
 			return true, nil
 		}
 		// The recorded node served the previous automatic copy. Re-select
@@ -99,11 +81,11 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 		// intact until the store can conditionally claim a new attempt.
 		sourceID = 0
 	}
-	// A mounted shared storage can serve a same-node copy. Derived ranks
-	// live on local storages and have only the peer path.
-	if sourceID == 0 && !localRank {
+	// A mounted shared storage can serve a same-node copy, unless only a
+	// peer can have the files.
+	if sourceID == 0 && !policy.peerOnly {
 		if storageID, ok := c.mountedSharedSource(model.ID, dstNode, pinned); ok {
-			mf, err := c.store.PrepareModelCopy(refOf(dstMF), targetPath)
+			mf, err := c.store.PrepareModelCopy(refOf(dstMF), policy.path)
 			if err == nil {
 				if err := c.store.SetModelCopySource(mf.ID, storageID, dstNode.ID); err == nil {
 					mf, _ = c.store.ModelFileByID(mf.ID)
@@ -121,7 +103,7 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 	// can serve the copy. A takeover keeps the recorded source and rate.
 	automatic := sourceID == 0
 	if automatic {
-		sources = c.syncGroupSources(dstNode, sources, localRank)
+		sources = c.syncGroupSources(dstNode, sources, policy.peerOnly)
 	}
 	for _, src := range sources {
 		// Skip a holder that shares no storage-sync network with the target.
@@ -141,7 +123,7 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 			transferID = auth.NewUUID()
 		}
 		copyCtx, cancel := context.WithCancel(ctx)
-		run := &modelSyncRun{transferID: transferID, cancel: cancel, automatic: automatic || localRank, localRank: localRank}
+		run := &modelSyncRun{transferID: transferID, cancel: cancel, automatic: automatic || policy.peerOnly, policy: policy}
 		c.syncs.put(key, run)
 		var beginErr error
 		switch {
@@ -177,7 +159,7 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 		// (a resumed or restarted copy), which the receiver refuses: every
 		// branch asks for the relative path.
 		target := *dstMF
-		target.Path = targetPath
+		target.Path = policy.path
 		c.log.Info("starting peer model sync", "model", model.ID, "src", src.node.UUID, "dst", dstNode.UUID, "transfer", transferID)
 		go c.runModelSync(copyCtx, key, run, src, dstNode, &target, path)
 		return true, nil
@@ -186,7 +168,7 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 		_ = c.store.SetModelSyncDownloadRequiredCode(refOf(dstMF), dstMF.TransferID, "selected source node is offline, no longer has a complete model, or shares no storage-sync network with this node", messages.ErrorPeerSourceUnavailable)
 		return true, nil
 	}
-	if localRank {
+	if policy.peerOnly {
 		if retry {
 			return true, nil // Still absent. Do not trigger a new pass by rewriting the same verdict.
 		}
@@ -198,14 +180,14 @@ func (c *Controller) syncModelWithin(ctx context.Context, dstNode *store.Node, m
 // syncGroupSources keeps the holders the target may copy from automatically:
 // nodes it shares a sync group with, whose pair has not failed recently, in
 // the order given, each with the groups' rate cap.
-func (c *Controller) syncGroupSources(target *store.Node, sources []peerSource, localRank bool) []peerSource {
+func (c *Controller) syncGroupSources(target *store.Node, sources []peerSource, peerOnly bool) []peerSource {
 	if len(sources) == 0 {
 		return nil
 	}
 	now := c.now()
 	nodes := make([]store.Node, 0, len(sources))
 	for _, src := range sources {
-		if c.peerCool.coolingFor(src.node.ID, target.ID, now, localRank) {
+		if c.peerCool.coolingFor(src.node.ID, target.ID, now, peerOnly) {
 			continue
 		}
 		nodes = append(nodes, *src.node)
@@ -430,10 +412,11 @@ func (c *Controller) probeModelSync(ctx context.Context, st *store.Store, nets N
 	// The path the receiver is asked for is the one a real sync would use: a
 	// row left by an earlier registration can hold an absolute path, which the
 	// receiver refuses.
-	dst.Path, _, err = peerModelTarget(st, model, dst.Path)
+	policy, err := modelCopyPolicy(st, model, dst.Path)
 	if err != nil {
 		return err
 	}
+	dst.Path = policy.path
 	path, err := c.storagePathOn(nets, source, target)
 	if err != nil {
 		return err
@@ -480,9 +463,9 @@ func (c *Controller) runModelSync(ctx context.Context, key string, run *modelSyn
 		message := boundedModelSyncError(err)
 		c.log.Warn("peer model sync failed", modelSyncDiagnosticAttrs(key, run, src, dstNode, path, err)...)
 		if run.automatic {
-			c.peerCool.coolModel(src.node.ID, dstNode.ID, c.now(), run.localRank, messages.PeerTransferFailureCode(err))
+			c.peerCool.coolFor(src.node.ID, dstNode.ID, c.now(), run.policy.retryDelay(messages.PeerTransferFailureCode(err)))
 		}
-		if run.automatic && !run.localRank && c.automaticSyncFallback(dstNode, dstMF, run.transferID) {
+		if run.automatic && !run.policy.peerOnly && c.automaticSyncFallback(dstNode, dstMF, run.transferID) {
 			return
 		}
 		// The code is the copy's outcome when it carries one (a source whose

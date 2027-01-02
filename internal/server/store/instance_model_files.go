@@ -85,9 +85,7 @@ func (s *Store) DeploymentsReadingFiles(storageID uint) (map[uint][]uint, error)
 		ModelFileID  uint
 		DeploymentID uint
 	}
-	if err := liveReads(s.reader()).Where("model_files.storage_id = ?", storageID).
-		Joins("LEFT JOIN local_rank_links ON local_rank_links.rank_file_id = model_files.id").
-		Select("DISTINCT COALESCE(local_rank_links.source_file_id, model_files.id) AS model_file_id, instances.deployment_id").
+	if err := shownAsSource(liveReads(s.reader())).Where("model_files.storage_id = ?", storageID).
 		Order("instances.deployment_id asc").Scan(&rows).Error; err != nil {
 		return nil, err
 	}

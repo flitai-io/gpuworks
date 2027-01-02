@@ -313,7 +313,7 @@ func TestLocalRankIncompleteBindingsRollBack(t *testing.T) {
 func TestLocalRankRevisionAndSizeStayBoundToSource(t *testing.T) {
 	f, root, source := rankSourceFixture(t)
 	spec := rankTemplateSpec(root, *source)
-	spec.LocalRanks.ObservedRevision = "ABCDEF0123456789ABCDEF0123456789ABCDEF01"
+	spec.LocalRanks.ObservedRevision = "abcdef0123456789abcdef0123456789abcdef01"
 	if _, err := createRankDeployment(f.st, "first", spec); err != nil {
 		t.Fatal(err)
 	}

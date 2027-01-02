@@ -201,17 +201,16 @@ func TestTemplateWeightModelsOffersOnlyRankZeroAtTheStatedRevision(t *testing.T)
 		var resp struct {
 			Models  []struct{ ID uint } `json:"models"`
 			Sources []struct {
-				ReuseModelID          uint   `json:"reuse_model_id"`
-				Subfolder             string `json:"subfolder"`
-				RegistrationSubfolder string `json:"registration_subfolder"`
+				ReuseModelID uint   `json:"reuse_model_id"`
+				Subfolder    string `json:"subfolder"`
 			} `json:"sources"`
 		}
 		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &resp) != nil || len(resp.Sources) != 1 {
 			t.Fatalf("status=%d body=%s", rec.Code, rec.Body.String())
 		}
 		src := resp.Sources[0]
-		if src.Subfolder != "rank${GPUWORKS_NODE_RANK}" || src.RegistrationSubfolder != "rank0" {
-			t.Fatalf("source identity and registration must remain distinct: %+v", src)
+		if src.Subfolder != "rank${GPUWORKS_NODE_RANK}" {
+			t.Fatalf("the source is not listed as declared: %+v", src)
 		}
 		for _, model := range resp.Models {
 			models = append(models, model.ID)

@@ -265,16 +265,6 @@ func (r *ModelRegistrar) FillFacts(ctx context.Context, modelID uint) (step stri
 	return "", nil
 }
 
-// SourceRevision is the revision to ask source for. ModelScope uses master as
-// its default branch; accepting Hugging Face's main silently produces an
-// empty file listing and a zero-byte download.
-func SourceRevision(source, revision string) string {
-	if source == "modelscope" && strings.EqualFold(revision, "main") {
-		return "master"
-	}
-	return revision
-}
-
 // modelNameRefusal refuses a model name that cannot be stored; nil takes it.
 func modelNameRefusal(name string) error {
 	return invalid(TextFieldError("name", name, MaxNameRunes))

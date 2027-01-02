@@ -7,6 +7,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/pkg/modelrepo"
 )
 
 func (s *Service) resolveTemplateWeightModelForNode(source weightSource, original *store.InferenceModel, engine, quantization string, weightBytes int64, nodeID uint, pinned []uint, explicitProvider ...bool) (*store.Model, error) {
@@ -102,7 +103,7 @@ func selectExplicitTemplateArtifact(providerCandidates []store.Model, revision s
 			continue
 		}
 		itemRevision := strings.TrimSpace(item.Revision)
-		if sameRevision(SourceRevision(item.Source, itemRevision), SourceRevision(item.Source, revision)) {
+		if modelrepo.SameRevision(SourceRevision(item.Source, itemRevision), SourceRevision(item.Source, revision)) {
 			return item
 		}
 		// Unknown revisions may be imported copies of the pinned weights;

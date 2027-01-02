@@ -122,7 +122,7 @@ func (s *Service) evaluateWeightFacts(model *store.Model, selection templateSele
 	var err error
 	weightFacts.Present, weightFacts.Targets, err = s.storageFacts(model, profileNode)
 	// A provisional rank borrows the root's locations, not its total size.
-	if selection.localRanks != nil && model.ID == selection.localRanks.root.ID {
+	if selection.localRanks.isPending(model) {
 		for i := range weightFacts.Present {
 			weightFacts.Present[i].SizeBytes = model.WeightBytes
 		}

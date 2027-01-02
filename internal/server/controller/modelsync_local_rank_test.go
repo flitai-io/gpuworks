@@ -375,20 +375,20 @@ func TestLocalRankCooldownIsolatesSessionInterruptions(t *testing.T) {
 	for _, code := range []string{messages.ErrorPeerSourceDisconnected, messages.ErrorPeerTransferInterrupted,
 		messages.ErrorNodeOffline, proto.ErrorPeerReceiveInterrupted} {
 		var p pairCooldown
-		p.coolModel(1, 2, now, true, code)
+		p.coolFor(1, 2, now, copyPolicy{peerOnly: true}.retryDelay(code))
 		if !p.coolingFor(1, 2, now.Add(59*time.Second), true) ||
 			p.coolingFor(1, 2, now.Add(time.Minute), true) || !p.cooling(1, 2, now.Add(time.Minute)) {
 			t.Fatalf("wrong cooldowns for %s", code)
 		}
-		p.coolModel(1, 2, now.Add(time.Minute), true, code)
+		p.coolFor(1, 2, now.Add(time.Minute), copyPolicy{peerOnly: true}.retryDelay(code))
 		if !p.coolingFor(1, 2, now.Add(90*time.Second), true) || p.coolingFor(1, 2, now.Add(2*time.Minute), true) {
 			t.Fatalf("repeated %s did not back off from the new failure", code)
 		}
 	}
 	var p pairCooldown
-	p.coolModel(1, 2, now, false, messages.ErrorPeerSourceDisconnected)
-	p.coolModel(3, 2, now, true, messages.ErrorPeerDirectConnectFailed)
-	p.coolModel(3, 2, now.Add(time.Second), true, proto.ErrorPeerReceiveInterrupted)
+	p.coolFor(1, 2, now, copyPolicy{peerOnly: false}.retryDelay(messages.ErrorPeerSourceDisconnected))
+	p.coolFor(3, 2, now, copyPolicy{peerOnly: true}.retryDelay(messages.ErrorPeerDirectConnectFailed))
+	p.coolFor(3, 2, now.Add(time.Second), copyPolicy{peerOnly: true}.retryDelay(proto.ErrorPeerReceiveInterrupted))
 	for _, id := range []uint{1, 3} {
 		if !p.coolingFor(id, 2, now.Add(3*time.Hour-time.Second), true) || p.coolingFor(id, 2, now.Add(3*time.Hour+2*time.Second), true) {
 			t.Fatalf("a non-shard or direct failure lost its three-hour cooldown for %d", id)

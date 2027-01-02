@@ -350,7 +350,7 @@ func TestLocalRankCannotSubstituteForChosenProviderOrUnboundedGroup(t *testing.T
 	explicit := sel
 	explicit.ExplicitProvider = true
 	_, err := s.resolveDeploymentModelFromTemplate(t.Context(), root.ID, &explicit, sel.Model.ID)
-	if !containsProductCode(err, messages.ErrorTemplateModelMismatch) {
+	if !containsProductCode(err, messages.ErrorRankWeightsModelNotRankZero) {
 		t.Fatalf("public provider silently replaced with a local one: %v", err)
 	}
 	oversized := sel
@@ -365,7 +365,7 @@ func TestLocalRankCannotSubstituteForChosenProviderOrUnboundedGroup(t *testing.T
 		s.target = &store.DeploymentTemplate{Model: *sel.Model, PrivateID: privateID}
 		s.target.Release.ID = 1
 		c := &createState{s: s, ctx: t.Context(), selection: sel, req: &dto.DeployRequest{ModelID: root.ID, TemplateID: sel.Model.ID}}
-		if err := c.resolveModel(); KindOf(err) != KindInvalid || !containsProductCode(err, messages.ErrorTemplateModelMismatch) {
+		if err := c.resolveModel(); KindOf(err) != KindInvalid || !containsProductCode(err, messages.ErrorRankWeightsModelNotRankZero) {
 			t.Fatalf("private id %d, refused with %v", privateID, err)
 		}
 		checkNoRankWrites(t, s.d.Store, 1)

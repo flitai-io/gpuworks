@@ -123,12 +123,6 @@ func (s *Store) replaceLocalRankSource(tx *gorm.DB, file *ModelFile, path string
 	return s.detachLocalRankSource(tx, file.ID)
 }
 
-// A transfer cannot replace the registered source or one of its read-only
-// subdirectories, even if an agent has reported the directory absent.
-func writableModelFiles(db *gorm.DB) *gorm.DB {
-	return db.Where("NOT EXISTS (SELECT 1 FROM local_rank_links WHERE rank_file_id = model_files.id OR source_file_id = model_files.id)")
-}
-
 // A reconnect reports MFPresent and the entire byte count for every
 // registered directory. A borrowed directory is already counted at its
 // root. Keep both rows' locations and sizes pinned to the same generation.
@@ -168,10 +162,9 @@ func localRankSourceUsers(db *gorm.DB, ids []uint, out map[uint][]uint) error {
 		SourceFileID uint
 		DeploymentID uint
 	}
-	err := acrossTenants(db).db.Model(&Deployment{}).
-		Select("local_rank_links.source_file_id, deployments.id AS deployment_id").
-		Joins("JOIN local_rank_links ON local_rank_links.rank_model_id = deployments.model_id").
-		Where("local_rank_links.source_file_id IN ?", ids).Scan(&rows).Error
+	err := localRankUsers(db).
+		Select("source.id AS source_file_id, deployments.id AS deployment_id").
+		Where("source.id IN ?", ids).Scan(&rows).Error
 	if err != nil {
 		return err
 	}
@@ -179,4 +172,43 @@ func localRankSourceUsers(db *gorm.DB, ids []uint, out map[uint][]uint) error {
 		out[r.SourceFileID] = append(out[r.SourceFileID], r.DeploymentID)
 	}
 	return nil
+}
+
+// Deleting a source node also retires its derived copies. Attribute a
+// refusal to that node so an unrelated node can still be deleted.
+func (s *Store) rankSourceNodeRefusals(tx *gorm.DB, nodes []uint) (map[uint]error, error) {
+	var sources []struct{ NodeID, RankModelID uint }
+	// Only a linked source retires its whole registration. Include ranks
+	// borrowed from other copies of that same registration as well.
+	removed := nodeRowsOf(tx, nodes).Model(&ModelFile{}).Select("node_id, model_id").
+		Where(localRankSource)
+	if err := localRankLinks(tx).Select("DISTINCT removed.node_id, rank_model_id").
+		Joins("JOIN (?) AS removed ON removed.model_id = source.model_id", removed).
+		Scan(&sources).Error; err != nil {
+		return nil, err
+	}
+	ids := make([]uint, len(sources))
+	for i, source := range sources {
+		ids[i] = source.RankModelID
+	}
+	busy, err := s.rankRemovalRefusals(tx, sortedUnique(ids))
+	if err != nil {
+		return nil, err
+	}
+	out := make(map[uint]error)
+	for _, source := range sources {
+		if reason := busy[source.RankModelID]; reason != nil && out[source.NodeID] != ErrCacheDeletionPending {
+			out[source.NodeID] = reason
+		}
+	}
+	return out, nil
+}
+
+// A target can report before its event cancels the source RPC. A derived
+// rank retries automatically, so that RPC must not undo an explicit refusal
+// or cancellation. Only an interruption or fallback yields to the source
+// (proto.PeerTargetReportYieldsToSource). Check at write time.
+func beforeLocalRankRefusal(q *gorm.DB) *gorm.DB {
+	return q.Where("((state <> ? OR transfer_error_code IN ?) AND transfer_error_code <> ?) OR NOT "+fileOfLocalRank,
+		proto.MFFailed, []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed}, messages.ErrorPeerTransferCanceled)
 }

@@ -49,7 +49,7 @@ func TestLocalRankUnspecifiedRevisionIgnoresPublicArtifact(t *testing.T) {
 	}
 	s.d.CallNode = func(context.Context, string, string, any) (json.RawMessage, error) {
 		in := localRankInspection()
-		in.RankRevision = strings.Repeat("b", 40)
+		in.RankRevision = strings.Repeat("B", 40) // the store gets the one spelling it compares
 		return json.Marshal(in)
 	}
 	c := &createState{s: s, ctx: t.Context(), selection: sel, model: model}

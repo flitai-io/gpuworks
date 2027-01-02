@@ -21,18 +21,6 @@ export type WeightModel = ModelCore & { presence?: ModelPresenceSummary };
 
 const LOOKUP_RETRY_MS = 15000;
 
-// Match the declaration exactly, including its original subfolder pattern.
-function declaredSource(answer: Pick<TemplateWeightModels, "sources">, source: WeightSource) {
-  const same = (a?: string, b?: string) => (a || "") === (b || "");
-  return answer.sources.find(
-    (item) =>
-      same(item.provider, source.provider) &&
-      same(item.repo_id, source.repo_id) &&
-      same(item.revision, source.revision) &&
-      same(item.subfolder, source.subfolder),
-  );
-}
-
 /**
  * The registered model the server says a choice of this declared source
  * reuses, if any. The source is found by its declared fields, which the
@@ -42,7 +30,14 @@ export function reusedModel(
   answer: { models: WeightModel[]; sources: TemplateWeightModels["sources"] },
   source: WeightSource,
 ): WeightModel | undefined {
-  const declared = declaredSource(answer, source);
+  const same = (a?: string, b?: string) => (a || "") === (b || "");
+  const declared = answer.sources.find(
+    (item) =>
+      same(item.provider, source.provider) &&
+      same(item.repo_id, source.repo_id) &&
+      same(item.revision, source.revision) &&
+      same(item.subfolder, source.subfolder),
+  );
   if (!declared?.reuse_model_id) return undefined;
   return answer.models.find((model) => model.id === declared.reuse_model_id);
 }
@@ -175,7 +170,7 @@ export default function useTemplateWeightSource({
     };
   }, [key, lookupRetry]);
 
-  const register = async (source: WeightSource, registrationKey: string, answer: Pick<TemplateWeightModels, "sources">) => {
+  const register = async (source: WeightSource, registrationKey: string) => {
     if (!mayRegister) return;
     const requestSelection = activeSelection.current;
     if (requestSelection.key !== registrationKey || !source.repo_id ||
@@ -188,7 +183,7 @@ export default function useTemplateWeightSource({
         source: source.provider,
         source_id: source.repo_id,
         revision: source.revision,
-        artifact_subfolder: declaredSource(answer, source)?.registration_subfolder ?? source.subfolder,
+        artifact_subfolder: source.subfolder,
         name: source.repo_id,
         weight_bytes: selection?.spec.weight_bytes,
         quantization: selection?.spec.quantization,
@@ -291,7 +286,7 @@ export default function useTemplateWeightSource({
         setUnregisteredKey(key);
         return;
       }
-      void register(linkedSource || sources[0], key, lookup);
+      void register(linkedSource || sources[0], key);
     }
   }, [engineProfile, lookup, selection, template, search, mayRegister]);
 
@@ -341,7 +336,7 @@ export default function useTemplateWeightSource({
       setChoice(undefined);
       return;
     }
-    void register(choice, confirmKey, answer);
+    void register(choice, confirmKey);
   };
 
   return {

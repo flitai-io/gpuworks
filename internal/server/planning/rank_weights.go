@@ -16,14 +16,13 @@ func (in Input) storageModel() *store.Model {
 }
 
 // rankWeightModel is the artifact rank reads under rank-scoped weights
-// (ADR 0076) and how many ranks the selection binds, or nil and zero for
-// weights the same on every rank. The row is the deployment's model with the
-// rank's identity: the ranks are one model. Local directories may differ
-// in size. The snapshot carries each directory's measured bytes and
-// the ID of the local root (zero for ordinary artifacts).
-func rankWeightModel(selection deploy.CatalogSelection, model *store.Model, rank int) (*store.Model, int, uint) {
-	if !selection.RankScoped() || model == nil {
-		return nil, 0, 0
+// (ADR 0076) with its binding, or nil and the zero binding for weights the
+// same on every rank. The row is the deployment's model with the rank's
+// identity: the ranks are one model. Local directories may differ in size, so
+// their bindings carry the measured bytes.
+func rankWeightModel(selection deploy.CatalogSelection, model *store.Model, rank int) (*store.Model, deploy.RankWeight) {
+	if model == nil {
+		return nil, deploy.RankWeight{}
 	}
 	for _, weight := range selection.RankWeights {
 		if weight.Rank != rank || weight.StoreModelID == 0 {
@@ -31,12 +30,12 @@ func rankWeightModel(selection deploy.CatalogSelection, model *store.Model, rank
 		}
 		artifact := *model
 		artifact.ID, artifact.ArtifactSubfolder = weight.StoreModelID, weight.Subfolder
-		if weight.LocalRootID != 0 && weight.LocalBytes > 0 {
+		if weight.Local() && weight.LocalBytes > 0 {
 			artifact.WeightBytes = weight.LocalBytes
 		}
-		return &artifact, len(selection.RankWeights), weight.LocalRootID
+		return &artifact, weight
 	}
-	return nil, len(selection.RankWeights), 0
+	return nil, deploy.RankWeight{}
 }
 
 // storageWeightBytes counts only the artifact the node would acquire.
@@ -55,7 +54,7 @@ func rankRuntimeWeightBytes(selection deploy.CatalogSelection) int64 {
 	}
 	var largest int64
 	for _, w := range selection.RankWeights {
-		if w.LocalRootID != 0 {
+		if w.Local() {
 			largest = max(largest, w.LocalBytes)
 		}
 	}

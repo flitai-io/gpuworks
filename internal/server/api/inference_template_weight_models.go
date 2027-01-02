@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
-	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -51,9 +50,6 @@ func (a *apiHandlers) listTemplateWeightModels(w http.ResponseWriter, r *http.Re
 	serving := map[uint]bool{}
 	for _, source := range sources {
 		match := dto.TemplateWeightMatch{Provider: source.Provider, RepoID: source.RepoID, Revision: source.Revision, Subfolder: source.Subfolder}
-		if primary := deploy.ExpandRankSubfolder(source.Subfolder, 0); primary != source.Subfolder {
-			match.RegistrationSubfolder = primary
-		}
 		// A local root can be explicitly selected, but cannot stand in for
 		// a public source or claim that an unchecked rank is already ready.
 		for i := range candidates {

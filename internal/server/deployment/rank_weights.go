@@ -54,11 +54,10 @@ func (sel *templateSelection) checkRequestedModel(requested *store.Model) error 
 		return checkRankZeroModel(sel.Weight, requested)
 	}
 	// The right repository at a subfolder no rank reads is refused for its
-	// subfolder: the repository id is not what differs. A local model's
-	// revision is not a commit, so it conflicts with none.
+	// subfolder: the repository id is not what differs.
 	for _, source := range sources {
 		if strings.EqualFold(strings.TrimSpace(requested.SourceID), strings.TrimSpace(source.RepoID)) &&
-			(strings.EqualFold(requested.Source, "local") || !revisionConflicts(source, requested)) {
+			!requestedRevisionConflicts(source, requested) {
 			if err := checkRankZeroModel(source, requested); err != nil {
 				return err
 			}
