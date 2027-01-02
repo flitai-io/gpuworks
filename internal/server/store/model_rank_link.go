@@ -184,6 +184,13 @@ func localRankUsers(db *gorm.DB) *gorm.DB {
 		Joins("JOIN model_files AS source ON source.id = local_rank_links.source_file_id")
 }
 
+// localRankNodeUsers is localRankUsers by the source's node (@ids), as SQL for
+// a UNION: a nested query would be a read of its own inside the statement.
+const localRankNodeUsers = `SELECT deployments.id, source.node_id FROM deployments
+JOIN local_rank_links ON local_rank_links.rank_model_id = deployments.model_id
+JOIN model_files AS source ON source.id = local_rank_links.source_file_id
+WHERE source.node_id IN @ids AND source.node_id > 0`
+
 // shownAsSource replaces a borrowed subdirectory's id with the source file
 // the user registered, in a query over model_files.
 func shownAsSource(q *gorm.DB) *gorm.DB {
