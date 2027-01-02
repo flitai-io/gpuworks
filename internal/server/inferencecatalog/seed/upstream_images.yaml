@@ -1,0 +1,149 @@
+# Approved non-gpuworks template images (ADR 0130). Every entry is a
+# publisher-owned or vendor model-first build with a pinned digest and an
+# explicit migration condition. Keep this list and the blocked legacy list in
+# sync with the catalog; the seed tests enforce exact model and spec identity.
+entries:
+- image: ghcr.io/atlas-inf/atlas-gb10:sha-9952656@sha256:339657e5eda715b54eea7ae8067ba2579b66b0cc48453da4124a97ae291440ea
+  publisher: engine
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/nvfp4-atlas-nvidia-gb10-dflash2
+  - qwen/qwen4-35b-a3b/nvfp4-atlas-nvidia-gb10
+  platforms:
+  - linux/arm64
+  migrate_when: unknown
+  note: Atlas (engine upstream) native GB10 image for Qwen4-35B-A3B NVFP4; measurement covers one NVIDIA DGX Spark (arm64), and no equivalent gpuworks runner exists. The upstream Atlas release does not state a vLLM version, so a migration threshold cannot be stated yet; no registry re-resolution was performed for this repair.
+- image: ghcr.io/atlas-inf/atlas-strix-hip:sha-9952656@sha256:e6663ac07d21066478ff8d43d1f6b178068927b634e1992b7191f5253d5d6940
+  publisher: engine
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/nvfp4-atlas-amd-ryzen-ai-max-dflash2
+  - qwen/qwen4-35b-a3b/nvfp4-atlas-amd-ryzen-ai-max
+  platforms:
+  - linux/amd64
+  migrate_when: unknown
+  note: Atlas (engine upstream) native HIP image for Qwen4-35B-A3B NVFP4 on AMD Ryzen AI Max (gfx1151, amd64); the matrix ROCm line stops at vLLM 0.30.0 and the upstream Atlas release does not state an equivalent vLLM version, so a migration threshold cannot be stated yet; no registry re-resolution was performed for this repair.
+- image: image.sourcefind.cn:5000/dcu/admin/base/pytorch@sha256:52f2f4f7d4cc3e420b379f9212e1983d52fd3fd31e7427edcf8a07bf62acc069
+  publisher: vendor
+  models:
+  - ath-maas/ovis2.5-2b
+  - ath-maas/ovis2.5-9b
+  - zai-org/glm-4.1v-9b-base
+  specs:
+  - ath-maas/ovis2.5-2b/bf16-callable-hygon-5b05949a
+  - ath-maas/ovis2.5-9b/bf16-callable-hygon-b39912db
+  - zai-org/glm-4.1v-9b-base/bf16-callable-hygon-ffbf0c54
+  platforms:
+  - linux/amd64
+  migrate_when: unknown
+  note: Hygon DCU PyTorch callable base used for Ovis2.5 and GLM-4.1V on K100/BW; the image does not label its framework version, so a migration threshold cannot be stated yet; no registry re-resolution was performed for this repair.
+- image: quay.io/ascend/vllm-ascend@sha256:28351d337b7f9367073344240fa4e28d99794d549d577eaf317689950064150a
+  publisher: engine
+  models:
+  - deepseek-ai/deepseek-v4.1-flash-1017
+  - zai-org/glm-5.3-flash
+  specs:
+  - deepseek-ai/deepseek-v4.1-flash-1017/w4a8-vllm-ascend-910b-tp8
+  - zai-org/glm-5.3-flash/w8a8-vllm-910b-graph-tp8
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  migrate_when: cann9.2-910b-vllm0.34.0
+  note: vLLM-Ascend 910B build (original upstream tag not recorded in the catalog) used by the day-0 DeepSeek-V4.1-Flash-1017 and GLM-5.3-Flash recipes; the matrix 0.34.0rc1 tier is manual-only for CANN 9.3/new-driver fleets, so migration waits for stable 0.34.0; no registry re-resolution was performed for this repair.
+- image: quay.io/ascend/vllm-ascend@sha256:2cbb274af050cb5be7db7318e1c461fe22ec0643c54f1ed32aa7266513a7d421
+  publisher: engine
+  models:
+  - qwen/qwen3.8-flash-next
+  specs:
+  - qwen/qwen3.8-flash-next/int8-vllm-ascend-a3-tp8
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  migrate_when: cann9.2-a3-vllm0.32.0
+  note: vLLM-Ascend qwen3.8-next-a3 build for Qwen3.8-Flash-Next on Atlas A3 (910C), pinned to an index digest whose upstream tag is not recorded in the catalog; the 0.30.0 runner cannot load Qwen3.8-Flash-Next and the matrix 0.32.0 prerelease is not a stable equivalent; no registry re-resolution was performed for this repair.
+- image: quay.io/ascend/vllm-ascend@sha256:4909659565f15e94ec70c3f8523d9f2ea3dd8a2a04c59b238fbe87f5eacdae36
+  publisher: engine
+  models:
+  - zai-org/glm-5.3-flash
+  specs:
+  - zai-org/glm-5.3-flash/w8a8-vllm-910c-stock-graph-16npu
+  - zai-org/glm-5.3-flash/w8a8-vllm-910c-stock-graph-8npu
+  - zai-org/glm-5.3-flash/w8a8-vllm-910c-dflash5-16npu
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  migrate_when: cann9.2-a3-vllm0.32.0
+  note: vLLM-Ascend A3 (910C) build (original upstream tag not recorded in the catalog) for GLM-5.3-Flash stock and DFlash5 graph profiles; no stable 0.32.0 A3 tier in the matrix yet; no registry re-resolution was performed for this repair.
+- image: quay.io/ascend/vllm-ascend@sha256:53a60329962f843fa4c8965c28e98c194a894e34ce5e473edf79e57cbb723188
+  publisher: engine
+  models:
+  - qwen/qwen3.8-flash-next
+  specs:
+  - qwen/qwen3.8-flash-next/int8-vllm-910b-tp4
+  - qwen/qwen3.8-flash-next/int8-vllm-910b-tp4-mtp
+  - qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4
+  - qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp4-mtp
+  - qwen/qwen3.8-flash-next/w4a8-vllm-910b-tp8-mtp
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  migrate_when: cann9.2-910b-vllm0.34.0
+  note: vLLM-Ascend v0.32.0rc1-openeuler build for Qwen3.8-Flash-Next on 910B; the matrix 0.34.0rc1 tier is manual-only for CANN 9.3/new-driver fleets, so migration waits for stable 0.34.0; no registry re-resolution was performed for this repair.
+- image: quay.io/ascend/vllm-ascend@sha256:bd18973e7c9131dc6ce75437fb41178314becddecdcb71f313190c12d325ddd1
+  publisher: engine
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp2
+  - qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp2-dflash2
+  - qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910b-tp2-dflash2-32g
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  migrate_when: cann9.2-910b-vllm0.34.0
+  note: vLLM-Ascend 0-day multi-architecture Qwen4-35B-A3B A2 (910B) image (original upstream tag not recorded in the catalog), measured on 910B2C and 910B4; the matrix 0.34.0rc1 tier is manual-only for CANN 9.3/new-driver fleets, so migration waits for stable 0.34.0; no registry re-resolution was performed for this repair.
+- image: egslingjun-registry.cn-wulanchabu.cr.aliyuncs.com/egslingjun-tmp/sglang:sail-qwen4-35b-a3b-ppu2.2.1@sha256:c152a364848383beb297702d9a47fb01849f5f20abaa407372ad9e3ce6d4d39b
+  publisher: vendor
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/fp8-sglang-ppu-m890p
+  platforms:
+  - linux/amd64
+  migrate_when: unknown
+  note: Vendor Qwen4 model-first SGLang PPU2.2.1 build for M890P; the official hggc13.0-sglang0.5.23-r1 runner lacks Qwen4 support and no equivalent official runner exists yet, so a migration threshold cannot be stated; no registry re-resolution was performed for this repair.
+- image: quay.io/ascend/vllm-ascend@sha256:e7c67329d7a7390dd472437020531a4ef289daa4f7374d11042364f80ab596b7
+  publisher: engine
+  models:
+  - moonshotai/kimi-k3.1-pro
+  specs:
+  - moonshotai/kimi-k3.1-pro/w4a8-vllm-ascend-a3-multinode-16npu
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  migrate_when: cann9.2-a3-vllm0.32.0
+  note: vLLM-Ascend kimi-k3.1-pro-a3 image for Kimi-K3.1-Pro on Atlas A3 (910C); the matrix has no stable 0.32.0 A3 tier; no registry re-resolution was performed for this repair.
+- image: quay.io/ascend/vllm-ascend@sha256:fd7cf649218cb648b44723623e84264495744a0e076cc737c76e16b25e8a4f82
+  publisher: engine
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910c-tp2
+  - qwen/qwen4-35b-a3b/w4a8-vllm-ascend-910c-tp2-nospec
+  platforms:
+  - linux/amd64
+  - linux/arm64
+  migrate_when: cann9.2-a3-vllm0.32.0
+  note: vLLM-Ascend multi-architecture qwen4-35b-a3b-a3 image for Qwen4-35B-A3B on Atlas A3 (910C); no stable 0.32.0 A3 tier exists; no registry re-resolution was performed for this repair.
+- image: vllm/vllm-openai@sha256:5db74326d369be645e368454e81e0fd46e5bc0b383996254838bd776ebcd88ae
+  publisher: engine
+  models:
+  - qwen/qwen4-35b-a3b
+  specs:
+  - qwen/qwen4-35b-a3b/fp8-vllm-h20-3e-tp1-1m-dflash2
+  platforms:
+  - linux/amd64
+  migrate_when: unknown
+  note: Upstream vLLM day-0 image for Qwen4-35B-A3B on H20-3e with DFlash2; it has no tag and was resolved from the upstream Qwen4 build, so no version can be stated and the matrix stops at cuda13.0-vllm0.34.0; no registry re-resolution was performed for this repair.
