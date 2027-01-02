@@ -71,6 +71,8 @@ export interface SecuritySettings {
   webterm_guard_modes?: string[];
   /** Verification method when command guard holds a risky command (defaults to auto). */
   webterm_guard_auth_mode?: "auto" | "password" | "totp" | "password_and_totp";
+  /** Values webterm_guard_auth_mode may take under the verification floor in server.yaml. */
+  webterm_guard_auth_modes?: string[];
   /** Requires accounts holding high-sensitivity permissions (nodes.terminal, nodes.access) to enable MFA. */
   require_mfa_for_privileged?: boolean;
 }

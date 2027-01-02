@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"slices"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -74,6 +75,10 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 	}
 	if req.HighRiskActionVerificationMode != nil && store.HighRiskVerificationLoosened(verificationMin, *req.HighRiskActionVerificationMode) {
 		writeSecuritySettingLocked(w, "high_risk_action_verification_mode", "high_risk_action_verification_min_mode", verificationMin)
+		return
+	}
+	if req.WebTermGuardAuthMode != nil && !slices.Contains(store.WebTermGuardAuthModesFrom(verificationMin), *req.WebTermGuardAuthMode) {
+		writeSecuritySettingLocked(w, "webterm_guard_auth_mode", "high_risk_action_verification_min_mode", verificationMin)
 		return
 	}
 	policy, err := a.d.Store.ReadSecurityPolicy()
@@ -250,6 +255,7 @@ func (a *apiHandlers) writeSecuritySettings(w http.ResponseWriter, policy store.
 		HighRiskActionVerificationModes: store.HighRiskVerificationModesFrom(verificationMin),
 		WebTermGuardModes:               store.WebTermGuardModesFrom(guardMin),
 		WebTermGuardAuthMode:            policy.EffectiveWebTermGuardAuthMode(),
+		WebTermGuardAuthModes:           store.WebTermGuardAuthModesFrom(verificationMin),
 		RequireMFAForPrivileged:         policy.RequireMFAForPrivileged,
 	})
 }

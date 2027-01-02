@@ -139,6 +139,7 @@ export default function SecurityCard() {
     allowed ? options.filter(({ value }) => allowed.includes(value)) : options;
   const openVerificationOptions = allowedOptions(verificationOptions, stored?.high_risk_action_verification_modes);
   const openGuardModeOptions = allowedOptions(guardModeOptions, stored?.webterm_guard_modes);
+  const openGuardAuthOptions = allowedOptions(guardAuthOptions, stored?.webterm_guard_auth_modes);
   return (
     <div id={SECURITY_ANCHOR} ref={cardRef}>
       <SettingsSection
@@ -198,12 +199,12 @@ export default function SecurityCard() {
                   id="security-webterm-guard-auth"
                   aria-label={t("security.webTermGuardAuth")}
                   value={guardAuthMode ?? "auto"}
-                  options={guardAuthOptions}
+                  options={openGuardAuthOptions}
                   disabled={!isAdmin || !loaded || guardMode !== "enforce"}
                   onChange={(value) => setGuardAuthMode(value as SecuritySettings["webterm_guard_auth_mode"])}
                 />
               </div>
-              <FieldDescription>{t("security.webTermGuardAuthHint")} <HelpTip content={t("security.webTermGuardAuthHelp")} /></FieldDescription>
+              <FieldDescription>{t("security.webTermGuardAuthHint")}{openGuardAuthOptions.length < guardAuthOptions.length && <> {t("security.floorByServerConfig", { key: "high_risk_action_verification_min_mode" })}</>} <HelpTip content={t("security.webTermGuardAuthHelp")} /></FieldDescription>
             </Field>
           </div>
         </div>
