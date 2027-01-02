@@ -180,7 +180,8 @@ type QuickModel struct {
 // form does not wait for it.
 //
 // It is KindInvalid for a name that cannot be stored, a missing source or
-// source id, and any source but the two public hubs.
+// source id, and any source but the two public hubs. A rank-scoped source
+// registers rank 0's concrete artifact, the deployment's own model.
 func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool, err error) {
 	if err := modelNameRefusal(req.Name); err != nil {
 		return nil, false, err
@@ -207,6 +208,11 @@ func (r *ModelRegistrar) Quick(req QuickModel) (model *store.Model, created bool
 			map[string]any{"field": "context_length", "detail": "context_length must be non-negative"}))
 	}
 	req.Revision = sourceRevision(req.Source, req.Revision)
+	// Quick registers the deployment's own artifact, which for a rank-scoped
+	// source is rank 0. Use the same lookup rule as deployment resolution so
+	// both agree on the concrete subfolder; the other ranks are resolved at
+	// create.
+	req.ArtifactSubfolder = lookupSource(weightSource{Subfolder: req.ArtifactSubfolder}).Subfolder
 	if req.Name == "" {
 		req.Name = req.SourceID
 	}
