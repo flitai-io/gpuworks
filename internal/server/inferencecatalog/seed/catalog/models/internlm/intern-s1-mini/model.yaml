@@ -74,13 +74,40 @@ specs:
         repo_id: Shanghai_AI_Laboratory/Intern-S1-mini-FP8
         revision: 33eaa291c14a0409daf757858798362841b6e334
   weight_bytes: 11461324648
+  components:
+  - name: target
+    role: primary
+    weights:
+      quantization: fp8
+      sources:
+      - huggingface:
+          repo_id: internlm/Intern-S1-mini-FP8
+          revision: 6809eb525d995d6ad8fbe46fecabe55398df61c9
+      - modelscope:
+          repo_id: Shanghai_AI_Laboratory/Intern-S1-mini-FP8
+          revision: 33eaa291c14a0409daf757858798362841b6e334
+    weight_bytes: 11461324648
+    mount_path: /model
+  - name: tokenizer
+    role: auxiliary
+    weights:
+      quantization: bf16
+      sources:
+      - huggingface:
+          repo_id: internlm/Intern-S1-mini
+          revision: 0f25c8f60f4190a18dd6620c94bdccedbebc208d
+      - modelscope:
+          repo_id: Shanghai_AI_Laboratory/Intern-S1-mini
+          revision: fc615e0cf3a7995214e60228805bd53aa14b0ec4
+    weight_bytes: 17083046250
+    mount_path: /models/tokenizer
   gpus:
     vendor: nvidia
     cc: '>=8.9'
   args:
   - --enable-metrics
   - --tokenizer-path
-  - internlm/Intern-S1-mini
+  - /models/tokenizer
   - --trust-remote-code
   api:
     health_endpoint: /health

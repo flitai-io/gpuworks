@@ -1,5 +1,9 @@
 # Intern S1 Mini
 
+## Offline FP8 deployment
+
+`fp8-sglang-nvidia-general` loads FP8 weights from `/model` and uses the Transformers 5 compatible tokenizer and multimodal processor from the BF16 repository at `/models/tokenizer`. GPUWorks can reuse an existing copy of the pinned BF16 revision. A fresh copy requires about 17 GB of additional disk space. Only the FP8 model weights are loaded for inference.
+
 ## GPUWorks benchmark results
 
 ### Ampere+ · BF16 (`bf16-sglang-nvidia-general`) · GeForce RTX 3090 × 1 (24.0 GiB per device)

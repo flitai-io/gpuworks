@@ -1,5 +1,9 @@
 # Intern S1 Mini
 
+## FP8 离线部署
+
+`fp8-sglang-nvidia-general` 从 `/model` 加载 FP8 权重，通过 `/models/tokenizer` 使用 BF16 仓库中兼容 Transformers 5 的分词器和多模态处理器。GPUWorks 会优先复用同版本的 BF16 文件。首次获取这份辅助仓库约需 17 GB 磁盘空间，推理时只加载 FP8 模型权重。
+
 ## GPUWorks 实测性能
 
 ### Ampere 及以上 · BF16（`bf16-sglang-nvidia-general`） · GeForce RTX 3090 × 1（24.0 GiB/卡）
