@@ -28,3 +28,7 @@ TPOT 按请求计算为（最后一个含输出的流式事件时间 − 第一�
 | 卡数 | 单路 decode（tok/s） | 32 路合计（tok/s） | 冷预填 8K / 32K（tok/s） | GSM8K | 说明 |
 | ---: | ---: | ---: | ---: | ---: | --- |
 | 1 | 403–408 | 5,020 | 20,089 / 7,361 | — | `fp16-onecat-v100`；同机 1Cat-vLLM 1.5.1 档：单路 243、32 路 3,307 tok/s，引擎就绪 200 秒（本档 10 秒） |
+
+## 摩尔线程 MTT S4000（vLLM · MUSA）
+
+2026-12-23 在 1 × MTT S4000 48 GiB（驱动 `5.2.0`，MUSA `5.2.0`，`runveil` 运行时）上经 GPUWorks 完成部署与端到端对话连通验证（`bf16-vllm-mthreads-s4000`，镜像 `gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r2`，ModelScope 权重 `Qwen/Qwen3-0.6B` 版本 `09b42cad3d11`，`TP=1`）。经网关调用 `/v1/chat/completions` 返回 HTTP 200（单请求 31 输入 / 17 输出 token，端到端耗时 0.27 秒）；暂未记录并发吞吐压测。

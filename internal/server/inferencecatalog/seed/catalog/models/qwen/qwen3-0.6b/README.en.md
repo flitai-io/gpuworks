@@ -28,3 +28,7 @@ Measured on 2026-12-21 through GPUWorks on 4 × Tesla V100-SXM2-32GB (full NVLin
 | Cards | Single-stream decode (tok/s) | 32 requests (tok/s) | Cold prefill 8K / 32K (tok/s) | GSM8K | Notes |
 | ---: | ---: | ---: | ---: | ---: | --- |
 | 1 | 403–408 | 5,020 | 20,089 / 7,361 | — | `fp16-onecat-v100`; the 1Cat-vLLM 1.5.1 profile on the same card: 243 single-stream and 3,307 tok/s at 32 requests, ready after 200 s (this one: 10 s) |
+
+## Moore Threads MTT S4000 (vLLM · MUSA)
+
+Verified on 2026-12-23 through GPUWorks on 1 × MTT S4000 48 GiB (driver `5.2.0`, MUSA `5.2.0`, `runveil` runtime) for deployment and end-to-end chat connectivity (`bf16-vllm-mthreads-s4000`, image `gpuworks/gpuworks-runner:musa5.1.0-s4000-vllm0.28.1.dev29-r2`, ModelScope weights `Qwen/Qwen3-0.6B` revision `09b42cad3d11`, `TP=1`). A `/v1/chat/completions` request through the gateway returned HTTP 200 (31 prompt / 17 completion tokens in 0.27 s end-to-end); concurrency throughput benchmarks are not yet recorded.
