@@ -8,6 +8,7 @@ import (
 	"slices"
 
 	"gpuworks.ai/gpuworks/internal/proto"
+	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -155,6 +156,19 @@ func (p *localRankWeights) invalid(count int, reason string, params map[string]a
 	}
 	params["model_id"], params["count"], params["reason"] = p.root.ID, count, reason
 	return invalid(productError(messages.ErrorLocalRankWeightsInvalid, fmt.Sprintf("check that the local model has %d matching shard directories", count), params))
+}
+
+// checkLocalRankSaveTo refuses a shared destination: a rank is read from its
+// node's own copy, and a shared one would have to be downloaded.
+func (s *Service) checkLocalRankSaveTo(sel templateSelection, source *dto.ModelSource) error {
+	if sel.localRanks == nil || source == nil || source.StorageID == 0 {
+		return nil
+	}
+	storage, err := s.d.Store.StorageByID(source.StorageID)
+	if err != nil || !proto.StorageShared(storage.Type) {
+		return nil //nolint:nilerr // resolveSaveToStorage reports a missing storage.
+	}
+	return productError(messages.ErrorStorageTypeInvalid, "local rank weights are saved to local storage", map[string]any{"storage_id": storage.ID})
 }
 
 // bindLocalRanks exchanges temporary planning IDs for pending registrations.

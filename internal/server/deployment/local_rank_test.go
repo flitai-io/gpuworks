@@ -436,7 +436,7 @@ func TestLocalRankRefusesSharedDownloadBeforeCommit(t *testing.T) {
 	c := createState{s: f.h, model: &store.Model{Source: "local", ArtifactSubfolder: "rank0"},
 		selection: templateSelection{localRanks: &localRankWeights{}},
 		req:       &dto.DeployRequest{ModelSource: &dto.ModelSource{StorageID: f.nfs.ID}}}
-	if err := c.admitWeights(); !containsProductCode(err, messages.ErrorAcquisitionCandidateStale) {
+	if err := c.admitWeights(); !containsProductCode(err, messages.ErrorStorageTypeInvalid) {
 		t.Fatalf("stale shared destination: %v", err)
 	}
 }

@@ -261,7 +261,7 @@ weights:
 - revision 以模板现在写的为准：已登记的制品只要 revision 已知且与之不同，就不能代替（revision 为空表示未知，不算不同）。改写 revision 后重新导入，下次部署会为每个 rank 创建新 revision 的制品并下载，不会静默沿用旧 revision 的目录。仓库制品快速登记时将 rank 变量展开为 0。「使用已登记的模型」中的仓库制品只列 rank 0 在该 revision 的制品（部署的模型就是它），其余 rank 的制品由平台创建与绑定，不作为选项。
 - 普通（非托管）模板可以使用一次登记的完整本地 DSW 目录。登记时让来源 ID 与模板仓库 ID 一致，使用节点本地存储。每个分片和伴随文件放在独立的直接子目录（如 `rank0/`、`rank1/`）中。部署时选择原登记，清除在线来源。模型列表仍只显示原登记，每个目标节点只接收自己的分片。
 - 登记预览的 `rank_count` 表示检测到的分片数。显存评估只读，不创建分片记录。创建部署时，来源节点须在线并支持分组检查。系统在传输前复查分片数量、目录编号、版本和各副本对应分片的大小。
-- 遇到 `LOCAL_RANK_WEIGHTS_INVALID`，按返回的来源和分片信息核对目录及版本。遇到 `MODEL_SOURCE_UNAVAILABLE`，检查来源节点和存储是否可用。遇到 `AGENT_UPGRADE_REQUIRED`，先升级来源节点的 agent。
+- 遇到 `LOCAL_RANK_WEIGHTS_INVALID`，按返回的来源和分片信息核对目录及版本。遇到 `LOCAL_RANK_SOURCE_CHANGED`，说明目录已在原路径换成新内容，仍有部署使用原来的分片，先删除这些部署再重新部署。遇到 `MODEL_SOURCE_UNAVAILABLE`，检查来源节点和存储是否可用。遇到 `AGENT_UPGRADE_REQUIRED`，先升级来源节点的 agent。
 - 每个节点的下载任务、模型标记与本地模型身份都是它那个 rank 的子目录；准入、磁盘预算与准备进度也按 rank 计算：rank `r` 的节点只为 rank `r` 的制品留磁盘，已有该子目录的节点不再计下载。
 - 挂载仍保留仓库内的相对路径：rank `r` 的容器里权重在 `${GPUWORKS_MODEL_PATH}/rank<r>/…`，命令里写 `${GPUWORKS_MODEL_PATH}/rank${GPUWORKS_NODE_RANK}/…`。
 - `weight_bytes`（及 `runtime_weight_bytes`）写一个 rank 的大小；显存估算按"每个 rank 一份"乘回整组的权重。

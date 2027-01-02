@@ -3,7 +3,6 @@ package deployment
 import (
 	"strings"
 
-	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/planning"
 	"gpuworks.ai/gpuworks/internal/server/store"
@@ -74,14 +73,12 @@ func (c *createState) admitWeights() error {
 	if err != nil {
 		return internal(err)
 	}
+	if err := c.s.checkLocalRankSaveTo(c.selection, c.req.ModelSource); err != nil {
+		return conflict(err)
+	}
 	c.weightStorage, err = c.s.resolveSaveToStorage(c.req.ModelSource, c.model, c.weights[0].nodes)
 	if err != nil {
 		return conflict(err)
-	}
-	// A shared destination would enqueue a hub download after commit.
-	// A registered rank has only its node-local source.
-	if c.selection.localRanks != nil && c.weightStorage != nil && proto.StorageShared(c.weightStorage.Type) {
-		return conflict(productError(messages.ErrorAcquisitionCandidateStale, "choose local storage for local rank weights", map[string]any{"storage_id": c.weightStorage.ID}))
 	}
 	for _, weight := range c.weights[1:] {
 		if _, err := c.s.resolveSaveToStorage(c.req.ModelSource, weight.model, weight.nodes); err != nil {

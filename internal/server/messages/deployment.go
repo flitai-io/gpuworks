@@ -177,6 +177,10 @@ const (
 	// ErrorLocalRankWeightsInvalid: a local repository (model_id) cannot
 	// supply the selected template's rank directories (count, reason).
 	ErrorLocalRankWeightsInvalid = "LOCAL_RANK_WEIGHTS_INVALID"
+	// ErrorLocalRankSourceChanged: the directory of a local repository
+	// (model_id) was replaced in place while deployments still use the shards
+	// bound from its earlier contents.
+	ErrorLocalRankSourceChanged = "LOCAL_RANK_SOURCE_CHANGED"
 	// ErrorRankWeightsModelNotRankZero: the request names a model (model_id)
 	// for a spec with rank-scoped weights, and the model is not rank 0's
 	// subfolder (want) of the repository but subfolder: the named model is

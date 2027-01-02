@@ -1,6 +1,8 @@
 package store
 
 import (
+	"fmt"
+
 	"gorm.io/gorm"
 
 	"gpuworks.ai/gpuworks/internal/proto"
@@ -10,6 +12,40 @@ import (
 // Retain the state-conflict classification for file, storage and node
 // operations while giving single and batch deletion a useful refusal.
 var errLocalRankTransferActive = messages.WrapProductError(messages.ErrorModelTransferActive, ErrModelTransferActive.Error(), nil, ErrStateChanged)
+
+// RetireStaleLocalRanks forgets the ranks derived from rootID when the
+// directory no longer holds what they were bound to: another commit, a gained
+// or lost version marker, or a shard of another size (sizes by subfolder).
+// Their copies on other nodes cannot be proven to match the new contents. It
+// reports whether it retired them, and refuses with ErrLocalRanksInUse while a
+// deployment still reads the old generation.
+func (s *Store) RetireStaleLocalRanks(rootID uint, observedRevision string, sizes map[string]int64) (bool, error) {
+	retired := false
+	err := s.db.Transaction(func(tx *gorm.DB) error {
+		stale, err := localRankRevisionChanged(tx, rootID, observedRevision)
+		if err != nil {
+			return err
+		}
+		var ranks []Model
+		if err := tx.Select("id", "artifact_subfolder", "weight_bytes").Where("id IN (?)", localRankIDs(tx, rootID)).Find(&ranks).Error; err != nil {
+			return err
+		}
+		for _, rank := range ranks {
+			if size, ok := sizes[rank.ArtifactSubfolder]; ok && size != rank.WeightBytes {
+				stale = true
+			}
+		}
+		if !stale {
+			return nil
+		}
+		retired = true
+		return s.discardLocalRanks(tx, []uint{rootID})
+	})
+	return retired && err == nil, err
+}
+
+// ErrLocalRanksInUse refuses to forget derived ranks a deployment reads.
+var ErrLocalRanksInUse = fmt.Errorf("local ranks are in use: %w", ErrStateChanged)
 
 // discardLocalRanks only forgets derived records. It never sends a delete
 // request to a node: the source directories belong to the registered root.
@@ -30,7 +66,7 @@ func (s *Store) discardLocalRanks(tx *gorm.DB, roots []uint) error {
 		return err
 	}
 	if n != 0 {
-		return ErrStateChanged
+		return ErrLocalRanksInUse
 	}
 	if busy, err := s.rankRemovalRefusals(tx, ids); err != nil {
 		return err
@@ -210,5 +246,5 @@ func (s *Store) rankSourceNodeRefusals(tx *gorm.DB, nodes []uint) (map[uint]erro
 // (proto.PeerTargetReportYieldsToSource). Check at write time.
 func beforeLocalRankRefusal(q *gorm.DB) *gorm.DB {
 	return q.Where("((state <> ? OR transfer_error_code IN ?) AND transfer_error_code <> ?) OR NOT "+fileOfLocalRank,
-		proto.MFFailed, []string{proto.ErrorPeerReceiveInterrupted, proto.ErrorPeerTransferFailed}, messages.ErrorPeerTransferCanceled)
+		proto.MFFailed, proto.PeerTargetYieldingCodes(), messages.ErrorPeerTransferCanceled)
 }

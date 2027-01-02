@@ -261,7 +261,7 @@ Each rank of a multi-node deployment then downloads and mounts only its own part
 - Quick registration expands the rank variable to zero. An existing repository artifact must match rank zero and any known revision. A known different revision is ineligible.
 - For an unmanaged template, register the complete local DSW directory once on node-local storage. Match the source ID to the template repository ID. Put each shard and its companion files in a separate direct child such as `rank0/` or `rank1/`. Select the registration and clear any online provider. Only the original registration appears in the model list. Each target node receives its own shard.
 - The registration preview reports the detected shard count in `rank_count`. Memory evaluation is read-only. Creation requires an online source node with group inspection support. Before transfer, it checks the count, numbered directories, revision and the size of each corresponding shard across copies.
-- For `LOCAL_RANK_WEIGHTS_INVALID`, use the reported source and shard information to check the layout and revisions. For `MODEL_SOURCE_UNAVAILABLE`, check the source node and storage. For `AGENT_UPGRADE_REQUIRED`, upgrade the source agent.
+- For `LOCAL_RANK_WEIGHTS_INVALID`, use the reported source and shard information to check the layout and revisions. `LOCAL_RANK_SOURCE_CHANGED` means the directory now holds new contents at the same path while deployments still use its earlier shards: delete those deployments, then deploy again. For `MODEL_SOURCE_UNAVAILABLE`, check the source node and storage. For `AGENT_UPGRADE_REQUIRED`, upgrade the source agent.
 - Each node's download task, model marker and local model identity are its rank's subfolder. Admission, disk budgeting and preparation progress are per rank too: rank `r`'s node reserves disk only for rank `r`'s artifact, and a node that already holds that subfolder counts no download.
 - The mount keeps the repository-relative paths: in rank `r`'s container the weights are under `${GPUWORKS_MODEL_PATH}/rank<r>/…`, so the command writes `${GPUWORKS_MODEL_PATH}/rank${GPUWORKS_NODE_RANK}/…`.
 - `weight_bytes` (and `runtime_weight_bytes`) state one rank's size; the memory estimate multiplies it back to the group's weights.
@@ -961,7 +961,7 @@ Warnings do not block import. A successful import response includes the same `wa
 
 <!-- translation-source-sha256: c7802809c3d1a55c04b154b72206569ba0d5115d1b54316d2d1078865922bf53 ### args: Decode Known Parameters Into Fields and Pass Unknown Tokens Through Verbatim -->
 
-<!-- translation-source-sha256: 02fab96de16b3fe7e9522e5e2d1c7436b7af3ad28ba10aeef5f7ef6026c1f51d ### weights.sources: Compact Single-Key Form -->
+<!-- translation-source-sha256: 884dd4250b7dc5f4d59e72d919be0f7b327c7a4cb50b51342fdf84b03e0edae9 ### weights.sources: Compact Single-Key Form -->
 
 <!-- translation-source-sha256: bee9f386d67fd025872be87fc0d6417ca7ea768faa95f1e839f32af63e0822f4 ### image_sources: Image Sources Declared by the Template -->
 

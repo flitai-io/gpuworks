@@ -108,8 +108,10 @@ func bindLocalRanksTx(tx *gorm.DB, plan *LocalRankPlan, primary *Model, inserted
 	if root.Operations != plan.Root.Operations || root.InputModalities != plan.Root.InputModalities {
 		return ErrStateChanged
 	}
-	if err := checkLocalRankGeneration(tx, root.ID, plan); err != nil {
+	if changed, err := localRankRevisionChanged(tx, root.ID, plan.ObservedRevision); err != nil {
 		return err
+	} else if changed {
+		return ErrStateChanged
 	}
 	seen := make(map[uint]bool, len(plan.Models))
 	for _, m := range plan.Models {
@@ -140,17 +142,12 @@ func bindLocalRanksTx(tx *gorm.DB, plan *LocalRankPlan, primary *Model, inserted
 // A local directory can be replaced in place without changing file sizes.
 // Never reuse a generation pinned to a different commit. Gaining or losing a
 // version marker also breaks continuity: the existing target copies cannot be
-// proven to match the new evidence.
-func checkLocalRankGeneration(tx *gorm.DB, rootID uint, plan *LocalRankPlan) error {
-	var conflicts int64
-	if err := localRankLinks(tx).Where("source.model_id = ? AND COALESCE(observed_revision, '') <> ?", rootID, plan.ObservedRevision).
-		Count(&conflicts).Error; err != nil {
-		return err
-	}
-	if conflicts != 0 {
-		return ErrStateChanged
-	}
-	return nil
+// proven to match the new evidence. Create retires such a generation first
+// (RetireStaleLocalRanks); the bind checks again inside its transaction.
+func localRankRevisionChanged(tx *gorm.DB, rootID uint, observed string) (bool, error) {
+	var n int64
+	err := localRankLinks(tx).Where("source.model_id = ? AND COALESCE(observed_revision, '') <> ?", rootID, observed).Count(&n).Error
+	return n != 0, err
 }
 
 func bindLocalRankCopy(tx *gorm.DB, plan *LocalRankPlan, expected ModelFile) error {

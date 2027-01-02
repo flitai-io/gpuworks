@@ -34,6 +34,34 @@ func (c *createState) inspectLocalRanks() error {
 			return err
 		}
 	}
+	return c.retireStaleRanks()
+}
+
+// retireStaleRanks handles a directory replaced in place since its ranks were
+// bound. The old generation is forgotten and every rank is planned as new, or
+// the create is refused while a deployment still reads it.
+func (c *createState) retireStaleRanks() error {
+	plan, weights := c.selection.localRanks, c.selection.RankWeights
+	sizes := make(map[string]int64, len(weights))
+	for _, w := range weights {
+		sizes[w.Subfolder] = w.LocalBytes
+	}
+	retired, err := c.s.d.Store.RetireStaleLocalRanks(plan.root.ID, plan.observedRevision, sizes)
+	if errors.Is(err, store.ErrLocalRanksInUse) {
+		return conflict(wrapProductError(messages.ErrorLocalRankSourceChanged, "the local directory changed while deployments still use its earlier shards", map[string]any{"model_id": plan.root.ID}, err))
+	}
+	if containsProductCode(err, messages.ErrorModelTransferActive) {
+		return conflict(err)
+	}
+	if err != nil {
+		return CreateRowError(err)
+	}
+	if retired {
+		for i := range weights {
+			weights[i].StoreModelID = plan.root.ID
+			c.selection.pendingRankModels[weights[i].Rank].ID = plan.root.ID
+		}
+	}
 	return nil
 }
 
@@ -74,11 +102,10 @@ func (sel *templateSelection) checkRankInspection(index int, path string, in mod
 			params["rank"], params["actual_rank"] = rank, dir.Rank
 			return plan.invalid(len(weights), "wrong_rank_directory", params)
 		}
-		if (index > 0 || !weight.PendingLocal()) && weight.LocalBytes != dir.SizeBytes {
+		// The first copy states the sizes; the others must agree with it.
+		if index > 0 && weight.LocalBytes != dir.SizeBytes {
 			params["rank"], params["expected_bytes"], params["actual_bytes"] = rank, weight.LocalBytes, dir.SizeBytes
-			if index > 0 {
-				params["compared_with"] = plan.sourceParams(plan.files[0])
-			}
+			params["compared_with"] = plan.sourceParams(plan.files[0])
 			return plan.invalid(len(weights), "rank_size_changed", params)
 		}
 		weight.LocalBytes = dir.SizeBytes

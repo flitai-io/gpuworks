@@ -45,7 +45,9 @@ Evaluation is read-only. At creation the server inspects each source through the
 
 The source is a borrowed directory. It must survive deletion of a deployment or cache. A peer receives only the contents of its own directory, including companions. Mounting that directory read-only at the rank path preserves the command's model root. Disk admission uses that rank's bytes. In the absence of an explicit runtime estimate, the largest measured rank supplies the conservative per-rank estimate. No staging tree, full copy or additional transfer protocol is needed.
 
-Shards of a registered local directory have no public download or individual manual retry. A session loss or interrupted receive during automatic copying allows these shards to retry on the same pair after one minute, matching the source reconnect window in ADR 0127. Other eligible sources remain available immediately. Direct connection failures keep the three-hour cooldown in ADR 0048. Cancellation, a full disk and failed validation stop automatic retries.
+Shards of a registered local directory have no public download or individual manual retry. A session loss or interrupted receive during automatic copying allows these shards to retry on the same pair after one minute, matching the source reconnect window in ADR 0127. Other eligible sources remain available immediately. Direct connection failures keep the three-hour cooldown in ADR 0048. An unconfirmed target, temporarily unavailable target storage and a source read failure also retry after that cooldown. Cancellation, a full disk and failed validation stop automatic retries, and a full disk or failed validation reported by the target does not hold back a later copy of a shard between the pair.
+
+A directory can be replaced with new contents at the same path. When the inspection at create finds a commit, version marker or shard size that differs from what was bound, the earlier internal shards are retired and bound again, and other nodes copy them again. While a deployment still uses the earlier shards, the create is refused with `LOCAL_RANK_SOURCE_CHANGED`.
 
 <!-- translation-source-sha256: f447c915d4667ab5b0b3c9fba95b883182ea2e8271db74f184f85a815745effe # ADR 0076: Rank-scoped weights: the rank variable in a subfolder, resolved at create into one model artifact per rank -->
 
@@ -57,4 +59,4 @@ Shards of a registered local directory have no public download or individual man
 
 <!-- translation-source-sha256: 51b2a5d895c9416cd8e91f7889cc681552830bffc6ab8aaea293a4e28f20d19b ## Consequences -->
 
-<!-- translation-source-sha256: a846cda3187787821ca152f0b1964c6597e15caaf152e3f85274d22d24d3c8f3 ## 2026-12-30 · Local directories containing a complete DSW group -->
+<!-- translation-source-sha256: a13bf6359db012705224ddc7d2a4d9e8ed981e2b65adbee3b7675d2839a8f6f0 ## 2026-12-30 · Local directories containing a complete DSW group -->

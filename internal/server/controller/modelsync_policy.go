@@ -39,22 +39,27 @@ const interruptedCopyDelay = time.Minute
 // retryDelay is how long a pair waits after a copy that ended with code. A
 // dropped session does not prove that the two nodes cannot connect, so a
 // peer-only copy waits only for the reconnect. A failed direct connection
-// keeps the ordinary wait. Terminal verdicts are never retried (retries),
-// even when a deadline expires.
+// keeps the ordinary wait. Terminal verdicts are never retried (retries). The
+// target's own say nothing about the pair, so a peer-only copy started again
+// once the cause is resolved does not wait.
 func (p copyPolicy) retryDelay(code string) time.Duration {
 	if p.peerOnly {
 		switch code {
 		case messages.ErrorPeerSourceDisconnected, messages.ErrorPeerTransferInterrupted,
 			messages.ErrorNodeOffline, proto.ErrorPeerReceiveInterrupted:
 			return interruptedCopyDelay
+		case proto.ErrorPeerTargetDiskFull, proto.ErrorPeerCopyInvalid:
+			return 0
 		}
 	}
 	return peerCooldown
 }
 
 // retries reports whether a copy that ended starts again by itself. A
-// peer-only copy has no operator retry. A failed receiver can be retried
-// only when it reported an interruption or no specific cause. If the server
+// peer-only copy has no operator retry, so only a verdict that repeating the
+// copy cannot change ends it: a cancel, a full disk, an invalid or unsupported
+// copy. A failed receiver is retried when it reported an interruption, a
+// storage it could not reach, or no specific cause. If the server
 // had already recorded a cause, a receiver that only saw the archive stop
 // leaves that download_required verdict in place (ADR 0127, decision 5).
 func (p copyPolicy) retries(file *store.ModelFile) bool {
@@ -65,15 +70,17 @@ func (p copyPolicy) retries(file *store.ModelFile) bool {
 		return false
 	}
 	if file.State == proto.MFFailed {
-		return proto.PeerTargetReportYieldsToSource(file.TransferErrorCode)
+		return proto.PeerTargetReportYieldsToSource(file.TransferErrorCode) ||
+			file.TransferErrorCode == proto.ErrorPeerTargetStorageUnavailable
 	}
 	if file.State != proto.MFDownloadRequired {
 		return false
 	}
 	switch file.TransferErrorCode {
 	case messages.ErrorPeerNoSource, messages.ErrorPeerSourceDisconnected,
-		messages.ErrorPeerSourceUnavailable, messages.ErrorNodeOffline,
-		messages.ErrorPeerTransferInterrupted, messages.ErrorPeerDirectConnectFailed,
+		messages.ErrorPeerSourceUnavailable, messages.ErrorPeerSourceReadFailed,
+		messages.ErrorPeerTargetUnconfirmed, proto.ErrorPeerTargetStorageUnavailable,
+		messages.ErrorNodeOffline, messages.ErrorPeerTransferInterrupted, messages.ErrorPeerDirectConnectFailed,
 		proto.ErrorPeerReceiveInterrupted, messages.ErrorPeerTransferFailed:
 		return true
 	}

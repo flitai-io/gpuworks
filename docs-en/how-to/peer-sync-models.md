@@ -89,7 +89,8 @@ When deploying **DSW shards from a complete local directory**, the platform auto
 
 - If no eligible source is available initially, the file enters `download_required` with `PEER_NO_SOURCE`. Check the source node, sync group, and network. The deployment selects a source again when one becomes available.
 - When a source session ends or the receiver is interrupted, the file may enter `download_required` or `failed`. The deployment can switch to another eligible node immediately. With a single source, the same pair can retry on the next check once **1 minute** has passed and the source is online. Recreating the deployment does not bypass this delay. A failed direct connection still has a **3-hour** cooldown. A later session interruption cannot shorten it.
-- Explicit cancellation, a full target disk, or a failed copy validation stops automatic retries. If both endpoints report errors, check the transfer state and the reason returned by the node.
+- If the target never confirms completion, its storage is temporarily unavailable, or the source cannot read its copy, another eligible source can take over immediately, and the same pair is tried again after **3 hours**.
+- Explicit cancellation, a full target disk, or a failed copy validation stops automatic retries. After resolving the cause, stop the deployment, delete that shard's copy on the target node from the Storage page, and start the deployment to copy it again. If the source node reported the failure first, the same pair may still wait up to 3 hours. If both endpoints report errors, check the transfer state and the reason returned by the node.
 
 **Other models and images**
 
@@ -118,6 +119,6 @@ The image dialog identifies the path used by its connection probe; actual sync s
 
 <!-- translation-source-sha256: 8bf7c0a05859949483b6bc26697d7ee10c4c3f1ec55b4d63f86d34a5f1371251 ## Sync Images Across Runtimes -->
 
-<!-- translation-source-sha256: 37f4833b34e877ac9a1f981a2a9b96d1e573690aeb8f91bf5d7dcfe52832c1f1 ## Retry and Recovery -->
+<!-- translation-source-sha256: 294c367c7e2c2a072d8bb3e071fee95eac23a60378e2848b6075f877a476170f ## Retry and Recovery -->
 
 <!-- translation-localized-code-block: 2d3b10f1d6ad98330dcbb7c9d4db90f47605329359265c52313cebe749439ce4 ee3c2c74b44f358d305a167e9089a60dd691869318462e4ec8dc8834ea2e3428 -->

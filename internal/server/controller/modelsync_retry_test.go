@@ -442,15 +442,25 @@ func TestLocalRankRetriesLostSessionAfterCooldown(t *testing.T) {
 }
 
 func TestLocalRankRetryErrorCodes(t *testing.T) {
+	// The target's own verdict does not hold the pair back; an ordinary copy
+	// keeps its wait.
+	for _, code := range []string{proto.ErrorPeerTargetDiskFull, proto.ErrorPeerCopyInvalid} {
+		if d := (copyPolicy{peerOnly: true}).retryDelay(code); d != 0 {
+			t.Errorf("a shard waits %s after %s", d, code)
+		}
+		if d := (copyPolicy{}).retryDelay(code); d != peerCooldown {
+			t.Errorf("an ordinary copy waits %s after %s", d, code)
+		}
+	}
 	retry := func(code string) bool {
 		return copyPolicy{peerOnly: true}.retries(&store.ModelFile{State: proto.MFDownloadRequired, Acquisition: proto.ModelAcquirePeer, TransferErrorCode: code})
 	}
-	for _, code := range []string{messages.ErrorPeerTransferInterrupted, messages.ErrorPeerDirectConnectFailed, proto.ErrorPeerReceiveInterrupted, messages.ErrorNodeOffline, messages.ErrorPeerTransferFailed} {
+	for _, code := range []string{messages.ErrorPeerTransferInterrupted, messages.ErrorPeerDirectConnectFailed, proto.ErrorPeerReceiveInterrupted, messages.ErrorNodeOffline, messages.ErrorPeerTransferFailed, messages.ErrorPeerTargetUnconfirmed, proto.ErrorPeerTargetStorageUnavailable, proto.ErrorPeerSourceReadFailed} {
 		if !retry(code) {
 			t.Errorf("cannot retry %s", code)
 		}
 	}
-	for _, code := range []string{"", messages.ErrorPeerTransferCanceled, proto.ErrorPeerTargetDiskFull, proto.ErrorPeerSourceReadFailed, proto.ErrorPeerArchiveTooLarge} {
+	for _, code := range []string{"", messages.ErrorPeerTransferCanceled, proto.ErrorPeerTargetDiskFull, proto.ErrorPeerCopyInvalid, proto.ErrorPeerArchiveTooLarge} {
 		if retry(code) {
 			t.Errorf("unexpected retry of %s", code)
 		}

@@ -225,6 +225,10 @@ func (r *evaluateState) resolveAcquisition() bool {
 		r.writeFieldErrors()
 		return false
 	}
+	if r.errs.add("model_id", r.s.checkLocalRankSaveTo(r.selection, r.req.ModelSource)) {
+		r.writeFieldErrors()
+		return false
+	}
 	rules := store.SourceRules{Pinned: store.StoragePins(r.req.NodeRequirements), SaveTo: r.s.previewSaveToStorageID(r.req.ModelSource, r.model, r.profileNode)}
 	weights, err := r.s.weightTargets(r.selection, r.model, r.rankNodes, r.rankNodes)
 	if r.errs.add("model_id", err) {
