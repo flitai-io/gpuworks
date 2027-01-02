@@ -672,6 +672,8 @@ api:
 （vllm-omni 给 Stable Audio 这类文生音频模型的路由，请求与响应形状相同，它们的
 `/v1/audio/speech` 不认片段时长）。`inputs` 的 `name` 不得用保留字 `model` 或本操作的主输入名。`kind` 取 `text`、`number`、`select`、`json`、`audio`、`image`、`file`；媒体类（`audio` / `image` / `file`）必须指定 `encoding`（`data_url` 或 `multipart`），还可选填 `max_bytes`（单文件字节上限）与 `formats`（`[{mime, extensions[]}]`，限制浏览器选择器并将空/别名 MIME 归一到声明的规范 `mime`）。`audio`、`image`、`file`、`select` 可设 `multiple: true` 表示数组字段，并可选配 `max_items`（正整数条数上限）；多值 `select` 还可用 `defaults_by_count`（按条目数 `1..N` 给出每项默认值的二维数组，与 `default` 互斥，如单段默认 `[input]`、双段默认 `[reference, comparison]`）。
 
+仅当聊天服务要求内联图片时，在 `openai.chat` 操作上设置 `requires_inline_image: true`。生成的示例会在文本后附上一张 32×32 的红色 PNG（`image_url` 数据 URL）。文本取自 `example_input.message`，默认是 `Describe this image.`。此字段不改写用户请求。
+
 `example_input` 给需要特定格式的模型（如 `pfnet/plamo-2-translate` 的标签提示词）提供一个能直接跑通的值：
 模板页「调用方法」的 curl / Python 示例和试验场各页面的初始输入用它代替通用示例，按原样保留（多行、结尾换行都不改）。
 它只影响示例和初始值，从不改写实际请求；通常以该操作的文本主输入为键，值不能为空。`openai.chat` 的主输入 `messages` 是列表，它只接受 `message` 一个键：第一条用户消息的文本（如 `baidu/unlimited-svg` 的 `<image> SVG:`），试验场在空会话里预填它。`systemone.decide` 接受 `state`（状态字符串）与 `questions`（问题映射的无重复键 JSON 字符串，Choice 候选项保持声明顺序；仅声明 `questions` 未声明 `state` 时，示例的 `state` 置为空字符串，且必填多值 `audio` 输入自动附带合法最小 WAV 占位 Data URL）。示例同时带上 `request_defaults`。
