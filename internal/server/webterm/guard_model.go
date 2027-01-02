@@ -137,7 +137,7 @@ func (m *Model) Evaluate(cmd string, recentDownload bool, isPaste bool) Assessme
 		}
 		p := m.scoreSegment(feats)
 		segSevere := isSevereAttack(sf, low, whole)
-		segHeld := segSevere || p >= unexplainedProb || (p >= challengeProb && len(namedRisks(sf)) > 0)
+		segHeld := segSevere || mustHold(sf, low) || p >= unexplainedProb || (p >= challengeProb && len(namedRisks(sf)) > 0)
 		// Report the segment that decides the outcome, not merely the highest score.
 		if (segSevere && !severe) || (segSevere == severe && segHeld && !held) ||
 			(segSevere == severe && segHeld == held && p > bestProb) {
@@ -198,8 +198,15 @@ func (m *Model) Evaluate(cmd string, recentDownload bool, isPaste bool) Assessme
 	}
 }
 
+// mustHold marks commands that are held whatever the scorer says: exposing the
+// installation's secrets, and a start-up file that runs a hidden or in-memory
+// program.
+func mustHold(sf [StructDim]float32, low string) bool {
+	return exposesInstallSecret(low) || (sf[10] > 0 && reStartupFile.MatchString(low))
+}
+
 // isSevereAttack marks commands that run an unmistakable intrusion: a reverse
-// shell, a miner, taking or rewriting the agent credential, or an obfuscated
+// shell, a miner, sending the agent credential away, or an obfuscated
 // decode-to-shell. Gray-zone ops like `curl https://.../install.sh | sh` stay
 // in Challenge so legitimate administrators can verify and proceed.
 //

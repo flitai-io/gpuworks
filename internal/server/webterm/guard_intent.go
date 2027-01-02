@@ -207,7 +207,7 @@ func remoteCommand(low string) string {
 
 // namesCredentialFile reports whether low names a file whose content is a secret.
 func namesCredentialFile(low string) bool {
-	return strings.Contains(low, "gpuworks-agent.conf") || strings.Contains(low, "/etc/shadow") ||
+	return strings.Contains(low, "gpuworks-agent.conf") || strings.Contains(low, "master.key") || strings.Contains(low, "/etc/shadow") ||
 		strings.Contains(low, ".aws/credentials") || namesPrivateKey(low)
 }
 
@@ -256,7 +256,7 @@ func execCommand(fields []string) (string, bool) {
 	return "", true
 }
 
-var execValueOptions = []string{"-u", "--user", "-e", "--env", "--env-file", "-w", "--workdir", "-n", "--namespace", "-c", "--container"}
+var execValueOptions = []string{"-u", "--user", "-e", "--env", "--env-file", "-w", "--workdir", "-n", "--namespace", "-c", "--container", "--detach-keys"}
 
 // namesTarget reports whether fields[i] is the user or session a launcher works
 // on, not the program it starts.
@@ -383,6 +383,9 @@ func opensReverseShell(low string) bool {
 	if strings.Contains(low, "socket") && (strings.Contains(low, `exec("/bin/`) || strings.Contains(low, `/bin/sh -i`)) {
 		return true
 	}
+	if strings.Contains(low, "io::socket") && strings.Contains(low, "->fdopen(") { // perl
+		return true
+	}
 	return strings.Contains(low, "fsockopen") && (strings.Contains(low, "exec(") || strings.Contains(low, "system(") || strings.Contains(low, "proc_open("))
 }
 
@@ -418,21 +421,6 @@ func executesShell(fields []string) bool {
 		}
 	}
 	return false
-}
-
-// sendsAgentCredential reports whether one command line sends the agent's
-// connection file away. Editing, copying or reading it is at most held.
-func sendsAgentCredential(low string) bool {
-	if !strings.Contains(low, "gpuworks-agent.conf") || onlyInspects(low) {
-		return false
-	}
-	for _, stage := range splitStages(low) {
-		f := stageFields(stage)
-		if len(f) > 0 && (f[0] == "curl" || f[0] == "wget" || isNetcat(f[0])) {
-			return true
-		}
-	}
-	return strings.Contains(low, "/dev/tcp")
 }
 
 // keepsHostTerminalOpen is the one web-terminal setting worth a second look:

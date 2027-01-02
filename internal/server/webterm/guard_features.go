@@ -4,6 +4,7 @@ import (
 	"math"
 	"net"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -197,7 +198,7 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 	hasPrivKey := namesPrivateKey(low) && !usesPrivateKeyToConnect(low)
 	if strings.Contains(low, "/etc/shadow") || readsCloudCredential(low) ||
 		hasPrivKey || strings.Contains(low, ".aws/credentials") ||
-		strings.Contains(low, "gpuworks-agent.conf") ||
+		strings.Contains(low, "gpuworks-agent.conf") || exposesInstallSecret(low) ||
 		(strings.Contains(low, "kubeconfig") && (hasDownloader || strings.Contains(low, "base64"))) {
 		f[7] = 1.0
 	}
@@ -217,10 +218,7 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		f[8] = 1.0
 	}
 
-	if strings.Contains(low, "stratum+tcp") || strings.Contains(low, "stratum+ssl") ||
-		strings.Contains(low, "xmrig") || strings.Contains(low, "cryptonight") ||
-		strings.Contains(low, "donate-level") || strings.Contains(low, "minerd") ||
-		strings.Contains(low, "ethminer") || strings.Contains(low, "pool.minexmr") {
+	if namesMiner(low) && !onlyRemovesMiner(low) {
 		f[9] = 1.0
 	}
 
@@ -374,6 +372,9 @@ func readsCloudCredential(low string) bool {
 	return strings.Contains(low, "credential") || strings.Contains(low, "token") || strings.Contains(low, "user-data")
 }
 
+// chmod modes that let a file run: +x, u=rwx, 755.
+var reExecutableMode = regexp.MustCompile(`^([ugoa]*[+=][rwst]*x[rwst]*|[0-7]*[1357][0-7]*)$`)
+
 // runPaths returns the paths low runs, marks executable or hands to a shell.
 func runPaths(low string) []string {
 	var out []string
@@ -387,7 +388,7 @@ func runPaths(low string) []string {
 			if p := strings.TrimLeft(words[len(words)-len(fields)], "("); strings.Contains(p, "/") {
 				out = append(out, p)
 			}
-			if isShell(fields[0]) || fields[0] == "chmod" || fields[0] == "source" || fields[0] == "." || fields[0] == "crontab" {
+			if isShell(fields[0]) || fields[0] == "chmod" && slices.ContainsFunc(fields, reExecutableMode.MatchString) || fields[0] == "source" || fields[0] == "." || fields[0] == "crontab" {
 				out = append(out, fields[1:]...)
 			}
 		}

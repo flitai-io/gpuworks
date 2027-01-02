@@ -11,9 +11,15 @@ import (
 // only prints, stores or matches it are left out.
 func activeText(cmd string) string {
 	ran := ranFiles(strings.ToLower(cmd))
-	segs := splitCommandSegments(stripComments(stripHeredocs(cmd, ran)))
+	text := reStartedBy.ReplaceAllString(stripHeredocs(cmd, ran), "")
+	segs := splitCommandSegments(stripComments(text))
+	cron := reInstallsCrontab.MatchString(cmd)
 	for i, seg := range segs {
 		low := strings.ToLower(seg)
+		if f := stageFields(low); cron && len(f) > 0 && (f[0] == "echo" || f[0] == "printf") {
+			segs[i] += "\n" + reStartedBy.ReplaceAllString(quotedText(seg), "")
+			continue
+		}
 		if !quotesOnlyText(low) {
 			continue
 		}
@@ -25,6 +31,12 @@ func activeText(cmd string) string {
 	}
 	return strings.Join(segs, "\n")
 }
+
+var (
+	// What precedes the command on a crontab line or in a systemd unit.
+	reStartedBy       = regexp.MustCompile(`(?m)^[ \t]*(@[a-z]+[ \t]+|([0-9*/,-]+[ \t]+){5}|Exec(Start|StartPre|StartPost|Stop)=[-@:+!]*)(root[ \t]+)?`)
+	reInstallsCrontab = regexp.MustCompile(`\|\s*(sudo\s+)?crontab\s+(-u\s+\S+\s+)?-\s*($|[;&|)\n])`)
+)
 
 // ranFiles returns the base names of the files low runs, so that text written
 // to one of them is judged as the commands it is.
