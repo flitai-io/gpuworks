@@ -71,13 +71,17 @@ func TestDeepInferMetricsMapRealExpositionFamilies(t *testing.T) {
 func TestDeepInferSpecsPlaceOnFourOrEightBlackwellGPUs(t *testing.T) {
 	for _, name := range []string{deepinferSingleNodeSpec, deepinferMultiNodeSpec} {
 		_, spec := catalogSpec(t, deepinferV41Model, name)
+		nodes := 1
+		if name == deepinferMultiNodeSpec {
+			nodes = 2
+		}
 		for count, wantAccept := range map[int]bool{2: false, 4: true, 8: true, 16: false} {
 			memories, names := make([]float64, count), make([]string, count)
 			for index := range memories {
 				memories[index], names[index] = 179, "NVIDIA B200"
 			}
 			result, err := placement.Resolve(context.Background(), spec.Placement.Resolver,
-				placement.GPU{Count: count, Vendor: "nvidia", Names: names, MemoriesGiB: memories, MinMemoryGiB: 179})
+				placement.GPU{Count: count, NNodes: nodes, Vendor: "nvidia", Names: names, MemoriesGiB: memories, MinMemoryGiB: 179})
 			if err != nil {
 				t.Fatalf("%s count %d: %v", name, count, err)
 			}
