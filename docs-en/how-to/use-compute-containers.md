@@ -27,7 +27,7 @@ See the [configuration reference](../reference/configuration.md#算力容器的-
    - **Run nothing**: log in and start what you need. Choose this for development.
    - **Run a command**: **Start command** first shows the image's own (`ENTRYPOINT` and `CMD`), for example the Jupyter it comes with. Leave or clear it to run the image as it is. Once changed, `/bin/sh` runs it, and it can have several lines.
 6. Add a port for each service in the container that you want to reach from a browser.
-7. Choose **Create and start**. When not enough GPUs are free, wait in the queue or take one of the other models and counts offered.
+7. Choose **Create and start**. A node without the image pulls it first; the list and the details show how far the download is. When not enough GPUs are free, wait in the queue or take one of the other models and counts offered.
 
 When the program ends, the container and SSH stay available, and the details show the exit code.
 
@@ -37,7 +37,7 @@ To change the GPUs, CPU or memory later, stop the container and choose **Start w
 
 The platform runs its own SSH server in every container. The image does not need sshd.
 
-Copy the command under **Ways in** in the container's details and run it on your machine:
+While the container is **Running**, copy the command under **Ways in** in its details and run it on your machine:
 
 ```bash
 ssh -J gw@gpu.example.com:2222 root@cc-0123456789ab
@@ -115,7 +115,7 @@ After a move these are different:
 
 | What you see | What to check |
 |---|---|
-| No SSH command in the container's details | An administrator has not opened the SSH entry yet |
+| No SSH command in the container's details | Whether the container is **Running**. If the details say the site offers no SSH login, ask an administrator to open the SSH entry |
 | The entry times out | Run `nc -vz <entry host> 2222` on your machine; if it fails, check the firewall |
 | The entry refuses the key | Whether the key was added to **your own** account, and `ssh -v` uses its private key |
 | `this key was not added to the container` | The key is in your account but not on this container: choose **Change my keys** under **Ways in** |
@@ -171,9 +171,9 @@ With Docker on the systemd cgroup driver, `systemctl daemon-reload` can take the
 
 <!-- translation-source-sha256: 0c2d3a85edf86d592fa230d1214b97e7ef3beb26a45b211a7ffc82efff66fee8 ## Open Nodes and Entries (Administrators) -->
 
-<!-- translation-source-sha256: 317e4a058c0df7448f03cb629284a74b83986e657bc7f16b0d2a07851c145b03 ## Create a Container -->
+<!-- translation-source-sha256: 1f8ff3650bc94e4d7e96225457f018576f473e6e9adadc624573511f9898dddd ## Create a Container -->
 
-<!-- translation-source-sha256: 8512c1a3ae3341dd53f6bb39236213c9f9e74f32121f8740878fa79867eb4d45 ## Connect over SSH -->
+<!-- translation-source-sha256: 5d34ec4571432bc3415d0ae94cf1cc37a7ff70dab319e56e81eab50f62ce07f8 ## Connect over SSH -->
 
 <!-- translation-source-sha256: 176115fbdecfc30b17e1608aade8c27986161f4f9d17436299a8f27d80a3b8d8 ## Connect with VS Code -->
 
@@ -185,7 +185,7 @@ With Docker on the systemd cgroup driver, `systemctl daemon-reload` can take the
 
 <!-- translation-source-sha256: 4fb20c8a6eb8c4619cf43b890ec6377e0bc712172d7e9a810aedb8071e2e750c ## Move to Another Machine -->
 
-<!-- translation-source-sha256: 6769f061fa6d2d511866ad2beeca06c59bab2862cef073b5f30dfc1319cc8b39 ## When You Cannot Connect -->
+<!-- translation-source-sha256: 6c66aad49ba862f7b9f644c906989bbf54178dde80cb0f5115df8686d38703fc ## When You Cannot Connect -->
 
 <!-- translation-source-sha256: 0b521129865829d02c1a9d09c08a0e9e8a4785f47cc55a10ca221147d140b1f8 ## Use Docker in a Container (Administrators) -->
 

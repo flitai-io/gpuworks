@@ -136,8 +136,9 @@ func (d *Doors) doorway(last *doorway, settings serverconfig.ComputeContainers) 
 	return out
 }
 
-// SSH is the command that logs in to cc and the ssh_config lines for editors.
-func (d *Doors) SSH(cc ccrow.ComputeContainer) (command, config string) {
+// SSH is the command that logs in to cc and the ssh_config lines for editors,
+// empty until it runs; offered is whether the site has a gateway at all.
+func (d *Doors) SSH(cc ccrow.ComputeContainer) (command, config string, offered bool) {
 	return d.now.Load().addresses.SSH(cc)
 }
 

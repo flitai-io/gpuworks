@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"gpuworks.ai/gpuworks/internal/proto"
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
 	"gpuworks.ai/gpuworks/internal/server/bus"
 	"gpuworks.ai/gpuworks/internal/server/computecontainer/ccrow"
@@ -63,10 +64,10 @@ func TestTheDoorsFollowTheSettings(t *testing.T) {
 		st := d.State()
 		return st.SSH != nil && st.SSH.Listening && st.HTTP != nil && st.HTTP.Listening
 	})
-	if command, _ := d.SSH(ccrow.ComputeContainer{ID: "cc-1"}); command != "ssh -J gw@127.0.0.1:"+strconv.Itoa(sshPort)+" root@cc-1" {
+	if command, _, _ := d.SSH(ccrow.ComputeContainer{ID: "cc-1", State: proto.ComputeContainerRunning}); command != "ssh -J gw@127.0.0.1:"+strconv.Itoa(sshPort)+" root@cc-1" {
 		t.Fatalf("command = %q", command)
 	}
-	if command, config := d.SSH(ccrow.ComputeContainer{ID: "cc-1", SSHUser: "ubuntu"}); !strings.HasSuffix(command, " ubuntu@cc-1") || !strings.Contains(config, "User ubuntu\n") {
+	if command, config, _ := d.SSH(ccrow.ComputeContainer{ID: "cc-1", State: proto.ComputeContainerRunning, SSHUser: "ubuntu"}); !strings.HasSuffix(command, " ubuntu@cc-1") || !strings.Contains(config, "User ubuntu\n") {
 		t.Fatalf("another user: %q, %q", command, config)
 	}
 	conn, err := net.Dial("tcp", loop(sshPort))

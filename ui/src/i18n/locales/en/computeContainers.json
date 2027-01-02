@@ -132,6 +132,11 @@
     "value": "{{cpu}} cores · {{memory}} memory",
     "perCard": "Each GPU brings {{value}}"
   },
+  "pull": {
+    "title": "Pulling the image",
+    "noBytes": "No download progress yet",
+    "help": "After the download the image is unpacked, then the container starts. The first pull of a large image can take long."
+  },
   "queue": {
     "ahead": "{{count}} ahead",
     "deadline": "Waits until {{time}}"
@@ -342,6 +347,7 @@
     "keysHelp": "Changes your own keys only; other people's stay. Takes effect at once, without a restart.",
     "keysSaved": "Keys changed",
     "saveKeys": "Save",
+    "sshNotRunning": "The SSH command and config appear here once the container runs.",
     "noSSH": "This site offers no SSH login.",
     "node": "Node",
     "resources": "CPU and memory",

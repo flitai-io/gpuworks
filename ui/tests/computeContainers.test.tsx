@@ -21,6 +21,7 @@ const userEvent = (await import("@testing-library/user-event")).default;
 const { FeedbackHost, message } = await import("../src/ui-kit/feedback/index.tsx");
 const { MemoryRouter } = await import("react-router-dom");
 const { api } = await import("../src/api.ts");
+const { formatBytes } = await import("../src/format.ts");
 const { APIError } = await import("../src/apiError.ts");
 const { computeContainerApi } = await import("../src/computeContainerApi.ts");
 const { consoleManifestApi } = await import("../src/consoleManifest.ts");
@@ -117,7 +118,7 @@ test("a failed read says why and can be retried", async () => {
 });
 
 test("the drawer shows only the controls the server lists", async () => {
-  serve([container({ state: "stopped", actions: ["start", "delete"], ssh_command: "", ssh_config: "" })]);
+  serve([container({ state: "stopped", actions: ["start", "delete"], ssh_gateway: false, ssh_command: "", ssh_config: "" })]);
   mount("/compute-containers?detail=cc-0123456789ab");
   const drawer = await screen.findByRole("dialog");
   await within(drawer).findByRole("button", { name: t.action.start });
@@ -128,6 +129,30 @@ test("the drawer shows only the controls the server lists", async () => {
   assert.equal(within(drawer).queryByRole("link", { name: t.action.terminal }), null);
   assert.equal(within(drawer).queryByRole("tab", { name: t.drawer.logs }), null);
   assert.ok(within(drawer).getByText(t.drawer.noSSH));
+});
+
+test("a container that pulls its image shows how far it is, and no SSH command yet", async () => {
+  const GiB = 1024 ** 3;
+  const pulling = (pull: Container["pull"]) => container({ state: "pulling", actions: ["stop", "delete", "edit_ssh_keys"], ssh_command: "", ssh_config: "", pull });
+  serve([pulling({ bytes_done: 3 * GiB, bytes_total: 12 * GiB })]);
+  mount("/compute-containers?detail=cc-0123456789ab");
+  const drawer = await screen.findByRole("dialog");
+  const bar = await within(drawer).findByRole("progressbar", { name: t.pull.title });
+  assert.equal(Number(bar.getAttribute("aria-valuenow")) / Number(bar.getAttribute("aria-valuemax")), 0.25);
+  const text = t.move.of.replace("{{done}}", formatBytes(3 * GiB, { compact: true })).replace("{{total}}", formatBytes(12 * GiB, { compact: true }));
+  assert.equal(screen.getAllByText(text).length, 2, "in the list and in the drawer");
+  assert.ok(within(drawer).getByText(t.drawer.sshNotRunning));
+  assert.equal(within(drawer).queryByRole("button", { name: t.drawer.copyCommand }), null);
+  assert.equal(within(drawer).queryByText(t.drawer.noSSH), null);
+  assert.ok(within(drawer).getByRole("button", { name: t.drawer.editKeys }));
+});
+
+test("a pull without byte counts says so, without a bar", async () => {
+  serve([container({ state: "pulling", actions: ["stop"], ssh_command: "", ssh_config: "", pull: { bytes_done: 0, bytes_total: null } })]);
+  mount("/compute-containers?detail=cc-0123456789ab");
+  const drawer = await screen.findByRole("dialog");
+  await within(drawer).findByText(t.pull.noBytes);
+  assert.equal(within(drawer).queryByRole("progressbar"), null);
 });
 
 test("the drawer of a running container gives the ways in", async () => {

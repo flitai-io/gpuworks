@@ -13,8 +13,9 @@ import (
 // Entry is how the site lets users in from outside: the SSH gateway and the
 // addresses of ports. Empty answers mean the site has no such entry.
 type Entry interface {
-	// SSH is the command and the ssh_config lines that log in to cc.
-	SSH(cc ccrow.ComputeContainer) (command, config string)
+	// SSH is the command and the ssh_config lines that log in to cc, empty
+	// until it runs; offered is whether the site has an SSH gateway at all.
+	SSH(cc ccrow.ComputeContainer) (command, config string, offered bool)
 	// Port is where a declared port is reached: a URL for HTTP, host:port
 	// for TCP, or a code saying why it is not reachable.
 	Port(cc ccrow.ComputeContainer, p ccrow.Port) (address, unavailable string)
@@ -33,7 +34,9 @@ type Entry interface {
 // noEntry is a site that offers no way in from outside.
 type noEntry struct{}
 
-func (noEntry) SSH(ccrow.ComputeContainer) (command, config string) { return "", "" }
+func (noEntry) SSH(ccrow.ComputeContainer) (command, config string, offered bool) {
+	return "", "", false
+}
 
 func (noEntry) Port(ccrow.ComputeContainer, ccrow.Port) (address, unavailable string) {
 	return "", messages.ErrorComputeContainerEntryOff
@@ -189,6 +192,7 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 		if cc.State == proto.ComputeContainerRunning {
 			out.ProgramExitCode, out.LimitsHidden = st.ProgramExitCode, st.LimitsHidden
 		}
+		out.Pull = pullOf(cc, st)
 	}
 	for _, a := range s.actions(c, cc) {
 		out.Actions = append(out.Actions, string(a))
@@ -196,9 +200,22 @@ func (s *Service) show(c Caller, policy ccrow.Policy, n names, cc ccrow.ComputeC
 	for _, k := range cc.Keys {
 		out.SSHKeys = append(out.SSHKeys, dto.ComputeContainerSSHKey{ID: k.ID, Name: k.Name, Fingerprint: k.Fingerprint, OwnerID: k.UserID, Owner: n.users[k.UserID]})
 	}
-	out.SSHCommand, out.SSHConfig = s.Entry.SSH(cc)
+	out.SSHCommand, out.SSHConfig, out.SSHGateway = s.Entry.SSH(cc)
 	for _, p := range cc.Ports {
 		out.Ports = append(out.Ports, s.showPort(policy, cc, p))
+	}
+	return out
+}
+
+// pullOf is how far the node is with cc's image, by its last word st; nil while
+// it does not pull.
+func pullOf(cc ccrow.ComputeContainer, st proto.ComputeContainerStatus) *dto.ComputeContainerPull {
+	if cc.State != proto.ComputeContainerPulling || st.State != proto.ComputeContainerPulling {
+		return nil
+	}
+	out := &dto.ComputeContainerPull{BytesDone: st.BytesDone}
+	if st.BytesTotal > 0 {
+		out.BytesTotal = &st.BytesTotal
 	}
 	return out
 }

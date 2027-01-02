@@ -132,6 +132,11 @@
     "value": "{{cpu}} 核 · {{memory}} 内存",
     "perCard": "每张卡附带 {{value}}"
   },
+  "pull": {
+    "title": "正在拉取镜像",
+    "noBytes": "还没有下载进度",
+    "help": "下载完还要解压，之后才启动容器。大镜像第一次拉取可能要很久。"
+  },
   "queue": {
     "ahead": "前面还有 {{count}} 个",
     "deadline": "最晚等到 {{time}}"
@@ -342,6 +347,7 @@
     "keysHelp": "只更换你自己的密钥，其他人的不变。保存后立即生效，不用重启。",
     "keysSaved": "密钥已更换",
     "saveKeys": "保存",
+    "sshNotRunning": "容器运行后，这里会显示 SSH 命令和配置。",
     "noSSH": "本站点没有开启 SSH 登录。",
     "node": "节点",
     "resources": "CPU 与内存",
