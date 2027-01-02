@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 	"gpuworks.ai/gpuworks/internal/server/deployment"
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog"
 	"gpuworks.ai/gpuworks/internal/server/messages"
@@ -71,7 +72,9 @@ func (a *apiHandlers) probeTemplateWeightSource(w http.ResponseWriter, r *http.R
 	provider := strings.ToLower(asked.Provider)
 	ctx, cancel := context.WithTimeout(r.Context(), weightSourceProbeTimeout)
 	defer cancel()
-	meta, err := a.storeDeployments().FetchModelMeta(ctx, provider, asked.RepoID, asked.Revision, asked.Subfolder, "")
+	// A rank-scoped source is read at rank 0's subfolder, the artifact a
+	// registration of it creates (ADR 0076).
+	meta, err := a.storeDeployments().FetchModelMeta(ctx, provider, asked.RepoID, asked.Revision, deploy.ExpandRankSubfolder(asked.Subfolder, 0), "")
 	if err != nil {
 		writeErr(w, http.StatusBadGateway, err)
 		return

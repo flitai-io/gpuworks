@@ -117,12 +117,16 @@ function serve(registry: FixtureModel[], { hold = false, probe = sourceServed }:
     if (payload.source !== "huggingface" && payload.source !== "modelscope") {
       throw new Error("quick registration requires a Hugging Face or ModelScope source");
     }
-    const model = { id: 100 + registered.length, source: payload.source, source_id: payload.source_id, artifact_subfolder: payload.artifact_subfolder };
+    const model = { id: 100 + registered.length, source: payload.source, source_id: payload.source_id, artifact_subfolder: rankZero(payload.artifact_subfolder) };
     registry.push(model as FixtureModel);
     return model;
   };
   return { fake, held, registered };
 }
+
+// The server registers a rank-scoped source as rank 0's artifact (ADR 0076).
+const rankZero = (subfolder: unknown) =>
+  typeof subfolder === "string" ? subfolder.replace(/\$\{(GPUWORKS_)?NODE_RANK\}/g, "0") : undefined;
 
 // The server's test of a chosen source; by default every source serves its repository.
 const sourceServed: typeof api.probeWeightSource = async (_template, _specSource, _specName, source) =>
@@ -406,6 +410,17 @@ test("a single source with no registered match registers directly, once, without
   await settle();
   assert.equal(registered.length, 1);
   assert.equal(text("modal-state"), "closed", "the model registered here is not asked about afterwards");
+});
+
+test("a single rank-scoped source registers as the template declares it and applies the template with the model the server answers", async () => {
+  const subfolder = "rank${GPUWORKS_NODE_RANK}";
+  const { registered } = serve([]);
+  mount(spec([{ provider: "modelscope", repo_id: "org/tp4", revision: "r1", subfolder }]));
+  await waitFor(() => assert.equal(text("model-id"), "101"));
+  await waitFor(() => assert.equal(text("template-id"), "3"));
+  await settle();
+  assert.deepEqual(registered.map((item) => (item as Record<string, unknown>).artifact_subfolder), [subfolder], "registered once, for the server to expand");
+  assert.equal(text("modal-state"), "closed");
 });
 
 test("a failed lookup registers nothing and asks nothing (R4)", async () => {
