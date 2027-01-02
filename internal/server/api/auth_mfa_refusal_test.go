@@ -53,8 +53,8 @@ func TestSecondFactorsWithoutTheKeyAreRefusalsBeforeWork(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if err := rig.st.SetSecurityPolicy(store.SecurityPolicy{StepUpMode: store.StepUpModeTOTP}); err != nil {
-		t.Fatalf("set step_up_mode=totp: %v", err)
+	if err := rig.st.SetSecurityPolicy(store.SecurityPolicy{HighRiskActionVerificationMode: store.HighRiskVerificationTOTP}); err != nil {
+		t.Fatalf("set high_risk_action_verification_mode=totp: %v", err)
 	}
 	rig.st.SetSecretbox(nil)
 	watch := watchLedgers(t)

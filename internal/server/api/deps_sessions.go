@@ -413,6 +413,7 @@ var depsMemberGroups = map[string]memberGroup{
 	"Server.UpdateListen":                      memberNone,
 	"Server.Upgrade":                           memberNone,
 	"Server.WebTermMaxMode":                    memberNone,
+	"Server.SecurityFloors":                    memberNone,
 	"ServerDialAgent":                          memberCall,
 	"Store.*":                                  memberNone, // the replicated database: every method, by type (deps_sessions_test.go)
 	"Telemetry.Export":                         memberNone,

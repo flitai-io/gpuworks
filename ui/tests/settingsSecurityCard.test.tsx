@@ -299,8 +299,8 @@ test("without the fragment the card does not move the page", () => {
   }
 });
 
-test("changing step_up_mode patches only step_up_mode", async () => {
-  const api = stub({ load: async () => ({ ...off, step_up_mode: "off" }) });
+test("changing high_risk_action_verification_mode patches only high_risk_action_verification_mode", async () => {
+  const api = stub({ load: async () => ({ ...off, high_risk_action_verification_mode: "off" }) });
   const user = renderCard();
   await waitFor(() => assert.ok(!disabled(toggle())));
   const select = screen.getByLabelText(s.stepUpMode);
@@ -308,7 +308,20 @@ test("changing step_up_mode patches only step_up_mode", async () => {
   await user.click(await screen.findByText(s.stepUpPassword));
   assert.equal(api.updates.length, 0);
   await saveAndExpectNewSavedToast(user);
-  await waitFor(() => assert.deepEqual(api.updates, [{ step_up_mode: "password" }]));
+  await waitFor(() => assert.deepEqual(api.updates, [{ high_risk_action_verification_mode: "password" }]));
+});
+
+test("choices the server's configuration file rules out are not offered", async () => {
+  stub({ load: async () => ({ ...off, webterm_guard_mode: "enforce", webterm_guard_modes: ["enforce"],
+    high_risk_action_verification_mode: "password", high_risk_action_verification_modes: ["password", "password_and_totp"] }) });
+  const user = renderCard();
+  await waitFor(() => assert.ok(!disabled(toggle())));
+  assert.ok(screen.getByText(/webterm_guard_min_mode/));
+  assert.ok(screen.getByText(/high_risk_action_verification_min_mode/));
+  assert.ok((screen.getByLabelText(s.webTermGuardMode) as HTMLButtonElement).disabled);
+  await user.click(screen.getByLabelText(s.stepUpMode));
+  assert.ok(await screen.findByText(s.stepUpPasswordAndTOTP));
+  assert.equal(screen.queryByText(s.stepUpOff), null);
 });
 
 test("turning mandatory privileged MFA on patches only require_mfa_for_privileged", async () => {

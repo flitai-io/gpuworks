@@ -81,9 +81,9 @@ func TestStepUpPasswordPolicyAndCategories(t *testing.T) {
 		return rec
 	}
 
-	// Tightening step_up_mode from off -> password requires no step-up.
-	if rec := do(http.MethodPatch, "/api/v1/security/settings", `{"step_up_mode":"password"}`); rec.Code != http.StatusOK {
-		t.Fatalf("enable step_up_mode=password: %d %s", rec.Code, rec.Body.String())
+	// Tightening high_risk_action_verification_mode from off -> password requires no step-up.
+	if rec := do(http.MethodPatch, "/api/v1/security/settings", `{"high_risk_action_verification_mode":"password"}`); rec.Code != http.StatusOK {
+		t.Fatalf("enable high_risk_action_verification_mode=password: %d %s", rec.Code, rec.Body.String())
 	}
 
 	// 1. Loosening security switch requires step-up.
@@ -153,11 +153,11 @@ func TestStepUpPasswordPolicyAndCategories(t *testing.T) {
 		t.Fatalf("create write token after step-up = %d %s, want 201", rec.Code, rec.Body.String())
 	}
 
-	// 8. After 5 minutes expire, loosening step_up_mode back to off is blocked again.
+	// 8. After 5 minutes expire, loosening high_risk_action_verification_mode back to off is blocked again.
 	now = now.Add(6 * time.Minute)
-	rec = do(http.MethodPatch, "/api/v1/security/settings", `{"step_up_mode":"off"}`)
+	rec = do(http.MethodPatch, "/api/v1/security/settings", `{"high_risk_action_verification_mode":"off"}`)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), messages.ErrorStepUpRequired) {
-		t.Fatalf("loosen step_up_mode after expiry = %d %s, want 403 STEP_UP_REQUIRED", rec.Code, rec.Body.String())
+		t.Fatalf("loosen high_risk_action_verification_mode after expiry = %d %s, want 403 STEP_UP_REQUIRED", rec.Code, rec.Body.String())
 	}
 }
 
@@ -177,7 +177,7 @@ func TestStepUpGuardsAllHighRiskEndpoints(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{StepUpMode: store.StepUpModePassword}); err != nil {
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{HighRiskActionVerificationMode: store.HighRiskVerificationPassword}); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("step-up-all-routes-key", 24*time.Hour)
@@ -348,14 +348,14 @@ func TestStepUpWritePlatformTokenEnforcement(t *testing.T) {
 
 	// Self-lockout check must run even for write platform API tokens (SessionID == ""):
 	// admin has no TOTP enrolled, so switching to totp must be refused.
-	rec := doToken(http.MethodPatch, "/api/v1/security/settings", `{"step_up_mode":"totp"}`)
+	rec := doToken(http.MethodPatch, "/api/v1/security/settings", `{"high_risk_action_verification_mode":"totp"}`)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), messages.ErrorStepUpMFANotEnrolled) {
 		t.Fatalf("write token enabling totp without enrollment = %d %s, want 403 STEP_UP_MFA_NOT_ENROLLED", rec.Code, rec.Body.String())
 	}
 
 	// Admin DOES have a local password, so enabling password mode succeeds; once enabled,
 	// write tokens cannot invoke guarded loosening routes.
-	if rec := doToken(http.MethodPatch, "/api/v1/security/settings", `{"step_up_mode":"password"}`); rec.Code != http.StatusOK {
+	if rec := doToken(http.MethodPatch, "/api/v1/security/settings", `{"high_risk_action_verification_mode":"password"}`); rec.Code != http.StatusOK {
 		t.Fatalf("write token enabling password mode = %d %s, want 200", rec.Code, rec.Body.String())
 	}
 	rec = doToken(http.MethodPatch, "/api/v1/security/settings", `{"inference_open_access":true}`)
@@ -421,7 +421,7 @@ func TestStepUpLoginThrottling(t *testing.T) {
 	if _, _, _, err := st.EnsureAdmin(store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), "admin", testPassword); err != nil {
 		t.Fatal(err)
 	}
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{StepUpMode: store.StepUpModePassword}); err != nil {
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{HighRiskActionVerificationMode: store.HighRiskVerificationPassword}); err != nil {
 		t.Fatal(err)
 	}
 	signer, err := auth.NewTokenSigner("step-up-throttle-key", 24*time.Hour)
@@ -500,7 +500,7 @@ func TestStepUpTOTPPreventsSelfLockoutAndVerifiesCode(t *testing.T) {
 	}
 
 	// Enabling totp step-up before enrolling TOTP is refused so the admin cannot lock themselves out.
-	rec := do(http.MethodPatch, "/api/v1/security/settings", `{"step_up_mode":"password_and_totp"}`)
+	rec := do(http.MethodPatch, "/api/v1/security/settings", `{"high_risk_action_verification_mode":"password_and_totp"}`)
 	if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), messages.ErrorStepUpMFANotEnrolled) {
 		t.Fatalf("enable totp without enrollment = %d %s, want 403 STEP_UP_MFA_NOT_ENROLLED", rec.Code, rec.Body.String())
 	}
@@ -520,7 +520,7 @@ func TestStepUpTOTPPreventsSelfLockoutAndVerifiesCode(t *testing.T) {
 	}
 
 	// Now enabling password_and_totp succeeds.
-	if rec := do(http.MethodPatch, "/api/v1/security/settings", `{"step_up_mode":"password_and_totp"}`); rec.Code != http.StatusOK {
+	if rec := do(http.MethodPatch, "/api/v1/security/settings", `{"high_risk_action_verification_mode":"password_and_totp"}`); rec.Code != http.StatusOK {
 		t.Fatalf("enable password_and_totp = %d %s", rec.Code, rec.Body.String())
 	}
 
@@ -577,7 +577,7 @@ func TestStepUpPasswordModePreventsPasswordlessAdminSelfLockoutAndPreflight(t *t
 		},
 	})
 	for _, mode := range []string{"password", "password_and_totp"} {
-		req := httptest.NewRequest(http.MethodPatch, "/api/v1/security/settings", strings.NewReader(`{"step_up_mode":"`+mode+`"}`))
+		req := httptest.NewRequest(http.MethodPatch, "/api/v1/security/settings", strings.NewReader(`{"high_risk_action_verification_mode":"`+mode+`"}`))
 		req.Header.Set("Authorization", "Bearer "+sessToken)
 		rec := httptest.NewRecorder()
 		router.ServeHTTP(rec, req)
@@ -586,9 +586,9 @@ func TestStepUpPasswordModePreventsPasswordlessAdminSelfLockoutAndPreflight(t *t
 		}
 	}
 
-	// When step_up_mode=password is active, host terminal preflight reports step_up_password_set=false
+	// When high_risk_action_verification_mode=password is active, host terminal preflight reports step_up_password_set=false
 	// so the SSO-only admin sees STEP_UP_PASSWORD_NOT_SET up front instead of a broken password prompt.
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{StepUpMode: store.StepUpModePassword}); err != nil {
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{HighRiskActionVerificationMode: store.HighRiskVerificationPassword}); err != nil {
 		t.Fatal(err)
 	}
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/nodes/"+node.UUID+"/terminal/settings", nil)
@@ -615,7 +615,7 @@ func TestStepUpNonDefaultTenantAdmin(t *testing.T) {
 	t.Cleanup(func() { _ = st.Close() })
 	now := time.Date(2026, 12, 28, 12, 0, 0, 0, time.UTC)
 	clock := func() time.Time { return now }
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{StepUpMode: store.StepUpModePassword}); err != nil {
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{HighRiskActionVerificationMode: store.HighRiskVerificationPassword}); err != nil {
 		t.Fatal(err)
 	}
 	tenantObj, err := st.CreateTenant(context.Background(), store.SystemAudit(store.AuditSourceSeed, "tests.prepare"), store.NewTenant{Slug: "team-b", Name: "Team B"}, func() *store.TenantLimit { return nil })

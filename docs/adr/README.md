@@ -1204,7 +1204,7 @@ PD 角色按数量扩缩（`PUT /api/v1/deployments/{id}/pd/scale`，带 `from`/
 
 ## ADR 0161
 
-Web 终端策略（`settings.key="terminal"`）新增来源网段白名单（`allowed_cidrs`，IPv4/IPv6 上限 64 条、经 `TrustedProxies` 解析真实客户端 IP、fail-closed 与 `WEBTERM_SOURCE_NOT_ALLOWED`）与宿主机/容器独立开关（`host_enabled`/`container_enabled`，向后兼容默认开启，叠加总开关与 `webterm_max_mode`），统一覆盖节点终端与算力容器浏览器终端（`checkTerminalPolicy`），放宽受 `step_up_mode` 二次确认保护（基于 128-bit 区间覆盖判定），收紧立即精准断开不合规活跃会话（`DisconnectWhere`），预检改为强类型 `dto.TerminalPreflight`，并将算力容器终端拒绝纳入 ADR 0104 审计
+Web 终端策略（`settings.key="terminal"`）新增来源网段白名单（`allowed_cidrs`，IPv4/IPv6 上限 64 条、经 `TrustedProxies` 解析真实客户端 IP、fail-closed 与 `WEBTERM_SOURCE_NOT_ALLOWED`）与宿主机/容器独立开关（`host_enabled`/`container_enabled`，向后兼容默认开启，叠加总开关与 `webterm_max_mode`），统一覆盖节点终端与算力容器浏览器终端（`checkTerminalPolicy`），放宽受 `high_risk_action_verification_mode` 二次确认保护（基于 128-bit 区间覆盖判定），收紧立即精准断开不合规活跃会话（`DisconnectWhere`），预检改为强类型 `dto.TerminalPreflight`，并将算力容器终端拒绝纳入 ADR 0104 审计
 
 [决策原文](0161-web-terminal-cidr-allowlist-and-target-switches.md) · 2027-01-02
 

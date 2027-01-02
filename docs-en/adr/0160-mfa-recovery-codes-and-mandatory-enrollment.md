@@ -23,7 +23,7 @@ Date: 2026-12-31 · Status: Accepted; extends [ADR 0143](0143-multi-factor-sign-
 2. **Platform security policy requiring MFA for high-sensitivity accounts.**
    - `store.SecurityPolicy` adds `require_mfa_for_privileged` (default `false`), managed through `GET/PATCH /api/v1/security/settings`.
    - High-sensitivity permissions are defined in one place, `internal/server/auth.HighSensitivityMFAActions()` (`nodes.terminal` and `nodes.access`), evaluated by `auth.RequiresPrivilegedMFA(claims)` via `claims.May` rather than hardcoded role checks. The console performs no policy computation of its own and renders `required_by_policy` and per-method `can_remove` returned by `GET /api/v1/auth/mfa`.
-   - Anti-lockout and loosening guards: toggling `require_mfa_for_privileged` from `false` to `true` requires the caller to have a primary TOTP factor enrolled (`403 STEP_UP_MFA_NOT_ENROLLED` otherwise); toggling it from `true` to `false` counts as loosening security policy and is gated by `step_up_mode`.
+   - Anti-lockout and loosening guards: toggling `require_mfa_for_privileged` from `false` to `true` requires the caller to have a primary TOTP factor enrolled (`403 STEP_UP_MFA_NOT_ENROLLED` otherwise); toggling it from `true` to `false` counts as loosening security policy and is gated by `high_risk_action_verification_mode`.
    - Removing the last primary factor of an account bound by the policy returns `409 MFA_REQUIRED_BY_POLICY` (and `GET /api/v1/auth/mfa` reports `can_remove: false`). An unenrolled account calling remove still receives `409 MFA_NOT_ENROLLED`.
 
 3. **Forced TOTP enrollment during sign-in (`next_step: "mfa_enroll"`).**
@@ -68,7 +68,7 @@ Decisions 1 through 6 are implemented.
 
 <!-- translation-source-sha256: 0ee9a04953c49756964a5c135bf5c7adc61724ee33a4b7e2e48d889acdd6cffe ## Context -->
 
-<!-- translation-source-sha256: 1fd5eba70fa2de2991bfce50f1cd3cfe41750c050ebb5015c7f492a6af1c1d9a ## Decisions -->
+<!-- translation-source-sha256: 04339d7bff59a78d8d6c3f08c536417ec95a249e7c197a1205003e78d8775da4 ## Decisions -->
 
 <!-- translation-source-sha256: 676e24aada29164b33b67f906c3cbe74324c371a3b2331f935ae0e55da447500 ## Tradeoffs -->
 

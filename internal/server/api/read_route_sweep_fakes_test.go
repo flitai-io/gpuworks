@@ -244,7 +244,8 @@ func (s sweepAccessAddressServer) ReleaseRefusedByData(r, b string) error {
 func (s sweepAccessAddressServer) RaiseDataFileTenancy(v int) error {
 	return s.base().RaiseDataFileTenancy(v)
 }
-func (s sweepAccessAddressServer) WebTermMaxMode() string { return s.base().WebTermMaxMode() }
+func (s sweepAccessAddressServer) SecurityFloors() (string, string) { return s.base().SecurityFloors() }
+func (s sweepAccessAddressServer) WebTermMaxMode() string           { return s.base().WebTermMaxMode() }
 func (s sweepAccessAddressServer) AllowContainerHostAccess() bool {
 	return s.base().AllowContainerHostAccess()
 }

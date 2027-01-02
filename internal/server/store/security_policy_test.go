@@ -1,6 +1,8 @@
 package store
 
 import (
+	"encoding/json"
+	"strings"
 	"testing"
 
 	"gpuworks.ai/gpuworks/internal/server/bus"
@@ -92,5 +94,63 @@ func TestSecurityPolicyContainerHostAccessReadsOldValuesAsOff(t *testing.T) {
 	}
 	if got := st.SecurityPolicy(); !got.ContainerHostAccess {
 		t.Fatalf("round trip = %+v", got)
+	}
+}
+
+func TestSecurityPolicyAtLeast(t *testing.T) {
+	for _, tc := range []struct{ guard, guardMin, want string }{
+		{"", "enforce", "enforce"}, {"off", "enforce", "enforce"}, {"observe", "enforce", "enforce"},
+		{"off", "observe", "observe"}, {"enforce", "observe", "enforce"}, {"off", "off", "off"}, {"", "off", "enforce"},
+	} {
+		got := SecurityPolicy{WebTermGuardMode: tc.guard}.AtLeast(tc.guardMin, HighRiskVerificationOff).EffectiveWebTermGuardMode()
+		if got != tc.want {
+			t.Errorf("guard %q under %q = %q, want %q", tc.guard, tc.guardMin, got, tc.want)
+		}
+	}
+	for _, tc := range []struct{ mode, min, want string }{
+		{"", "off", "off"}, {"", "totp", "totp"}, {"off", "password", "password"}, {"password", "off", "password"},
+		{"password", "totp", "password_and_totp"}, {"totp", "password", "password_and_totp"}, {"password_and_totp", "totp", "password_and_totp"},
+	} {
+		got := SecurityPolicy{HighRiskActionVerificationMode: tc.mode}.AtLeast(WebTermGuardModeEnforce, tc.min).EffectiveHighRiskVerificationMode()
+		if got != tc.want {
+			t.Errorf("verification %q under %q = %q, want %q", tc.mode, tc.min, got, tc.want)
+		}
+	}
+}
+
+// A release from before the rename reads the same row after a rollback, and
+// this one reads what that release stored.
+func TestSecurityPolicyKeepsTheStoredVerificationKey(t *testing.T) {
+	raw, err := json.Marshal(SecurityPolicy{HighRiskActionVerificationMode: HighRiskVerificationTOTP})
+	if err != nil || !strings.Contains(string(raw), `"step_up_mode":"totp"`) {
+		t.Fatalf("stored = %s, %v", raw, err)
+	}
+	policy, err := decodeSecurityPolicy(`{"step_up_mode":"password"}`)
+	if err != nil || policy.EffectiveHighRiskVerificationMode() != HighRiskVerificationPassword {
+		t.Fatalf("policy = %+v, %v", policy, err)
+	}
+}
+
+// Choosing how held commands are verified does not get around the factors
+// that high-risk actions ask for.
+func TestGuardAuthModeKeepsVerificationFactors(t *testing.T) {
+	for _, tc := range []struct{ stored, min, want string }{
+		{"auto", "totp", "auto"}, {"password", "totp", "password_and_totp"}, {"password", "off", "password"}, {"totp", "totp", "totp"},
+	} {
+		if got := (SecurityPolicy{WebTermGuardAuthMode: tc.stored}).AtLeast(WebTermGuardModeEnforce, tc.min).EffectiveWebTermGuardAuthMode(); got != tc.want {
+			t.Errorf("auth mode %q under %q = %q, want %q", tc.stored, tc.min, got, tc.want)
+		}
+	}
+	for _, tc := range []struct {
+		auth, verification, next string
+		want                     bool
+	}{
+		{"auto", "totp", "password", true}, {"auto", "totp", "totp", false}, {"auto", "totp", "auto", false},
+		{"auto", "off", "password", false}, {"password", "off", "auto", true}, {"password_and_totp", "off", "totp", true}, {"password", "off", "password_and_totp", false},
+	} {
+		p := SecurityPolicy{WebTermGuardAuthMode: tc.auth, HighRiskActionVerificationMode: tc.verification}
+		if got := p.WebTermGuardAuthModeLoosened(tc.next); got != tc.want {
+			t.Errorf("%q with verification %q to %q loosened = %v, want %v", tc.auth, tc.verification, tc.next, got, tc.want)
+		}
 	}
 }

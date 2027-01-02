@@ -25,7 +25,7 @@ export default function SecurityCard() {
   const [previewNetwork, setPreviewNetwork] = useState<boolean>();
   const [openAccess, setOpenAccess] = useState<boolean>();
   const [hostAccess, setHostAccess] = useState<boolean>();
-  const [stepUpMode, setStepUpMode] = useState<SecuritySettings["step_up_mode"]>();
+  const [verificationMode, setVerificationMode] = useState<SecuritySettings["high_risk_action_verification_mode"]>();
   const [guardMode, setGuardMode] = useState<SecuritySettings["webterm_guard_mode"]>();
   const [guardAuthMode, setGuardAuthMode] = useState<SecuritySettings["webterm_guard_auth_mode"]>();
   const [requireMFA, setRequireMFA] = useState<boolean>();
@@ -42,7 +42,7 @@ export default function SecurityCard() {
       setPreviewNetwork(settings.playground_preview_network);
       setOpenAccess(settings.inference_open_access);
       setHostAccess(settings.container_host_access);
-      setStepUpMode(settings.step_up_mode ?? "off");
+      setVerificationMode(settings.high_risk_action_verification_mode ?? "off");
       setGuardMode(settings.webterm_guard_mode ?? "enforce");
       setGuardAuthMode(settings.webterm_guard_auth_mode ?? "auto");
       setRequireMFA(settings.require_mfa_for_privileged ?? false);
@@ -73,8 +73,8 @@ export default function SecurityCard() {
     if (hostAccess !== undefined && hostAccess !== stored.container_host_access) {
       pending.container_host_access = hostAccess;
     }
-    if (stepUpMode !== undefined && stepUpMode !== (stored.step_up_mode ?? "off")) {
-      pending.step_up_mode = stepUpMode;
+    if (verificationMode !== undefined && verificationMode !== (stored.high_risk_action_verification_mode ?? "off")) {
+      pending.high_risk_action_verification_mode = verificationMode;
     }
     if (guardMode !== undefined && guardMode !== (stored.webterm_guard_mode ?? "enforce")) {
       pending.webterm_guard_mode = guardMode;
@@ -96,7 +96,7 @@ export default function SecurityCard() {
       setPreviewNetwork(saved.playground_preview_network);
       setOpenAccess(saved.inference_open_access);
       setHostAccess(saved.container_host_access);
-      setStepUpMode(saved.step_up_mode ?? "off");
+      setVerificationMode(saved.high_risk_action_verification_mode ?? "off");
       setGuardMode(saved.webterm_guard_mode ?? "enforce");
       setGuardAuthMode(saved.webterm_guard_auth_mode ?? "auto");
       setRequireMFA(saved.require_mfa_for_privileged ?? false);
@@ -117,7 +117,7 @@ export default function SecurityCard() {
     { id: "security-container-host-access", label: t("security.containerHostAccess"), risk: t("security.containerHostAccessRisk"), help: t("security.containerHostAccessHelp"), checked: hostAccess, onChange: setHostAccess, locked: hostAccessLocked, lockedHint: t("security.containerHostAccessLockedByServerConfig") },
     { id: "security-require-mfa-privileged", label: t("security.requireMFAForPrivileged"), risk: t("security.requireMFAForPrivilegedRisk"), help: t("security.requireMFAForPrivilegedHelp"), checked: requireMFA, onChange: setRequireMFA, locked: false, lockedHint: "" },
   ];
-  const stepUpOptions = [
+  const verificationOptions = [
     { value: "off", label: t("security.stepUpOff") },
     { value: "password", label: t("security.stepUpPassword") },
     { value: "totp", label: t("security.stepUpTOTP") },
@@ -134,6 +134,11 @@ export default function SecurityCard() {
     { value: "totp", label: t("security.stepUpTOTP") },
     { value: "password_and_totp", label: t("security.stepUpPasswordAndTOTP") },
   ];
+  // The server says which values its configuration file leaves open.
+  const allowedOptions = (options: { value: string; label: string }[], allowed?: string[]) =>
+    allowed ? options.filter(({ value }) => allowed.includes(value)) : options;
+  const openVerificationOptions = allowedOptions(verificationOptions, stored?.high_risk_action_verification_modes);
+  const openGuardModeOptions = allowedOptions(guardModeOptions, stored?.webterm_guard_modes);
   return (
     <div id={SECURITY_ANCHOR} ref={cardRef}>
       <SettingsSection
@@ -159,18 +164,18 @@ export default function SecurityCard() {
               </Field>
             ))}
             <Field>
-              <FieldLabel htmlFor="security-step-up-mode">{t("security.stepUpMode")}</FieldLabel>
+              <FieldLabel htmlFor="security-high-risk-verification-mode">{t("security.stepUpMode")}</FieldLabel>
               <div className="w-fit min-w-[240px]">
                 <OptionSelect
-                  id="security-step-up-mode"
+                  id="security-high-risk-verification-mode"
                   aria-label={t("security.stepUpMode")}
-                  value={stepUpMode ?? "off"}
-                  options={stepUpOptions}
-                  disabled={!isAdmin || !loaded}
-                  onChange={(value) => setStepUpMode(value as SecuritySettings["step_up_mode"])}
+                  value={verificationMode ?? "off"}
+                  options={openVerificationOptions}
+                  disabled={!isAdmin || !loaded || openVerificationOptions.length < 2}
+                  onChange={(value) => setVerificationMode(value as SecuritySettings["high_risk_action_verification_mode"])}
                 />
               </div>
-              <FieldDescription>{t("security.stepUpHint")} <HelpTip content={t("security.stepUpHelp")} /></FieldDescription>
+              <FieldDescription>{t("security.stepUpHint")}{openVerificationOptions.length < verificationOptions.length && <> {t("security.floorByServerConfig", { key: "high_risk_action_verification_min_mode" })}</>} <HelpTip content={t("security.stepUpHelp")} /></FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="security-webterm-guard-mode">{t("security.webTermGuardMode")}</FieldLabel>
@@ -179,12 +184,12 @@ export default function SecurityCard() {
                   id="security-webterm-guard-mode"
                   aria-label={t("security.webTermGuardMode")}
                   value={guardMode ?? "enforce"}
-                  options={guardModeOptions}
-                  disabled={!isAdmin || !loaded}
+                  options={openGuardModeOptions}
+                  disabled={!isAdmin || !loaded || openGuardModeOptions.length < 2}
                   onChange={(value) => setGuardMode(value as SecuritySettings["webterm_guard_mode"])}
                 />
               </div>
-              <FieldDescription>{t("security.webTermGuardModeHint")} <HelpTip content={t("security.webTermGuardModeHelp")} /></FieldDescription>
+              <FieldDescription>{t("security.webTermGuardModeHint")}{openGuardModeOptions.length < guardModeOptions.length && <> {t("security.floorByServerConfig", { key: "webterm_guard_min_mode" })}</>} <HelpTip content={t("security.webTermGuardModeHelp")} /></FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="security-webterm-guard-auth">{t("security.webTermGuardAuth")}</FieldLabel>

@@ -115,7 +115,7 @@ func (a *apiHandlers) stepUpNow() time.Time {
 }
 
 func stepUpMethodsList(mode string) []string {
-	needPassword, needTOTP := store.StepUpModeRequires(mode)
+	needPassword, needTOTP := store.HighRiskVerificationRequires(mode)
 	var out []string
 	if needPassword {
 		out = append(out, "password")
@@ -179,13 +179,13 @@ func (a *apiHandlers) verifyStepUp(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	w.Header().Set("Cache-Control", "no-store")
-	policy, err := a.d.Store.ReadSecurityPolicy()
+	policy, err := a.effectiveSecurityPolicy()
 	if err != nil {
 		a.securitySettingsReadError(w, err)
 		return
 	}
-	mode := policy.EffectiveStepUpMode()
-	needPassword, needTOTP := store.StepUpModeRequires(mode)
+	mode := policy.EffectiveHighRiskVerificationMode()
+	needPassword, needTOTP := store.HighRiskVerificationRequires(mode)
 	if !needPassword && !needTOTP {
 		if strings.TrimSpace(req.Password) != "" {
 			needPassword = true
@@ -211,7 +211,7 @@ func (a *apiHandlers) verifyStepUp(w http.ResponseWriter, r *http.Request) {
 		}
 		if !hasPassword {
 			writeProductError(w, http.StatusForbidden, messages.ErrorStepUpPasswordNotSet,
-				"step-up authentication requires a local password, which is not set on this account; set a local password or ask an administrator to adjust step_up_mode",
+				"step-up authentication requires a local password, which is not set on this account; set a local password or ask an administrator to change high_risk_action_verification_mode in the console, or high_risk_action_verification_min_mode in server.yaml",
 				map[string]any{"action": "step_up"})
 			return
 		}
@@ -274,7 +274,7 @@ func (a *apiHandlers) verifyStepUp(w http.ResponseWriter, r *http.Request) {
 }
 
 // requireStepUp enforces the configured step-up policy for a high-risk action.
-// When step_up_mode is "off" (default), it immediately returns true.
+// When high_risk_action_verification_mode is "off" (default), it immediately returns true.
 func (a *apiHandlers) requireStepUp(w http.ResponseWriter, r *http.Request, action string) bool {
 	return a.requireStepUpSince(w, r, action, time.Time{})
 }
@@ -285,13 +285,13 @@ func (a *apiHandlers) requireStepUpSince(w http.ResponseWriter, r *http.Request,
 	if a.d.Store == nil {
 		return true
 	}
-	policy, err := a.d.Store.ReadSecurityPolicy()
+	policy, err := a.effectiveSecurityPolicy()
 	if err != nil {
 		a.securitySettingsReadError(w, err)
 		return false
 	}
-	mode := policy.EffectiveStepUpMode()
-	needPassword, needTOTP := store.StepUpModeRequires(mode)
+	mode := policy.EffectiveHighRiskVerificationMode()
+	needPassword, needTOTP := store.HighRiskVerificationRequires(mode)
 	if !needPassword && !needTOTP {
 		return true
 	}
@@ -312,7 +312,7 @@ func (a *apiHandlers) requireStepUpSince(w http.ResponseWriter, r *http.Request,
 		}
 		if !hasPassword {
 			writeProductError(w, http.StatusForbidden, messages.ErrorStepUpPasswordNotSet,
-				"step-up policy requires a local password, which is not set on this account; set a local password or ask an administrator to adjust step_up_mode before performing "+action,
+				"step-up policy requires a local password, which is not set on this account; set a local password or ask an administrator to change high_risk_action_verification_mode in the console, or high_risk_action_verification_min_mode in server.yaml before performing "+action,
 				map[string]any{"action": action})
 			return false
 		}
@@ -347,12 +347,12 @@ func (a *apiHandlers) applyTerminalStepUpPreflight(r *http.Request, since time.T
 	if a.d.Store == nil {
 		return
 	}
-	policy, err := a.d.Store.ReadSecurityPolicy()
+	policy, err := a.effectiveSecurityPolicy()
 	if err != nil {
 		return
 	}
-	mode := policy.EffectiveStepUpMode()
-	needPassword, needTOTP := store.StepUpModeRequires(mode)
+	mode := policy.EffectiveHighRiskVerificationMode()
+	needPassword, needTOTP := store.HighRiskVerificationRequires(mode)
 	if !needPassword && !needTOTP {
 		return
 	}

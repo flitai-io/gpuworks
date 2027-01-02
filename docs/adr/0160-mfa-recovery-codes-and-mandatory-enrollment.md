@@ -23,7 +23,7 @@
 2. **平台安全策略：高敏感权限账号强制启用两步验证。**
    - `store.SecurityPolicy` 增加 `require_mfa_for_privileged`（默认 `false`），经 `GET/PATCH /api/v1/security/settings` 读写。
    - 「高敏感权限」由 `internal/server/auth.HighSensitivityMFAActions()` 单一定义，为 `nodes.terminal` 与 `nodes.access`；由 `auth.RequiresPrivilegedMFA(claims)` 复用 `claims.May` 判定，不按角色名硬编码，前端亦不自算（由 `GET /api/v1/auth/mfa` 下发 `required_by_policy` 与各方法的 `can_remove`）。
-   - 防自锁与放宽保护：管理员将 `require_mfa_for_privileged` 从 `false` 改为 `true` 时，调用方本人必须已绑定主因素 TOTP，否则拒绝并返回 `403 STEP_UP_MFA_NOT_ENROLLED`；将该开关从 `true` 改为 `false` 视为放宽安全策略，受 `step_up_mode` 二次身份确认保护（与关闭其他安全开关一致）。
+   - 防自锁与放宽保护：管理员将 `require_mfa_for_privileged` 从 `false` 改为 `true` 时，调用方本人必须已绑定主因素 TOTP，否则拒绝并返回 `403 STEP_UP_MFA_NOT_ENROLLED`；将该开关从 `true` 改为 `false` 视为放宽安全策略，受 `high_risk_action_verification_mode` 二次身份确认保护（与关闭其他安全开关一致）。
    - 已绑定且受策略约束的账号，在解绑最后一个主因素时返回 `409 MFA_REQUIRED_BY_POLICY`（同时 `GET /api/v1/auth/mfa` 的 `can_remove` 为 `false`）；未绑定任何因子时仍先返回 `409 MFA_NOT_ENROLLED`。
 
 3. **未绑定账号登录期强制引导绑定（`next_step: "mfa_enroll"`）。**

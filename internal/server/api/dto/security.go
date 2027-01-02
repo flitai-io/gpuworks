@@ -22,12 +22,19 @@ type SecuritySettings struct {
 	// ConsoleUpgrade is the read-only console upgrade policy from server.yaml
 	// ("signed_only", "off", or "all").
 	ConsoleUpgrade string `json:"console_upgrade"`
-	// StepUpMode is the platform step-up authentication policy for high-risk
+	// HighRiskActionVerificationMode is the platform step-up authentication policy for high-risk
 	// operations ("off", "password", "totp", or "password_and_totp").
-	StepUpMode string `json:"step_up_mode"`
+	HighRiskActionVerificationMode string `json:"high_risk_action_verification_mode"`
+	// HighRiskActionVerificationModes are the values
+	// high_risk_action_verification_mode may be set to under server.yaml's
+	// high_risk_action_verification_min_mode.
+	HighRiskActionVerificationModes []string `json:"high_risk_action_verification_modes"`
 	// WebTermGuardMode controls live command risk guard in web terminals
 	// ("enforce", "observe", or "off"). Defaults to "enforce".
 	WebTermGuardMode string `json:"webterm_guard_mode"`
+	// WebTermGuardModes are the values webterm_guard_mode may be set to under
+	// server.yaml's webterm_guard_min_mode.
+	WebTermGuardModes []string `json:"webterm_guard_modes"`
 	// WebTermGuardAuthMode selects which factors verify a held risky command
 	// ("auto", "password", "totp", or "password_and_totp"). Defaults to "auto".
 	WebTermGuardAuthMode string `json:"webterm_guard_auth_mode"`

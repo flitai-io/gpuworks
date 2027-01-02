@@ -62,9 +62,13 @@ export interface SecuritySettings {
   /** Read-only server.yaml policy for console upgrades ("signed_only", "off", or "all"). */
   console_upgrade?: "off" | "signed_only" | "all";
   /** Platform step-up authentication requirement for high-risk actions. */
-  step_up_mode?: "off" | "password" | "totp" | "password_and_totp";
+  high_risk_action_verification_mode?: "off" | "password" | "totp" | "password_and_totp";
+  /** Values high_risk_action_verification_mode may take under the floor in server.yaml. */
+  high_risk_action_verification_modes?: string[];
   /** Live command risk guard mode in Web Terminals (defaults to enforce). */
   webterm_guard_mode?: "enforce" | "observe" | "off";
+  /** Values webterm_guard_mode may take under the floor in server.yaml. */
+  webterm_guard_modes?: string[];
   /** Verification method when command guard holds a risky command (defaults to auto). */
   webterm_guard_auth_mode?: "auto" | "password" | "totp" | "password_and_totp";
   /** Requires accounts holding high-sensitivity permissions (nodes.terminal, nodes.access) to enable MFA. */

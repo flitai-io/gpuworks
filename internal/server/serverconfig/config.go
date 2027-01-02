@@ -110,6 +110,13 @@ type File struct {
 	// WebTermMaxMode caps which Web Terminal targets the console may open:
 	// "host" (default when empty), "container", or "off".
 	WebTermMaxMode string `yaml:"webterm_max_mode,omitempty"`
+	// WebTermGuardMinMode is the loosest the console may set the web terminal
+	// command guard: "enforce" (default when empty), "observe", or "off".
+	WebTermGuardMinMode string `yaml:"webterm_guard_min_mode,omitempty"`
+	// HighRiskActionVerificationMinMode is the least verification high-risk
+	// console actions ask for, whatever the console sets: "off" (default when
+	// empty), "password", "totp", or "password_and_totp".
+	HighRiskActionVerificationMinMode string `yaml:"high_risk_action_verification_min_mode,omitempty"`
 	// AllowContainerHostAccess lets the platform security setting
 	// container_host_access be turned on and lets non-builtin templates carry
 	// host-access options; false by default.
@@ -223,6 +230,12 @@ func decodeFile(path string, raw []byte) (File, error) {
 		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := ValidateWebTermMaxMode(f.WebTermMaxMode); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := ValidateWebTermGuardMinMode(f.WebTermGuardMinMode); err != nil {
+		return File{}, fmt.Errorf("%s: %w", path, err)
+	}
+	if err := ValidateHighRiskActionVerificationMinMode(f.HighRiskActionVerificationMinMode); err != nil {
 		return File{}, fmt.Errorf("%s: %w", path, err)
 	}
 	if err := ValidateConsoleUpgrade(f.ConsoleUpgrade); err != nil {
