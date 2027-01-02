@@ -46,6 +46,9 @@ func removesOrReads(fields []string, stage string, ran map[string]bool) bool {
 		return true
 	}
 	container := fields[0] == "docker" || fields[0] == "podman" || fields[0] == "nerdctl" || fields[0] == "kubectl"
+	if inner, ok := execCommand(fields); container && ok { // docker exec web rm /tmp/xmrig
+		return removesOrReads(stageFields(inner), inner, ran)
+	}
 	if launchers[fields[0]] && !container { // ssh host, xargs, timeout: judge what they start
 		i := slices.IndexFunc(fields[1:], func(f string) bool {
 			name := programName(f)
@@ -60,8 +63,12 @@ func removesOrReads(fields []string, stage string, ran map[string]bool) bool {
 		return slices.ContainsFunc(fields[1:], func(f string) bool { return slices.Contains(words, f) })
 	}
 	switch p := fields[0]; p {
-	case "echo", "printf", "cat", "tee":
+	case "echo", "printf", "cat":
 		return !hasShellWriteRedirect(stage)
+	case "tee": // saving a list of findings, not installing a service
+		return !reStartupFile.MatchString(stage) && !namesAny(stage, ran)
+	case "scp": // fetching a sample, not spreading it
+		return !sendsAway(fields)
 	case "systemctl", "service":
 		return has("stop", "disable", "mask", "kill", "status", "is-active", "cat", "show") && !has("start", "enable", "restart", "unmask")
 	case "docker", "podman", "nerdctl", "kubectl":
@@ -78,7 +85,7 @@ func removesOrReads(fields []string, stage string, ran map[string]bool) bool {
 	case "find":
 		i := slices.Index(fields, "-exec")
 		return i < 0 || i+1 < len(fields) && slices.Contains([]string{"rm", "ls", "chmod", "sha256sum", "md5sum", "file", "stat", "kill"}, fields[i+1])
-	case "sha256sum", "md5sum", "chown", "lsof", "vim", "vi", "nano", "scp", "awk", "strings", "mail", "journalctl", "history", "crontab":
+	case "sha256sum", "md5sum", "chown", "lsof", "vim", "vi", "nano", "awk", "strings", "mail", "journalctl", "history", "crontab":
 		return true
 	}
 	return metadataPrograms[fields[0]] || filterPrograms[fields[0]]

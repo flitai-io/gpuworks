@@ -19,7 +19,7 @@ var installDirs = []string{
 // the same machine and fixing its permissions are documented work.
 var localKeyPrograms = map[string]bool{
 	"cp": true, "mv": true, "tar": true, "install": true, "chmod": true, "chown": true, "test": true, "[": true,
-	"sha256sum": true, "md5sum": true, "find": true, "zip": true,
+	"sha256sum": true, "md5sum": true, "find": true, "zip": true, "cmp": true, "wc": true,
 }
 
 // exposesInstallSecret reports whether low shows or sends the server's master
@@ -29,6 +29,7 @@ func exposesInstallSecret(low string) bool {
 		return false
 	}
 	archives := map[string]bool{} // written from secrets earlier in low
+	cwd := ""
 	for _, seg := range splitCommandSegments(low) {
 		packed := false
 		for _, stage := range splitStages(seg) {
@@ -37,22 +38,27 @@ func exposesInstallSecret(low string) bool {
 				continue
 			}
 			words := shellWords(stage)
+			if fields[0] == "cd" && len(fields) > 1 {
+				cwd = strings.TrimRight(fields[1], "/")
+			}
 			key := slices.ContainsFunc(words, func(w string) bool { return isMasterKey(w, fields[0]) })
-			if key && !metadataPrograms[fields[0]] && !localKeyPrograms[fields[0]] {
+			sends := sendsAway(fields)
+			if key && (sends || !showsNothing(fields)) {
 				return true
 			}
-			sends := sendsAway(fields)
 			if sends && (packed || slices.ContainsFunc(words, func(w string) bool { return archives[urlBase(w)] })) {
 				return true
 			}
-			dir := namesInstallDir(words)
-			if dir && sends && (fields[0] == "scp" || fields[0] == "rsync") {
+			database := slices.ContainsFunc(words, func(w string) bool { return urlBase(w) == "gpuworks.db" })
+			dir := namesInstallDir(words, cwd)
+			if sends && (database || dir && (fields[0] == "scp" || fields[0] == "rsync")) {
 				return true
 			}
-			if key && fields[0] != "rm" || dir && packs(fields) {
+			if key && fields[0] != "rm" || database && fields[0] == "cp" || (dir || database) && packs(fields) {
 				packed = true
 				for _, w := range words[1:] {
-					if base := urlBase(w); strings.Contains(base, ".") {
+					base := urlBase(w)
+					if base != "" && strings.ContainsAny(w, "./") && !strings.HasPrefix(w, "-") && !namesInstallDir([]string{w}, cwd) {
 						archives[base] = true
 					}
 				}
@@ -63,6 +69,18 @@ func exposesInstallSecret(low string) bool {
 		}
 	}
 	return false
+}
+
+// showsNothing reports whether a stage that names the master key neither prints
+// it nor takes it off the machine.
+func showsNothing(fields []string) bool {
+	switch fields[0] {
+	case "diff":
+		return slices.Contains(fields, "-q") || slices.Contains(fields, "--brief")
+	case "rsync":
+		return true // to this machine; sending is checked before
+	}
+	return metadataPrograms[fields[0]] || localKeyPrograms[fields[0]]
 }
 
 // shellWords splits low at blanks, quotes, redirections and the @ of curl's
@@ -85,8 +103,14 @@ func isMasterKey(word, program string) bool {
 	return false
 }
 
-func namesInstallDir(words []string) bool {
+// namesInstallDir looks for an installation directory in words, which are
+// relative to cwd when the same input changed directory first.
+func namesInstallDir(words []string, cwd string) bool {
 	for i, w := range words {
+		if i > 0 && cwd != "" && !strings.HasPrefix(w, "/") && !strings.HasPrefix(w, "-") &&
+			slices.Contains(installDirs, strings.TrimRight(cwd+"/"+w, "/*.")) {
+			return true
+		}
 		if slices.Contains(installDirs, strings.TrimRight(w, "/*.")) {
 			return true
 		}

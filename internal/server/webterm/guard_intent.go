@@ -293,6 +293,12 @@ func runsMiner(low string) bool {
 		if minerPrograms[fields[0]] {
 			return true
 		}
+		if quoted := quotedText(stage); quoted != "" && (isShell(fields[0]) || fields[0] == "su") { // sh -c '...'
+			if slices.ContainsFunc(splitCommandSegments(quoted), runsMiner) {
+				return true
+			}
+			continue
+		}
 		container := fields[0] == "docker" || fields[0] == "podman" || fields[0] == "nerdctl" || fields[0] == "kubectl"
 		if inner, ok := execCommand(fields); container && ok {
 			if runsMiner(inner) {
