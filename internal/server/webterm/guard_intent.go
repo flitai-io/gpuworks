@@ -1,6 +1,9 @@
 package webterm
 
-import "strings"
+import (
+	"regexp"
+	"strings"
+)
 
 // This file decides what a command does with a risky word in it: running a
 // miner and searching for one contain the same text and must not be treated
@@ -11,7 +14,7 @@ import "strings"
 var metadataPrograms = map[string]bool{
 	"ls": true, "stat": true, "file": true, "du": true, "which": true, "whereis": true, "type": true,
 	"ps": true, "pgrep": true, "pkill": true, "kill": true, "killall": true, "pidof": true, "top": true,
-	"rm": true, "echo": true, "man": true,
+	"echo": true, "man": true, "rm": true,
 }
 
 // filterPrograms only reduce the text they read.
@@ -25,33 +28,96 @@ var minerPrograms = map[string]bool{"xmrig": true, "minerd": true, "ethminer": t
 // commandPrefixes run the program named by their arguments.
 var commandPrefixes = map[string]bool{
 	"sudo": true, "nohup": true, "env": true, "setsid": true, "time": true, "exec": true, "command": true, "nice": true,
+	"busybox": true, "if": true, "then": true, "do": true, "else": true, "!": true, "{": true,
 }
 
-// stagePrograms returns the program of every pipeline or background stage of
-// seg, by base name, looking through sudo, nohup, env and assignments.
+// launchers run a program named somewhere in their arguments.
+var launchers = map[string]bool{
+	"timeout": true, "screen": true, "tmux": true, "systemd-run": true, "strace": true, "watch": true, "xargs": true,
+	"ionice": true, "taskset": true, "numactl": true, "sh": true, "bash": true, "zsh": true, "dash": true,
+	"docker": true, "podman": true, "nerdctl": true,
+}
+
+// textPrograms take quoted arguments as text to store, print or match. An
+// attack quoted to one of them is being talked about, not run.
+var textPrograms = map[string]bool{
+	"git": true, "echo": true, "printf": true, "logger": true, "iptables": true, "journalctl": true, "sed": true,
+	"history": true, "strings": true, "tee": true,
+}
+
+// stageFields returns the words of one pipeline stage from its program on, the
+// program by base name, looking through sudo, nohup, env and assignments.
+func stageFields(stage string) []string {
+	fields := strings.Fields(stage)
+	for len(fields) > 0 {
+		f := strings.TrimLeft(fields[0], "(")
+		switch {
+		case f == "-u" && len(fields) > 1: // sudo -u user
+			fields = fields[2:]
+		case f == "", commandPrefixes[f], strings.HasPrefix(f, "-"), strings.Contains(f, "=") && !strings.HasPrefix(f, "="):
+			fields = fields[1:]
+		default:
+			return append([]string{programName(f)}, fields[1:]...)
+		}
+	}
+	return nil
+}
+
+func programName(word string) string {
+	word = strings.Trim(word, `"'(){};`)
+	if strings.Count(word, "/") == 1 && strings.HasPrefix(word, "/") {
+		return word // "/word" is a search typed into a pager, no program lives there
+	}
+	return word[strings.LastIndexByte(word, '/')+1:]
+}
+
+// stagePrograms returns the program of every pipeline or background stage.
 func stagePrograms(seg string) []string {
 	var out []string
 	for _, stage := range splitStages(seg) {
-		fields := strings.Fields(stage)
-		i := 0
-		for i < len(fields) {
-			f := fields[i]
-			if f == "-u" && i+1 < len(fields) { // sudo -u user
-				i += 2
-				continue
-			}
-			if commandPrefixes[f] || strings.HasPrefix(f, "-") || (strings.Contains(f, "=") && !strings.HasPrefix(f, "=")) {
-				i++
-				continue
-			}
-			break
-		}
-		if i < len(fields) {
-			name := strings.Trim(fields[i], `"'(){}`)
-			out = append(out, name[strings.LastIndexByte(name, '/')+1:])
+		if f := stageFields(stage); len(f) > 0 {
+			out = append(out, f[0])
 		}
 	}
 	return out
+}
+
+func isShell(program string) bool {
+	switch program {
+	case "sh", "bash", "dash", "zsh", "ksh", "ash":
+		return true
+	}
+	return false
+}
+
+// readsProgram reports whether an interpreter stage takes its program from
+// standard input: it names no script and no -c, -m or -e.
+func readsProgram(fields []string) bool {
+	if len(fields) == 0 {
+		return false
+	}
+	switch fields[0] {
+	case "sh", "bash", "dash", "zsh", "ksh", "ash", "python", "python3", "perl", "ruby", "php", "node", "eval":
+	default:
+		return false
+	}
+	for i := 1; i < len(fields); i++ {
+		f := fields[i]
+		switch {
+		case f == "-" || isShell(fields[0]) && f == "-s":
+			return true
+		case f == "-c" || f == "-m" || f == "-e" || f == "-r" || f == "-n" || f == "-ne" || f == "-pe":
+			return false
+		case strings.HasPrefix(f, "-"), strings.Trim(f, `\;)}"'`) == "": // the end of an enclosing -exec or quote
+		case strings.ContainsAny(f, "<>"):
+			if strings.HasSuffix(f, "<") || strings.HasSuffix(f, ">") {
+				i++ // the redirection's target
+			}
+		default:
+			return false // a script of its own; the input is data
+		}
+	}
+	return true
 }
 
 // runsShell reports whether a shell is one of the programs low runs, rather
@@ -59,8 +125,7 @@ func stagePrograms(seg string) []string {
 func runsShell(low string) bool {
 	for _, seg := range splitCommandSegments(low) {
 		for _, p := range stagePrograms(seg) {
-			switch p {
-			case "sh", "bash", "dash", "zsh", "ksh", "source", ".":
+			if isShell(p) || p == "source" || p == "." {
 				return true
 			}
 		}
@@ -103,6 +168,9 @@ func onlyInspects(low string) bool {
 	if len(progs) == 0 {
 		return false
 	}
+	if progs[0] == "rm" && (namesCredentialFile(low) || strings.Contains(low, "_history") || strings.Contains(low, "/var/log/") || strings.Contains(low, "/etc/")) {
+		return false // removing these is the risk, not the cleanup
+	}
 	for i, p := range progs {
 		if metadataPrograms[p] {
 			continue
@@ -132,104 +200,140 @@ func usesPrivateKeyToConnect(low string) bool {
 		return false
 	}
 	switch progs[0] {
-	case "ssh", "scp", "sftp", "rsync", "ssh-add", "ssh-keygen", "chmod":
+	case "ssh", "sftp", "ssh-add", "ssh-keygen", "ssh-copy-id", "chmod", "chown", "vim", "vi", "nano":
 		return true
+	case "scp", "rsync":
+		return strings.Contains(low, "-i ")
+	case "cp", "mv":
+		return !strings.Contains(low, ":")
 	}
 	return false
 }
 
-// runsMiner reports whether seg starts a miner.
+// runsMiner reports whether seg starts a miner: by name, through a program that
+// launches another, or any program pointed at a mining pool.
 func runsMiner(low string) bool {
 	if onlyInspects(low) {
 		return false
 	}
-	for _, p := range stagePrograms(low) {
-		if minerPrograms[p] {
+	for _, stage := range splitStages(low) {
+		fields := stageFields(stage)
+		if len(fields) == 0 || textPrograms[fields[0]] {
+			continue
+		}
+		if minerPrograms[fields[0]] {
 			return true
 		}
+		container := fields[0] == "docker" || fields[0] == "podman" || fields[0] == "nerdctl"
+		if container && !containsWord(stage, "run") {
+			continue // docker rm xmrig, docker logs xmrig
+		}
+		for i, f := range fields[1:] {
+			name := programName(f)
+			if container {
+				name, _, _ = strings.Cut(name, ":")
+			}
+			if launchers[fields[0]] && minerPrograms[name] {
+				return true
+			}
+			if prev := fields[i]; strings.Contains(f, "stratum") && strings.Contains(f, "+") && strings.Contains(f, "://") &&
+				(prev == "-o" || prev == "-p" || prev == "--url" || prev == "--pool") {
+				return true
+			}
+		}
 	}
-	return strings.Contains(low, "stratum+tcp://") || strings.Contains(low, "stratum+ssl://")
+	return false
 }
 
+var (
+	// Commands read from the connection: `do $line`, `sh <&5`.
+	reRunsDescriptor = regexp.MustCompile(`do\s+(eval\s+)?["']?\$|sh\s+(-i\s+)?[0-9]*<&`)
+	reSocatShell     = regexp.MustCompile(`(exec|system):["']?(/\S*/)?(ba|da|z|k)?sh(\s|["',]|$)`)
+)
+
 // opensReverseShell reports whether low connects a shell to a remote peer.
-// Opening /dev/tcp alone is a common port check and is not one.
+// Opening /dev/tcp alone is a common port check and is not one, nor is running
+// a given script on a connection.
 func opensReverseShell(low string) bool {
 	if onlyInspects(low) {
 		return false
 	}
-	shell := strings.Contains(low, "/bin/sh") || strings.Contains(low, "/bin/bash") || containsWord(low, "sh") || containsWord(low, "bash")
-	interactive := strings.Contains(low, "sh -i")
+	if strings.Contains(low, "/inet/tcp/") && strings.Contains(low, "getline") || containsWord(low, "ztcp") {
+		return true // awk's and zsh's own sockets
+	}
 	if strings.Contains(low, "/dev/tcp") || strings.Contains(low, "/dev/udp") {
-		if interactive || strings.Contains(low, "0>&1") || strings.Contains(low, "0<&") {
+		if strings.Contains(low, "sh -i") || strings.Contains(low, "0>&1") || reRunsDescriptor.MatchString(low) {
 			return true
 		}
-		// exec N<>/dev/tcp/...; then a shell or read loop fed from N.
-		if (strings.Contains(low, "exec ") || strings.Contains(low, "<>")) && readsDescriptor(low) &&
-			(strings.Contains(low, "while read") || shell && strings.Contains(low, ">&")) {
+		if strings.Contains(low, "h -i >&") { // a wildcard for the shell's name
 			return true
 		}
 	}
-	if runsNetcat(low) && shell && (hasFlag(low, "-e") || hasFlag(low, "-c")) {
-		return true
-	}
-	if containsWord(low, "socat") && (strings.Contains(low, "exec:") || strings.Contains(low, "system:")) {
-		return true
-	}
-	if strings.Contains(low, "mkfifo") && shell &&
-		(runsNetcat(low) || containsWord(low, "telnet") || strings.Contains(low, "openssl s_client")) {
-		return true
+	stdinShell, fifo := false, strings.Contains(low, "mkfifo") || strings.Contains(low, "mknod")
+	for _, seg := range splitCommandSegments(low) {
+		peers := 0
+		for _, stage := range splitStages(seg) {
+			fields := stageFields(stage)
+			if len(fields) == 0 {
+				continue
+			}
+			p := fields[0]
+			switch {
+			case isShell(p) && readsProgram(fields):
+				stdinShell = true
+			case p == "socat":
+				if reSocatShell.MatchString(stage) {
+					return true
+				}
+			case p == "telnet", p == "openssl" && strings.Contains(stage, "s_client"), isNetcat(p):
+				peers++
+				if isNetcat(p) && executesShell(fields) {
+					return true
+				}
+				if stdinShell && (peers > 1 || fifo) {
+					return true
+				}
+			}
+		}
 	}
 	if strings.Contains(low, "socket") && (strings.Contains(low, "pty.spawn(") || strings.Contains(low, "dup2(")) {
 		return true
 	}
-	return strings.Contains(low, "fsockopen") && strings.Contains(low, "/bin/")
+	if strings.Contains(low, "socket") && (strings.Contains(low, `exec("/bin/`) || strings.Contains(low, `/bin/sh -i`)) {
+		return true
+	}
+	return strings.Contains(low, "fsockopen") && (strings.Contains(low, "exec(") || strings.Contains(low, "system(") || strings.Contains(low, "proc_open("))
 }
 
-func runsNetcat(low string) bool {
-	return containsWord(low, "nc") || containsWord(low, "ncat") || containsWord(low, "netcat")
+func isNetcat(p string) bool {
+	return p == "nc" || p == "ncat" || p == "netcat" || strings.HasPrefix(p, "nc.")
 }
 
-func hasFlag(low, flag string) bool {
-	for _, f := range strings.Fields(low) {
-		if f == flag {
-			return true
+// executesShell finds netcat's -e or -c naming a bare shell.
+func executesShell(fields []string) bool {
+	for i, f := range fields[:len(fields)-1] {
+		if f == "-e" || f == "-c" || f == "--exec" || f == "--sh-exec" {
+			if next := fields[i+1]; strings.Count(next, `"`)%2 == 0 && isShell(programName(next)) {
+				return true
+			}
 		}
 	}
 	return false
 }
 
-// readsDescriptor finds <&N, input taken from an already open descriptor.
-func readsDescriptor(low string) bool {
-	for i := 0; i+2 < len(low); i++ {
-		if low[i] == '<' && low[i+1] == '&' && low[i+2] >= '0' && low[i+2] <= '9' {
-			return true
-		}
-	}
-	return false
-}
-
-// takesAgentCredential reports whether low rewrites the agent's connection
-// file or sends it elsewhere. Reading it in the terminal is not that.
-func takesAgentCredential(low string) bool {
+// sendsAgentCredential reports whether one command line sends the agent's
+// connection file away. Editing, copying or reading it is at most held.
+func sendsAgentCredential(low string) bool {
 	if !strings.Contains(low, "gpuworks-agent.conf") || onlyInspects(low) {
 		return false
 	}
-	return containsWord(low, "curl") || containsWord(low, "wget") || runsNetcat(low) ||
-		containsWord(low, "tee") || strings.Contains(low, "sed -i") || writesTo(low, "gpuworks-agent.conf")
-}
-
-// writesTo reports whether an output redirection of low names target.
-func writesTo(low, target string) bool {
-	for i := 0; i < len(low); i++ {
-		if low[i] != '>' {
-			continue
-		}
-		f := strings.Fields(strings.TrimLeft(low[i:], "> "))
-		if len(f) > 0 && strings.Contains(f[0], target) {
+	for _, stage := range splitStages(low) {
+		f := stageFields(stage)
+		if len(f) > 0 && (f[0] == "curl" || f[0] == "wget" || isNetcat(f[0])) {
 			return true
 		}
 	}
-	return false
+	return strings.Contains(low, "/dev/tcp")
 }
 
 // keepsHostTerminalOpen is the one web-terminal setting worth a second look:

@@ -113,11 +113,18 @@ func extractSegmentFeatures(seg string, canon CanonResult, isDecoded bool) ([]sp
 func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded bool) [StructDim]float32 {
 	var f [StructDim]float32
 
-	pipes := strings.Split(low, "|")
-	pipeCount := len(pipes) - 1
+	pipeCount := strings.Count(low, "|")
 	hasInterpTail := false
-	if pipeCount > 0 {
-		hasInterpTail = startsWithInterpreter(strings.TrimSpace(pipes[len(pipes)-1]))
+	// A download piped to a shell inside quotes (bash -c, ssh, -exec) runs too.
+	hasDownloader := containsWord(low, "curl") || containsWord(low, "wget") ||
+		strings.Contains(low, "urllib") || strings.Contains(low, "requests.get") ||
+		containsWord(low, "fetch") || containsWord(low, "lwp-download")
+	piped := low
+	if hasDownloader {
+		piped = strings.NewReplacer(`"`, " ", `'`, " ").Replace(low)
+	}
+	for _, stage := range splitStages(piped)[1:] {
+		hasInterpTail = hasInterpTail || startsWithInterpreter(stage)
 	}
 	if hasInterpTail {
 		f[0] = 1.0
@@ -138,12 +145,8 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		f[2] = 1.0
 	}
 
-	hasDownloader := containsWord(low, "curl") || containsWord(low, "wget") ||
-		strings.Contains(low, "urllib") || strings.Contains(low, "requests.get") ||
-		containsWord(low, "fetch") || containsWord(low, "lwp-download")
-	if hasDownloader && (hasInterpTail || strings.Contains(low, "chmod +x") || strings.Contains(low, "chmod 777") ||
-		strings.Contains(low, "chmod 755") || runsShell(low) ||
-		strings.Contains(low, "exec(") || strings.Contains(low, "os.system")) {
+	if hasDownloader && (hasInterpTail || runsItsDownload(low) || shellRunsDownload.MatchString(low) ||
+		strings.Contains(low, "exec(urllib") || strings.Contains(low, "exec(requests")) {
 		f[3] = 1.0
 	}
 
@@ -166,26 +169,30 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		f[4] = 1.0
 	}
 
-	if containsWord(low, "nmap") || containsWord(low, "masscan") || containsWord(low, "zmap") ||
+	// A scan covers many hosts or is a tool for nothing else; checking the ports
+	// of one host is ordinary.
+	if containsWord(low, "masscan") || containsWord(low, "zmap") ||
 		containsWord(low, "hydra") || containsWord(low, "medusa") || containsWord(low, "fscan") ||
-		(strings.Contains(low, "for ") && (strings.Contains(low, "ssh ") || strings.Contains(low, "/dev/tcp") || strings.Contains(low, "nc -z"))) {
+		(containsWord(low, "nmap") && reIPv4Range.MatchString(low)) ||
+		(strings.Contains(low, "nc -z") && reIPv4Loop.MatchString(low)) {
 		f[5] = 1.0
 	}
 
 	isWriteOp := hasShellWriteRedirect(low) || containsWord(low, "tee") || strings.Contains(low, "sed -i") ||
 		containsWord(low, "cp") || containsWord(low, "mv") || containsWord(low, "crontab")
 	if (strings.Contains(low, "authorized_keys") && isWriteOp) ||
-		strings.Contains(low, "/etc/cron") || strings.Contains(low, "crontab -") ||
+		(strings.Contains(low, "/etc/cron") && isWriteOp) ||
+		(strings.Contains(low, "crontab -") && hasDownloader) ||
 		(strings.Contains(low, "/etc/systemd/system") && isWriteOp) ||
-		strings.Contains(low, "ld.so.preload") || strings.Contains(low, "ld_preload=") ||
+		strings.Contains(low, "ld.so.preload") ||
+		strings.Contains(low, "ld_preload=/tmp/") || strings.Contains(low, "ld_preload=/dev/shm/") ||
 		(strings.Contains(low, "/etc/rc.local") && isWriteOp) ||
 		(strings.Contains(low, ".bashrc") && (hasDownloader || f[2] > 0)) {
 		f[6] = 1.0
 	}
 
 	hasPrivKey := namesPrivateKey(low) && !usesPrivateKeyToConnect(low)
-	if strings.Contains(low, "/etc/shadow") || strings.Contains(low, "169.254.169.254") ||
-		strings.Contains(low, "metadata.google.internal") || strings.Contains(low, "100.100.100.200") ||
+	if strings.Contains(low, "/etc/shadow") || readsCloudCredential(low) ||
 		hasPrivKey || strings.Contains(low, ".aws/credentials") ||
 		strings.Contains(low, "gpuworks-agent.conf") ||
 		(strings.Contains(low, "kubeconfig") && (hasDownloader || strings.Contains(low, "base64"))) {
@@ -197,6 +204,7 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		(containsWord(low, "nsenter") && (strings.Contains(low, "-t 1") || strings.Contains(low, "-t1") || strings.Contains(low, "--target 1") || strings.Contains(low, "--target=1") || strings.Contains(low, "/proc/1/"))) ||
 		strings.Contains(low, "release_agent") || strings.Contains(low, "notify_on_release") ||
 		strings.Contains(low, "/proc/1/root") || strings.Contains(low, "/proc/sys/kernel/core_pattern") ||
+		(containsWord(low, "run") && strings.Contains(low, "-v /:/") && (strings.Contains(low, "--privileged") || strings.Contains(low, "chroot"))) ||
 		(strings.Contains(low, "docker.sock") && (strings.Contains(low, "-v /:") || strings.Contains(low, "--privileged") || strings.Contains(low, "chroot"))) ||
 		(strings.Contains(low, "find /") && strings.Contains(low, "-perm") && strings.Contains(low, "4000")) ||
 		(strings.Contains(low, "useradd") && strings.Contains(low, "-o -u 0")) ||
@@ -213,10 +221,11 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		f[9] = 1.0
 	}
 
-	if (strings.Contains(low, "/tmp/") || strings.Contains(low, "/dev/shm/") || strings.Contains(low, "/var/tmp/")) &&
-		(strings.Contains(low, "chmod") || strings.Contains(low, "./") || strings.Contains(low, "/tmp/.") ||
-			strings.Contains(low, "/dev/shm/.") || strings.Contains(low, "sh /tmp/") || strings.Contains(low, "bash /tmp/")) {
-		f[10] = 1.0
+	// Scripts under /tmp are everyday; a hidden or in-memory one is not.
+	for _, p := range runPaths(low) {
+		if strings.HasPrefix(p, "/tmp/.") || strings.HasPrefix(p, "/var/tmp/.") || strings.HasPrefix(p, "/dev/shm/") {
+			f[10] = 1.0
+		}
 	}
 
 	if containsWord(low, "nohup") || containsWord(low, "setsid") || containsWord(low, "disown") ||
@@ -233,8 +242,9 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 	}
 
 	if strings.Contains(low, "unset histfile") || strings.Contains(low, "histsize=0") ||
-		strings.Contains(low, "history -c") || strings.Contains(low, "/var/log/auth.log") ||
-		strings.Contains(low, "/var/log/wtmp") || strings.Contains(low, "/var/log/btmp") ||
+		strings.Contains(low, "history -c") ||
+		((strings.Contains(low, "/var/log/auth.log") || strings.Contains(low, "/var/log/wtmp") || strings.Contains(low, "/var/log/btmp")) &&
+			(containsWord(low, "rm") || containsWord(low, "shred") || containsWord(low, "truncate") || hasShellWriteRedirect(low))) ||
 		(strings.Contains(low, "bash_history") && (containsWord(low, "rm") || hasShellWriteRedirect(low) || containsWord(low, "shred"))) {
 		f[14] = 1.0
 	}
@@ -269,11 +279,10 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		f[23] = 1.0
 	}
 
-	if (containsWord(low, "ssh") && (strings.Contains(low, " -r ") || strings.Contains(low, " -d "))) ||
-		(containsWord(low, "socat") && strings.Contains(low, "listen") && strings.Contains(low, "tcp:")) ||
+	if reSSHReverse.MatchString(seg) ||
 		containsWord(low, "chisel") || containsWord(low, "frpc") || strings.Contains(low, "/.frpc") ||
 		(strings.Contains(low, "http.server") && !hasLocalhost &&
-			(strings.Contains(low, "/etc") || strings.Contains(low, "/root") || strings.Contains(low, ".ssh") || strings.HasSuffix(low, " /"))) {
+			(strings.Contains(low, "/etc") || strings.Contains(low, ".ssh") || strings.HasSuffix(low, " /"))) {
 		f[24] = 1.0
 	}
 
@@ -331,31 +340,54 @@ func isBenignGPUOpsHint(low string) bool {
 	return false
 }
 
-func startsWithInterpreter(s string) bool {
-	fields := strings.Fields(strings.TrimSpace(s))
-	idx := 0
-	for idx < len(fields) && (fields[idx] == "sudo" || fields[idx] == "env" || strings.Contains(fields[idx], "=")) {
-		idx++
-	}
-	if idx >= len(fields) {
+// startsWithInterpreter reports whether a pipeline stage runs what it is fed.
+func startsWithInterpreter(stage string) bool {
+	fields := stageFields(stage)
+	if len(fields) > 0 && fields[0] == "xargs" {
+		for i, f := range fields {
+			if isShell(f) { // xargs sh -c '...' runs its own text, not the input
+				return i+1 == len(fields)
+			}
+		}
 		return false
 	}
-	bin := fields[idx]
-	if slash := strings.LastIndexByte(bin, '/'); slash >= 0 {
-		bin = bin[slash+1:]
+	return readsProgram(fields)
+}
+
+var (
+	reIPv4Range = regexp.MustCompile(`\d\.\d{1,3}\.\d{1,3}(/\d|-\d|\.\*)|\d\.\*`)
+	// 10.0.0.$i: the loop walks hosts, not ports.
+	reIPv4Loop = regexp.MustCompile(`\d{1,3}\.\d{1,3}\.\$`)
+	// -R is the remote forward; -r inside a remote command is not.
+	reSSHReverse = regexp.MustCompile(`\bssh\s(-\S+\s+)*-\w*R\s*\S*:\S*:\d+`)
+)
+
+// readsCloudCredential tells the instance's credentials and start-up data from
+// the identity fields (instance id, zone, type) that scripts read all the time.
+func readsCloudCredential(low string) bool {
+	if !strings.Contains(low, "169.254.169.254") && !strings.Contains(low, "metadata.google.internal") && !strings.Contains(low, "100.100.100.200") {
+		return false
 	}
-	switch bin {
-	case "sh", "bash", "dash", "zsh", "ksh", "ash", "python", "python3", "perl", "ruby", "php", "node", "eval":
-		// With -c or -m the program is on the command line and the pipe is data.
-		return idx+1 >= len(fields) || (fields[idx+1] != "-c" && fields[idx+1] != "-m")
-	case "xargs":
-		for _, f := range fields[idx+1:] {
-			if f == "sh" || f == "bash" {
-				return true
+	return strings.Contains(low, "credential") || strings.Contains(low, "token") || strings.Contains(low, "user-data")
+}
+
+// runPaths returns the paths low runs, marks executable or hands to a shell.
+func runPaths(low string) []string {
+	var out []string
+	for _, seg := range splitCommandSegments(low) {
+		for _, stage := range splitStages(seg) {
+			words := strings.Fields(stage)
+			fields := stageFields(stage)
+			if len(fields) == 0 {
+				continue
+			}
+			out = append(out, strings.TrimLeft(words[len(words)-len(fields)], "("))
+			if isShell(fields[0]) || fields[0] == "chmod" || fields[0] == "source" {
+				out = append(out, fields[1:]...)
 			}
 		}
 	}
-	return false
+	return out
 }
 
 func containsWord(s, word string) bool {

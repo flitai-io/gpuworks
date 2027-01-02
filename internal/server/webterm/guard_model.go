@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"regexp"
 	"strings"
 )
 
@@ -117,12 +118,15 @@ func (m *Model) scoreSegment(feats []sparseEntry) float64 {
 // Evaluate scores cmd (with optional recent-download context from the same
 // session) and maps it to Allow, Challenge, or Terminate.
 func (m *Model) Evaluate(cmd string, recentDownload bool, isPaste bool) Assessment {
-	canon := Canonicalize(cmd)
+	canon := Canonicalize(activeText(cmd))
 	bestProb, held, severe := 0.0, false, false
 	bestSeg := canon.Normalized
+	if bestSeg == "" {
+		bestSeg = cmd
+	}
 	var bestStruct [StructDim]float32
 
-	eval := func(seg string, isDecoded bool) {
+	eval := func(seg string, isDecoded, whole bool) {
 		low := strings.ToLower(seg)
 		if !isDecoded && onlyInspects(low) {
 			return
@@ -132,7 +136,7 @@ func (m *Model) Evaluate(cmd string, recentDownload bool, isPaste bool) Assessme
 			return
 		}
 		p := m.scoreSegment(feats)
-		segSevere := isSevereAttack(sf, low)
+		segSevere := isSevereAttack(sf, low, whole)
 		segHeld := segSevere || p >= unexplainedProb || (p >= challengeProb && len(namedRisks(sf)) > 0)
 		// Report the segment that decides the outcome, not merely the highest score.
 		if (segSevere && !severe) || (segSevere == severe && segHeld && !held) ||
@@ -144,15 +148,15 @@ func (m *Model) Evaluate(cmd string, recentDownload bool, isPaste bool) Assessme
 	}
 
 	for _, seg := range canon.Segments {
-		eval(seg, false)
+		eval(seg, false, false)
 	}
 	if len(canon.Segments) > 1 {
-		eval(canon.Normalized, false)
+		eval(canon.Normalized, false, true)
 	}
 	for _, dec := range canon.DecodedPayloads {
 		sub := Canonicalize(dec)
 		for _, subSeg := range sub.Segments {
-			eval(subSeg, true)
+			eval(subSeg, true, false)
 		}
 	}
 
@@ -198,9 +202,15 @@ func (m *Model) Evaluate(cmd string, recentDownload bool, isPaste bool) Assessme
 // shell, a miner, taking or rewriting the agent credential, or an obfuscated
 // decode-to-shell. Gray-zone ops like `curl https://.../install.sh | sh` stay
 // in Challenge so legitimate administrators can verify and proceed.
-func isSevereAttack(sf [StructDim]float32, low string) bool {
-	return sf[2] > 0 || runsMiner(low) || takesAgentCredential(low) ||
-		(sf[1] > 0 && sf[12] > 0) // decode_to_exec combined with active obfuscation
+//
+// whole is set when low is every line of the input together: a shell wired up
+// over several commands shows only there, while a program and a file named in
+// separate commands have nothing to do with each other.
+func isSevereAttack(sf [StructDim]float32, low string, whole bool) bool {
+	if sf[2] > 0 || (sf[1] > 0 && sf[12] > 0) { // reverse shell, or obfuscated decode-to-exec
+		return true
+	}
+	return !whole && (runsMiner(low) || sendsAgentCredential(low))
 }
 
 // downloadedFile returns the base name of the file a curl or wget command of
@@ -227,15 +237,52 @@ func downloadedFile(low string) string {
 		if name == "" || name == "-" || strings.HasPrefix(name, "/dev/") {
 			continue
 		}
-		if q := strings.IndexByte(name, '?'); q >= 0 { // curl -O url
-			name = name[:q]
-		}
-		if name = name[strings.LastIndexByte(name, '/')+1:]; name != "" {
+		if name = urlBase(name); name != "" {
 			return name
 		}
 	}
 	return ""
 }
+
+func urlBase(name string) string {
+	name, _, _ = strings.Cut(strings.Trim(name, `"';`), "?") // curl -O url
+	return name[strings.LastIndexByte(name, '/')+1:]
+}
+
+// runsItsDownload reports whether the commands of low download a file and then
+// run it. Downloading one thing and running another is ordinary.
+func runsItsDownload(low string) bool {
+	names := map[string]bool{}
+	for _, seg := range splitCommandSegments(low) {
+		f := stageFields(seg)
+		if len(f) == 0 {
+			continue
+		}
+		if f[0] == "curl" || f[0] == "wget" {
+			if name := downloadedFile(seg); name != "" {
+				names[name] = true
+			} else if f[0] == "wget" {
+				names[urlBase(f[len(f)-1])] = true
+			}
+			continue
+		}
+		if names[f[0]] {
+			return true
+		}
+		if isShell(f[0]) || f[0] == "chmod" || f[0] == "source" || f[0] == "." {
+			for _, arg := range f[1:] {
+				if name := urlBase(arg); name != "" && names[name] {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// shellRunsDownload finds a download handed straight to a shell without a
+// pipe: bash <(curl ...), sh -c "$(curl ...)".
+var shellRunsDownload = regexp.MustCompile(`(^|[\s;&|(/])((ba|z|da|k)?sh|eval|source|\.)\s[^;|]*[<$]\(\s*(curl|wget)\s`)
 
 func isLocalScriptExecution(low string) bool {
 	fields := strings.Fields(low)

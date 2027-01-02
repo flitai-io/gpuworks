@@ -110,6 +110,15 @@ func (s *SessionState) ObserveOutput(out []byte) {
 	if !bytes.Contains(out, []byte("\x1b[?")) {
 		return
 	}
+	if bytes.Contains(out, []byte("\x1b[?2004h")) {
+		// bash and zsh turn bracketed paste on at each new prompt. Keys a pager
+		// took before it (q in git log) are not part of the next command; anything
+		// else may be a command typed ahead and stays.
+		if rePagerKeys.Match(s.line) {
+			s.line = s.line[:0]
+			s.cursor = 0
+		}
+	}
 	// Check enter/leave sequences in order of last appearance.
 	enter := maxLastIndex(out,
 		[]byte("\x1b[?1049h"),
@@ -175,7 +184,8 @@ var (
 	reCSI = regexp.MustCompile(`\x1b\[[0-9;?]*[A-Za-z]`)
 	// The echoed mask of a password being typed (sudo's pwfeedback) is allowed
 	// after the prompt's colon.
-	reSecretPrompt = regexp.MustCompile(`(?i)(password|passphrase|passcode|verification code|密码|口令)[^:：]*[:：][\s*]*$`)
+	rePagerKeys    = regexp.MustCompile(`^[0-9 jkgGdfuyYnNqbBhl]*$`)
+	reSecretPrompt = regexp.MustCompile(`(?i)(password|passphrase|pass phrase|passcode|verification code|mfa code|token|api key|secret|密码|口令|令牌|\bpin\b).*[:：][\s*]*$`)
 )
 
 // secretPrompt reports whether the output ends in a prompt for a secret. A
@@ -278,13 +288,12 @@ func (s *SessionState) ProcessInput(data []byte, enforce bool) InputAction {
 		return InputAction{}
 	}
 
-	if enforce && len(data) > MaxPasteBytes {
-		return InputAction{PasteRejected: true}
-	}
-
 	// Never inspect password input (echo off) or full-screen TUI typing.
 	if !s.echoEnabled || s.inAltScreen || s.model == nil || s.secretPrompt() {
 		return InputAction{Forward: data}
+	}
+	if enforce && len(data) > MaxPasteBytes {
+		return InputAction{PasteRejected: true}
 	}
 
 	now := s.now()
