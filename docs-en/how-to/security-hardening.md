@@ -11,7 +11,7 @@ GPUWorks security design follows four core principles:
 1. **Do not fight equal privilege; stop cross-boundary escalation and blast-radius expansion**: Once an attacker holds `root` on the server host, defenses inside the server process cannot stop them; once an attacker holds `root` on a compute node, `gpuworks-agent` on that node cannot stop local `root`. What matters is guarding every boundary crossing: a leaked inference API key must never touch the control plane, a stolen browser session must not open a host shell or weaken policies without fresh verification, and even a compromised web administrator password must not escalate effortlessly into server code execution or `root` across every GPU node in the fleet.
 2. **Close all escalation paths together to avoid the weakest-link effect**: Blocking Web Terminal alone achieves little if an attacker with web admin access can still enable privileged containers or upload an unsigned archive to replace the server binary. GPUWorks closes all three host-escalation paths—host Web Terminal, container host access, and console upgrades—behind host-`root`-owned ceilings in `server.yaml`.
 3. **Tightening is always frictionless; only loosening or elevation prompts for verification**: Disabling Web Terminal, disconnecting active terminal sessions, disabling MCP, tightening outbound or session policies, revoking tokens, disabling plugins, and routine model deployments never ask for extra verification so incident containment stays instantaneous. Only loosening policies, opening a host terminal, or elevating privileges triggers step-up authentication.
-4. **Tiered defaults protect upgrades for existing users**: High-risk capabilities not needed for routine inference default to strict—mandatory `/v1` API keys, `allow_container_host_access: false`, and `console_upgrade: signed_only`. Workflow-sensitive controls stay smooth out of the box and tighten with a single setting—`webterm_max_mode: host`, `step_up_mode: off`, and node terminals enabled by default.
+4. **Tiered defaults protect upgrades for existing users**: High-risk capabilities not needed for routine inference default to strict—mandatory `/v1` API keys, `allow_container_host_access: false`, and `console_upgrade: signed_only`. Workflow-sensitive controls stay smooth out of the box and tighten with a single setting—`webterm_max_mode: host`, `high_risk_action_verification_mode: off`, and node terminals enabled by default.
 
 The diagram below illustrates how GPUWorks separates control across three planes (Web console, control-plane `server.yaml`, and node-local CLI) so compromised web credentials cannot raise host or node ceilings:
 
@@ -28,7 +28,7 @@ GPUWorks ships as two static single binaries: the `gpuworks` control plane and `
 > GPUWorks defaults to smooth out-of-the-box setup on trusted intranets. Before exposing `/v1` inference publicly or running in multi-team, internet-reachable environments, complete all five items:
 >
 > 1. **Separate ports and configure `trusted_proxies`**: Split management and `/v1` inference onto separate listeners, place the console behind VPN, bastion, or IP-allowlisted HTTPS proxy, and list proxy source IPs in `trusted_proxies` so brute-force throttling does not lock out all admins.
-> 2. **Enforce TOTP 2FA and step-up re-authentication**: Enroll TOTP for every administrator and set `step_up_mode` to `totp` or `password_and_totp` under Settings → Security.
+> 2. **Enforce TOTP 2FA and step-up re-authentication**: Enroll TOTP for every administrator and set `high_risk_action_verification_mode` to `totp` or `password_and_totp` under Settings → Security.
 > 3. **Disable Web Terminal on both server and compute nodes**: Set `webterm_max_mode: off` in `server.yaml` and restart the server; on compute nodes, pass `--enable-web-terminal-host no --enable-web-terminal-container no` at install time, or run `sudo gpuworks-agent web-terminal --disable-host --disable-container` live on existing nodes (if container troubleshooting is still needed, tighten the server to at most `container`, disable host terminals on nodes, and grant `--enable-host 30m` only during troubleshooting).
 > 4. **Keep host access off and lock console upgrades**: Leave `allow_container_host_access: false` and set `console_upgrade: off` on public servers (or at minimum keep the default `signed_only`, never `all`).
 > 5. **Issue least-privilege tokens and review audit logs**: Scope platform tokens to minimum permissions, review audit logs regularly, and keep the 30-second containment runbook at hand.
@@ -108,7 +108,8 @@ Key behaviors and boundaries:
 
 - **Guarded actions**: Opening a host Web Terminal; loosening security, terminal, outbound, auth, session, or MCP policies; upgrading the server or plugins (including enable, rollback, and overrides); rotating or importing the platform SSH key; creating a `write` platform token; granting admin; linking external identities; and resetting another user's password or MFA.
 - **Independent factor expiry and anti-lockout**: One verification covers 5 minutes of actions within the same session, with password and TOTP expiries tracked independently so verifying one factor never stretches the other. Before switching modes, the server verifies that the caller already has a local password or TOTP enrolled so administrators cannot lock themselves out.
-- **Blocking token bypass**: Once `step_up_mode` is enabled, guarded loosening routes require an interactive login session, blocking `write` platform API tokens and MCP write tools from invoking them.
+- **Not turned off from the console**: The setting lives in the database, and while it asks only for the password, whoever stole the password can turn it off first. With `high_risk_action_verification_min_mode` in `server.yaml`, the console cannot loosen it below that.
+- **Blocking token bypass**: Once `high_risk_action_verification_mode` is enabled, guarded loosening routes require an interactive login session, blocking `write` platform API tokens and MCP write tools from invoking them.
 - **Cluster note**: Step-up state lives in each server member's memory; if a cluster ingress spreads requests across members without session affinity, a request landing on another member prompts again.
 
 ### Strict Separation of Credential Classes
@@ -121,11 +122,18 @@ Key behaviors and boundaries:
 
 ## Control-Plane Machine-Level Hard Configuration
 
-Switches stored in the database are convenient for daily operations, but an attacker with web admin credentials can toggle them back on. GPUWorks anchors the three highest-risk host-escalation boundaries in host-`root`-owned `server.yaml`, read-only to the web UI and API and taking effect on server restart:
+Switches stored in the database are convenient for daily operations, but an attacker with web admin credentials can toggle them back on. GPUWorks keeps five machine-level limits in host-`root`-owned `server.yaml`, which the web UI and API can read but not loosen, taking effect on server restart:
 
 ```yaml
 # Maximum Web Terminal mode: off | container | host (default: host)
 webterm_max_mode: container
+
+# Floor of the Web Terminal command guard: enforce | observe | off (default: enforce)
+webterm_guard_min_mode: enforce
+
+# Floor of the verification before high-risk actions: off | password | totp | password_and_totp (default: off)
+# Have every administrator enroll two-factor authentication before a value with totp
+high_risk_action_verification_min_mode: totp
 
 # Allow console container_host_access and host-access options from untrusted templates (default: false)
 allow_container_host_access: false
@@ -187,6 +195,8 @@ Choose the baseline that matches your team's compliance requirements:
 | **Sign-In & Identity** | Strong password + admin TOTP | Enterprise SSO + TOTP for all admins + `session_idle_timeout: 8h` | `local_password: local_admin` + `provision: existing` + `session_idle_timeout: 2h` |
 | **Step-up Mode** | `off` or `password` | `totp` or `password_and_totp` | `password_and_totp` |
 | **`webterm_max_mode`** | `host` | `container` | `off` |
+| **`webterm_guard_min_mode`** | `enforce` | `enforce` | `enforce` |
+| **`high_risk_action_verification_min_mode`** | `off` | `totp` | `password_and_totp` |
 | **Agent Local Terminal** | Defaults enabled | `--enable-web-terminal-host=no` at install | Both disabled; `30m` local grant only during troubleshooting |
 | **`allow_container_host_access`** | `false` | `false` | `false` |
 | **`console_upgrade`** | `signed_only` | `signed_only` | `off` (host CLI upgrades only) |
@@ -213,8 +223,11 @@ trusted_proxies:
 session_idle_timeout: 8h
 session_max_lifetime: 72h
 
-# Machine-level anti-escalation ceilings
+# Machine-level anti-escalation limits
 webterm_max_mode: container
+webterm_guard_min_mode: enforce
+# once every administrator has enrolled TOTP
+high_risk_action_verification_min_mode: totp
 allow_container_host_access: false
 console_upgrade: signed_only
 
@@ -227,7 +240,7 @@ auth:
 usage_report: false
 ```
 
-Restart the server, confirm under Settings → Security that `inference_open_access` and `playground_preview_network` stay off, enroll TOTP for administrators, and enable `step_up_mode`.
+Restart the server, confirm under Settings → Security that `inference_open_access` and `playground_preview_network` stay off, enroll TOTP for administrators, and enable `high_risk_action_verification_mode`.
 
 ## Audit, Key Backup, and Incident Containment
 
@@ -246,9 +259,9 @@ All containment actions below are tightening actions and never prompt for step-u
 
 <!-- translation-source-sha256: 8d58f16ca62b837933f2e3215ce359e2bc93c7ab94d320b746cea14f636bff4b # Build a Secure and Trustworthy Production Environment -->
 
-<!-- translation-source-sha256: 8590e6ef3023ec7864056d41d180e4f155bd2c1fe0087353a80b3e40bf953b8e ## Design Philosophy: Preventing Cross-Boundary Escalation Without Breaking Usability -->
+<!-- translation-source-sha256: e410be53391e6785ba50a8fb05c17269473252eada09e853e9157dc769358410 ## Design Philosophy: Preventing Cross-Boundary Escalation Without Breaking Usability -->
 
-<!-- translation-source-sha256: f0adc5ff3c60f6069d9501977212fad159234de7210038e60f894a733bdd6ad7 ## Overall Security Architecture and Three Trust Boundaries -->
+<!-- translation-source-sha256: a7864c0b2396c0aaabf78a9fc8ff03fb6a4408f65c832f726da6ba73f2bd0b80 ## Overall Security Architecture and Three Trust Boundaries -->
 
 <!-- translation-source-sha256: db9b063e272108358c0ab1d41344828c5d9f1a9ad5a1301effd4cab8387f4a72 ## Network Architecture and Traffic Isolation -->
 
@@ -264,11 +277,11 @@ All containment actions below are tightening actions and never prompt for step-u
 
 <!-- translation-source-sha256: 6ccfe4a15d2cbf5e4049a550a26dcb2b3cb3c4365544f899b07c659c26da97fb ### Enterprise SSO and the Local-Admin Escape Hatch -->
 
-<!-- translation-source-sha256: 7bd7f39e6b5f8b1f6e92cc2341fc561ed3e832d13969ee71ca7b5ee3f961663a ### Step-up Authentication for High-Risk Actions -->
+<!-- translation-source-sha256: 66a2f6d5add247f93612dccb15d61743267cdf3cdb30581c986097ac8a645954 ### Step-up Authentication for High-Risk Actions -->
 
 <!-- translation-source-sha256: 8e024f87003465719728a484578b25e91c4d3cb6daff9868887c258c3c43fa45 ### Strict Separation of Credential Classes -->
 
-<!-- translation-source-sha256: 7d539d8c2e71b0d504d6e3239119cb55c69c9771885a727aabc1080e716987b2 ## Control-Plane Machine-Level Hard Configuration -->
+<!-- translation-source-sha256: 22d8c73c04f0f539c890c2f87950f220ada2c4f7893c7977f0a1ac5f67b967b2 ## Control-Plane Machine-Level Hard Configuration -->
 
 <!-- translation-source-sha256: 68330ddab47266a5bdb4c0d206281f8807390b14f5aecad0b5e72c8911878f1d ### Signed Console Upgrades for Both Online and Air-Gapped Sites -->
 
@@ -282,9 +295,9 @@ All containment actions below are tightening actions and never prompt for step-u
 
 <!-- translation-source-sha256: 00773aa082e9c457ad5fb8e335a7418accd24b664718009d9b9f23e10332f0f2 ### Container Escape Redlines and Multi-Tenant Boundaries -->
 
-<!-- translation-source-sha256: 7fe57c3108856035248418f03088882cc3e7d81a9e3fa74a05cd29d116b80779 ## Tiered Hardening Blueprints -->
+<!-- translation-source-sha256: 843ac70c3f278265e24746864a84153f2c3515deef237a4cf17cdde2bf560a11 ## Tiered Hardening Blueprints -->
 
-<!-- translation-source-sha256: 08809c8b0b79312feb261bf748138e038980311934c6ce116437e6604f8889b6 ### Recommended Tier B `server.yaml` Reference -->
+<!-- translation-source-sha256: 25763b0354686bce1437bc6bea133022550cfb73428eeca3d5656912019de206 ### Recommended Tier B `server.yaml` Reference -->
 
 <!-- translation-source-sha256: 641edfc71ec9639cf28d6726ad60463d8f35e9d3ef3da3cd8ae72252c1912816 ## Audit, Key Backup, and Incident Containment -->
 
@@ -296,8 +309,8 @@ All containment actions below are tightening actions and never prompt for step-u
 
 <!-- translation-localized-code-block: b3f6630d706d64aa0c0230a7f07cf32ee8945573d4cbcb3b9c24fa093af2cbfc e2aad380fcb3491d687481f686e5e4f17ccebeb89e4358cb55e6413d28f2c63c -->
 
-<!-- translation-localized-code-block: 274d9a0a9011524caec159995c4d1ce50041ae44e604ab8cfa0fa095e7316066 798a524275a100278425b1c51089183af439ba57036fde9f6b737cf2d49b6afd -->
+<!-- translation-localized-code-block: 2827bc3a60a0a7c5af3e318b6e52f9ceb0f115a422c23466fc4a5371f4cb2983 84bd497dbb6f63d77027104844f2ded3b2cbab6093f4ae2b71ba68eb9ae20b96 -->
 
 <!-- translation-localized-code-block: 38f47568617e053cd778ea594690522072f1daa1a59398293cc6be96d1d5e413 fc9a5135789dd7b5397e4feef9757facbcb2b0d65c669a310c032c6fab4405e0 -->
 
-<!-- translation-localized-code-block: 8ed58df87d86d547ab641788da211af36d8cfd007c466fbb77e03c8cb38d1e04 cc2543704caf531622de59b88bd5549797d7daeec1d947aea31fe73f409cc130 -->
+<!-- translation-localized-code-block: b6956650e78ba18e2b1549be207c2b3842b620304d6b3c8bfffac5a80fc2f0d6 74cf3c9f440f39cf9fb78637c1ea2616c1ec22b3fc5d3c42799c858b5e6a6835 -->

@@ -45,29 +45,29 @@ func (a *apiHandlers) effectiveWebTermGuardPolicy() (mode, authMode string) {
 	if a.d.Store == nil {
 		return store.WebTermGuardModeEnforce, store.WebTermGuardAuthModeAuto
 	}
-	policy := a.d.Store.SecurityPolicy()
+	policy, _ := a.effectiveSecurityPolicy()
 	return policy.EffectiveWebTermGuardMode(), policy.EffectiveWebTermGuardAuthMode()
 }
 
 // resolveGuardAuthFactors decides which factors verify a held high-risk command
-// for this caller. In "auto" mode it follows step_up_mode if configured,
+// for this caller. In "auto" mode it follows high_risk_action_verification_mode if configured,
 // otherwise prefers TOTP when enrolled, falling back to local password.
 func (a *apiHandlers) resolveGuardAuthFactors(r *http.Request, claims auth.Claims) (methods []string, missingFactor string) {
 	policy := store.SecurityPolicy{}
 	if a.d.Store != nil {
-		policy = a.d.Store.SecurityPolicy()
+		policy, _ = a.effectiveSecurityPolicy()
 	}
 	authMode := policy.EffectiveWebTermGuardAuthMode()
 	explicit := authMode != store.WebTermGuardAuthModeAuto
 	if !explicit {
-		if stepMode := policy.EffectiveStepUpMode(); stepMode != store.StepUpModeOff {
+		if stepMode := policy.EffectiveHighRiskVerificationMode(); stepMode != store.HighRiskVerificationOff {
 			authMode = stepMode
 			explicit = true
 		}
 	}
 
 	if explicit {
-		needPass, needTOTP := store.StepUpModeRequires(authMode)
+		needPass, needTOTP := store.HighRiskVerificationRequires(authMode)
 		if needPass {
 			methods = append(methods, "password")
 			if hasPass, err := a.userHasLocalPassword(r, claims); err == nil && !hasPass {

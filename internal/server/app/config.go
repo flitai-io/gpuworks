@@ -117,17 +117,19 @@ type Config struct {
 	// range. It lives here rather than on the controller because a member
 	// that joins a cluster assembles its controller only when its business
 	// opens, after New has returned.
-	EnginePorts                  proto.PortRange
-	TrustedProxies               string // comma-separated proxy IPs/CIDRs allowed to supply X-Forwarded-* headers
-	ProxyProtocolFrom            string // comma-separated IPs/CIDRs of TCP entries that must send a PROXY protocol header (ADR 0117)
-	TLSCertFile                  string
-	TLSKeyFile                   string
-	OutboundAllowPrivateHosts    []string
-	OutboundRestrictPrivateHosts bool
-	WebTermMaxMode               string
-	AllowContainerHostAccess     bool
-	ConsoleUpgrade               string
-	StorageProbeRoots            []string
+	EnginePorts                       proto.PortRange
+	TrustedProxies                    string // comma-separated proxy IPs/CIDRs allowed to supply X-Forwarded-* headers
+	ProxyProtocolFrom                 string // comma-separated IPs/CIDRs of TCP entries that must send a PROXY protocol header (ADR 0117)
+	TLSCertFile                       string
+	TLSKeyFile                        string
+	OutboundAllowPrivateHosts         []string
+	OutboundRestrictPrivateHosts      bool
+	WebTermMaxMode                    string
+	WebTermGuardMinMode               string
+	HighRiskActionVerificationMinMode string
+	AllowContainerHostAccess          bool
+	ConsoleUpgrade                    string
+	StorageProbeRoots                 []string
 	// TrustedOrigins are exact browser origins for the trusted-proxy fallback.
 	TrustedOrigins []string
 	// StorageDeniedPaths are the directories no storage may use; nil is the

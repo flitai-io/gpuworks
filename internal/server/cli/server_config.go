@@ -91,6 +91,8 @@ func applyServerConfig(cfg *app.Config, file serverconfig.File, given map[string
 	}
 	cfg.SSHProxy = strings.TrimSpace(file.SSHProxy)
 	cfg.WebTermMaxMode = file.WebTermMaxMode
+	cfg.WebTermGuardMinMode = file.WebTermGuardMinMode
+	cfg.HighRiskActionVerificationMinMode = file.HighRiskActionVerificationMinMode
 	cfg.AllowContainerHostAccess = file.AllowContainerHostAccess
 	cfg.ConsoleUpgrade = file.ConsoleUpgrade
 	cfg.UpdateChannel = file.UpdateChannel

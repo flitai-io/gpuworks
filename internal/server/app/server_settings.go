@@ -540,6 +540,10 @@ func (s *serverSettings) WebTermMaxMode() string {
 	return serverconfig.EffectiveWebTermMaxMode(s.cfg.WebTermMaxMode)
 }
 
+func (s *serverSettings) SecurityFloors() (guard, verification string) {
+	return serverconfig.EffectiveWebTermGuardMinMode(s.cfg.WebTermGuardMinMode), serverconfig.EffectiveHighRiskActionVerificationMinMode(s.cfg.HighRiskActionVerificationMinMode)
+}
+
 func (s *serverSettings) AllowContainerHostAccess() bool {
 	return s.cfg.AllowContainerHostAccess
 }

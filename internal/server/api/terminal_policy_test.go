@@ -271,7 +271,7 @@ func TestTerminalSeparateHostAndContainerSwitches(t *testing.T) {
 	}
 
 	// 5. Step-up loosening guard: enabling host_enabled or widening/clearing allowed_cidrs requires step-up.
-	if err := st.SetSecurityPolicy(store.SecurityPolicy{StepUpMode: store.StepUpModePassword}); err != nil {
+	if err := st.SetSecurityPolicy(store.SecurityPolicy{HighRiskActionVerificationMode: store.HighRiskVerificationPassword}); err != nil {
 		t.Fatal(err)
 	}
 	if rec := do(http.MethodPut, "/api/v1/settings/terminal", `{"enabled":true,"host_enabled":true,"container_enabled":true,"allowed_cidrs":["10.99.0.0/16"]}`); rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), messages.ErrorStepUpRequired) {
@@ -288,9 +288,9 @@ func TestTerminalSeparateHostAndContainerSwitches(t *testing.T) {
 		t.Fatalf("tighten terminal settings without step-up = %d %s", rec.Code, rec.Body.String())
 	}
 
-	// 6. Partial PUT preserves untouched security controls and never blocks emergency kill switch under step_up_mode.
+	// 6. Partial PUT preserves untouched security controls and never blocks emergency kill switch under high_risk_action_verification_mode.
 	if rec := do(http.MethodPut, "/api/v1/settings/terminal", `{"enabled":false}`); rec.Code != http.StatusOK {
-		t.Fatalf("emergency kill switch partial PUT under step_up_mode = %d %s", rec.Code, rec.Body.String())
+		t.Fatalf("emergency kill switch partial PUT under high_risk_action_verification_mode = %d %s", rec.Code, rec.Body.String())
 	}
 	afterKill := st.TerminalSettings()
 	if afterKill.Enabled || afterKill.HostEnabled || afterKill.ContainerEnabled || !slices.Equal(afterKill.AllowedCIDRs, []string{"10.99.1.0/24"}) {

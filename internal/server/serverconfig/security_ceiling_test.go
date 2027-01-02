@@ -31,6 +31,8 @@ func TestSecurityCeilingsDefaultsAndValidation(t *testing.T) {
 	path := filepath.Join(dir, FileName)
 	validYAML := strings.Join([]string{
 		"webterm_max_mode: container",
+		"webterm_guard_min_mode: observe",
+		"high_risk_action_verification_min_mode: totp",
 		"allow_container_host_access: true",
 		"console_upgrade: all",
 	}, "\n") + "\n"
@@ -41,12 +43,20 @@ func TestSecurityCeilingsDefaultsAndValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Load valid security ceilings: %v", err)
 	}
+	if EffectiveWebTermGuardMinMode("") != WebTermGuardEnforce || EffectiveHighRiskActionVerificationMinMode("") != HighRiskVerificationOff {
+		t.Fatal("unexpected default floors")
+	}
+	if cfg.WebTermGuardMinMode != WebTermGuardObserve || cfg.HighRiskActionVerificationMinMode != HighRiskVerificationTOTP {
+		t.Fatalf("unexpected parsed floors: %+v", cfg)
+	}
 	if cfg.WebTermMaxMode != WebTermModeContainer || !cfg.AllowContainerHostAccess || cfg.ConsoleUpgrade != ConsoleUpgradeAll {
 		t.Fatalf("unexpected parsed ceilings: %+v", cfg)
 	}
 
 	for _, bad := range []string{
 		"webterm_max_mode: root\n",
+		"webterm_guard_min_mode: strict\n",
+		"high_risk_action_verification_min_mode: sms\n",
 		"console_upgrade: channel_only\n",
 	} {
 		if err := os.WriteFile(path, []byte(bad), 0o600); err != nil {

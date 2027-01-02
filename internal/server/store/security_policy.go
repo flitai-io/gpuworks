@@ -10,10 +10,10 @@ import (
 
 // Step-up authentication modes for high-risk console operations.
 const (
-	StepUpModeOff             = "off"
-	StepUpModePassword        = "password"
-	StepUpModeTOTP            = "totp"
-	StepUpModePasswordAndTOTP = "password_and_totp"
+	HighRiskVerificationOff             = "off"
+	HighRiskVerificationPassword        = "password"
+	HighRiskVerificationTOTP            = "totp"
+	HighRiskVerificationPasswordAndTOTP = "password_and_totp"
 )
 
 // Web terminal runtime command guard modes.
@@ -51,16 +51,18 @@ type SecurityPolicy struct {
 	// default, so they are refused unless an administrator allows them; a
 	// value written before the field existed reads as off.
 	ContainerHostAccess bool `json:"container_host_access"`
-	// StepUpMode requires fresh password and/or TOTP verification before
+	// HighRiskActionVerificationMode requires fresh password and/or TOTP verification before
 	// high-risk operations (off | password | totp | password_and_totp).
 	// Empty defaults to off so existing deployments experience no friction.
-	StepUpMode string `json:"step_up_mode,omitempty"`
+	// The stored key keeps the name earlier releases read: under another name a
+	// server rolled back to one would find no mode and stop asking.
+	HighRiskActionVerificationMode string `json:"step_up_mode,omitempty"`
 	// WebTermGuardMode controls live command risk detection in web terminals
 	// (enforce | observe | off). Empty defaults to enforce.
 	WebTermGuardMode string `json:"webterm_guard_mode,omitempty"`
 	// WebTermGuardAuthMode chooses which factors verify a held high-risk
 	// terminal command (auto | password | totp | password_and_totp). Empty
-	// defaults to auto (follows step_up_mode if enabled, otherwise TOTP when
+	// defaults to auto (follows HighRiskActionVerificationMode if enabled, otherwise TOTP when
 	// enrolled or local password).
 	WebTermGuardAuthMode string `json:"webterm_guard_auth_mode,omitempty"`
 	// RequireMFAForPrivileged requires accounts holding high-sensitivity
@@ -68,6 +70,63 @@ type SecurityPolicy struct {
 	// second factor; unenrolled accounts must enroll on sign-in before
 	// receiving a session and cannot remove their last primary factor (ADR 0160).
 	RequireMFAForPrivileged bool `json:"require_mfa_for_privileged,omitempty"`
+}
+
+// AtLeast returns the policy in effect under server.yaml's floors: a stored
+// command guard mode below guardMin reads as guardMin, and high-risk actions
+// and held commands ask for the factors of verificationMin as well as the
+// stored ones. The
+// result is for judging and showing, never for storing.
+func (p SecurityPolicy) AtLeast(guardMin, verificationMin string) SecurityPolicy {
+	if WebTermGuardModeLoosened(guardMin, p.EffectiveWebTermGuardMode()) {
+		p.WebTermGuardMode = guardMin
+	}
+	password, totp := HighRiskVerificationRequires(p.EffectiveHighRiskVerificationMode())
+	minPassword, minTOTP := HighRiskVerificationRequires(verificationMin)
+	p.HighRiskActionVerificationMode = highRiskVerificationMode(password || minPassword, totp || minTOTP)
+	if auth := p.EffectiveWebTermGuardAuthMode(); auth != WebTermGuardAuthModeAuto {
+		password, totp := HighRiskVerificationRequires(auth)
+		p.WebTermGuardAuthMode = highRiskVerificationMode(password || minPassword, totp || minTOTP)
+	}
+	return p
+}
+
+// highRiskVerificationMode is the mode that demands exactly these factors.
+func highRiskVerificationMode(password, totp bool) string {
+	switch {
+	case password && totp:
+		return HighRiskVerificationPasswordAndTOTP
+	case password:
+		return HighRiskVerificationPassword
+	case totp:
+		return HighRiskVerificationTOTP
+	default:
+		return HighRiskVerificationOff
+	}
+}
+
+// WebTermGuardModesFrom lists the command guard modes an administrator may
+// choose under the floor min, strictest first.
+func WebTermGuardModesFrom(min string) []string {
+	out := []string{}
+	for _, mode := range []string{WebTermGuardModeEnforce, WebTermGuardModeObserve, WebTermGuardModeOff} {
+		if !WebTermGuardModeLoosened(min, mode) {
+			out = append(out, mode)
+		}
+	}
+	return out
+}
+
+// HighRiskVerificationModesFrom lists the verification modes an administrator
+// may choose under the floor min: those that drop none of its factors.
+func HighRiskVerificationModesFrom(min string) []string {
+	out := []string{}
+	for _, mode := range []string{HighRiskVerificationOff, HighRiskVerificationPassword, HighRiskVerificationTOTP, HighRiskVerificationPasswordAndTOTP} {
+		if !HighRiskVerificationLoosened(min, mode) {
+			out = append(out, mode)
+		}
+	}
+	return out
 }
 
 // EffectiveWebTermGuardMode returns the normalized command guard mode,
@@ -128,57 +187,58 @@ func ValidWebTermGuardAuthMode(mode string) bool {
 	}
 }
 
-// WebTermGuardAuthModeLoosened reports whether changing from cur to next drops
-// an explicit authentication requirement.
-func WebTermGuardAuthModeLoosened(cur, next string) bool {
+// WebTermGuardAuthModeLoosened reports whether setting next drops a factor
+// that held commands ask for now. Auto asks for those of high-risk actions.
+func (p SecurityPolicy) WebTermGuardAuthModeLoosened(next string) bool {
+	cur := p.EffectiveWebTermGuardAuthMode()
 	if cur == WebTermGuardAuthModeAuto {
-		return false
+		return next != WebTermGuardAuthModeAuto && HighRiskVerificationLoosened(p.EffectiveHighRiskVerificationMode(), next)
 	}
 	if next == WebTermGuardAuthModeAuto {
 		return true
 	}
-	return StepUpModeLoosened(cur, next)
+	return HighRiskVerificationLoosened(cur, next)
 }
 
-// EffectiveStepUpMode returns the normalized step-up policy, defaulting to off.
-func (p SecurityPolicy) EffectiveStepUpMode() string {
-	switch p.StepUpMode {
-	case StepUpModePassword, StepUpModeTOTP, StepUpModePasswordAndTOTP:
-		return p.StepUpMode
+// EffectiveHighRiskVerificationMode returns the normalized step-up policy, defaulting to off.
+func (p SecurityPolicy) EffectiveHighRiskVerificationMode() string {
+	switch p.HighRiskActionVerificationMode {
+	case HighRiskVerificationPassword, HighRiskVerificationTOTP, HighRiskVerificationPasswordAndTOTP:
+		return p.HighRiskActionVerificationMode
 	default:
-		return StepUpModeOff
+		return HighRiskVerificationOff
 	}
 }
 
-// ValidStepUpMode reports whether mode is an accepted step-up policy value.
-func ValidStepUpMode(mode string) bool {
+// ValidHighRiskVerificationMode reports whether mode is an accepted step-up policy value.
+func ValidHighRiskVerificationMode(mode string) bool {
 	switch mode {
-	case StepUpModeOff, StepUpModePassword, StepUpModeTOTP, StepUpModePasswordAndTOTP:
+	case HighRiskVerificationOff, HighRiskVerificationPassword, HighRiskVerificationTOTP, HighRiskVerificationPasswordAndTOTP:
 		return true
 	default:
 		return false
 	}
 }
 
-// StepUpModeRequires returns which factors mode demands.
-func StepUpModeRequires(mode string) (needPassword, needTOTP bool) {
+// HighRiskVerificationRequires returns which factors mode demands.
+func HighRiskVerificationRequires(mode string) (needPassword, needTOTP bool) {
 	switch mode {
-	case StepUpModePassword:
+	case HighRiskVerificationPassword:
 		return true, false
-	case StepUpModeTOTP:
+	case HighRiskVerificationTOTP:
 		return false, true
-	case StepUpModePasswordAndTOTP:
+	case HighRiskVerificationPasswordAndTOTP:
 		return true, true
 	default:
 		return false, false
 	}
 }
 
-// StepUpModeLoosened reports whether changing from cur to next drops a factor
+// HighRiskVerificationLoosened reports whether changing from cur to next drops a factor
 // that cur required.
-func StepUpModeLoosened(cur, next string) bool {
-	curP, curT := StepUpModeRequires(cur)
-	nextP, nextT := StepUpModeRequires(next)
+func HighRiskVerificationLoosened(cur, next string) bool {
+	curP, curT := HighRiskVerificationRequires(cur)
+	nextP, nextT := HighRiskVerificationRequires(next)
 	return (curP && !nextP) || (curT && !nextT)
 }
 

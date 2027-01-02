@@ -37,7 +37,7 @@ Previously, the platform-level Web Terminal policy (`settings` key `terminal`, s
    - `GET /api/v1/nodes/{uuid}/terminal/settings` returns a typed `dto.TerminalPreflight` struct (replacing `map[string]any`) carrying `host_enabled`, `container_enabled`, `allowed_cidrs`, `client_ip`, `source_allowed`, and per-target `reason_code` fields; the UI displays and localizes server verdicts without re-implementing policy rules.
 
 4. **Step-up protection on loosening and selective live-session termination on tightening.**
-   - When `step_up_mode` is enabled, `PUT /api/v1/settings/terminal` requires step-up authentication (`403 STEP_UP_REQUIRED`) whenever `enabled`, `host_enabled`, or `container_enabled` transitions `false → true`, or when `allowed_cidrs` is widened or cleared (`webterm.CIDRsLoosened`). Tightening any switch or narrowing the allowlist never requires step-up.
+   - When `high_risk_action_verification_mode` is enabled, `PUT /api/v1/settings/terminal` requires step-up authentication (`403 STEP_UP_REQUIRED`) whenever `enabled`, `host_enabled`, or `container_enabled` transitions `false → true`, or when `allowed_cidrs` is widened or cleared (`webterm.CIDRsLoosened`). Tightening any switch or narrowing the allowlist never requires step-up.
    - After persisting `terminal` settings, `webterm.Manager.DisconnectWhere` immediately terminates only live sessions that are no longer permitted by the updated policy (`TERMINAL_DISABLED_BY_POLICY`), leaving compliant sessions alive (for example, turning off `host_enabled` kicks only host sessions while keeping container sessions open).
    - Saving an `allowed_cidrs` list that excludes the caller's own IP is permitted (so administrators can configure bastion ranges ahead of time), with clear UI guidance warning against self-lockout.
 
@@ -54,6 +54,6 @@ Previously, the platform-level Web Terminal policy (`settings` key `terminal`, s
 
 <!-- translation-source-sha256: 0f892ef4b3e1550837760998ae13136593af274e95ef7279aee905e43a33f070 ## Context -->
 
-<!-- translation-source-sha256: 30f2f5e8d705b22eb3ad3fe6d5f3b1624bcec229e41ada6e5b2d56c71dda4036 ## Decision -->
+<!-- translation-source-sha256: efa8a8e07ddaa4eee14a893b3908ad97060f3d1819b3005c6d862b81d9da01f3 ## Decision -->
 
 <!-- translation-source-sha256: 5f70fdbdaa8a281d67fc583d1d88811e3aa884106de7dbdc88e80ce9f7263eef ## Consequences -->

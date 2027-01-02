@@ -1,6 +1,7 @@
 package api
 
 import (
+	"encoding/json"
 	"net/http"
 
 	"gpuworks.ai/gpuworks/internal/server/api/dto"
@@ -24,21 +25,28 @@ func (a *apiHandlers) getSecuritySettings(w http.ResponseWriter, r *http.Request
 // the router admits administrators only.
 func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Request) {
 	var req struct {
-		PlaygroundPreviewNetwork *bool   `json:"playground_preview_network"`
-		InferenceOpenAccess      *bool   `json:"inference_open_access"`
-		ContainerHostAccess      *bool   `json:"container_host_access"`
-		StepUpMode               *string `json:"step_up_mode"`
-		WebTermGuardMode         *string `json:"webterm_guard_mode"`
-		WebTermGuardAuthMode     *string `json:"webterm_guard_auth_mode"`
-		RequireMFAForPrivileged  *bool   `json:"require_mfa_for_privileged"`
+		PlaygroundPreviewNetwork       *bool           `json:"playground_preview_network"`
+		InferenceOpenAccess            *bool           `json:"inference_open_access"`
+		ContainerHostAccess            *bool           `json:"container_host_access"`
+		HighRiskActionVerificationMode *string         `json:"high_risk_action_verification_mode"`
+		WebTermGuardMode               *string         `json:"webterm_guard_mode"`
+		FormerStepUpMode               json.RawMessage `json:"step_up_mode"`
+		WebTermGuardAuthMode           *string         `json:"webterm_guard_auth_mode"`
+		RequireMFAForPrivileged        *bool           `json:"require_mfa_for_privileged"`
 	}
 	if !decodeJSONBody(w, r, &req) {
 		return
 	}
-	if req.StepUpMode != nil && !store.ValidStepUpMode(*req.StepUpMode) {
-		writeProductError(w, http.StatusBadRequest, messages.ErrorStepUpModeInvalid,
-			"step_up_mode must be off, password, totp, or password_and_totp",
-			map[string]any{"mode": *req.StepUpMode})
+	if req.FormerStepUpMode != nil {
+		writeProductError(w, http.StatusBadRequest, messages.ErrorSecuritySettingRenamed,
+			"step_up_mode is now high_risk_action_verification_mode",
+			map[string]any{"old": "step_up_mode", "new": "high_risk_action_verification_mode"})
+		return
+	}
+	if req.HighRiskActionVerificationMode != nil && !store.ValidHighRiskVerificationMode(*req.HighRiskActionVerificationMode) {
+		writeProductError(w, http.StatusBadRequest, messages.ErrorHighRiskVerificationModeInvalid,
+			"high_risk_action_verification_mode must be off, password, totp, or password_and_totp",
+			map[string]any{"mode": *req.HighRiskActionVerificationMode})
 		return
 	}
 	if req.WebTermGuardMode != nil && !store.ValidWebTermGuardMode(*req.WebTermGuardMode) {
@@ -59,6 +67,15 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 			map[string]any{"config_key": "allow_container_host_access"})
 		return
 	}
+	guardMin, verificationMin := a.serverSettings().SecurityFloors()
+	if req.WebTermGuardMode != nil && store.WebTermGuardModeLoosened(guardMin, *req.WebTermGuardMode) {
+		writeSecuritySettingLocked(w, "webterm_guard_mode", "webterm_guard_min_mode", guardMin)
+		return
+	}
+	if req.HighRiskActionVerificationMode != nil && store.HighRiskVerificationLoosened(verificationMin, *req.HighRiskActionVerificationMode) {
+		writeSecuritySettingLocked(w, "high_risk_action_verification_mode", "high_risk_action_verification_min_mode", verificationMin)
+		return
+	}
 	policy, err := a.d.Store.ReadSecurityPolicy()
 	if err != nil {
 		a.securitySettingsReadError(w, err)
@@ -68,8 +85,8 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 	// before prompting for step-up, and enforce for both interactive sessions
 	// and write platform API tokens (any caller with a user account) so no
 	// caller can lock administrators out.
-	if req.StepUpMode != nil {
-		needPassword, needTOTP := store.StepUpModeRequires(*req.StepUpMode)
+	if req.HighRiskActionVerificationMode != nil {
+		needPassword, needTOTP := store.HighRiskVerificationRequires(*req.HighRiskActionVerificationMode)
 		if needPassword || needTOTP {
 			claims, ok := a.claimsFromRequest(r)
 			if !ok || claims.UserID == 0 {
@@ -105,7 +122,7 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 		}
 	}
 	if req.WebTermGuardAuthMode != nil && *req.WebTermGuardAuthMode != store.WebTermGuardAuthModeAuto {
-		needPassword, needTOTP := store.StepUpModeRequires(*req.WebTermGuardAuthMode)
+		needPassword, needTOTP := store.HighRiskVerificationRequires(*req.WebTermGuardAuthMode)
 		if needPassword || needTOTP {
 			claims, ok := a.claimsFromRequest(r)
 			if !ok || claims.UserID == 0 {
@@ -161,15 +178,15 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 	loosening := (req.PlaygroundPreviewNetwork != nil && *req.PlaygroundPreviewNetwork && !policy.PlaygroundPreviewNetwork) ||
 		(req.InferenceOpenAccess != nil && *req.InferenceOpenAccess && !policy.InferenceOpenAccess) ||
 		(req.ContainerHostAccess != nil && *req.ContainerHostAccess && !policy.ContainerHostAccess) ||
-		(req.StepUpMode != nil && store.StepUpModeLoosened(policy.EffectiveStepUpMode(), *req.StepUpMode)) ||
+		(req.HighRiskActionVerificationMode != nil && store.HighRiskVerificationLoosened(policy.EffectiveHighRiskVerificationMode(), *req.HighRiskActionVerificationMode)) ||
 		(req.WebTermGuardMode != nil && store.WebTermGuardModeLoosened(policy.EffectiveWebTermGuardMode(), *req.WebTermGuardMode)) ||
-		(req.WebTermGuardAuthMode != nil && store.WebTermGuardAuthModeLoosened(policy.EffectiveWebTermGuardAuthMode(), *req.WebTermGuardAuthMode)) ||
+		(req.WebTermGuardAuthMode != nil && policy.AtLeast(guardMin, verificationMin).WebTermGuardAuthModeLoosened(*req.WebTermGuardAuthMode)) ||
 		(req.RequireMFAForPrivileged != nil && !*req.RequireMFAForPrivileged && policy.RequireMFAForPrivileged)
 	if loosening && !a.requireStepUp(w, r, "security_settings") {
 		return
 	}
-	if req.StepUpMode != nil {
-		policy.StepUpMode = *req.StepUpMode
+	if req.HighRiskActionVerificationMode != nil {
+		policy.HighRiskActionVerificationMode = *req.HighRiskActionVerificationMode
 	}
 	if req.WebTermGuardMode != nil {
 		policy.WebTermGuardMode = *req.WebTermGuardMode
@@ -198,20 +215,42 @@ func (a *apiHandlers) patchSecuritySettings(w http.ResponseWriter, r *http.Reque
 	a.writeSecuritySettings(w, policy)
 }
 
+// effectiveSecurityPolicy is the stored policy under server.yaml's floors. A
+// failed read returns the defaults under the same floors, with the error.
+func (a *apiHandlers) effectiveSecurityPolicy() (store.SecurityPolicy, error) {
+	policy, err := a.d.Store.ReadSecurityPolicy()
+	return a.withSecurityFloors(policy), err
+}
+
+func (a *apiHandlers) withSecurityFloors(policy store.SecurityPolicy) store.SecurityPolicy {
+	return policy.AtLeast(a.serverSettings().SecurityFloors())
+}
+
+// writeSecuritySettingLocked refuses a setting looser than its floor.
+func writeSecuritySettingLocked(w http.ResponseWriter, setting, configKey, min string) {
+	writeProductError(w, http.StatusForbidden, messages.ErrorSecuritySettingLockedByServerConfig,
+		"server.yaml sets "+configKey+" to "+min+", so "+setting+" cannot be set looser from the console; change "+configKey+" in server.yaml and restart the server",
+		map[string]any{"setting": setting, "config_key": configKey, "min_mode": min})
+}
+
 func (a *apiHandlers) writeSecuritySettings(w http.ResponseWriter, policy store.SecurityPolicy) {
 	srv := a.serverSettings()
+	guardMin, verificationMin := srv.SecurityFloors()
+	policy = policy.AtLeast(guardMin, verificationMin)
 	allowHost := srv.AllowContainerHostAccess()
 	writeJSON(w, http.StatusOK, dto.SecuritySettings{
-		PlaygroundPreviewNetwork: policy.PlaygroundPreviewNetwork,
-		InferenceOpenAccess:      policy.InferenceOpenAccess,
-		ContainerHostAccess:      allowHost && policy.ContainerHostAccess,
-		AllowContainerHostAccess: allowHost,
-		WebTermMaxMode:           srv.WebTermMaxMode(),
-		ConsoleUpgrade:           srv.ConsoleUpgrade(),
-		StepUpMode:               policy.EffectiveStepUpMode(),
-		WebTermGuardMode:         policy.EffectiveWebTermGuardMode(),
-		WebTermGuardAuthMode:     policy.EffectiveWebTermGuardAuthMode(),
-		RequireMFAForPrivileged:  policy.RequireMFAForPrivileged,
+		PlaygroundPreviewNetwork:        policy.PlaygroundPreviewNetwork,
+		InferenceOpenAccess:             policy.InferenceOpenAccess,
+		ContainerHostAccess:             allowHost && policy.ContainerHostAccess,
+		AllowContainerHostAccess:        allowHost,
+		WebTermMaxMode:                  srv.WebTermMaxMode(),
+		ConsoleUpgrade:                  srv.ConsoleUpgrade(),
+		HighRiskActionVerificationMode:  policy.EffectiveHighRiskVerificationMode(),
+		WebTermGuardMode:                policy.EffectiveWebTermGuardMode(),
+		HighRiskActionVerificationModes: store.HighRiskVerificationModesFrom(verificationMin),
+		WebTermGuardModes:               store.WebTermGuardModesFrom(guardMin),
+		WebTermGuardAuthMode:            policy.EffectiveWebTermGuardAuthMode(),
+		RequireMFAForPrivileged:         policy.RequireMFAForPrivileged,
 	})
 }
 

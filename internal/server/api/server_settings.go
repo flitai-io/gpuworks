@@ -1,6 +1,7 @@
 package api
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"io"
@@ -108,6 +109,11 @@ type ServerSettings interface {
 	// WebTermMaxMode is server.yaml's machine-level web terminal ceiling:
 	// "host" (default), "container", or "off".
 	WebTermMaxMode() string
+	// SecurityFloors are server.yaml's floors under the console's settings:
+	// webterm_guard_min_mode ("enforce" by default, "observe", or "off") and
+	// high_risk_action_verification_min_mode ("off" by default, "password",
+	// "totp", or "password_and_totp").
+	SecurityFloors() (guard, verification string)
 	// AllowContainerHostAccess is server.yaml's machine-level ceiling for
 	// container_host_access and non-builtin templates; false by default.
 	AllowContainerHostAccess() bool
@@ -135,6 +141,8 @@ type StaticServerSettings struct {
 	Loopback                 string
 	Channel                  string
 	WebTermMode              string
+	GuardMinMode             string
+	VerificationMinMode      string
 	ContainerHostAccessAllow bool
 	ConsoleUpgradeMode       string
 }
@@ -188,6 +196,10 @@ func (s StaticServerSettings) RaiseDataFileTenancy(int) error { return nil }
 
 func (s StaticServerSettings) WebTermMaxMode() string {
 	return effectiveWebTermMaxMode(s.WebTermMode)
+}
+
+func (s StaticServerSettings) SecurityFloors() (guard, verification string) {
+	return cmp.Or(s.GuardMinMode, store.WebTermGuardModeEnforce), cmp.Or(s.VerificationMinMode, store.HighRiskVerificationOff)
 }
 
 func (s StaticServerSettings) AllowContainerHostAccess() bool {
