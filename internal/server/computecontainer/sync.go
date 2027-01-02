@@ -195,10 +195,15 @@ func (s *Service) recordVolume(nodeID uint, st proto.ComputeContainerStatus) err
 	return nil
 }
 
+// reportOf is what the store is told of st. The message of a pull is the last
+// line of the runtime's output, new every second; it is only shown (pullOf).
 func reportOf(nodeID uint, st proto.ComputeContainerStatus) ccrow.Report {
 	out := ccrow.Report{
 		NodeID: nodeID, ID: st.ID, State: st.State, Generation: st.Generation, Binding: st.Binding, Start: st.Start,
 		Container: st.Container, Code: st.Code, Message: st.Message, Removed: st.Removed,
+	}
+	if st.State == proto.ComputeContainerPulling {
+		out.Message = ""
 	}
 	if sn := st.Snapshot; sn != nil {
 		out.Snapshot = &ccrow.SnapshotReport{Seq: sn.Seq, State: sn.State, Ref: sn.Ref, ImageID: sn.ImageID, SizeBytes: sn.SizeBytes, Code: sn.Code, Message: sn.Message}

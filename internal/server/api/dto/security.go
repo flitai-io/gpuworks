@@ -38,6 +38,9 @@ type SecuritySettings struct {
 	// WebTermGuardAuthMode selects which factors verify a held risky command
 	// ("auto", "password", "totp", or "password_and_totp"). Defaults to "auto".
 	WebTermGuardAuthMode string `json:"webterm_guard_auth_mode"`
+	// WebTermGuardAuthModes are the values webterm_guard_auth_mode may be set
+	// to under server.yaml's high_risk_action_verification_min_mode.
+	WebTermGuardAuthModes []string `json:"webterm_guard_auth_modes"`
 	// RequireMFAForPrivileged requires accounts holding high-sensitivity
 	// platform permissions (nodes.terminal, nodes.access) to enroll a second
 	// factor; unenrolled accounts must enroll on sign-in (ADR 0160).

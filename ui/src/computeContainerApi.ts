@@ -117,6 +117,8 @@ export interface ComputeContainer {
   volume: ComputeContainerVolume | null;
   mounts: { kind: "model" | "shared"; id: number; target: string }[];
   ports: ComputeContainerPort[];
+  /** How far the node is with the image; null while it does not pull. */
+  pull: ComputeContainerPull | null;
   /** Another container's files are being copied to this one, or that failed. */
   move: ComputeContainerMove | null;
   /** The container this one's files are being copied to. */
@@ -125,7 +127,8 @@ export interface ComputeContainer {
   /** The keys that open it over SSH, each with the account it belongs to. */
   ssh_keys: ComputeContainerSSHKey[];
   network: ComputeContainerReach;
-  /** Empty while the site has no SSH gateway. */
+  /** The site lets users in over SSH; the command and the config are empty until the container runs. */
+  ssh_gateway: boolean;
   ssh_command: string;
   ssh_config: string;
   system_disk_bytes: number | null;
@@ -144,6 +147,12 @@ export interface ComputeContainer {
   created_at: string;
   started_at: string | null;
   stopped_at: string | null;
+}
+
+export interface ComputeContainerPull {
+  bytes_done: number;
+  /** About, and it grows while layers are still being found; null when it is not known. */
+  bytes_total: number | null;
 }
 
 export interface ComputeContainerMove {

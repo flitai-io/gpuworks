@@ -116,6 +116,13 @@ type ComputeContainerMoveProgress struct {
 	BytesTotal *int64 `json:"bytes_total"` // about; null when unknown
 }
 
+// ComputeContainerPull is how much of its image a node has downloaded. The
+// total grows while the runtime is still finding layers.
+type ComputeContainerPull struct {
+	BytesDone  int64  `json:"bytes_done"`
+	BytesTotal *int64 `json:"bytes_total"` // about; null when unknown
+}
+
 // ComputeContainerMove is a move to the compute container it is shown with.
 type ComputeContainerMove struct {
 	From string `json:"from"` // the ID of the one it takes the files of
@@ -212,6 +219,9 @@ type ComputeContainer struct {
 	Ports    []ComputeContainerPort    `json:"ports"`
 	Snapshot *ComputeContainerSnapshot `json:"snapshot"`
 
+	// Pull is how far the node is with the image, null while it does not pull.
+	Pull *ComputeContainerPull `json:"pull"`
+
 	// Move is there while the files of another one are copied to this one, or
 	// that failed; MovingTo is the one that this one's files are copied to.
 	Move     *ComputeContainerMove `json:"move"`
@@ -222,7 +232,9 @@ type ComputeContainer struct {
 	SSHKeys []ComputeContainerSSHKey `json:"ssh_keys"`
 
 	Network ComputeContainerReach `json:"network"`
-	// SSHCommand and SSHConfig are empty while the site has no SSH gateway.
+	// SSHGateway: the site lets users in over SSH. SSHCommand and SSHConfig are
+	// how, empty until the container runs.
+	SSHGateway bool   `json:"ssh_gateway"`
 	SSHCommand string `json:"ssh_command"`
 	SSHConfig  string `json:"ssh_config"`
 

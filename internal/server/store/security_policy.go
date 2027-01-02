@@ -129,6 +129,18 @@ func HighRiskVerificationModesFrom(min string) []string {
 	return out
 }
 
+// WebTermGuardAuthModesFrom lists how an administrator may have held commands
+// verified under the verification floor min. Auto keeps to it by itself.
+func WebTermGuardAuthModesFrom(min string) []string {
+	out := []string{WebTermGuardAuthModeAuto}
+	for _, mode := range HighRiskVerificationModesFrom(min) {
+		if mode != HighRiskVerificationOff {
+			out = append(out, mode)
+		}
+	}
+	return out
+}
+
 // EffectiveWebTermGuardMode returns the normalized command guard mode,
 // defaulting to enforce.
 func (p SecurityPolicy) EffectiveWebTermGuardMode() string {

@@ -31,11 +31,17 @@ export default function ContainerAccess({ container, onChanged }: { container: C
           </Button>
         )}
       </div>
-      {container.ssh_command
+      {container.ssh_gateway
         ? (
           <>
-            <Command title={t("drawer.sshCommand")} text={container.ssh_command} copyLabel={t("drawer.copyCommand")} />
-            <Command title={t("drawer.sshConfig")} text={container.ssh_config} copyLabel={t("drawer.copyConfig")} />
+            {container.ssh_command
+              ? (
+                <>
+                  <Command title={t("drawer.sshCommand")} text={container.ssh_command} copyLabel={t("drawer.copyCommand")} />
+                  <Command title={t("drawer.sshConfig")} text={container.ssh_config} copyLabel={t("drawer.copyConfig")} />
+                </>
+              )
+              : <p className="text-fg-muted">{t("drawer.sshNotRunning")}</p>}
             <ContainerKeys container={container} onChanged={onChanged} />
           </>
         )

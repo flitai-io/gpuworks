@@ -5,7 +5,7 @@ import { TableAction } from "../../components/resourceTable/TableAction";
 import { ConfirmPopover } from "../../ui-kit/ConfirmPopover";
 import type { ComputeContainer } from "../../computeContainerApi";
 import { formatTime } from "../../i18n/datetime";
-import { PrivilegedBadge, StateBadge, cardsText } from "./containerDisplay";
+import { PrivilegedBadge, StateBadge, cardsText, pullText } from "./containerDisplay";
 import { containerTerminalPath } from "./terminalPath";
 import type { ContainerActions } from "./useContainerActions";
 
@@ -30,8 +30,9 @@ export function containerColumns({ t, actions, open, states, stateFilter }: {
       key: "state", title: t("columns.state"), width: 170, filters: states, filterMultiple: false,
       filteredValue: stateFilter.length ? stateFilter : null,
       render: (_: unknown, row) => (
-        <span className="inline-flex items-center gap-2">
+        <span className="inline-flex flex-wrap items-center gap-x-2">
           <StateBadge state={row.state} />
+          {row.pull && <span className="text-label text-fg-muted">{pullText(t, row.pull)}</span>}
           {row.queue_ahead != null && <span className="text-label text-fg-muted">{t("queue.ahead", { count: row.queue_ahead })}</span>}
         </span>
       ),

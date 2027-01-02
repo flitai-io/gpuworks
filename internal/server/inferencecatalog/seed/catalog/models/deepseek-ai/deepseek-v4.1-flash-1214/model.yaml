@@ -869,6 +869,9 @@ specs:
   - ${GPUWORKS_METRICS_PORT}
   - --profile
   - w12-lossless
+  multi_node:
+    nodes: 4
+    tp: 4
   placement:
     language: starlark
     resolver: |
@@ -876,6 +879,8 @@ specs:
       # 72.4 GiB weight file and its Engram shards in the same unified memory;
       # rank 0 also runs the image encoder (about 1.3 GiB).
       def resolve(gpu):
+          if gpu.nnodes != 4:
+              return reject("this recipe requires four DGX Spark nodes: choose a multi-node deployment with 4 nodes")
           if gpu.count != 1:
               return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
           return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
@@ -960,6 +965,9 @@ specs:
   - ${GPUWORKS_METRICS_PORT}
   - --profile
   - w12-max-speed
+  multi_node:
+    nodes: 4
+    tp: 4
   placement:
     language: starlark
     resolver: |
@@ -967,6 +975,8 @@ specs:
       # 72.4 GiB weight file and its Engram shards in the same unified memory;
       # rank 0 also runs the image encoder (about 1.3 GiB).
       def resolve(gpu):
+          if gpu.nnodes != 4:
+              return reject("this recipe requires four DGX Spark nodes: choose a multi-node deployment with 4 nodes")
           if gpu.count != 1:
               return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
           return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
@@ -1050,6 +1060,9 @@ specs:
   - ${GPUWORKS_METRICS_PORT}
   - --profile
   - w12-turbo
+  multi_node:
+    nodes: 4
+    tp: 4
   placement:
     language: starlark
     resolver: |
@@ -1057,6 +1070,8 @@ specs:
       # 72.4 GiB weight file and its Engram shards in the same unified memory;
       # rank 0 also runs the image encoder (about 1.3 GiB).
       def resolve(gpu):
+          if gpu.nnodes != 4:
+              return reject("this recipe requires four DGX Spark nodes: choose a multi-node deployment with 4 nodes")
           if gpu.count != 1:
               return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
           return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
@@ -1140,6 +1155,9 @@ specs:
   - w12-lossless
   - --topology
   - ring
+  multi_node:
+    nodes: 4
+    tp: 4
   placement:
     language: starlark
     resolver: |
@@ -1147,6 +1165,8 @@ specs:
       # 72.4 GiB weight file and its Engram shards in the same unified memory;
       # rank 0 also runs the image encoder (about 1.3 GiB).
       def resolve(gpu):
+          if gpu.nnodes != 4:
+              return reject("this recipe requires four DGX Spark nodes: choose a multi-node deployment with 4 nodes")
           if gpu.count != 1:
               return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
           return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
@@ -1267,6 +1287,9 @@ specs:
   - --memory-limit=-10G
   - --kv-cache-limit
   - memory
+  multi_node:
+    nodes: 4
+    tp: 4
   placement:
     language: starlark
     resolver: |
@@ -1274,6 +1297,8 @@ specs:
       # over RoCE. Each rank holds 74.3 GiB on the device and fills the rest of
       # the unified memory with its KV pool, short of the 10 GiB host reserve.
       def resolve(gpu):
+          if gpu.nnodes != 4:
+              return reject("this recipe requires four DGX Spark nodes: choose a multi-node deployment with 4 nodes")
           if gpu.count != 1:
               return reject("this core runs one rank per DGX Spark (1 GB10 per node)")
           return accept(gpu_memory_mib_per_device=97280)
@@ -1388,6 +1413,9 @@ specs:
           subfolder: rank${GPUWORKS_NODE_RANK}
     weight_bytes: 101379730627
     mount_path: /engram
+  multi_node:
+    nodes: 2
+    tp: 2
   placement:
     language: starlark
     resolver: |
@@ -1396,6 +1424,8 @@ specs:
       # rank 0 the vision encoder, in the same unified memory; the recipe
       # leaves 4-6 GiB free after load.
       def resolve(gpu):
+          if gpu.nnodes != 2:
+              return reject("this recipe requires two DGX Spark nodes: choose a multi-node deployment with 2 nodes")
           if gpu.count != 1:
               return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
           return accept(gpu_memory_mib_per_device=108544, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
