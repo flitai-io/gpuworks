@@ -5,6 +5,25 @@ package messages
 // termination causes. Every refusal names the blocking ceiling and what the
 // operator must change to allow the action.
 const (
+	// ErrorWebTermDisabled refuses opening any web terminal while the platform
+	// web terminal master switch (terminal.enabled) is off.
+	ErrorWebTermDisabled = "WEBTERM_DISABLED"
+	// ErrorWebTermHostDisabled refuses opening a host web terminal while
+	// terminal.host_enabled is off. Params: target.
+	ErrorWebTermHostDisabled = "WEBTERM_HOST_DISABLED"
+	// ErrorWebTermContainerDisabled refuses opening a container web terminal
+	// while terminal.container_enabled is off. Params: target.
+	ErrorWebTermContainerDisabled = "WEBTERM_CONTAINER_DISABLED"
+	// ErrorWebTermSourceNotAllowed refuses opening a web terminal when the
+	// client IP resolved via TrustedProxies is not in terminal.allowed_cidrs.
+	// Params: client_ip, target.
+	ErrorWebTermSourceNotAllowed = "WEBTERM_SOURCE_NOT_ALLOWED"
+	// ErrorTerminalCIDRInvalid refuses an unparseable IP or CIDR entry in
+	// terminal.allowed_cidrs. Params: entry.
+	ErrorTerminalCIDRInvalid = "TERMINAL_CIDR_INVALID"
+	// ErrorTerminalCIDRLimit refuses a terminal.allowed_cidrs list that
+	// exceeds the maximum entry count. Params: max.
+	ErrorTerminalCIDRLimit = "TERMINAL_CIDR_LIMIT"
 	// ErrorWebTermRestrictedByServerConfig refuses opening a web terminal when
 	// server.yaml's webterm_max_mode ("off" or "container") does not allow the
 	// requested target ("host" or "container"). Params: target, max_mode.

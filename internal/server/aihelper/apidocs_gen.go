@@ -103,7 +103,7 @@ var routeDocs = map[string]string{
 
 	"/api/v1/compute-containers/{}/logs": "容器日志流（SSE），同实例日志",
 
-	"/api/v1/compute-containers/{}/terminal": "容器里的网页终端（WS upgrade），可带 `rows`、`cols`；消息格式同节点终端。每个容器最多 8 个，不占节点终端的名额；有输入或输出就不算空闲。全站关闭网页终端时 403",
+	"/api/v1/compute-containers/{}/terminal": "容器里的网页终端（WS upgrade），可带 `rows`、`cols`；消息格式同节点终端。每个容器最多 8 个，不占节点终端的名额；有输入或输出就不算空闲。与节点终端共用同一份平台 Web 终端策略：总开关关 403 `WEBTERM_DISABLED`、来源不在 `allowed_cidrs` 403 `WEBTERM_SOURCE_NOT_ALLOWED`（`params.client_ip`）、容器终端开关关 403 `WEBTERM_CONTAINER_DISABLED`、`webterm_max_mode=off` 403 `WEBTERM_RESTRICTED_BY_SERVER_CONFIG`，拒绝自动记审计",
 
 	"/api/v1/console/manifest": "控制台外壳在自身页面之外显示的内容 `{edition, features, nav, banners, actions}`，全部由 server 决定，控制台只负责渲染，见[控制台清单与扩展路由](#控制台清单与扩展路由)。社区版服务端返回 `{\"edition\":\"community\",\"features\":[],\"nav\":[],\"banners\":[],\"actions\":[...]}`，`actions` 是调用方的角色上限",
 
@@ -297,9 +297,9 @@ var routeDocs = map[string]string{
 
 	"/api/v1/nodes/{}/ssh": "查看节点 SSH 凭据配置（不含明文密钥）",
 
-	"/api/v1/nodes/{}/terminal": "打开 Web 终端会话（WS upgrade；host 或 container target）。受 `server.yaml` 的 `webterm_max_mode`（超限时 403 `WEBTERM_RESTRICTED_BY_SERVER_CONFIG`）与节点本地 Agent 策略（节点禁用时 403 `WEBTERM_DISABLED_ON_NODE`，`params.fix` 给出节点启用命令）约束。客户端可发 `{\"type\":\"ping\"}` 保活，服务端回 `{\"type\":\"pong\"}`（不刷新空闲超时）。会话结束时服务端发 `{\"type\":\"exit\",\"code\":…}`；不是 Shell 自己退出时另带 `cause`（`{code, message}`，`message` 为英文 fallback）：`TERMINAL_AGENT_DISCONNECTED`、`TERMINAL_INPUT_FAILED`、`TERMINAL_ACCESS_ENDED`、`TERMINAL_ACCESS_UNCHECKED`、`TERMINAL_DISABLED_BY_POLICY`、`TERMINAL_NODE_WINDOW_EXPIRED`、`WEBTERM_DISABLED_ON_NODE`、`TERMINAL_DISCONNECTED_BY_ADMIN`；空闲超时带 `reason`。没有 exit 就断开的连接是与控制面的连接中断",
+	"/api/v1/nodes/{}/terminal": "打开 Web 终端会话（WS upgrade；host 或 container target）。受平台 Web 终端策略（总开关 `enabled` 关时 403 `WEBTERM_DISABLED`、来源网段白名单 `allowed_cidrs` 不命中时 403 `WEBTERM_SOURCE_NOT_ALLOWED` 且 `params.client_ip` 为按 `TrustedProxies` 解析的来源 IP、宿主机/容器独立开关 `host_enabled`/`container_enabled` 关时 403 `WEBTERM_HOST_DISABLED` 或 `WEBTERM_CONTAINER_DISABLED`）、`server.yaml` 的 `webterm_max_mode`（超限时 403 `WEBTERM_RESTRICTED_BY_SERVER_CONFIG`）与节点本地 Agent 策略（节点禁用时 403 `WEBTERM_DISABLED_ON_NODE`，`params.fix` 给出节点启用命令）约束。客户端可发 `{\"type\":\"ping\"}` 保活，服务端回 `{\"type\":\"pong\"}`（不刷新空闲超时）。会话结束时服务端发 `{\"type\":\"exit\",\"code\":…}`；不是 Shell 自己退出时另带 `cause`（`{code, message}`，`message` 为英文 fallback）：`TERMINAL_AGENT_DISCONNECTED`、`TERMINAL_INPUT_FAILED`、`TERMINAL_ACCESS_ENDED`、`TERMINAL_ACCESS_UNCHECKED`、`TERMINAL_DISABLED_BY_POLICY`、`TERMINAL_NODE_WINDOW_EXPIRED`、`WEBTERM_DISABLED_ON_NODE`、`TERMINAL_DISCONNECTED_BY_ADMIN`；空闲超时带 `reason`。没有 exit 就断开的连接是与控制面的连接中断",
 
-	"/api/v1/nodes/{}/terminal/settings": "该节点终端能力与限制（kill switch、`max_mode`、`host_allowed`/`host_reason_code`/`host_fix`、`container_allowed`/`container_reason_code`/`container_fix`、并发上限等）",
+	"/api/v1/nodes/{}/terminal/settings": "该节点终端能力与限制（总开关 `enabled`、`host_enabled`、`container_enabled`、`allowed_cidrs`、`client_ip`、`source_allowed`、`max_mode`、`host_allowed`/`host_reason_code`/`host_fix`、`container_allowed`/`container_reason_code`/`container_fix`、并发上限等）",
 
 	"/api/v1/notices": "页头通知铃铛 `{notices: [{id, severity, kind, title?, body?, url?, published_at, read}], unread}`：发布方签名发布的、适用于本安装的通知（`kind` 为 `security` / `release` / `event`，`title`/`body` 按语言给出纯文本）；按紧急程度、再按时间排序，`read` 与 `unread` 按调用者计算",
 

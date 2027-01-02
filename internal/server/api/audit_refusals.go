@@ -102,11 +102,11 @@ func outcomeOf(answer *statusWriter, panicked any) (result, code string) {
 
 // auditsOutcome reports whether a refusal or failure of the route is recorded:
 // that of every write but the exempt ones, of a route that only says it was
-// removed, and of the one GET behind managementAuth that acts.
+// removed, and of the two terminal GETs behind managementAuth that act.
 func auditsOutcome(method, pattern string) bool {
 	switch method {
 	case http.MethodGet:
-		return pattern == "/api/v1/nodes/{uuid}/terminal"
+		return pattern == "/api/v1/nodes/{uuid}/terminal" || pattern == "/api/v1/compute-containers/{id}/terminal"
 	case http.MethodHead, http.MethodOptions:
 		return false
 	}

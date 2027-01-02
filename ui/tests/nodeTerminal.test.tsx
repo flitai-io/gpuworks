@@ -489,3 +489,50 @@ test("the terminal loading status uses dark surface foreground tokens even in li
   render(<I18nextProvider i18n={i18n}><MemoryRouter><TerminalPage /></MemoryRouter></I18nextProvider>);
   assert.ok(screen.getByRole("status").closest(".dark"));
 });
+
+for (const language of ["en", "zh"] as const) {
+  test(`${language}: source CIDR denial interpolates client_ip from preflight without opening a socket`, async () => {
+    const { i18n, locale } = await createI18n(["nodes", "common"], language);
+    const verify = denyPreflight({
+      ...allowedPreflight,
+      can_open: false,
+      source_allowed: false,
+      client_ip: "203.0.113.42",
+      reason_code: "WEBTERM_SOURCE_NOT_ALLOWED",
+      reason: "web terminal access is not allowed from 203.0.113.42",
+    } as typeof allowedPreflight);
+    render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" /></I18nextProvider>);
+    const alert = await screen.findByRole("alert");
+    const want = String(locale.common.apiError.WEBTERM_SOURCE_NOT_ALLOWED).replace("{{client_ip}}", "203.0.113.42");
+    await waitFor(() => assert.equal(alert.textContent, want));
+    verify();
+  });
+
+  test(`${language}: host_enabled=false shows localized WEBTERM_HOST_DISABLED`, async () => {
+    const { i18n, locale } = await createI18n(["nodes", "common"], language);
+    const verify = denyPreflight({
+      ...allowedPreflight,
+      host_allowed: false,
+      host_reason_code: "WEBTERM_HOST_DISABLED",
+      host_reason: "host web terminal is disabled in platform settings",
+    } as typeof allowedPreflight);
+    render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" target="host" /></I18nextProvider>);
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => assert.equal(alert.textContent, locale.common.apiError.WEBTERM_HOST_DISABLED));
+    verify();
+  });
+
+  test(`${language}: container_enabled=false shows localized WEBTERM_CONTAINER_DISABLED`, async () => {
+    const { i18n, locale } = await createI18n(["nodes", "common"], language);
+    const verify = denyPreflight({
+      ...allowedPreflight,
+      container_allowed: false,
+      container_reason_code: "WEBTERM_CONTAINER_DISABLED",
+      container_reason: "container web terminal is disabled in platform settings",
+    } as typeof allowedPreflight);
+    render(<I18nextProvider i18n={i18n}><NodeTerminal nodeUUID="owned-host" target="container" ref_="ctr-1" /></I18nextProvider>);
+    const alert = await screen.findByRole("alert");
+    await waitFor(() => assert.equal(alert.textContent, locale.common.apiError.WEBTERM_CONTAINER_DISABLED));
+    verify();
+  });
+}

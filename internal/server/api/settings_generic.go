@@ -178,22 +178,36 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	var terminalDisabled bool
+	var updatedTerminal *store.TerminalSettings
 	if key == store.SettingTerminalPolicy.String() {
 		// These values govern a feature that hands out a root shell on
 		// every GPU node; the route's settings.manage, an administrator's
 		// action, keeps a member from re-enabling a terminal an
-		// administrator switched off. Start from the defaults so a partial
-		// body keeps documented values instead of silently zeroing a limit.
-		cfg := store.DefaultTerminalSettings()
+		// administrator switched off. Overlay onto the currently stored policy
+		// so partial PUTs (e.g. emergency {"enabled":false}) preserve
+		// host_enabled, container_enabled, allowed_cidrs, and limits; only an
+		// unreadable/corrupt row falls back to defaults so PUT can repair it.
+		cfg, err := a.d.Store.ReadTerminalSettings()
+		if err != nil {
+			if !errors.Is(err, store.ErrTerminalSettingsInvalid) {
+				writeErr(w, http.StatusInternalServerError, err)
+				return
+			}
+			cfg = store.DefaultTerminalSettings()
+		}
 		if !decodeJSONBytes(w, body, &cfg, jsonBody{}) {
 			return
 		}
-		if err := store.ValidateTerminalSettings(cfg); err != nil {
+		normalized, err := store.NormalizeTerminalSettings(cfg)
+		if err != nil {
+			if writeTerminalCIDRError(w, err) {
+				return
+			}
 			writeErr(w, http.StatusBadRequest, err)
 			return
 		}
-		terminalDisabled = !cfg.Enabled
+		cfg = normalized
+		updatedTerminal = &cfg
 		body, err = json.Marshal(cfg)
 		if err != nil {
 			writeErr(w, http.StatusBadRequest, err)
@@ -229,8 +243,11 @@ func (a *apiHandlers) putSetting(w http.ResponseWriter, r *http.Request) {
 	if key == "orphan_cleanup" {
 		a.requestSyncAllNodes()
 	}
-	if terminalDisabled && a.d.Terminal.Sessions != nil {
-		a.d.Terminal.Sessions.DisconnectAll(webterm.ReasonPolicyClosed)
+	if updatedTerminal != nil && a.d.Terminal.Sessions != nil {
+		policy := *updatedTerminal
+		a.d.Terminal.Sessions.DisconnectWhere(func(s *webterm.Session) bool {
+			return !policy.Allows(s.Target, s.ClientAddr)
+		}, webterm.ReasonPolicyClosed)
 	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "saved"})
 }

@@ -9,6 +9,11 @@ import { apiResponseError, type ProductMessage } from "./apiError";
 
 export interface TerminalPreflight {
   enabled: boolean;
+  host_enabled?: boolean;
+  container_enabled?: boolean;
+  allowed_cidrs?: string[];
+  client_ip?: string;
+  source_allowed?: boolean;
   max_mode?: "off" | "container" | "host";
   host_allowed?: boolean;
   host_reason?: string;
@@ -413,6 +418,9 @@ export function openTerminalSocket(o: TerminalSocketOptions): TerminalSocket {
 // second fetch wrapper here.
 export interface TerminalSettings {
   enabled: boolean;
+  host_enabled: boolean;
+  container_enabled: boolean;
+  allowed_cidrs: string[];
   idle_timeout_min: number;
   grace_sec: number;
   max_per_node: number;
@@ -421,6 +429,9 @@ export interface TerminalSettings {
 
 export const defaultTerminalSettings: TerminalSettings = {
   enabled: true,
+  host_enabled: true,
+  container_enabled: true,
+  allowed_cidrs: [],
   idle_timeout_min: 15,
   grace_sec: 6,
   max_per_node: 4,

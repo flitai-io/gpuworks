@@ -33,7 +33,7 @@ A settings change has the object kind `setting`, and the key of the setting as i
 
 ## Refused and failed requests
 
-When a signed-in caller (a session or a platform token) sends a request to a write route of the core or of an extension and it is refused or fails, it leaves one event that is not `ok`. `GET /api/v1/nodes/{uuid}/terminal`, which opens a node's terminal, and inviting, removing and replacing members on the cluster enrollment listener are included:
+When a signed-in caller (a session or a platform token) sends a request to a write route of the core or of an extension and it is refused or fails, it leaves one event that is not `ok`. `GET /api/v1/nodes/{uuid}/terminal`, `GET /api/v1/compute-containers/{id}/terminal`, and inviting, removing and replacing members on the cluster enrollment listener are included:
 
 - A 4xx answer is recorded as `refused` and a 5xx answer as `failed`; `code` is the error code of the answer, or the generic code of the status when the answer has none or one that breaks the rules for codes. The text and the parameters of the error are not recorded.
 - The object is the one the path of the request names, and nobody looked it up: it may not exist or may belong to another tenant, so there is no `object_name` and the event is filed in the caller's tenant. When the value in the path does not look like an identifier of such an object (for example a whole API key pasted into it), or such objects have no kind of their own yet, the event has no object. The events of extension routes never have one.
@@ -292,7 +292,7 @@ The first two are found with a chain head kept outside the database (the `id` an
 
 <!-- translation-source-sha256: 818f65183e9b9196941b182b7644c10d571ee781fb5d41fed85a8663ace071dc ## What a row holds -->
 
-<!-- translation-source-sha256: 012f1a8e190da9a1ef9611c685ddddc4faf9fe7e5dc6fea58dfda39bb87f88bd ## Refused and failed requests -->
+<!-- translation-source-sha256: 5f4ca530c802752b6b32e91b4be5a498e76963e254b65ac29aafcc6c5cd9f091 ## Refused and failed requests -->
 
 <!-- translation-source-sha256: b31f3794b7074819aa3f59138698aebe857c7c86916db8e8dd7014c68fd2ea05 ## Signing in and out -->
 

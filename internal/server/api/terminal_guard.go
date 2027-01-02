@@ -131,10 +131,10 @@ func (a *apiHandlers) checkWebTermGuardAdmission(w http.ResponseWriter, r *http.
 // applyWebTermGuardPreflight annotates GET /api/v1/nodes/{uuid}/terminal/settings
 // with active cooldown or fan-out blocks so the UI can display the exact reason.
 // It returns AdmissionCheck.StepUpSince for the step-up half of the preflight.
-func (a *apiHandlers) applyWebTermGuardPreflight(r *http.Request, nodeUUID string, out map[string]any) time.Time {
+func (a *apiHandlers) applyWebTermGuardPreflight(r *http.Request, nodeUUID string, out *dto.TerminalPreflight) time.Time {
 	mode, authMode := a.effectiveWebTermGuardPolicy()
-	out["guard_mode"] = mode
-	out["guard_auth_mode"] = authMode
+	out.GuardMode = mode
+	out.GuardAuthMode = authMode
 	if mode != store.WebTermGuardModeEnforce {
 		return time.Time{}
 	}
@@ -150,17 +150,17 @@ func (a *apiHandlers) applyWebTermGuardPreflight(r *http.Request, nodeUUID strin
 	chk := guard.Tracker().CheckAdmission(claims.UserID, nodeUUID, true)
 	if !chk.BlockedUntil.IsZero() && now.Before(chk.BlockedUntil) {
 		retryAfter := ceilSeconds(chk.BlockedUntil.Sub(now))
-		out["retry_after"] = retryAfter
+		out.RetryAfter = retryAfter
 		if chk.ReasonCode == "fanout" {
-			out["host_allowed"] = false
-			out["host_reason_code"] = messages.ErrorWebTermGuardFanout
-			out["host_reason"] = fmt.Sprintf("too many distinct nodes opened in a short window; try again in %d seconds", retryAfter)
+			out.HostAllowed = false
+			out.HostReasonCode = messages.ErrorWebTermGuardFanout
+			out.HostReason = fmt.Sprintf("too many distinct nodes opened in a short window; try again in %d seconds", retryAfter)
 		} else {
-			out["can_open"] = false
-			out["host_allowed"] = false
-			out["container_allowed"] = false
-			out["reason_code"] = messages.ErrorWebTermGuardCooldown
-			out["reason"] = fmt.Sprintf("web terminal is temporarily paused by command security guard; try again in %d seconds", retryAfter)
+			out.CanOpen = false
+			out.HostAllowed = false
+			out.ContainerAllowed = false
+			out.ReasonCode = messages.ErrorWebTermGuardCooldown
+			out.Reason = fmt.Sprintf("web terminal is temporarily paused by command security guard; try again in %d seconds", retryAfter)
 		}
 	}
 	return chk.StepUpSince

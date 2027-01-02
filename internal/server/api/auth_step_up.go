@@ -14,6 +14,7 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/messages"
 	"gpuworks.ai/gpuworks/internal/server/mfa"
 	"gpuworks.ai/gpuworks/internal/server/store"
+	"gpuworks.ai/gpuworks/internal/server/webterm"
 )
 
 const stepUpTTL = 5 * time.Minute
@@ -342,7 +343,7 @@ func (a *apiHandlers) requireStepUpSince(w http.ResponseWriter, r *http.Request,
 //
 // since is when the caller's cross-node fan-out began, zero for none; an older
 // verification does not count, as at admission.
-func (a *apiHandlers) applyTerminalStepUpPreflight(r *http.Request, since time.Time, out map[string]any) {
+func (a *apiHandlers) applyTerminalStepUpPreflight(r *http.Request, since time.Time, out *dto.TerminalPreflight) {
 	if a.d.Store == nil {
 		return
 	}
@@ -360,16 +361,18 @@ func (a *apiHandlers) applyTerminalStepUpPreflight(r *http.Request, since time.T
 		a.stepUp.verifiedSince(claims.SessionID, needPassword, needTOTP, since)) {
 		return
 	}
-	out["host_step_up_required"] = true
-	out["step_up_methods"] = stepUpMethodsList(mode)
+	out.HostStepUpRequired = true
+	out.StepUpMethods = stepUpMethodsList(mode)
 	if needPassword && claims.SessionID != "" {
 		if hasPassword, err := a.userHasLocalPassword(r, claims); err == nil && !hasPassword {
-			out["step_up_password_set"] = false
+			f := false
+			out.StepUpPasswordSet = &f
 		}
 	}
 	if needTOTP && claims.SessionID != "" {
 		if enrolled, err := a.userHasTOTP(r, claims); err == nil && !enrolled {
-			out["step_up_mfa_enrolled"] = false
+			f := false
+			out.StepUpMFAEnrolled = &f
 		}
 	}
 }
@@ -407,16 +410,28 @@ func (a *apiHandlers) currentSessionPolicySetting() (auth.SessionPolicySetting, 
 func (a *apiHandlers) checkSettingStepUp(w http.ResponseWriter, r *http.Request, key string, body []byte) bool {
 	switch key {
 	case store.SettingTerminalPolicy.String():
-		var next store.TerminalSettings
-		if json.Unmarshal(body, &next) != nil || !next.Enabled {
+		next := store.DefaultTerminalSettings()
+		if json.Unmarshal(body, &next) != nil {
 			return true
 		}
 		prev, err := a.d.Store.ReadTerminalSettings()
 		if err != nil {
+			if errors.Is(err, store.ErrTerminalSettingsInvalid) {
+				// Repairing a corrupt terminal row: shutting it off never
+				// loosens access; enabling it still requires step-up if configured.
+				if !next.Enabled {
+					return true
+				}
+				return a.requireStepUp(w, r, "terminal_enable")
+			}
 			writeErr(w, http.StatusInternalServerError, err)
 			return false
 		}
-		if !prev.Enabled {
+		enabledLoosened := (!prev.Enabled && next.Enabled) ||
+			(!prev.HostEnabled && next.HostEnabled) ||
+			(!prev.ContainerEnabled && next.ContainerEnabled)
+		cidrsLoosened := webterm.CIDRsLoosened(prev.AllowedCIDRs, next.AllowedCIDRs)
+		if enabledLoosened || cidrsLoosened {
 			return a.requireStepUp(w, r, "terminal_enable")
 		}
 	case store.SettingMCPEnabled.String():

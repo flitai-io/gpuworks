@@ -26,11 +26,11 @@ const computeContainerTerminalCheck = 5 * time.Second
 // terminal would be refused: a browser cannot read that off a failed handshake.
 func (a *apiHandlers) computeContainerTerminal(w http.ResponseWriter, r *http.Request) {
 	id, ok := a.requestIdentity(w, r)
-	if !ok || !a.terminalsOn(w) {
+	if !ok {
 		return
 	}
-	if maxMode := a.serverSettings().WebTermMaxMode(); !webTermModeAllows(maxMode, proto.TermTargetContainer) {
-		writeWebTermRestrictedByServerConfig(w, proto.TermTargetContainer, maxMode)
+	_, clientAddr, ok := a.checkTerminalPolicy(w, r, proto.TermTargetContainer)
+	if !ok {
 		return
 	}
 	cc, err := a.d.ComputeContainers.Allow(a.computeContainerCaller(r), chi.URLParam(r, "id"), computecontainer.ActionConnect)
@@ -53,11 +53,12 @@ func (a *apiHandlers) computeContainerTerminal(w http.ResponseWriter, r *http.Re
 	req := webterm.Request{
 		UserID: id.claims.UserID, Username: id.claims.Username,
 		NodeUUID: node.UUID, Target: proto.TermTargetContainer, Ref: cc.ID, ComputeContainer: true,
+		ClientAddr:   clientAddr,
 		BindSessions: store.BindWebTermAudit(r.Context(), a.audit(r), &object),
 	}
 	if r.Header.Get("Upgrade") == "" {
 		if err := a.d.Terminal.Sessions.Admits(req); err != nil {
-			writeErr(w, terminalStatus(err), err)
+			writeTerminalAdmissionError(w, err, req.Target, req.ClientAddr)
 			return
 		}
 		w.WriteHeader(http.StatusNoContent)
@@ -71,8 +72,7 @@ func (a *apiHandlers) computeContainerTerminal(w http.ResponseWriter, r *http.Re
 			})
 		},
 		policy: func() bool {
-			return a.d.Store.TerminalSettings().Enabled &&
-				webTermModeAllows(a.serverSettings().WebTermMaxMode(), proto.TermTargetContainer)
+			return a.terminalPolicyAllows(proto.TermTargetContainer, clientAddr)
 		},
 	})
 }
