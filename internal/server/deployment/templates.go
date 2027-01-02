@@ -58,7 +58,19 @@ func (s *Service) resolveDeploymentModelFromTemplate(ctx context.Context, modelI
 		if err != nil {
 			return nil, err
 		}
-		if !templateWeightMatchesAnySource(append(SpecWeightSources(selection.Spec), selection.Weight), requested) {
+		sources := append(SpecWeightSources(selection.Spec), selection.Weight)
+		if !templateWeightMatchesAnySource(sources, requested) {
+			// The right repository at a subfolder no rank reads is refused for
+			// its subfolder: the repository id is not what differs. A local
+			// model's revision is not a commit, so it conflicts with none.
+			for _, source := range sources {
+				if strings.EqualFold(strings.TrimSpace(requested.SourceID), strings.TrimSpace(source.RepoID)) &&
+					(strings.EqualFold(requested.Source, "local") || !revisionConflicts(source, requested)) {
+					if err := checkRankZeroModel(source, requested); err != nil {
+						return nil, err
+					}
+				}
+			}
 			return nil, productError(messages.ErrorTemplateModelMismatch,
 				fmt.Sprintf("model_id %d conflicts with template model %s@%s", modelID, selection.Weight.RepoID, selection.Weight.Revision),
 				map[string]any{"model_id": modelID, "repo_id": selection.Weight.RepoID, "revision": selection.Weight.Revision})
