@@ -1193,6 +1193,197 @@ specs:
     - type: openai.chat
       endpoint: /v1/chat/completions
       mode: stream
+# Four DGX Spark (GB10), TP4 over a RoCE switch: wtflx010/dgx-spark-ds41-1214 (CUDA 13.5.79
+# FULL-LTO, W73 16U4_ALIGN16B MoE, WS128 TMA prefill, CopySam, 132 slots = 4x1M + 128x32K,
+# 100% lossless target execution, Vision/Video up to 100 images, OpenAI + Anthropic /v1/messages
+# + Responses API). Hybrid direct <= 64 KiB + 0-drop relay > 64 KiB prevents 3:1 switch incast
+# on non-PFC or mixed-speed fabrics while keeping the -27% decode collective latency win.
+# Bundles cuda-compat-13-5 (auto-injected when host driver < 620) and evicts clean file page
+# cache via POSIX_FADV_DONTNEED before startup so unprivileged containers keep the full RAM
+# session store. Reuses the same per-rank DSGB10W1 v2 weights as fp8-pico-nvidia-gb10-tp4.
+- name: fp8-spark-tp4-nvidia-gb10-tp4
+  display_name_zh_cn: DGX Spark ×4 · FP8 · TP4 · CU13.5 · 交换机
+  display_name_en: DGX Spark ×4 · FP8 · TP4 · CUDA 13.5 · RoCE switch
+  scenario: balanced
+  engine: callable
+  image: gpuworks/pico-dgx-ds4:sparktp4-cu135-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:sparktp4-cu135-r1
+  - docker.io/gpuworks/pico-dgx-ds4:sparktp4-cu135-r1
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        revision: 4a59075e2988f21bd0090b51dc28babb7f9c11fb
+        subfolder: rank${GPUWORKS_NODE_RANK}
+  weight_bytes: 129386717056
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])GB10([^A-Za-z0-9]|$)
+  memlock_unlimited: true
+  # Engram shards are read with io_uring (O_DIRECT); Docker's default seccomp blocks io_uring_setup.
+  docker_args:
+  - --security-opt
+  - seccomp=unconfined
+  start_timeout_sec: 3600
+  dirs:
+  - name: spark-tp4-state
+    mount_path: /state
+    limit_bytes: 68719476736
+  entrypoint:
+  - /opt/spark-tp4/sparktp4launch
+  args:
+  - --rank
+  - ${GPUWORKS_NODE_RANK}
+  - --nnodes
+  - ${GPUWORKS_NNODES}
+  - --peers
+  - ${GPUWORKS_PEERS_FILE}
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --state
+  - /state
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --metrics-port
+  - ${GPUWORKS_METRICS_PORT}
+  - --profile
+  - lossless
+  - --topology
+  - switch
+  multi_node:
+    nodes: 4
+    tp: 4
+  placement:
+    language: starlark
+    resolver: |
+      # One rank per DGX Spark, four nodes, TP4 over RoCE. Each rank holds its
+      # 72.4 GiB weight file and its Engram shards in unified memory; rank 0 also
+      # runs the vision side-encoder (~1.0 GiB).
+      def resolve(gpu):
+          if gpu.nnodes != 4:
+              return reject("this recipe requires four DGX Spark nodes: choose a multi-node deployment with 4 nodes")
+          if gpu.count != 1:
+              return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
+          return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    tokenizer_ref: ms://deepseek-ai/DeepSeek-V4.1-Flash-1214@71adb740d3f5f40f41592fe20bbcd31683f811da
+    health_endpoint: /health
+    metrics:
+      port: separate
+      map:
+        spark_tp4_requests_running: requests_running
+        spark_tp4_requests_waiting: requests_waiting
+        spark_tp4_session_store_usage_ratio: gpu_cache_usage_percent
+        spark_tp4_spec_drafts_verified_total: spec_draft_tokens_total
+        spark_tp4_spec_drafts_accepted_total: spec_accepted_tokens_total
+        spark_tp4_prompt_tokens_total: prompt_tokens_total
+        spark_tp4_generation_tokens_total: generation_tokens_total
+        spark_tp4_prompt_cache_queries_total: kv_queries_total
+        spark_tp4_prompt_cache_hits_total: kv_hits_total
+        spark_tp4_requests_completed_total: requests_success_total
+        spark_tp4_time_to_first_token_seconds: ttft_seconds
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
+# The same CUDA 13.5 engine and weights on four DGX Sparks cabled in a switchless 200G ring
+# (auto-detects ConnectX-7 hardware hairpin daemon cx7_tx_tag for RING_DIRECT=3, otherwise
+# falls back cleanly to 16-slice cut-through ring RING_DIRECT=0).
+- name: fp8-spark-tp4-nvidia-gb10-tp4-ring
+  display_name_zh_cn: DGX Spark ×4 · FP8 · TP4 · CU13.5 · 环形直连
+  display_name_en: DGX Spark ×4 · FP8 · TP4 · CUDA 13.5 · ring
+  scenario: balanced
+  engine: callable
+  image: gpuworks/pico-dgx-ds4:sparktp4-cu135-r1
+  image_sources:
+  - swr.cn-southwest-2.myhuaweicloud.com/gpuworks/pico-dgx-ds4:sparktp4-cu135-r1
+  - docker.io/gpuworks/pico-dgx-ds4:sparktp4-cu135-r1
+  weights:
+    quantization: fp8
+    sources:
+    - modelscope:
+        repo_id: gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4
+        revision: 4a59075e2988f21bd0090b51dc28babb7f9c11fb
+        subfolder: rank${GPUWORKS_NODE_RANK}
+  weight_bytes: 129386717056
+  gpus:
+    vendor: nvidia
+    name: (^|[^A-Za-z0-9])GB10([^A-Za-z0-9]|$)
+  memlock_unlimited: true
+  # Engram shards are read with io_uring (O_DIRECT); Docker's default seccomp blocks io_uring_setup.
+  docker_args:
+  - --security-opt
+  - seccomp=unconfined
+  start_timeout_sec: 3600
+  dirs:
+  - name: spark-tp4-state
+    mount_path: /state
+    limit_bytes: 68719476736
+  entrypoint:
+  - /opt/spark-tp4/sparktp4launch
+  args:
+  - --rank
+  - ${GPUWORKS_NODE_RANK}
+  - --nnodes
+  - ${GPUWORKS_NNODES}
+  - --peers
+  - ${GPUWORKS_PEERS_FILE}
+  - --model
+  - ${GPUWORKS_MODEL_PATH}
+  - --state
+  - /state
+  - --host
+  - ${GPUWORKS_API_HOST}
+  - --port
+  - ${GPUWORKS_API_PORT}
+  - --served-name
+  - ${GPUWORKS_SERVED_MODEL_NAME}
+  - --metrics-port
+  - ${GPUWORKS_METRICS_PORT}
+  - --profile
+  - lossless
+  - --topology
+  - ring
+  multi_node:
+    nodes: 4
+    tp: 4
+  placement:
+    language: starlark
+    resolver: |
+      # One rank per DGX Spark, four nodes, TP4 over a switchless cabled 200G RoCE ring.
+      def resolve(gpu):
+          if gpu.nnodes != 4:
+              return reject("this recipe requires four DGX Spark nodes: choose a multi-node deployment with 4 nodes")
+          if gpu.count != 1:
+              return reject("this recipe runs one rank per DGX Spark (1 GB10 per node)")
+          return accept(gpu_memory_mib_per_device=97280, variables={"TP_SIZE": 1, "SP_DEGREE": 1})
+  api:
+    tokenizer_ref: ms://deepseek-ai/DeepSeek-V4.1-Flash-1214@71adb740d3f5f40f41592fe20bbcd31683f811da
+    health_endpoint: /health
+    metrics:
+      port: separate
+      map:
+        spark_tp4_requests_running: requests_running
+        spark_tp4_requests_waiting: requests_waiting
+        spark_tp4_session_store_usage_ratio: gpu_cache_usage_percent
+        spark_tp4_spec_drafts_verified_total: spec_draft_tokens_total
+        spark_tp4_spec_drafts_accepted_total: spec_accepted_tokens_total
+        spark_tp4_prompt_tokens_total: prompt_tokens_total
+        spark_tp4_generation_tokens_total: generation_tokens_total
+        spark_tp4_prompt_cache_queries_total: kv_queries_total
+        spark_tp4_prompt_cache_hits_total: kv_hits_total
+        spark_tp4_requests_completed_total: requests_success_total
+        spark_tp4_time_to_first_token_seconds: ttft_seconds
+    operations:
+    - type: openai.chat
+      endpoint: /v1/chat/completions
+      mode: stream
 # Four DGX Spark (GB10), TP4 over RoCE: Hyperflare (NVIDIA/hyperflare-inference) replays
 # Local Inference Lab's production-signed 1214 runtime core for 4 x DGX Spark (Hugging Face
 # local-inference-lab/DeepSeek-V4.1-Flash-1214-FLARE, branch gb10): MXFP4 experts with 1-bit

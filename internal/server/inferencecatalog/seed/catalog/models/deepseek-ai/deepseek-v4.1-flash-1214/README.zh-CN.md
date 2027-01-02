@@ -24,6 +24,8 @@ DeepSeek 2026-12-12 发布的 V4.1-Flash 升级版，权重结构与 [DeepSeek-V
 | `fp8-pico-nvidia-gb10-tp4-max-speed` | 同上 | 同一引擎与权重，Wave 12 的 max-speed 档：FP4/FP8 解码与预填充路径、OEA 与重新校准的门控；高并发吞吐约为默认档的 1.4–1.6 倍，输出不再逐位精确 |
 | `fp8-pico-nvidia-gb10-tp4-turbo` | 同上 | max-speed 再加放宽的草稿接受与验证行的 MoE 专家裁剪：单路约 1.6 倍，**有损**（单路 GSM8K 94.5%，默认档 99.0%） |
 | `fp8-pico-nvidia-gb10-tp4-ring` | DGX Spark（GB10）× 4，**环形组网（无交换机）** | 默认档的引擎与权重，走环形组网（`--topology ring`）；**尚未在真机上验证** |
+| `fp8-spark-tp4-nvidia-gb10-tp4` | DGX Spark（GB10）× 4，每节点 1 卡，**RoCE 交换机** | `wtflx010/dgx-spark-ds41-1214`（CUDA 13.5 FULL-LTO + W73 MoE + WS128 TMA 预填，镜像 `gpuworks/pico-dgx-ds4:sparktp4-cu135-r1`）：100% 无损，132 并发槽（4 × 1M + 128 × 32K），64 KiB 混合直连防交换机 incast，支持最多 100 图多模态、OpenAI/Anthropic `/v1/messages` 与 `/v1/responses`；复用同一套按 rank 转换权重，见下文 |
+| `fp8-spark-tp4-nvidia-gb10-tp4-ring` | DGX Spark（GB10）× 4，**环形组网（无交换机）** | 同上引擎、镜像与权重，走无交换机 200G 环形组网（`--topology ring`，自动探测 ConnectX-7 硬件 hairpin `DIRECT=3` 或降级 16-slice 切通环 `DIRECT=0`） |
 | `exl3-tensorfold-nvidia-gb10-tp2` | DGX Spark（GB10）× 2，每节点 1 卡，RoCE | Mia's AI Lab 1214 双机配方（TensorFold `83b5b7f1` + 74 个补丁），Mia-AiLab EXL3 2.9bpw 权重，Engram 按 rank 打包，TP2，1M 上下文，8 个并发槽，图像输入，Anthropic `/v1/messages`；见下文 |
 | `maya-xs-nvidia-rtx4090-48g` | RTX 4090 48G × 1 | Project Maya 1.2.19（`cuda13.0-maya1.2.19-r4`）+ Maya-XS IQ1_S GGUF（专家约 1.6 bit，连同 DSpark 草稿模型与视觉塔共 283 GB）：显存放不下的专家锁定在主机内存，Engram 表从磁盘读取；开启 DSpark，4 路会话、每路 256K 上下文，可输入图片，见下文 |
 | `maya-xs-nvidia-rtx3090-x2` | RTX 3090 24G × 2 | 同上引擎与权重，层分到两张卡上 |
@@ -326,6 +328,49 @@ GPUWorks 单机 Docker 部署，8 张 gfx928，驱动 `6.3.30-V1.4.1a`，DTK 26.
 | 8 个 8K 同时 | 1.0–6.9 s | 合计 9,200 tok/s | 0.8–5.3 s | 合计 11,900 tok/s |
 
 部署刚启动后的头几个长请求明显更慢（128K 约 22 s），之后稳定在上表水平。
+
+## DGX Spark（GB10）× 4 · CUDA 13.5（`spark-tp4`）
+
+档位 `fp8-spark-tp4-nvidia-gb10-tp4`（RoCE 交换机）与 `fp8-spark-tp4-nvidia-gb10-tp4-ring`（无交换机环形直连）：采用 `wtflx010/dgx-spark-ds41-1214`（提交 `437b128c`，CUDA 13.5.79 FULL-LTO、原生 W73 `16U4_ALIGN16B` MoE、WS128 TMA Prefill、CopySam 整文件改写加速、S3-FIFO Engram 与 `io_uring` 溢出池），复用与 `fp8-pico-nvidia-gb10-tp4` 完全一致的 ModelScope 按 rank 预转换权重（`gpuworks/DeepSeek-V4.1-Flash-1214-pico-dgx-ds4-tp4`）。
+
+- **镜像与驱动兼容**：`gpuworks/pico-dgx-ds4:sparktp4-cu135-r1`（国内优先从华为 SWR 拉取，按组件分层均小于 1 GB）内置 `cuda-compat-13-5`（620.70.10），启动器 `sparktp4launch` 在宿主机驱动低于 620（如 DGX OS 自带 580 驱动）时仅对推理引擎子进程自动注入兼容层，不干扰宿主驱动与视觉编码器。
+- **拓扑与通信自适应**：
+  - **交换机档（`--topology switch`）**：自动按本机 IP 匹配 RDMA 设备与 RoCE v2 GID（兼容跨节点异构端口与混用 GID），控制面 TCP QP 交换默认走节点管理网、数据面全量走双轨 RoCE v2；采用 64 KiB 混合直连（`SPARK_TP4_RING_DIRECT=2`、`RO=2`、`RSBAL=1`、`DIRECT_MAX=65536`），小包解码走 0-relay 直连降低 27% 集体通信延时，大包宽步/预填自动切换 0-drop 流水线中继，避免无 PFC 或异构速率交换机上的 3:1 incast 丢包。
+  - **环形档（`--topology ring`）**：校验四机 4 端口成环拓扑，自动探测宿主机 ConnectX-7 硬件 hairpin 守护进程（`cx7_tx_tag`），存在时启用 `RING_DIRECT=3` 混合环，否则平滑降级 `RING_DIRECT=0` 切通环。
+- **内存与并发**：默认 `132` 个并发会话槽（`4 × 1M` 大槽 + `128 × 32K` 小槽）与 `10 GiB` 会话存储；启动器在拉起引擎前免 root 调用 `POSIX_FADV_DONTNEED` 释放权重文件的干净页缓存，避免非特权容器内页缓存挤占 `cudaMemGetInfo` 空间。
+- **档位与自定义参数**：默认 `--profile lossless`（100% 无损目标计算，`ENABLE_OEA=0`）；可通过自定义参数切换 `--profile strict`（`PF_WOA_FP8=0` 严格 BF16 Prefill）或 `--profile oea`（`OEA=2,24,9` + 宽步 FP8 高吞吐）；其余前端/引擎选项与 `SPARK_TP4_*` 环境变量均支持透传覆盖。
+
+### 实测（2027-01-02，4 × DGX Spark，RoCE 交换机 3 × 200G + 1 × 100G，100% 无损默认档）
+
+- **单并发多样性（3 轮中位，100% 无损）**：短代码 256 tok（`T=0`）**157.0 tok/s**（TTFT 0.136 s）、短代码 256 tok（`T=1.0`）**153.7 tok/s**、长代码 4096 tok（`T=0`）**156.9 tok/s**（TTFT 0.150 s）、散文 512 tok **88.0 tok/s**、JSON 512 tok **195.0 tok/s**、计数 1–200 **196.9 tok/s**、开启思考数学推理 **128.8 tok/s**。
+- **多并发吞吐（100% 无损，`132` 槽位）**：
+
+| 并发 | 1024 tok 聚合（tok/s） | 1024 tok 单流中位 | 1024 tok TTFT p95 | 4096 tok 聚合（tok/s） | 4096 tok 单流中位 |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 116.7 | 119.0 | 0.17 s | 125.4 | 126.2 |
+| 4 | 188.3 | 51.6 | 0.25 s | 191.9 | 55.3 |
+| 8 | 262.3 | 35.1 | 0.31 s | 247.0 | 33.1 |
+| 16 | 348.7 | 23.9 | 0.42 s | 325.4 | 22.3 |
+| 32 | 493.4 | 16.5 | 0.83 s | 458.5 | 15.5 |
+| 64 | 697.4 | 11.8 | 0.88 s | 647.9 | 11.2 |
+| 128 | **1,027.0** | 8.8 | 1.51 s | — | — |
+
+- **冷 Prefill（`cached=0`，唯一随机内容）与热前缀缓存 TTFT**：
+
+| 输入长度 | 冷 Prefill TTFT | 冷 Prefill 速度 | 热前缀缓存 TTFT（命中率） |
+|---:|---:|---:|---:|
+| 4.7K | 0.567 s | 8,328 tok/s | 0.237 s（2K，91.9%） |
+| 9.4K | 0.934 s | 10,112 tok/s | 0.257 s（8K，97.4%） |
+| 37.7K | 3.096 s | 12,193 tok/s | 0.249 s（32K，99.5%，12.4×） |
+| 75.9K | 6.131 s | 12,386 tok/s | — |
+| 152.9K | 12.102 s | **12,631 tok/s** | **0.271 s**（153K，99.9%，44.2×） |
+| 306.8K | 24.341 s | **12,603 tok/s** | — |
+
+- **Agent、多模态与精度**：
+  - OpenAI `/v1/chat/completions` 4 并发 3 轮工具调用全部通过（4/4），第 2/3 轮缓存命中 91.1% / 99.7%，TTFT 4.59 s → 1.36 s → 0.42 s；Anthropic `/v1/messages` 流式 `tool_use` + 缓存命中 99.5%（第 2 轮 TTFT 0.116 s）；OpenAI `/v1/responses` 返回 200 OK；CopySam 整文件改写达 **365.4 tok/s**（带 `prediction` 达 **375.4 tok/s**）；152K 大海捞针 15%/50%/85% 深度 **3/3 精确命中**。
+  - Vision 多模态通过单图、双图（命中图像前缀缓存）、**单请求 100 图 OCR（38,328 tokens，23.63 s）**、101 图/损坏图 400 拦截及图文后纯文本回归全项测试。
+  - 精度（`T=0`，并发 16）：GSM8K 前 200 题 **198/200（99.0%）**，HumanEval 全量 164 题 **161/164（98.2%）**（与 `--profile strict` `PF_WOA_FP8=0` 完全一致）；并发 1 抽验 GSM8K 前 50 题 **50/50（100%）**。
+  - 30 分钟混合稳态压测（10 路异构并发流：4 短对话 + 4 缓存 Agent + 1 整文件改写 + 1 路 32K 长 Prefill）：完成 **921 次请求**（965 万输入 token + 30.8 万输出 token），**0 报错、0 空回复**，四节点最低 `MemAvailable` 全程稳在 **11.2–13.1 GiB**。
 
 ## RTX PRO 6000 × 4 · Hyperflare
 
