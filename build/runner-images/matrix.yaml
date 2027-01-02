@@ -2347,7 +2347,7 @@ items:
       模板用这档。构建：build/host-envs/build.sh llama.cpp b13584 r1。
 
   - id: metal15.0-llama-omni2026.12.30
-    revision: r3
+    revision: r4
     backend: metal
     engine: callable
     builder: host-env
@@ -2359,9 +2359,10 @@ items:
     note: >-
       Apple silicon（M1–M5，macOS 15+）的 MiniCPM-o 5.5 专用全双工多模态运行时（目录引擎 callable）：
       OpenBMB/llama.cpp-omni（de250a94fb，含 Metal 3/4 内嵌着色器、SwiGLU 融合路由与 @loader_path
-      相对动态库）配零依赖原生 Go OpenAI 桥接 /bin/gpuworks-llama-omni（/health、/v1/models、
-      /v1/chat/completions 多模态对话与 tools/tool_calls、全双工 /v1/realtime）。仅供 MiniCPM-o 5.5
-      推理模板直接引用，不进系统镜像目录（catalog: false）。构建：build/host-envs/build.sh llama-omni 2026.12.30 r3。
+      相对动态库）配零依赖原生 Go 双模桥接 /bin/gpuworks-llama-omni（/health、/v1/models、/v1/info、
+      /v1/chat/completions 多模态对话与 tools/tool_calls、全双工 /v1/realtime 同时支持 OpenAI Realtime
+      与 MiniCPM-o 原生 semantic-v5 / fc_duplex 协议，可直接对接 CPM-o-Desktop、LivePilot 与 MiniCPM-o-Demo）。
+      仅供 MiniCPM-o 5.5 推理模板直接引用，不进系统镜像目录（catalog: false）。构建：build/host-envs/build.sh llama-omni 2026.12.30 r4。
 
   - id: metal26.4-splash1.9.1
     revision: r1

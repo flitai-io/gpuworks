@@ -21,7 +21,7 @@ MiniCPM-o 5.5 是面壁智能开源的 35B-A3B 混合架构全模态模型（30 
 
 ## 调优说明
 
-- **Apple 芯片（M1–M5，macOS 15+）**：四个档位共用一套通用 `darwin/arm64` 原生 Metal 宿主环境包（`gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r3`，仅 7.4 MB，内嵌 Metal 3/4 着色器与零依赖原生 Go 桥接 `gpuworks-llama-omni`），单实例同时提供多模态对话（`/v1/chat/completions`，含文本/图像/音频与 OpenAI `tools`/`tool_calls`）与全双工实时语音/视频（`/v1/realtime`，24 kHz PCM16 语音与打断）：
+- **Apple 芯片（M1–M5，macOS 15+）**：四个档位共用一套通用 `darwin/arm64` 原生 Metal 宿主环境包（`gpuworks/gpuworks-runner:metal15.0-llama-omni2026.12.30-r4`，仅 7.6 MB，内嵌 Metal 3/4 着色器与零依赖原生 Go 双模桥接 `gpuworks-llama-omni`），单实例同时提供多模态对话（`/v1/chat/completions`，含文本/图像/音频与 OpenAI `tools`/`tool_calls`）与全双工实时语音/视频（`/v1/realtime`，自动识别 OpenAI Realtime GA 与 MiniCPM-o 原生 `semantic-v5` / `fc_duplex` 协议，可直接接入 GPUWorks 实时试验场、`CPM-o-Desktop`、`LivePilot` 与 `MiniCPM-o-Demo`）：
   - **Token2Wav 切 Metal GPU（`OMNI_VOC_DEVICE=gpu:0`）**：将 5 步 DiT + Causal HiFT 声码器从默认 CPU 迁至 Metal GPU，M4 Max 提速 **3.18×**（245.3 → 77.1 ms/s），M1 Max（macOS 15.4.1）提速 **3.46×**（12.73 s → 3.68 s），全双工首音频 P95 延迟从 536 ms 降至 427 ms。
   - **保留原生 `f16` KV cache**：MiniCPM-o 5.5 为混态架构，仅 10 层全局注意力 × 2 KV heads（20 KB/token，16K 上下文仅占 320 MiB）；不量化 KV 可使 `Q4_K_M` 解码吞吐提升 +5.9%（96.5 vs 91.2 tok/s）。
   - **四档统一内存梯度**：`q3-les-llama-omni-apple` 通过 LES 2.0 专家流式（`--moe-slot-bank 256 --moe-decode-window 48`，峰值 RSS 9.18 GiB）让 16–24 GB Mac 也能实时全双工运行；`q3-llama-omni-apple` 面向 32 GB Mac 零 SSD I/O 全常驻；`q4km-llama-omni-apple` 为 36 GB+ Mac 最快均衡档（Metal `Q4_K` SIMD-group 内核比混合 Q3 更快 7.5% 且质量更高）；`q8-llama-omni-apple` 面向 64 GB+ Mac 提供近无损实时体验。

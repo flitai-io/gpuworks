@@ -51,6 +51,10 @@ type realtimeSession struct {
 }
 
 func (b *omniBridge) handleRealtime(w http.ResponseWriter, r *http.Request) {
+	if isSemanticV5Request(r) {
+		b.handleSemanticV5(w, r)
+		return
+	}
 	if !b.isReady() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]any{
 			"error": map[string]any{"message": "backend still loading", "type": "server_error"},
