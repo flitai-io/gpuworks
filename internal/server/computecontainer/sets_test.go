@@ -154,6 +154,25 @@ func (x *setSite) report(t *testing.T, node int, state string) {
 	}
 }
 
+func TestAContainerShowsWhatItsPullSays(t *testing.T) {
+	x := newSetSite(t)
+	if err := x.create("blue", nil, false, 0); err != nil {
+		t.Fatal(err)
+	}
+	b := x.body(t, 0)
+	for _, line := range []string{"Waiting", "Verifying Checksum"} {
+		if err := x.svc.HandleStatus(x.nodes[0], proto.ComputeContainerStatus{ID: b.ID, State: proto.ComputeContainerPulling, Generation: b.Generation, Binding: b.Binding, Start: b.Start, Message: line}); err != nil {
+			t.Fatal(err)
+		}
+		if m := x.members(t, x.alice, "blue")[0]; m.State != proto.ComputeContainerPulling || m.Message != line || m.Pull == nil {
+			t.Errorf("after %q it shows %s, %q, %+v", line, m.State, m.Message, m.Pull)
+		}
+		if row, err := x.st.GetComputeContainerAcrossTenants(b.ID); err != nil || row.Message != "" {
+			t.Errorf("stored is %q, %v", row.Message, err)
+		}
+	}
+}
+
 func onStorage(id uint, name string) func(*dto.ComputeContainerCreateRequest) {
 	return func(r *dto.ComputeContainerCreateRequest) {
 		r.Volume = &dto.ComputeContainerVolumeRequest{Name: name, StorageID: id}
