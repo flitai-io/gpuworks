@@ -3,6 +3,8 @@ package seed
 import (
 	"slices"
 	"testing"
+
+	"gpuworks.ai/gpuworks/internal/server/deploy"
 )
 
 // The 27B gated linear-attention hybrids need one Mamba cache block per decode
@@ -31,6 +33,33 @@ func TestSmallCardHybridSpecsCapTheirSequences(t *testing.T) {
 			i := slices.Index(spec.Args, "--max-num-seqs")
 			if i < 0 || i+1 >= len(spec.Args) || spec.Args[i+1] != tc.want {
 				t.Fatalf("--max-num-seqs is not %s: %v", tc.want, spec.Args)
+			}
+		})
+	}
+}
+
+func TestQwen35NvidiaMambaSequenceCaps(t *testing.T) {
+	for _, tc := range []struct {
+		model, spec, want string
+		cards             int
+	}{
+		{"qwen/qwen3.5-9b", "bf16-vllm-nvidia-general", "64", 1},
+		{"qwen/qwen3.5-397b-a17b", "int4-vllm-nvidia-general", "256", 2},
+	} {
+		t.Run(tc.model+"/"+tc.spec, func(t *testing.T) {
+			_, spec := catalogSpec(t, tc.model, tc.spec)
+			engine, err := deploy.SelectEngine(spec.Engine)
+			if err != nil {
+				t.Fatal(err)
+			}
+			launch, err := deploy.ResolveLaunch(builtinLaunchInput(engine, "nvidia", spec, launchOption{runtimeDriver: "docker"}, tc.cards, tc.cards, nil))
+			if err != nil {
+				t.Fatal(err)
+			}
+			cmd := slices.Concat(launch.Entrypoint, launch.Argv)
+			const flag = "--max-num-seqs"
+			if commandFlagCount(cmd, flag) != 1 || commandFlagValue(cmd, flag) != tc.want {
+				t.Fatalf("want %s %s exactly once in %v", flag, tc.want, cmd)
 			}
 		})
 	}

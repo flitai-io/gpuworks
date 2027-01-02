@@ -128,8 +128,24 @@ specs:
   gpus:
     vendor: nvidia
     cc: '>=8.0'
+  # With video enabled, vLLM profiles a full-context video and can leave no
+  # space for KV cache. Text and images need about 19.2 GiB before KV cache.
+  # The 22 GiB capacity check is only a prefilter. The scheduler compares
+  # the 20480 MiB startup budget with the configured share of the card
+  # (at the default 0.9, the minimum whole-MiB capacity is 22756 MiB).
   args:
   - --trust-remote-code
+  - --limit-mm-per-prompt
+  - '{"video":0}'
+  placement:
+    language: starlark
+    resolver: |
+      def resolve(gpu):
+          if gpu.nnodes != 1 or gpu.count != 1:
+              return {}
+          if gpu.min_memory_gib < 22:
+              return reject("one GPU requires at least 22 GiB total and 20480 MiB within the configured memory share")
+          return accept(gpu_memory_mib_per_device=20480)
   api:
     health_endpoint: /health
     operations:

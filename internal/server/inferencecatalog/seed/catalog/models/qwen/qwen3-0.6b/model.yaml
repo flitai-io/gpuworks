@@ -597,12 +597,10 @@ specs:
   gpus:
     vendor: ppu
     name: (?:PPU[ _-]?(?:ZW810E|M890)(?:[^A-Za-z0-9]|$)|Beethoven)
+  # The HGGC image selects the PPU backend for either FP8 weight source.
+  # Ascend-only --device npu and --attention-backend ascend do not apply.
   args:
   - --enable-metrics
-  - --device
-  - npu
-  - --attention-backend
-  - ascend
   - --dtype
   - bfloat16
   api:

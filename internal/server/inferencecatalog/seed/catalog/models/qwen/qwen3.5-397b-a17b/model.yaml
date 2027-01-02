@@ -165,6 +165,10 @@ specs:
   - qwen3
   - --mm-encoder-tp-mode
   - data
+  # vLLM 0.34 rejects more concurrent sequences than available Mamba
+  # cache blocks. This cap also applies to the pinned vLLM 0.30 image.
+  - --max-num-seqs
+  - '256'
   env:
     VLLM_FLASHINFER_MOE_BACKEND: latency
     VLLM_USE_DEEP_GEMM: '0'

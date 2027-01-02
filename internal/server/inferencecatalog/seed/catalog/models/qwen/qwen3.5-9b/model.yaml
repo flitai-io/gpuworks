@@ -153,6 +153,10 @@ specs:
   - qwen3_coder
   - --reasoning-parser
   - qwen3
+  # vLLM 0.34 rejects more concurrent sequences than available Mamba
+  # cache blocks. This cap also applies to the pinned vLLM 0.30 image.
+  - --max-num-seqs
+  - '64'
   api:
     health_endpoint: /health
     operations:
