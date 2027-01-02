@@ -144,6 +144,10 @@ func (t *TenantStore) MFAChallengeAccount(ticket string, now time.Time) (*User, 
 // MFAChallengeAccountForPurpose reads the account a ticket of the given
 // purpose signs in, inside a read-only transaction (ADR 0147 decision 3 B).
 func (t *TenantStore) MFAChallengeAccountForPurpose(ticket, purpose string, now time.Time) (*User, error) {
+	return t.challengeAccountForPurpose(ticket, purpose, now, false)
+}
+
+func (t *TenantStore) challengeAccountForPurpose(ticket, purpose string, now time.Time, checkUsable bool) (*User, error) {
 	var u *User
 	err := t.reader().Transaction(func(tx *gorm.DB) error {
 		c, err := t.liveChallenge(tx, ticket, purpose, now)
@@ -153,6 +157,14 @@ func (t *TenantStore) MFAChallengeAccountForPurpose(ticket, purpose string, now 
 		var row User
 		if err := t.users(tx).First(&row, c.UserID).Error; err != nil {
 			return sessionLookupError(err)
+		}
+		if checkUsable {
+			if err := tenantRefusalTx(tx, t.id); err != nil {
+				return err
+			}
+			if err := AccountRefusalWithLock(&row, AccountUseManagementSession, now.UTC()); err != nil {
+				return err
+			}
 		}
 		u = &row
 		return nil
@@ -182,25 +194,7 @@ func (t *TenantStore) liveChallenge(tx *gorm.DB, ticket, purpose string, now tim
 // Tenant and account usability are checked so a disabled or locked account
 // cannot start enrollment with a previously issued ticket.
 func (t *TenantStore) BeginTOTPEnrollmentForChallenge(ticket string, now time.Time) (*User, *TOTPEnrollment, error) {
-	var u *User
-	err := t.reader().Transaction(func(tx *gorm.DB) error {
-		c, err := t.liveChallenge(tx, ticket, MFAChallengePurposeEnroll, now)
-		if err != nil {
-			return err
-		}
-		var row User
-		if err := t.users(tx).First(&row, c.UserID).Error; err != nil {
-			return sessionLookupError(err)
-		}
-		if err := tenantRefusalTx(tx, t.id); err != nil {
-			return err
-		}
-		if err := AccountRefusalWithLock(&row, AccountUseManagementSession, now.UTC()); err != nil {
-			return err
-		}
-		u = &row
-		return nil
-	}, &sql.TxOptions{ReadOnly: true})
+	u, err := t.challengeAccountForPurpose(ticket, MFAChallengePurposeEnroll, now, true)
 	if err != nil {
 		return nil, nil, err
 	}
