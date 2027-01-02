@@ -29,6 +29,8 @@ specs:
     name: (^|[^A-Za-z0-9])910B[A-Za-z0-9]*([^A-Za-z0-9]|$)
   args:
   - --enable-metrics
+  - --model-path
+  - ${MODEL_PATH}/Qwen3-14B-Q4_K_M.gguf
   - --device
   - npu
   - --attention-backend

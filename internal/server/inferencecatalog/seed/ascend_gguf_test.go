@@ -5,20 +5,14 @@ import (
 	"testing"
 )
 
-func TestQwen314BGGUFA3SelectsOneCheckpointAndRunsEager(t *testing.T) {
-	_, spec := catalogSpec(t, "qwen/qwen3-14b-gguf", "fp16-sglang-ascend-a3-41226ec8")
-
-	if !slices.Contains(spec.Args, "--disable-cuda-graph") {
-		t.Error("A3 GGUF profile must run without graph capture")
-	}
-	for index := 0; index+1 < len(spec.Args); index++ {
-		if spec.Args[index] != "--model-path" {
-			continue
+func TestQwen314BGGUFSelectsOneCheckpoint(t *testing.T) {
+	for _, name := range []string{"fp16-sglang-ascend-41226ec8", "fp16-sglang-ascend-a3-41226ec8"} {
+		_, spec := catalogSpec(t, "qwen/qwen3-14b-gguf", name)
+		if got, count := commandFlagValue(spec.Args, "--model-path"), commandFlagCount(spec.Args, "--model-path"); count != 1 || got != "${MODEL_PATH}/Qwen3-14B-Q4_K_M.gguf" {
+			t.Errorf("%s must select exactly one Q4_K_M file, got %d model paths, first %q", name, count, got)
 		}
-		if got := spec.Args[index+1]; got != "${MODEL_PATH}/Qwen3-14B-Q4_K_M.gguf" {
-			t.Fatalf("A3 GGUF profile selected %q, want the validated Q4_K_M checkpoint", got)
+		if name == "fp16-sglang-ascend-a3-41226ec8" && !slices.Contains(spec.Args, "--disable-cuda-graph") {
+			t.Error("A3 GGUF profile must run without graph capture")
 		}
-		return
 	}
-	t.Fatal("A3 GGUF profile did not select one checkpoint from the multi-file repository")
 }

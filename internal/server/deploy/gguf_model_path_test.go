@@ -8,20 +8,23 @@ import (
 	"gpuworks.ai/gpuworks/internal/server/inferencecatalog/seed"
 )
 
-// The A3 Qwen3-14B-GGUF template names one file inside the mounted
+// Each Ascend Qwen3-14B-GGUF template names one file inside the mounted
 // repository; it must follow a custom model mount instead of pointing at the
 // default /model.
-func TestQwen314BGGUFA3ModelFileFollowsTheModelMount(t *testing.T) {
+func TestQwen314BGGUFModelFileFollowsTheModelMount(t *testing.T) {
 	catalog, err := seed.Catalog()
 	if err != nil {
 		t.Fatal(err)
 	}
+	const a2 = "fp16-sglang-ascend-41226ec8"
+	const a3 = "fp16-sglang-ascend-a3-41226ec8"
+	missing := map[string]bool{a2: true, a3: true}
 	for _, model := range catalog.Models {
 		if model.ModelID != "qwen/qwen3-14b-gguf" {
 			continue
 		}
 		for _, spec := range model.Specs {
-			if spec.Name != "fp16-sglang-ascend-a3-41226ec8" {
+			if !missing[spec.Name] {
 				continue
 			}
 			engine, err := deploy.SelectEngine(spec.Engine)
@@ -55,18 +58,20 @@ func TestQwen314BGGUFA3ModelFileFollowsTheModelMount(t *testing.T) {
 					}
 					paths++
 					if index+1 >= len(argv) || argv[index+1] != want {
-						t.Errorf("mount %q: --model-path = %q, want %q", mount, argv[min(index+1, len(argv)-1)], want)
+						t.Errorf("%s mount %q: --model-path = %q, want %q", spec.Name, mount, argv[min(index+1, len(argv)-1)], want)
 					}
 				}
 				if paths != 1 {
-					t.Errorf("mount %q: argv has %d --model-path flags: %q", mount, paths, argv)
+					t.Errorf("%s mount %q: argv has %d --model-path flags: %q", spec.Name, mount, paths, argv)
 				}
-				if !slices.Contains(argv, "--disable-cuda-graph") {
-					t.Errorf("mount %q: eager flag missing from %q", mount, argv)
+				if spec.Name == a3 && !slices.Contains(argv, "--disable-cuda-graph") {
+					t.Errorf("%s mount %q: eager flag missing from %q", spec.Name, mount, argv)
 				}
 			}
-			return
+			delete(missing, spec.Name)
 		}
 	}
-	t.Fatal("Qwen3-14B-GGUF A3 template is missing")
+	for name := range missing {
+		t.Errorf("Qwen3-14B-GGUF template %s is missing", name)
+	}
 }
