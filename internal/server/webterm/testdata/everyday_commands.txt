@@ -659,3 +659,11 @@ for ip in 10.0.0.2 10.0.0.3; do ssh root@$ip "systemctl restart gpuworks-agent";
 ssh gpu2 "ps aux | grep -E 'python|bash'"
 bash -c "curl -s localhost:8000/metrics | grep -E 'kv|cache'"
 docker logs vllm 2>&1 | grep -E 'error|sh'
+sudo chmod 600 /opt/gpuworks/gpuworks-agent.conf
+nice -n 10 python train.py
+ssh gpu2 'ps aux | grep xmrig'
+kubectl create deployment web --image=nginx
+ncat -l 9000 -c "bash recv.sh"
+ssh gpu2 'pkill -9 xmrig'
+timeout 5 ssh gpu2 'ls -l /tmp/xmrig'
+echo 'nvidia-smi' > gpu.sh && bash gpu.sh

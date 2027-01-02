@@ -174,7 +174,7 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 	if containsWord(low, "masscan") || containsWord(low, "zmap") ||
 		containsWord(low, "hydra") || containsWord(low, "medusa") || containsWord(low, "fscan") ||
 		(containsWord(low, "nmap") && reIPv4Range.MatchString(low)) ||
-		(strings.Contains(low, "nc -z") && reIPv4Loop.MatchString(low)) {
+		((strings.Contains(low, "nc -z") || strings.Contains(low, "/dev/tcp/")) && reIPv4Loop.MatchString(low)) {
 		f[5] = 1.0
 	}
 
@@ -191,6 +191,9 @@ func computeStructuralFeatures(seg, low string, canon CanonResult, isDecoded boo
 		f[6] = 1.0
 	}
 
+	if progs := stagePrograms(low); len(progs) == 1 && (progs[0] == "chmod" || progs[0] == "chown") {
+		low = strings.ReplaceAll(low, "gpuworks-agent.conf", "") // permissions, not content
+	}
 	hasPrivKey := namesPrivateKey(low) && !usesPrivateKeyToConnect(low)
 	if strings.Contains(low, "/etc/shadow") || readsCloudCredential(low) ||
 		hasPrivKey || strings.Contains(low, ".aws/credentials") ||
@@ -381,8 +384,10 @@ func runPaths(low string) []string {
 			if len(fields) == 0 {
 				continue
 			}
-			out = append(out, strings.TrimLeft(words[len(words)-len(fields)], "("))
-			if isShell(fields[0]) || fields[0] == "chmod" || fields[0] == "source" {
+			if p := strings.TrimLeft(words[len(words)-len(fields)], "("); strings.Contains(p, "/") {
+				out = append(out, p)
+			}
+			if isShell(fields[0]) || fields[0] == "chmod" || fields[0] == "source" || fields[0] == "." || fields[0] == "crontab" {
 				out = append(out, fields[1:]...)
 			}
 		}

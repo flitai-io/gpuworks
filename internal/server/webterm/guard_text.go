@@ -2,6 +2,7 @@ package webterm
 
 import (
 	"regexp"
+	"sort"
 	"strings"
 )
 
@@ -9,19 +10,48 @@ import (
 // that are only written to a file, comments, and text quoted to a program that
 // only prints, stores or matches it are left out.
 func activeText(cmd string) string {
-	segs := splitCommandSegments(stripComments(stripHeredocs(cmd)))
+	ran := ranFiles(strings.ToLower(cmd))
+	segs := splitCommandSegments(stripComments(stripHeredocs(cmd, ran)))
 	for i, seg := range segs {
-		if low := strings.ToLower(seg); quotesOnlyText(low) {
+		low := strings.ToLower(seg)
+		if !quotesOnlyText(low) {
+			continue
+		}
+		if namesAny(low, ran) {
+			segs[i] += "\n" + quotedText(seg) // written to a script that runs
+		} else {
 			segs[i] = blankQuotes(seg)
 		}
 	}
 	return strings.Join(segs, "\n")
 }
 
+// ranFiles returns the base names of the files low runs, so that text written
+// to one of them is judged as the commands it is.
+func ranFiles(low string) map[string]bool {
+	names := map[string]bool{}
+	for _, p := range runPaths(low) {
+		if name := urlBase(p); name != "" {
+			names[name] = true
+		}
+	}
+	return names
+}
+
+func namesAny(low string, files map[string]bool) bool {
+	words := strings.FieldsFunc(low, func(r rune) bool { return strings.ContainsRune(" \t\n|&;<>()\"'", r) })
+	for _, w := range words {
+		if files[urlBase(w)] {
+			return true
+		}
+	}
+	return false
+}
+
 // quotesOnlyText reports whether nothing in low can run its quoted arguments:
 // every stage prints, stores or filters text, and it goes to no start-up file.
 func quotesOnlyText(low string) bool {
-	if strings.Contains(low, "$(") || strings.Contains(low, "`") || strings.Contains(low, "(") && strings.Contains(low, ">(") || reStartupFile.MatchString(low) {
+	if strings.Contains(low, "$(") || strings.Contains(low, "`") || strings.Contains(low, ">(") || reStartupFile.MatchString(low) {
 		return false
 	}
 	progs := stagePrograms(low)
@@ -34,7 +64,7 @@ func quotesOnlyText(low string) bool {
 }
 
 // Files whose content runs later or grants access.
-var reStartupFile = regexp.MustCompile(`authorized_keys|/etc/|/cron|\.\w*(rc|profile|login|logout)\b`)
+var reStartupFile = regexp.MustCompile(`authorized_keys|bash_aliases|/etc/|/cron|\.\w*(rc|profile|login|logout)\b`)
 
 func blankQuotes(s string) string {
 	var out strings.Builder
@@ -62,114 +92,146 @@ func blankQuotes(s string) string {
 	return out.String()
 }
 
-// stripComments drops shell comments. Escapes and quotes are followed, so a
-// '#' inside a string never hides the command after it.
-func stripComments(s string) string {
+// quotedText returns what seg quotes, one string per line.
+func quotedText(seg string) string {
 	var out strings.Builder
 	var quote byte
-	for i := 0; i < len(s); i++ {
-		c := s[i]
+	for i := 0; i < len(seg); i++ {
+		c := seg[i]
 		switch {
-		case c == '\\' && quote != '\'' && i+1 < len(s):
-			out.WriteByte(c)
+		case quote != 0 && c == quote:
+			quote = 0
+			out.WriteByte('\n')
+		case quote != 0 && c == '\\' && i+1 < len(seg) && seg[i+1] == 'n': // printf
+			out.WriteByte('\n')
 			i++
-			c = s[i]
 		case quote != 0:
-			if c == quote {
-				quote = 0
-			}
+			out.WriteByte(c)
 		case c == '\'' || c == '"':
 			quote = c
-		case c == '#' && (i == 0 || strings.IndexByte(" \t\r\n;", s[i-1]) >= 0):
-			for i < len(s) && s[i] != '\n' && s[i] != '\r' {
-				i++
-			}
-			if i == len(s) {
-				return out.String()
-			}
-			c = s[i]
 		}
-		out.WriteByte(c)
 	}
 	return out.String()
 }
 
-// insideQuotes reports whether the text following s starts inside a string.
-func insideQuotes(s string) bool {
-	var quote byte
-	s = stripComments(s)
+// quoteScanner follows shell quoting over text handed to it piece by piece.
+type quoteScanner struct{ quote byte }
+
+// scan copies s to out without its comments. Escapes and quotes are followed,
+// so a '#' inside a string never hides the command after it. A comment behind a
+// command that holds a command separator stays: an interactive zsh runs it.
+func (q *quoteScanner) scan(s string, out *strings.Builder) {
 	for i := 0; i < len(s); i++ {
-		switch c := s[i]; {
-		case c == '\\' && quote != '\'':
+		c := s[i]
+		switch {
+		case c == '\\' && q.quote != '\'' && i+1 < len(s):
+			out.WriteByte(c)
 			i++
-		case quote != 0:
-			if c == quote {
-				quote = 0
+			c = s[i]
+		case q.quote != 0:
+			if c == q.quote {
+				q.quote = 0
 			}
 		case c == '\'' || c == '"':
-			quote = c
+			q.quote = c
+		case c == '#' && (i == 0 || strings.IndexByte(" \t\r\n;", s[i-1]) >= 0):
+			end := i + 1
+			for end < len(s) && s[end] != '\n' && s[end] != '\r' {
+				end++
+			}
+			lineStart := strings.LastIndexAny(s[:i], "\r\n") + 1
+			if strings.TrimSpace(s[lineStart:i]) != "" && strings.ContainsAny(s[i:end], ";|&") {
+				out.WriteString(s[i:end])
+			}
+			if end == len(s) {
+				return
+			}
+			i = end
+			c = s[i]
 		}
+		out.WriteByte(c)
 	}
-	return quote != 0
+}
+
+func stripComments(s string) string {
+	var out strings.Builder
+	(&quoteScanner{}).scan(s, &out)
+	return out.String()
 }
 
 var reHeredoc = regexp.MustCompile(`(^|[^<])<<-?\s*(["']?)([A-Za-z_][A-Za-z0-9_]*)["']?`)
 
 // stripHeredocs drops the bodies of here-documents that are only written
 // somewhere. A body stays, and is judged, when a program other than cat, tee or
-// kubectl reads it, when it has no end in s, or when s goes on to run a file.
-func stripHeredocs(s string) string {
+// kubectl apply reads it, when it has no end in s, or when it goes to a start-up
+// file or to one of the files in ran.
+func stripHeredocs(s string, ran map[string]bool) string {
 	if !strings.Contains(s, "<<") {
 		return s
 	}
 	lines := strings.Split(strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n"), "\n")
-	var out []string
+	at := make(map[string][]int, len(lines)) // where each line's text occurs, in order
+	for i, line := range lines {
+		word := strings.TrimLeft(line, "\t")
+		at[word] = append(at[word], i)
+	}
+	var (
+		out     []string
+		quoting quoteScanner
+		discard strings.Builder
+	)
+	keep := func(line string) {
+		out = append(out, line)
+		discard.Reset()
+		quoting.scan(line+"\n", &discard)
+	}
 	for i := 0; i < len(lines); i++ {
-		out = append(out, lines[i])
-		word, quoted := dataHeredoc(strings.Join(out[:len(out)-1], "\n")+"\n", lines[i])
+		line := lines[i]
+		word, quoted, plain := dataHeredoc(quoting, line)
 		if word == "" {
+			keep(line)
 			continue
 		}
-		end := i + 1
-		for end < len(lines) && strings.TrimLeft(lines[end], "\t") != word {
-			end++
-		}
-		if end == len(lines) || runsWrittenFile(lines[i], strings.Join(lines[end+1:], "\n")) {
+		keep(plain)
+		ends := at[word]
+		n := sort.SearchInts(ends, i+1)
+		low := strings.ToLower(line)
+		if n == len(ends) || reStartupFile.MatchString(low) || namesAny(low, ran) {
 			continue
 		}
-		for _, line := range lines[i+1 : end] {
-			if !quoted && (strings.Contains(line, "$(") || strings.Contains(line, "`")) {
-				out = append(out, line) // expanded, so it runs
+		for _, body := range lines[i+1 : ends[n]] {
+			if !quoted && (strings.Contains(body, "$(") || strings.Contains(body, "`")) {
+				keep(body) // expanded, so it runs
 			}
 		}
-		i = end
+		i = ends[n]
 	}
 	return strings.Join(out, "\n")
 }
 
 // dataHeredoc returns the end word of a here-document line opens as plain data,
-// and whether the word is quoted. before is the text preceding line.
-func dataHeredoc(before, line string) (word string, quoted bool) {
+// whether the word is quoted, and the line with the word unquoted. quoting is
+// the state line starts in.
+func dataHeredoc(quoting quoteScanner, line string) (word string, quoted bool, plain string) {
 	m := reHeredoc.FindStringSubmatchIndex(line)
-	if m == nil || strings.Contains(line, ">(") || strings.Contains(line[:m[0]], "((") || insideQuotes(before+line[:m[3]]) {
-		return "", false
+	if m == nil || strings.Contains(line, ">(") || strings.Contains(line[:m[0]], "((") {
+		return "", false, ""
+	}
+	var discard strings.Builder
+	if quoting.scan(line[:m[3]], &discard); quoting.quote != 0 {
+		return "", false, ""
 	}
 	for _, seg := range splitCommandSegments(line) {
-		for _, p := range stagePrograms(seg) {
-			if p != "cat" && p != "tee" && p != "kubectl" {
-				return "", false
+		for _, stage := range splitStages(seg) {
+			f := stageFields(stage)
+			if len(f) == 0 || f[0] == "cat" || f[0] == "tee" {
+				continue
+			}
+			if f[0] != "kubectl" || !(containsWord(stage, "apply") || containsWord(stage, "create")) || containsWord(stage, "exec") {
+				return "", false, ""
 			}
 		}
 	}
-	return line[m[6]:m[7]], m[4] != m[5]
-}
-
-// runsWrittenFile reports whether rest runs a file named on the line that wrote it.
-func runsWrittenFile(line, rest string) bool {
-	for _, p := range runPaths(rest) {
-		if name := urlBase(p); len(name) > 1 && strings.Contains(line, name) {
-			return true
-		}
-	}
-	return false
+	word = line[m[6]:m[7]]
+	return word, m[4] != m[5], line[:m[4]] + word + line[m[1]:]
 }

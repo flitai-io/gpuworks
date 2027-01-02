@@ -33,9 +33,17 @@ var commandPrefixes = map[string]bool{
 
 // launchers run a program named somewhere in their arguments.
 var launchers = map[string]bool{
-	"timeout": true, "screen": true, "tmux": true, "systemd-run": true, "strace": true, "watch": true, "xargs": true,
+	"su": true, "sg": true, "ssh": true, "stdbuf": true, "flock": true, "script": true, "parallel": true,
+	"chrt": true, "cpulimit": true, "kubectl": true, "timeout": true, "screen": true, "tmux": true, "systemd-run": true, "strace": true, "watch": true, "xargs": true,
 	"ionice": true, "taskset": true, "numactl": true, "sh": true, "bash": true, "zsh": true, "dash": true,
 	"docker": true, "podman": true, "nerdctl": true,
+}
+
+// handlesFiles are programs that act on a file or service named to them
+// without running it.
+var handlesFiles = map[string]bool{
+	"mv": true, "cp": true, "tar": true, "sha256sum": true, "md5sum": true, "chmod": true, "chown": true,
+	"systemctl": true, "service": true, "find": true, "vim": true, "vi": true, "nano": true, "lsof": true, "scp": true,
 }
 
 // textPrograms take quoted arguments as text to store, print or match. An
@@ -52,7 +60,7 @@ func stageFields(stage string) []string {
 	for len(fields) > 0 {
 		f := strings.TrimLeft(fields[0], "(")
 		switch {
-		case f == "-u" && len(fields) > 1: // sudo -u user
+		case (f == "-u" || f == "-n" || f == "-a") && len(fields) > 1: // sudo -u user, nice -n 19, exec -a name
 			fields = fields[2:]
 		case f == "", commandPrefixes[f], strings.HasPrefix(f, "-"), strings.Contains(f, "=") && !strings.HasPrefix(f, "="):
 			fields = fields[1:]
@@ -161,7 +169,16 @@ func splitStages(seg string) []string {
 // risky word in it is what the operator is looking for. Substitutions and file
 // writes disqualify it, and so does printing a credential file.
 func onlyInspects(low string) bool {
-	if strings.Contains(low, "$(") || strings.Contains(low, "`") || strings.Contains(low, "<(") || hasShellWriteRedirect(low) {
+	if remote := remoteCommand(low); remote != "" {
+		for _, seg := range splitCommandSegments(remote) {
+			if !onlyInspects(seg) {
+				return false
+			}
+		}
+		return true
+	}
+	if strings.Contains(low, "$(") || strings.Contains(low, "`") || strings.Contains(low, "<(") || hasShellWriteRedirect(low) ||
+		strings.Contains(low, "ld_preload=") {
 		return false
 	}
 	progs := stagePrograms(low)
@@ -180,6 +197,24 @@ func onlyInspects(low string) bool {
 		}
 	}
 	return true
+}
+
+// remoteCommand returns the command of `ssh host 'command'`, empty for any
+// other form.
+func remoteCommand(low string) string {
+	low = strings.TrimSpace(low)
+	if f := stageFields(low); len(f) == 0 || f[0] != "ssh" {
+		return ""
+	}
+	q := low[len(low)-1]
+	if (q != '"' && q != '\'') || strings.Count(low, string(q)) != 2 {
+		return ""
+	}
+	before, _, _ := strings.Cut(low, string(q))
+	if strings.ContainsAny(before, "|&;<>$`\"'") || strings.Contains(before, "=") {
+		return ""
+	}
+	return low[len(before)+1 : len(low)-1]
 }
 
 // namesCredentialFile reports whether low names a file whose content is a secret.
@@ -213,6 +248,14 @@ func usesPrivateKeyToConnect(low string) bool {
 // runsMiner reports whether seg starts a miner: by name, through a program that
 // launches another, or any program pointed at a mining pool.
 func runsMiner(low string) bool {
+	if remote := remoteCommand(low); remote != "" {
+		for _, seg := range splitCommandSegments(remote) {
+			if runsMiner(seg) {
+				return true
+			}
+		}
+		return false
+	}
 	if onlyInspects(low) {
 		return false
 	}
@@ -224,12 +267,15 @@ func runsMiner(low string) bool {
 		if minerPrograms[fields[0]] {
 			return true
 		}
-		container := fields[0] == "docker" || fields[0] == "podman" || fields[0] == "nerdctl"
-		if container && !containsWord(stage, "run") {
+		container := fields[0] == "docker" || fields[0] == "podman" || fields[0] == "nerdctl" || fields[0] == "kubectl"
+		if container && !containsWord(stage, "run") && !containsWord(stage, "create") && !containsWord(stage, "exec") {
 			continue // docker rm xmrig, docker logs xmrig
 		}
 		for i, f := range fields[1:] {
 			name := programName(f)
+			if handlesFiles[name] || metadataPrograms[name] || filterPrograms[name] || textPrograms[name] {
+				break // ssh host 'pkill xmrig', xargs mv /tmp/xmrig
+			}
 			if container {
 				name, _, _ = strings.Cut(name, ":")
 			}
@@ -237,7 +283,7 @@ func runsMiner(low string) bool {
 				return true
 			}
 			if prev := fields[i]; strings.Contains(f, "stratum") && strings.Contains(f, "+") && strings.Contains(f, "://") &&
-				(prev == "-o" || prev == "-p" || prev == "--url" || prev == "--pool") {
+				(strings.HasPrefix(f, "-") || prev == "-o" || prev == "-p" || prev == "--url" || prev == "--pool") {
 				return true
 			}
 		}
@@ -247,7 +293,7 @@ func runsMiner(low string) bool {
 
 var (
 	// Commands read from the connection: `do $line`, `sh <&5`.
-	reRunsDescriptor = regexp.MustCompile(`do\s+(eval\s+)?["']?\$|sh\s+(-i\s+)?[0-9]*<&`)
+	reRunsDescriptor = regexp.MustCompile(`do\s+(eval\s+)?["']?\$|(^|[\s;&|(/"'])(ba|da|z|k)?sh\s[^;|&\n"']*<(&[0-9]|\s*/dev/(tcp|udp)/)`)
 	reSocatShell     = regexp.MustCompile(`(exec|system):["']?(/\S*/)?(ba|da|z|k)?sh(\s|["',]|$)`)
 )
 
@@ -312,10 +358,28 @@ func isNetcat(p string) bool {
 // executesShell finds netcat's -e or -c naming a bare shell.
 func executesShell(fields []string) bool {
 	for i, f := range fields[:len(fields)-1] {
-		if f == "-e" || f == "-c" || f == "--exec" || f == "--sh-exec" {
-			if next := fields[i+1]; strings.Count(next, `"`)%2 == 0 && isShell(programName(next)) {
-				return true
+		if f != "-e" && f != "-c" && f != "--exec" && f != "--sh-exec" {
+			continue
+		}
+		arg := fields[i+1 : i+2]
+		if q := arg[0][0]; q == '"' || q == '\'' {
+			arg = fields[i+1:]
+			for n, w := range arg {
+				if strings.HasSuffix(w, string(q)) && len(w) > 1 {
+					arg = arg[:n+1]
+					break
+				}
 			}
+		}
+		if !isShell(programName(arg[0])) {
+			continue
+		}
+		bare := true // "bash recv.sh" serves a script, "bash -i" a shell
+		for _, w := range arg[1:] {
+			bare = bare && strings.HasPrefix(w, "-")
+		}
+		if bare {
+			return true
 		}
 	}
 	return false

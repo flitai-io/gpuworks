@@ -261,8 +261,11 @@ func runsItsDownload(low string) bool {
 		if f[0] == "curl" || f[0] == "wget" {
 			if name := downloadedFile(seg); name != "" {
 				names[name] = true
-			} else if f[0] == "wget" {
-				names[urlBase(f[len(f)-1])] = true
+			}
+			for _, arg := range f[1:] {
+				if strings.Contains(arg, "://") { // saved under its own name
+					names[urlBase(arg)] = true
+				}
 			}
 			continue
 		}
