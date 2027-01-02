@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/hex"
 	"io"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -45,7 +46,8 @@ func Canonicalize(cmd string) CanonResult {
 	}
 
 	s2, ansiFound := expandAnsiC(s)
-	res.ObfuscationAnsiC = ansiFound
+	s2, printfFound := expandPrintf(s2)
+	res.ObfuscationAnsiC = ansiFound || printfFound
 
 	s3, quoteObf := stripSplitQuotesAndEscapes(s2)
 	res.ObfuscationQuotes = quoteObf
@@ -76,6 +78,27 @@ func hasWildcardBinary(s string) bool {
 		}
 	}
 	return false
+}
+
+var rePrintfEscapes = regexp.MustCompile("(?:\\$\\(|`)\\s*printf\\s+(?:'((?:[^'\\\\]|\\\\x[0-9a-fA-F]{2}|\\\\[0-7]{3})*)'|\"((?:[^\"\\\\]|\\\\x[0-9a-fA-F]{2}|\\\\[0-7]{3})*)\")\\s*(?:\\)|`)")
+
+// expandPrintf replaces $(printf '\x63\x75...') by the word it spells. Text with
+// unprintable characters, such as a terminal colour, stays as it is.
+func expandPrintf(s string) (string, bool) {
+	if !strings.Contains(s, "printf") {
+		return s, false
+	}
+	found := false
+	s = rePrintfEscapes.ReplaceAllStringFunc(s, func(m string) string {
+		sub := rePrintfEscapes.FindStringSubmatch(m)
+		word, escaped := decodeAnsiCInner(sub[1] + sub[2])
+		if !escaped || strings.ContainsFunc(word, func(r rune) bool { return r < ' ' || r > '~' }) {
+			return m
+		}
+		found = true
+		return word
+	})
+	return s, found
 }
 
 func expandAnsiC(s string) (string, bool) {

