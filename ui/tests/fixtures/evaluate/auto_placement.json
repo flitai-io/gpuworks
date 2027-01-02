@@ -504,11 +504,11 @@
           "selects_engine": "sglang"
         },
         {
-          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-basalt0.7.0-r1",
+          "image": "swr.cn-southwest-2.myhuaweicloud.com/gpuworks/gpuworks-runner:cuda13.0-basalt0.12.0-r1",
           "reason": "catalog_match",
           "compatible": true,
           "engine": "callable",
-          "engine_version": "0.7.0",
+          "engine_version": "0.12.0",
           "selects_engine": "callable"
         },
         {
