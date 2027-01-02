@@ -85,6 +85,7 @@ func TestAIPresetDictionaryWire(t *testing.T) {
 		`{"name":"siliconflow","base_url":"https://api.siliconflow.cn/v1","model":"deepseek-ai/DeepSeek-V3","image_input":false},` +
 		`{"name":"openrouter","base_url":"https://openrouter.ai/api/v1","model":"deepseek/deepseek-chat","image_input":false},` +
 		`{"name":"poe","base_url":"https://api.poe.com/v1","model":"GPT-5","image_input":true},` +
+		`{"name":"aiapi-network","base_url":"https://api.aiapi.network/v1","model":"glm-5.3-flash","image_input":false},` +
 		`{"name":"custom","base_url":"","model":"","image_input":false}],` +
 		`"proxy_modes":["management","direct","custom"]}`
 	if got := strings.TrimSpace(rec.Body.String()); got != want {

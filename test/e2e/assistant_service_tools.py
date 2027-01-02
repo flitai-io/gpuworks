@@ -274,6 +274,7 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
         ("siliconflow", "https://api.siliconflow.cn/v1", ""),
         ("openrouter", "https://openrouter.ai/api/v1", ""),
         ("poe", "https://api.poe.com/v1", "GPT-5"),
+        ("aiapi-network", "https://api.aiapi.network/v1", "glm-5.3-flash"),
     ]
     seen_presets = []
     for preset_key, expected_base, expected_model in preset_expectations:
@@ -288,7 +289,7 @@ def test_assistant_service_tools(page, context, server, artifacts, report, local
         expect(modal.get_by_label(settings["ai"]["baseUrl"], exact=True)).to_have_value(expected_base)
         expect(modal.get_by_label(settings["ai"]["model"], exact=True)).to_have_value(expected_model)
         seen_presets.append({"preset": preset_key, "base_url": expected_base, "model": expected_model})
-    check(len(seen_presets) == 4, "not every preset was selected")
+    check(len(seen_presets) == 5, "not every preset was selected")
     report["preset_enumeration"] = seen_presets
     # 1.6: the preset is the controlling field for base address and model. Its rule is to
     # overwrite both on every change rather than keep what the operator typed, so a hand-typed
