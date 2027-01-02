@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"net/url"
@@ -71,6 +72,24 @@ func TestWeightSourceProbeAnswersWhetherTheSourceServesTheRepository(t *testing.
 			t.Errorf("%s: %d reads of the source, want one", name, len(reads.calls))
 		}
 		_ = f.st.Close()
+	}
+}
+
+// A rank-scoped source is read at the subfolder its registration creates,
+// rank 0's, not at the variable's name.
+func TestWeightSourceProbeReadsARankScopedSourceAtRankZero(t *testing.T) {
+	f := newSourceIDFixture(t)
+	var subfolder string
+	signer, _ := auth.NewTokenSigner(t.Name(), 0)
+	f.token, _ = managementSessionTestToken(t, f.st, signer, auth.Claims{UserID: 1, Username: "admin", Role: "admin"})
+	f.router = Router(Deps{Store: f.st, AuthSigner: signer, FetchModelMeta: func(_ context.Context, _, _, _, asked string, _ []string) (*modelmeta.Meta, error) {
+		subfolder = asked
+		return &modelmeta.Meta{ConfigRaw: `{}`, Endpoint: "https://modelscope.cn"}, nil
+	}})
+	templateID := weightModelsTemplate(t, f, `[{"provider":"modelscope","repo_id":"Acme/Deploy-TP4","revision":"r1","subfolder":"rank${GPUWORKS_NODE_RANK}"}]`)
+	rec := f.get(probePath(templateID, map[string]string{"provider": "modelscope", "repo_id": "Acme/Deploy-TP4", "revision": "r1", "subfolder": "rank${GPUWORKS_NODE_RANK}"}), true)
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"proceed":true`) || subfolder != "rank0" {
+		t.Fatalf("probe = %d %s, read subfolder %q; want rank0", rec.Code, rec.Body.String(), subfolder)
 	}
 }
 
