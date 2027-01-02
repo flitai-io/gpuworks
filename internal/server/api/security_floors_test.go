@@ -57,6 +57,7 @@ func TestSecuritySettingsKeepToServerConfigFloors(t *testing.T) {
 		Guards            []string `json:"webterm_guard_modes"`
 		Verification      string   `json:"high_risk_action_verification_mode"`
 		VerificationModes []string `json:"high_risk_action_verification_modes"`
+		GuardAuths        []string `json:"webterm_guard_auth_modes"`
 	}
 	read := func(call caller) (got settings) {
 		t.Helper()
@@ -127,6 +128,10 @@ func TestSecuritySettingsKeepToServerConfigFloors(t *testing.T) {
 	t.Run("a floor with totp names what the account has to do", func(t *testing.T) {
 		call := serve(StaticServerSettings{VerificationMinMode: "totp"})
 		refused(call(http.MethodPatch, path, `{"playground_preview_network":true}`), http.StatusForbidden, messages.ErrorStepUpMFANotEnrolled)
+		if got := read(call); !slices.Equal(got.GuardAuths, []string{"auto", "totp", "password_and_totp"}) {
+			t.Fatalf("settings = %+v", got)
+		}
+		refused(call(http.MethodPatch, path, `{"webterm_guard_auth_mode":"password"}`), http.StatusForbidden, messages.ErrorSecuritySettingLockedByServerConfig)
 	})
 
 	t.Run("the former name is refused, not ignored", func(t *testing.T) {

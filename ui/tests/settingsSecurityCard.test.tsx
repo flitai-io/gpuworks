@@ -324,6 +324,16 @@ test("choices the server's configuration file rules out are not offered", async 
   assert.equal(screen.queryByText(s.stepUpOff), null);
 });
 
+test("held commands offer only verification the configuration file allows", async () => {
+  stub({ load: async () => ({ ...off, webterm_guard_mode: "enforce", webterm_guard_auth_mode: "auto", webterm_guard_auth_modes: ["auto", "totp", "password_and_totp"] }) });
+  const user = renderCard();
+  await waitFor(() => assert.ok(!disabled(toggle())));
+  assert.ok(screen.getByText(/high_risk_action_verification_min_mode/));
+  await user.click(screen.getByLabelText(s.webTermGuardAuth));
+  const names = (await screen.findAllByRole("option")).map((option) => option.textContent);
+  assert.deepEqual(names, [s.guardAuthAuto, s.stepUpTOTP, s.stepUpPasswordAndTOTP]);
+});
+
 test("turning mandatory privileged MFA on patches only require_mfa_for_privileged", async () => {
   const api = stub({ load: async () => ({ ...off }) });
   const user = renderCard();
