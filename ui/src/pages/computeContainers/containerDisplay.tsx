@@ -1,7 +1,7 @@
 import type { TFunction } from "i18next";
 import { useTranslation } from "react-i18next";
 import { Badge } from "../../components/ui/badge";
-import type { ComputeContainer, ComputeContainerMove, ComputeContainerState } from "../../computeContainerApi";
+import type { ComputeContainer, ComputeContainerMove, ComputeContainerPull, ComputeContainerState } from "../../computeContainerApi";
 import { productMessageText } from "../../apiError";
 import { formatBytes } from "../../format";
 
@@ -35,11 +35,22 @@ export function resourcesText(t: TFunction<"computeContainers">, cpuMillis: numb
   return t("resources.value", { cpu: cpuCores(cpuMillis), memory: formatBytes(memoryBytes, { compact: true }) });
 }
 
-/** How far the copy of another container's files is. */
-export function moveText(t: TFunction<"computeContainers">, { step, bytes_done, bytes_total }: ComputeContainerMove): string {
-  if (step !== "system_disk" && step !== "volume") return t(step === "saving" ? "move.saving" : "move.queued");
+/** Downloaded bytes, out of about how many when that is known. */
+function bytesText(t: TFunction<"computeContainers">, { bytes_done, bytes_total }: ComputeContainerPull): string {
   const done = formatBytes(bytes_done, { compact: true });
-  return t(`move.${step}`, { progress: bytes_total ? t("move.of", { done, total: formatBytes(bytes_total, { compact: true }) }) : done });
+  return bytes_total ? t("move.of", { done, total: formatBytes(bytes_total, { compact: true }) }) : done;
+}
+
+/** How far the download of the image is; empty before its first byte. */
+export function pullText(t: TFunction<"computeContainers">, pull: ComputeContainerPull): string {
+  return pull.bytes_done > 0 ? bytesText(t, pull) : "";
+}
+
+/** How far the copy of another container's files is. */
+export function moveText(t: TFunction<"computeContainers">, move: ComputeContainerMove): string {
+  const { step } = move;
+  if (step !== "system_disk" && step !== "volume") return t(step === "saving" ? "move.saving" : "move.queued");
+  return t(`move.${step}`, { progress: bytesText(t, move) });
 }
 
 /** The server's failure or stop code in the reader's language, its English text when the code is unknown. */

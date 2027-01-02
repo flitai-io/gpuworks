@@ -33,10 +33,14 @@ type Addresses struct {
 // key alone.
 const gatewayUser = "gw"
 
-// SSH is the command that logs in to cc and the ssh_config lines for editors.
-func (a Addresses) SSH(cc ccrow.ComputeContainer) (command, config string) {
+// SSH is the command that logs in to cc and the ssh_config lines for editors,
+// empty until it runs; offered is whether the site has a gateway at all.
+func (a Addresses) SSH(cc ccrow.ComputeContainer) (command, config string, offered bool) {
 	if a.SSHHost == "" {
-		return "", ""
+		return "", "", false
+	}
+	if cc.State != proto.ComputeContainerRunning {
+		return "", "", true
 	}
 	host := a.SSHHost
 	if strings.Contains(host, ":") {
@@ -45,7 +49,8 @@ func (a Addresses) SSH(cc ccrow.ComputeContainer) (command, config string) {
 	jump := fmt.Sprintf("%s@%s:%s", gatewayUser, host, a.SSHPort)
 	user := cmp.Or(cc.SSHUser, computecontainer.DefaultSSHUser)
 	return fmt.Sprintf("ssh -J %s %s@%s", jump, user, cc.ID),
-		fmt.Sprintf("Host %s\n  HostName %s\n  User %s\n  ProxyJump %s\n", cc.ID, cc.ID, user, jump)
+		fmt.Sprintf("Host %s\n  HostName %s\n  User %s\n  ProxyJump %s\n", cc.ID, cc.ID, user, jump),
+		true
 }
 
 // Port is where a port of a running compute container is reached: a URL, or
